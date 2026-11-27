@@ -25,7 +25,7 @@ Most agent frameworks are libraries: the agent lives inside one process, and dep
 > Illustrative only — the API is a draft and not yet implemented.
 
 ```yaml
-apiVersion: crewkube.example.com/v1alpha1
+apiVersion: crewkube.com/v1alpha1
 kind: Agent
 metadata:
   name: triage

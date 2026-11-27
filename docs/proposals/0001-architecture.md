@@ -38,7 +38,7 @@ flowchart TB
 
 Membership has a single source of truth: the Agent's `applicationRef`, the same way a Service selects Pods. The Application holds no roster and no bindings, so adding or removing an agent touches one file. `applicationRef` is optional and mutable. Deleting an Application does not affect its agents; they keep running and drop out of the aggregate.
 
-Use namespaced resources and same-namespace references in v1alpha1. Use a versioned API group under the project's domain; examples use `crewkube.example.com/v1alpha1` as a placeholder. Define structural OpenAPI schemas, name-keyed lists (`x-kubernetes-list-type: map`), CEL rules for discriminated variants, and a `/status` subresource. Validate cross-object references in reconciliation, not admission, so GitOps can apply files in any order. Expose printer columns for readiness and endpoint. Keep instructions, requests, outputs, and credentials out of status. [Kubernetes CRD documentation](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/)
+Use namespaced resources and same-namespace references in v1alpha1. Use the versioned API group `crewkube.com/v1alpha1`. Define structural OpenAPI schemas, name-keyed lists (`x-kubernetes-list-type: map`), CEL rules for discriminated variants, and a `/status` subresource. Validate cross-object references in reconciliation, not admission, so GitOps can apply files in any order. Expose printer columns for readiness and endpoint. Keep instructions, requests, outputs, and credentials out of status. [Kubernetes CRD documentation](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/)
 
 | Agent section | Meaning |
 |---|---|
@@ -57,7 +57,7 @@ These fragments illustrate the API shape. They assume a compatible runner image 
 `application.yaml` (optional)
 
 ```yaml
-apiVersion: crewkube.example.com/v1alpha1
+apiVersion: crewkube.com/v1alpha1
 kind: Application
 metadata:
   name: incident-response
@@ -67,7 +67,7 @@ spec: {}
 `agents/triage.yaml`
 
 ```yaml
-apiVersion: crewkube.example.com/v1alpha1
+apiVersion: crewkube.com/v1alpha1
 kind: Agent
 metadata:
   name: triage
