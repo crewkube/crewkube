@@ -109,6 +109,7 @@ Later candidates: asynchronous and streaming invocation (`AgentRun`), shared mod
 | `config/` | Kustomize manifests (CRDs, RBAC, samples) |
 | `docs/` | Concepts, reference, and design [proposals](docs/proposals/) |
 | `examples/` | End-to-end scenarios |
+| `sdk/python/` | Python client, published as [`crewkube` on PyPI](https://pypi.org/project/crewkube/) |
 | `test/e2e/` | End-to-end tests on kind |
 
 ## Contributing
