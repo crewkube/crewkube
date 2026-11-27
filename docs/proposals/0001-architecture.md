@@ -1,4 +1,4 @@
-# 0001: kubeAgent Architecture
+# 0001: Crewkube Architecture
 
 | | |
 |---|---|
@@ -9,14 +9,14 @@
 
 ## 1. Top-level architecture
 
-kubeAgent is a Kubernetes-native framework for deploying and composing task-focused AI agents. A minimal deployment is one `Agent` YAML. A multi-agent application adds Agent files that reference each other as tools, and optionally an `Application` that groups them and reports aggregate state. Every agent has its own workload, service endpoint, configuration, and scaling lifecycle.
+Crewkube is a Kubernetes-native framework for deploying and composing task-focused AI agents. A minimal deployment is one `Agent` YAML. A multi-agent application adds Agent files that reference each other as tools, and optionally an `Application` that groups them and reports aggregate state. Every agent has its own workload, service endpoint, configuration, and scaling lifecycle.
 
 The framework is general-purpose at the application boundary. Agents can participate in DevOps reviews, microservice request paths, monitoring pipelines, and scheduled workflows. An agent can call existing HTTP services and MCP tool servers and can be called by ordinary software. Existing workloads retain their Kubernetes and GitOps lifecycle.
 
 ```mermaid
 flowchart TB
     Git["GitOps or kubectl"] --> API["Agent and Application resources"]
-    API --> Operator["kubeAgent operator"]
+    API --> Operator["Crewkube operator"]
     Operator -->|Reconciliation| A["Agent workload and Service"]
     Operator -->|Reconciliation| B["Peer agent workload and Service"]
     Caller["Client or workflow engine"] --> A
@@ -27,7 +27,7 @@ flowchart TB
 
 **Control plane.** One operator binary watches the two resource kinds and reconciles native Kubernetes resources. It publishes observed state through the Kubernetes API.
 
-**Runtime.** Agent Pods run a runner image: a harness plus an adapter that implements the kubeAgent runtime contract (§4). Agents call models, tools, and peers directly. The operator stays outside the request path. During an operator outage, existing workloads keep serving their last applied configuration; new reconciliation waits for recovery.
+**Runtime.** Agent Pods run a runner image: a harness plus an adapter that implements the Crewkube runtime contract (§4). Agents call models, tools, and peers directly. The operator stays outside the request path. During an operator outage, existing workloads keep serving their last applied configuration; new reconciliation waits for recovery.
 
 ## 2. API surface and ownership
 
@@ -38,7 +38,7 @@ flowchart TB
 
 Membership has a single source of truth: the Agent's `applicationRef`, the same way a Service selects Pods. The Application holds no roster and no bindings, so adding or removing an agent touches one file. `applicationRef` is optional and mutable. Deleting an Application does not affect its agents; they keep running and drop out of the aggregate.
 
-Use namespaced resources and same-namespace references in v1alpha1. Use a versioned API group under the project's domain; examples use `kubeagent.example.com/v1alpha1` as a placeholder. Define structural OpenAPI schemas, name-keyed lists (`x-kubernetes-list-type: map`), CEL rules for discriminated variants, and a `/status` subresource. Validate cross-object references in reconciliation, not admission, so GitOps can apply files in any order. Expose printer columns for readiness and endpoint. Keep instructions, requests, outputs, and credentials out of status. [Kubernetes CRD documentation](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/)
+Use namespaced resources and same-namespace references in v1alpha1. Use a versioned API group under the project's domain; examples use `crewkube.example.com/v1alpha1` as a placeholder. Define structural OpenAPI schemas, name-keyed lists (`x-kubernetes-list-type: map`), CEL rules for discriminated variants, and a `/status` subresource. Validate cross-object references in reconciliation, not admission, so GitOps can apply files in any order. Expose printer columns for readiness and endpoint. Keep instructions, requests, outputs, and credentials out of status. [Kubernetes CRD documentation](https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/)
 
 | Agent section | Meaning |
 |---|---|
@@ -57,7 +57,7 @@ These fragments illustrate the API shape. They assume a compatible runner image 
 `application.yaml` (optional)
 
 ```yaml
-apiVersion: kubeagent.example.com/v1alpha1
+apiVersion: crewkube.example.com/v1alpha1
 kind: Application
 metadata:
   name: incident-response
@@ -67,7 +67,7 @@ spec: {}
 `agents/triage.yaml`
 
 ```yaml
-apiVersion: kubeagent.example.com/v1alpha1
+apiVersion: crewkube.example.com/v1alpha1
 kind: Agent
 metadata:
   name: triage
@@ -85,7 +85,7 @@ spec:
   harness:
     adapter: claude-code
     contractVersion: v1alpha1
-    image: registry.example.com/kubeagent/claude-triage:0.1.0
+    image: registry.example.com/crewkube/claude-triage:0.1.0
     skills:
       - name: incident-triage
         format: claude-code
@@ -157,17 +157,17 @@ The runtime contract is the boundary that makes harnesses replaceable. Every oth
 | Outbound | Agent targets use the same invoke route with a caller identity token (§6). MCP and HTTP targets use their own protocols. |
 | Health | Liveness and readiness endpoints. Readiness fails on invalid configuration or missing required capabilities, not on peer health. |
 | Capabilities | The adapter publishes a descriptor: supported model providers, tool target types, skill formats, invocation modes, and which policy fields it enforces. |
-| Telemetry | OTLP export using the [OpenTelemetry GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/) (`invoke_agent`, `execute_tool`, model call spans and `gen_ai.*` attributes). kubeAgent adds attributes only under its own namespace. |
+| Telemetry | OTLP export using the [OpenTelemetry GenAI semantic conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/) (`invoke_agent`, `execute_tool`, model call spans and `gen_ai.*` attributes). Crewkube adds attributes only under its own namespace. |
 
 **A2A.** [A2A](https://a2a-protocol.org/) was considered as the native invocation protocol. It brings asynchronous tasks and streaming but requires every caller, including ordinary microservices and workflow engines, to speak JSON-RPC task semantics. The native contract stays a plain HTTP envelope for those callers; an adapter may additionally expose A2A as a capability. Revisit if A2A becomes the dominant caller protocol.
 
 ## 5. Harnesses, models, and skills
 
-The **harness** runs the agent loop and decides how it implements planning, tool registration, skill discovery, and execution. The **adapter** maps kubeAgent's configuration into the harness and implements the runtime contract. There is no separate model adapter: `model` settings pass through to the harness, which owns the model call. Harnesses that constrain model providers declare that in their capability descriptor.
+The **harness** runs the agent loop and decides how it implements planning, tool registration, skill discovery, and execution. The **adapter** maps Crewkube's configuration into the harness and implements the runtime contract. There is no separate model adapter: `model` settings pass through to the harness, which owns the model call. Harnesses that constrain model providers declare that in their capability descriptor.
 
 Allow custom runner images that implement the contract. Keep adapter-specific configuration inside `harness`. The runner reports unsupported features through readiness and diagnostics. Portability across models and harnesses is a tested compatibility property, not an assumption.
 
-**Skill behavior belongs to the harness.** kubeAgent delivers files; the adapter arranges the harness's native layout. For Claude Code, the adapter places a skill directory under `.claude/skills/` with its `SKILL.md`. Selecting a Claude model alone does not add Claude Code's skill discovery. A runner image that already contains skills, or a harness with no skill system, omits `harness.skills`. [Claude Code skills documentation](https://code.claude.com/docs/en/skills)
+**Skill behavior belongs to the harness.** Crewkube delivers files; the adapter arranges the harness's native layout. For Claude Code, the adapter places a skill directory under `.claude/skills/` with its `SKILL.md`. Selecting a Claude model alone does not add Claude Code's skill discovery. A runner image that already contains skills, or a harness with no skill system, omits `harness.skills`. [Claude Code skills documentation](https://code.claude.com/docs/en/skills)
 
 Start with image-bundled skills and optional read-only ConfigMap sources for small files. Add digest-pinned artifact sources once delivery, integrity, and caching are defined. A portable Agent Skills bundle is an optional adapter capability; adapters reject formats they cannot load. A skill can refer to tools, but tool access comes only from declared tools and runtime authorization. [Agent Skills specification](https://agentskills.io/specification)
 
@@ -228,7 +228,7 @@ Keep the core at two CRDs. Introduce a kind only when it has its own owner, life
 | `HarnessProfile` | Shared adapter settings and runner images; enables static capability validation in the operator. |
 | `Tool` or `CapabilityBinding` | Independent publishing of operation contracts or shared endpoint bindings. |
 | `Skill` | Independent publishing and versioning of skill artifacts. |
-| `ToolServer` | kubeAgent provisioning HTTP or MCP tool workloads. |
+| `ToolServer` | Crewkube provisioning HTTP or MCP tool workloads. |
 | `AgentRun` | A Kubernetes API to submit and track one-off executions (pairs with the reserved async mode). |
 | `Workflow` / `WorkflowRun` | Portable workflows, once adapters preserve retries, cancellation, approvals, and output semantics. |
 | Persistent storage | Per-agent volumes, retention API, StatefulSet support — when a scenario requires durable local state. |

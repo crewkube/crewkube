@@ -1,23 +1,23 @@
-# kubeAgent
+# Crewkube
 
 **Kubernetes-native framework for defining, deploying, and connecting task-focused AI agents.**
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 ![Status](https://img.shields.io/badge/status-design%20phase-orange.svg)
 
-kubeAgent is an open-source, Kubernetes-native framework for defining, deploying, and connecting task-focused AI agents. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. Pluggable harnesses let teams choose how their agents run while preserving their application-facing interfaces. kubeAgent is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
+Crewkube is an open-source, Kubernetes-native framework for defining, deploying, and connecting task-focused AI agents. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. Pluggable harnesses let teams choose how their agents run while preserving their application-facing interfaces. Crewkube is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
 
 > **Status: design phase.** There is no runnable code yet. The architecture is being shaped in public in [`docs/proposals/`](docs/proposals/) — this is the best time to influence it.
 
-## Why kubeAgent
+## Why Crewkube
 
-Most agent frameworks are libraries: the agent lives inside one process, and deploying, securing, and scaling it is left to you. kubeAgent treats an agent as a **Kubernetes workload with a typed contract**:
+Most agent frameworks are libraries: the agent lives inside one process, and deploying, securing, and scaling it is left to you. Crewkube treats an agent as a **Kubernetes workload with a typed contract**:
 
 - **Declarative.** An agent is a YAML resource. Review it in a pull request, deploy it with GitOps, roll it back like any Deployment.
 - **Independently deployable.** Every agent has its own Pod, Service, identity, and scaling. Change one agent's instructions and only that agent rolls out.
 - **Callable like a service.** Agents expose named, versioned interfaces. Your existing services, CronJobs, CI pipelines, and workflow engines call them over plain HTTP.
 - **Explicit about access.** An agent can only call the tools and peer agents it declares, and each destination decides who may call it.
-- **Harness-agnostic.** Bring the agent runtime you prefer. Any runner image that implements the kubeAgent runtime contract works; the YAML your callers depend on stays the same.
+- **Harness-agnostic.** Bring the agent runtime you prefer. Any runner image that implements the Crewkube runtime contract works; the YAML your callers depend on stays the same.
 - **Additive.** Agents sit next to your microservices, MCP tool servers, and workflow engines. Nothing has to be rewritten.
 
 ## A quick look
@@ -25,7 +25,7 @@ Most agent frameworks are libraries: the agent lives inside one process, and dep
 > Illustrative only — the API is a draft and not yet implemented.
 
 ```yaml
-apiVersion: kubeagent.example.com/v1alpha1
+apiVersion: crewkube.example.com/v1alpha1
 kind: Agent
 metadata:
   name: triage
@@ -38,7 +38,7 @@ spec:
     credentialsRef: { name: model-credentials, key: api-key }
   harness:
     adapter: claude-code
-    image: registry.example.com/kubeagent/claude-triage:0.1.0
+    image: registry.example.com/crewkube/claude-triage:0.1.0
   interfaces:
     - name: classify
       version: v1
@@ -77,7 +77,7 @@ curl -X POST http://triage/v1/interfaces/classify -d '{"input": {...}}'
 | **Harness** | The runtime that executes the agent loop, packaged as a runner image. |
 | **Runtime contract** | The versioned HTTP contract every harness implements — what makes harnesses interchangeable. |
 
-**Agents decide, workflows order.** kubeAgent does not replace workflow engines. Tools describe what an agent *may* call; when steps *must* happen in a fixed order, with approvals or durable retries, use a workflow engine and have it call agent interfaces.
+**Agents decide, workflows order.** Crewkube does not replace workflow engines. Tools describe what an agent *may* call; when steps *must* happen in a fixed order, with approvals or durable retries, use a workflow engine and have it call agent interfaces.
 
 ## Design principles
 
@@ -113,7 +113,7 @@ Later candidates: asynchronous and streaming invocation (`AgentRun`), shared mod
 
 ## Contributing
 
-kubeAgent is in its design phase, and design feedback is the most valuable contribution right now:
+Crewkube is in its design phase, and design feedback is the most valuable contribution right now:
 
 - **Review a proposal.** Read [`docs/proposals/`](docs/proposals/) and open an issue with questions, objections, or use cases it doesn't cover.
 - **Share your use case.** Tell us how you would use agents on Kubernetes — it shapes the API.
