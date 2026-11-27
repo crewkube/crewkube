@@ -11,14 +11,14 @@ Crewkube is an open-source, Kubernetes-native framework for defining, deploying,
 
 ## Why Crewkube
 
-Most agent frameworks are libraries: the agent lives inside one process, and deploying, securing, and scaling it is left to you. Crewkube treats an agent as a **Kubernetes workload with a typed contract**:
+Most agent frameworks are libraries or platforms of their own: the agent lives inside one process or a special runtime, and integrating, securing, and operating it is left to you. Crewkube makes each agent an ordinary Kubernetes service with a typed contract:
 
-- **Declarative.** An agent is a YAML resource. Review it in a pull request, deploy it with GitOps, roll it back like any Deployment.
-- **Independently deployable.** Every agent has its own Pod, Service, identity, and scaling. Change one agent's instructions and only that agent rolls out.
-- **Callable like a service.** Agents expose named, versioned interfaces. Your existing services, CronJobs, CI pipelines, and workflow engines call them over plain HTTP.
-- **Explicit about access.** An agent can only call the tools and peer agents it declares, and each destination decides who may call it.
+- **Callable like any microservice.** Agents speak plain HTTP and JSON. Your services, CronJobs, CI pipelines, and workflow engines call them like any other API, with no agent protocol or SDK required.
+- **Typed contracts.** Every interface is named and versioned, with input and output schemas, whichever harness runs the agent. Callers get predictable data, not free-form text.
+- **Plain Kubernetes.** Each agent is a regular Deployment and Service with its own identity and scaling. No extra runtime layer or sandbox platform to install and operate.
+- **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. Nothing is open by default.
 - **Harness-agnostic.** Bring the agent runtime you prefer. Any runner image that implements the Crewkube runtime contract works; the YAML your callers depend on stays the same.
-- **Additive.** Agents sit next to your microservices, MCP tool servers, and workflow engines. Nothing has to be rewritten.
+- **GitOps-ready.** An agent is a YAML resource. Review it in a pull request, deploy it with GitOps, and roll it back like any Deployment.
 
 ## A quick look
 
