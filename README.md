@@ -1,0 +1,126 @@
+# kubeAgent
+
+**Kubernetes-native framework for defining, deploying, and connecting task-focused AI agents.**
+
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+![Status](https://img.shields.io/badge/status-design%20phase-orange.svg)
+
+kubeAgent is an open-source, Kubernetes-native framework for defining, deploying, and connecting task-focused AI agents. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. Pluggable harnesses let teams choose how their agents run while preserving their application-facing interfaces. kubeAgent is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
+
+> **Status: design phase.** There is no runnable code yet. The architecture is being shaped in public in [`docs/proposals/`](docs/proposals/) — this is the best time to influence it.
+
+## Why kubeAgent
+
+Most agent frameworks are libraries: the agent lives inside one process, and deploying, securing, and scaling it is left to you. kubeAgent treats an agent as a **Kubernetes workload with a typed contract**:
+
+- **Declarative.** An agent is a YAML resource. Review it in a pull request, deploy it with GitOps, roll it back like any Deployment.
+- **Independently deployable.** Every agent has its own Pod, Service, identity, and scaling. Change one agent's instructions and only that agent rolls out.
+- **Callable like a service.** Agents expose named, versioned interfaces. Your existing services, CronJobs, CI pipelines, and workflow engines call them over plain HTTP.
+- **Explicit about access.** An agent can only call the tools and peer agents it declares, and each destination decides who may call it.
+- **Harness-agnostic.** Bring the agent runtime you prefer. Any runner image that implements the kubeAgent runtime contract works; the YAML your callers depend on stays the same.
+- **Additive.** Agents sit next to your microservices, MCP tool servers, and workflow engines. Nothing has to be rewritten.
+
+## A quick look
+
+> Illustrative only — the API is a draft and not yet implemented.
+
+```yaml
+apiVersion: kubeagent.example.com/v1alpha1
+kind: Agent
+metadata:
+  name: triage
+spec:
+  instructions: |
+    Classify incidents and recommend next steps.
+  model:
+    provider: anthropic
+    name: claude-sonnet-5-5
+    credentialsRef: { name: model-credentials, key: api-key }
+  harness:
+    adapter: claude-code
+    image: registry.example.com/kubeagent/claude-triage:0.1.0
+  interfaces:
+    - name: classify
+      version: v1
+      allowedCallers:
+        - serviceAccount: incident-api
+  tools:
+    - name: summarizeLogs
+      description: Summarize incident log evidence.
+      target:
+        agent: { name: log-summary, interface: summarize }
+    - name: normalizeSeverity
+      description: Map a severity label to our severity scale.
+      target:
+        mcp:
+          serviceRef: { name: incident-tools, port: http }
+          path: /mcp
+          tool: normalize-severity
+  policy:
+    requestTimeoutSeconds: 45
+    maxToolCalls: 5
+```
+
+```sh
+kubectl apply -f triage.yaml
+curl -X POST http://triage/v1/interfaces/classify -d '{"input": {...}}'
+```
+
+## Core concepts
+
+| Concept | What it is |
+|---|---|
+| **Agent** | One deployable agent: instructions, model, harness, interfaces, tools, policy, workload. |
+| **Application** | Optional grouping of agents with aggregate status. |
+| **Interface** | A named, versioned operation an agent offers to callers. |
+| **Tool** | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
+| **Harness** | The runtime that executes the agent loop, packaged as a runner image. |
+| **Runtime contract** | The versioned HTTP contract every harness implements — what makes harnesses interchangeable. |
+
+**Agents decide, workflows order.** kubeAgent does not replace workflow engines. Tools describe what an agent *may* call; when steps *must* happen in a fixed order, with approvals or durable retries, use a workflow engine and have it call agent interfaces.
+
+## Design principles
+
+1. **Kubernetes-native, not Kubernetes-flavored.** CRDs, controllers, ServiceAccounts, NetworkPolicies, GitOps — no parallel control plane.
+2. **Standards over inventions.** MCP for tools, OpenTelemetry GenAI conventions for telemetry, plain HTTP for invocation.
+3. **Small core.** Two resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
+4. **Secure by default.** Per-agent identity, caller allowlists, harness-native tools denied unless allowed, restricted Pods.
+5. **Out of the request path.** The operator configures; it never proxies traffic. Agents keep serving if it goes down.
+
+## Roadmap
+
+| Milestone | Goal |
+|---|---|
+| **Design** *(now)* | Accept the [architecture](docs/proposals/0001-architecture.md) and runtime contract proposals. |
+| **v0.1** | Operator, `Agent` CRD, reference harness: a single agent is callable and loads skills and local tools. |
+| **v0.2** | Multi-agent: peer calls, MCP tools, caller authorization, `Application` status, Helm chart. |
+| **v0.3** | Second harness passing the runtime contract tests; workflow engine integration example. |
+| **v1beta1** | Stable API with conversion and a compatibility guarantee. |
+
+Later candidates: asynchronous and streaming invocation (`AgentRun`), shared model and harness profiles, an egress proxy for out-of-process policy enforcement, and portable skill artifacts. See the [extension roadmap](docs/proposals/0001-architecture.md#9-extension-roadmap).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `api/` | CRD types — the public API |
+| `cmd/` | Operator and reference runtime binaries |
+| `internal/` | Implementation |
+| `config/` | Kustomize manifests (CRDs, RBAC, samples) |
+| `docs/` | Concepts, reference, and design [proposals](docs/proposals/) |
+| `examples/` | End-to-end scenarios |
+| `test/e2e/` | End-to-end tests on kind |
+
+## Contributing
+
+kubeAgent is in its design phase, and design feedback is the most valuable contribution right now:
+
+- **Review a proposal.** Read [`docs/proposals/`](docs/proposals/) and open an issue with questions, objections, or use cases it doesn't cover.
+- **Share your use case.** Tell us how you would use agents on Kubernetes — it shapes the API.
+- **Propose a harness.** If you maintain an agent runtime, help shape the runtime contract so it fits.
+
+Larger changes start as a numbered proposal in `docs/proposals/`.
+
+## License
+
+[Apache License 2.0](LICENSE)
