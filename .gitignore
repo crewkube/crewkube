@@ -1,3 +1,9 @@
 # Local agent context, not shared
 AGENTS.md
 CLAUDE.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
