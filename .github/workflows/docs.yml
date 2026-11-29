@@ -1,0 +1,52 @@
+name: docs
+
+# Builds the docs with Zensical and publishes them to crewkube.com/docs/
+# by committing the built site into the docs/ folder of crewkube/website.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - zensical.toml
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install zensical==0.1.4
+
+      - run: zensical build --clean
+
+      - uses: actions/checkout@v4
+        with:
+          repository: crewkube/website
+          ssh-key: ${{ secrets.WEBSITE_DEPLOY_KEY }}
+          path: website
+
+      - name: Publish to crewkube.com/docs
+        run: |
+          rm -rf website/docs
+          cp -r site website/docs
+          cd website
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A docs
+          git diff --cached --quiet && exit 0
+          git commit -m "docs: publish from crewkube@${GITHUB_SHA::8}"
+          git push
