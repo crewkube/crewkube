@@ -106,3 +106,34 @@
 [data-md-color-scheme="slate"] .md-header__topic:first-child .md-ellipsis::after {
   color: #6f8dff;
 }
+
+/* Landing page hero. */
+.ck-hero {
+  padding: 1.5rem 0 1rem;
+}
+
+.md-typeset .ck-hero h1 {
+  font-size: 2.6em;
+  line-height: 1.15;
+  color: var(--ck-navy);
+  max-width: 18em;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .ck-hero h1 {
+  color: #ffffff;
+}
+
+.ck-badge {
+  display: inline-block;
+  padding: 0.2em 0.8em;
+  border-radius: 999px;
+  background: rgba(14, 230, 153, 0.2);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.md-typeset .md-button--primary {
+  background-color: var(--ck-blue);
+  border-color: var(--ck-blue);
+  color: #ffffff;
+}

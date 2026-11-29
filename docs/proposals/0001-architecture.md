@@ -13,17 +13,7 @@ Crewkube is a Kubernetes-native framework for deploying and composing task-focus
 
 The framework is general-purpose at the application boundary. Agents can participate in DevOps reviews, microservice request paths, monitoring pipelines, and scheduled workflows. An agent can call existing HTTP services and MCP tool servers and can be called by ordinary software. Existing workloads retain their Kubernetes and GitOps lifecycle.
 
-```mermaid
-flowchart TB
-    Git["GitOps or kubectl"] --> API["Agent and Application resources"]
-    API --> Operator["Crewkube operator"]
-    Operator -->|Reconciliation| A["Agent workload and Service"]
-    Operator -->|Reconciliation| B["Peer agent workload and Service"]
-    Caller["Client or workflow engine"] --> A
-    A --> B
-    A --> External["HTTP service or MCP tool server"]
-    A --> Model["Model provider"]
-```
+![Crewkube architecture: GitOps applies resources, the operator reconciles agent workloads, callers invoke agents, agents call peers, tools, and models](../assets/architecture.svg)
 
 **Control plane.** One operator binary watches the two resource kinds and reconciles native Kubernetes resources. It publishes observed state through the Kubernetes API.
 

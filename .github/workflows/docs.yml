@@ -1,7 +1,7 @@
 name: docs
 
-# Builds the docs with Zensical and publishes them to crewkube.com/docs/
-# by committing the built site into the docs/ folder of crewkube/website.
+# Builds crewkube.com (landing page and docs) with Zensical and publishes it
+# by replacing the contents of crewkube/website, which GitHub Pages serves.
 
 on:
   push:
@@ -39,14 +39,15 @@ jobs:
           ssh-key: ${{ secrets.WEBSITE_DEPLOY_KEY }}
           path: website
 
-      - name: Publish to crewkube.com/docs
+      - name: Publish to crewkube.com
         run: |
-          rm -rf website/docs
-          cp -r site website/docs
+          # Keep only the repo's own README, LICENSE and .nojekyll; everything else is generated.
+          find website -mindepth 1 -maxdepth 1 ! -name .git ! -name README.md ! -name LICENSE ! -name .nojekyll -exec rm -rf {} +
+          cp -r site/. website/
           cd website
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A docs
+          git add -A
           git diff --cached --quiet && exit 0
-          git commit -m "docs: publish from crewkube@${GITHUB_SHA::8}"
+          git commit -m "Publish site from crewkube@${GITHUB_SHA::8}"
           git push

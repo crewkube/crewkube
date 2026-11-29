@@ -2,17 +2,7 @@
 
 Crewkube adds AI agents to applications that already run on Kubernetes. Each agent is declared as a custom resource, deployed as its own workload, and called like any other service.
 
-```mermaid
-flowchart TB
-    Git["GitOps or kubectl"] --> API["Agent and Application resources"]
-    API --> Operator["Crewkube operator"]
-    Operator -->|reconciles| A["Agent workload and Service"]
-    Operator -->|reconciles| B["Peer agent workload and Service"]
-    Caller["Client or workflow engine"] --> A
-    A --> B
-    A --> External["HTTP service or MCP tool server"]
-    A --> Model["Model provider"]
-```
+![Crewkube architecture: GitOps applies resources, the operator reconciles agent workloads, callers invoke agents, agents call peers, tools, and models](../assets/architecture.svg)
 
 The **operator** watches `Agent` and `Application` resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down.
 
