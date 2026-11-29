@@ -6,7 +6,7 @@ copyright = "Copyright &copy; 2026 Expava GmbH · Apache License 2.0 · <a href=
 # shortcut: no repo_url/edit_uri while the GitHub repo is private; add them at launch.
 
 nav = [
-  { "Home" = "index.md" },
+  { "Overview" = "index.md" },
   { "Getting started" = "getting-started/index.md" },
   { "Concepts" = [
     "concepts/index.md",
@@ -24,6 +24,7 @@ nav = [
     "community/index.md",
     { "Roadmap" = "community/roadmap.md" },
   ] },
+  { "crewkube.com ↗" = "https://crewkube.com/" },
 ]
 
 extra_css = ["assets/stylesheets/crewkube.css"]
@@ -107,3 +108,6 @@ pymdownx.superfences.custom_fences = [
 pymdownx.tabbed.alternate_style = true
 pymdownx.tabbed.combine_header_slug = true
 pymdownx.tasklist.custom_checkbox = true
+
+[project.extra]
+homepage = "https://crewkube.com/"
