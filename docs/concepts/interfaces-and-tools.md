@@ -4,7 +4,7 @@ An **interface** is an operation an agent offers to callers. A **tool** is an op
 
 ## Interfaces
 
-Each interface has a name, a version, input and output schemas, and a list of allowed callers. All interfaces are served through one route of the [runtime contract](harness.md#runtime-contract):
+Each interface has a name, a version, input and output schemas, and a list of allowed callers. All interfaces are served through one route of the [runtime contract](runner.md#runtime-contract):
 
 ```http
 POST /v1/interfaces/{name}
@@ -22,7 +22,7 @@ Each tool has a description and exactly one target:
 | `agent` | A peer agent's interface, at its stable Service address. |
 | `service` | An ordinary Kubernetes Service operation: port, method, path, and contract. |
 | `mcp` | One named tool on an existing MCP server. |
-| `local` | A trusted handler packaged in the runner image. |
+| `local` | A trusted handler packaged in the runner image (Python functions for the built-in runner). |
 
 Each `mcp` target maps one agent tool to one MCP tool. The agent sees only the tools it was granted, not everything a server offers.
 

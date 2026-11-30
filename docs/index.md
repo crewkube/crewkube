@@ -35,7 +35,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 
     ---
 
-    Every interface is named and versioned, with input and output schemas, whichever harness runs the agent. Callers get predictable data, not free-form text.
+    Every interface is named and versioned, with input and output schemas, whichever model runs the agent. Callers get predictable data, not free-form text.
 
 -   :lucide-container: **Plain Kubernetes**
 
@@ -49,11 +49,11 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 
     Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares.
 
--   :lucide-repeat: **Harness-agnostic**
+-   :lucide-repeat: **LLM-agnostic**
 
     ---
 
-    Bring the agent runtime you prefer. Any runner image that implements the runtime contract works; your callers see the same API.
+    Use Anthropic, OpenAI, Gemini, Bedrock, or a local model. Switching models changes one field, not your callers. Advanced teams can bring their own runner image.
 
 -   :lucide-git-branch: **GitOps-ready**
 
@@ -78,9 +78,9 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
     spec:
       instructions: |
         Classify incidents and recommend next steps.
-      harness:
-        adapter: claude-code
-        image: registry.example.com/crewkube/claude-triage:0.1.0
+      model:
+        provider: anthropic
+        name: claude-sonnet-5-5
       interfaces:
         - name: classify
           version: v1
@@ -113,9 +113,9 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 | Milestone | Goal |
 |---|---|
 | **Design** *(now)* | Finalize the architecture and the runtime contract. |
-| **v0.1** | Operator, `Agent` CRD, reference harness: a single callable agent. |
+| **v0.1** | Operator, `Agent` CRD, built-in runner: a single callable agent with typed output. |
 | **v0.2** | Multi-agent: peer calls, MCP tools, caller authorization, Helm chart. |
-| **v0.3** | Second harness passing the runtime contract tests; workflow engine example. |
+| **v0.3** | Second runner passing the runtime contract tests; workflow engine example. |
 | **v1beta1** | Stable API with a compatibility guarantee. |
 
 [Full roadmap](community/roadmap.md){ .md-button }

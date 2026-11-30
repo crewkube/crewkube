@@ -6,12 +6,12 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 
 | Section | Meaning |
 |---|---|
-| `instructions` | What the agent does and how: the system prompt handed to the harness. |
-| `model` | Provider, model name, optional endpoint (for a gateway), and optional credential reference. The harness owns the model call. |
-| `harness` | Runner image, adapter name, runtime contract version, adapter-specific configuration, and optional skill sources. |
+| `instructions` | What the agent does and how: the system prompt handed to the runner. |
+| `model` | Provider, model name, optional endpoint (for a gateway), and optional credential reference. The runner owns the model call. |
+| `runner` | Optional. Omit it to use the built-in runner. Set it to run a custom runner image, with its contract version, configuration, and skill sources. |
 | `interfaces` | Operations callers can invoke: name, version, input and output schemas, and allowed callers. |
 | `tools` | Operations the agent may call. Each has a description and exactly one target. |
-| `policy` | Runtime limits and permissions: deadlines, concurrency, tool-call budgets, allowed harness-native tools. |
+| `policy` | Runtime limits and permissions: deadlines, concurrency, tool-call budgets, allowed native tools for custom runners. |
 | `workload` | Replicas or autoscaling, compute resources, and credential mounts. |
 
 ## What the operator creates

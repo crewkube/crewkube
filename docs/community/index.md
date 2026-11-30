@@ -8,9 +8,9 @@ Crewkube is in its design phase, and design feedback is the most valuable contri
 
     Tell us how you would use agents on Kubernetes. It shapes the API.
 
--   :lucide-plug: **Propose a harness**
+-   :lucide-plug: **Bring a runner**
 
-    If you maintain an agent runtime, help shape the runtime contract so it fits.
+    If you maintain an agent library or runtime, help shape the runtime contract so it fits.
 
 </div>
 
