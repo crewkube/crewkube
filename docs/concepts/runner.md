@@ -18,12 +18,13 @@ By default, every agent uses the built-in Crewkube runner, built on [Pydantic AI
 !!! info "Advanced"
     Custom runners will be documented as supported once a second runner passes the runtime contract tests (planned for v0.3).
 
-A custom runner image lets you deploy an agent built with another library, or a coding agent with skills and file tools. It implements the same runtime contract, so callers see the same API.
+Crewkube is harness-agnostic by design: **another harness needs only an adapter.** A runner image is a harness (the agent loop) plus a thin adapter that implements the runtime contract. The built-in runner is built the same way: Pydantic AI plus the Crewkube adapter. With a custom runner you can deploy an agent built with another library, or a coding agent with skills and file tools, and callers see the same API.
 
 ```yaml
 spec:
   runner:
-    image: registry.example.com/team/my-runner:1.0.0
+    harness: claude-agent-sdk
+    image: registry.example.com/crewkube/runner-claude-agent-sdk:0.1.0
     contractVersion: v1alpha1
 ```
 
