@@ -80,7 +80,7 @@ curl -X POST http://triage/v1/interfaces/classify -d '{"input": {...}}'
 
 1. **Kubernetes-native, not Kubernetes-flavored.** CRDs, controllers, ServiceAccounts, NetworkPolicies, GitOps — no parallel control plane.
 2. **Standards over inventions.** MCP for tools, OpenTelemetry GenAI conventions for telemetry, plain HTTP for invocation.
-3. **Small core.** Two resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
+3. **Small core.** Three resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
 4. **Secure by default.** Per-agent identity, caller allowlists, native tools denied unless allowed, restricted Pods.
 5. **Out of the request path.** The operator configures; it never proxies traffic. Agents keep serving if it goes down.
 
@@ -94,7 +94,7 @@ curl -X POST http://triage/v1/interfaces/classify -d '{"input": {...}}'
 | **v0.3** | Second runner passing the runtime contract tests, opening custom runners; workflow engine integration example. |
 | **v1beta1** | Stable API with conversion and a compatibility guarantee. |
 
-Later candidates: asynchronous and streaming invocation (`AgentRun`), shared model and runner profiles, skills in the built-in runner, an egress proxy for out-of-process policy enforcement, and portable skill artifacts. See the [extension roadmap](proposals/0001-architecture.md#9-extension-roadmap).
+Later candidates: asynchronous and streaming invocation (`AgentRun`), shared model and runner profiles, an egress proxy for out-of-process policy enforcement, and skills as OCI artifacts. See the [extension roadmap](proposals/0001-architecture.md#9-extension-roadmap).
 
 ## Repository layout
 

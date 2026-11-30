@@ -8,7 +8,8 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 |---|---|
 | `instructions` | What the agent does and how: the system prompt handed to the runner. |
 | `model` | Provider, model name, optional endpoint (for a gateway), and optional credential reference. The runner owns the model call. |
-| `runner` | Optional. Harness name (default `pydantic-ai`, the built-in runner), runner image for other harnesses, contract version, configuration, and skill sources. |
+| `runner` | Optional. Harness name (default `pydantic-ai`, the built-in runner), runner image for other harnesses, contract version, and configuration. |
+| `skills` | [Skills](skills.md) the agent may load, by name. |
 | `interfaces` | Operations callers can invoke: name, version, input and output schemas, and allowed callers. |
 | `tools` | Operations the agent may call. Each has a description and exactly one target. |
 | `policy` | Runtime limits and permissions: deadlines, concurrency, tool-call budgets, allowed native tools for custom runners. |

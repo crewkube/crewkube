@@ -43,4 +43,4 @@ The runtime contract is the HTTP boundary between Crewkube and a runner. It keep
 
 ## Skills
 
-Skills are a custom-runner feature for now. Crewkube delivers skill files, and the runner places them where its agent loop expects them. Skills in the built-in runner are on the roadmap.
+Every runner receives the agent's [skills](skills.md) as read-only files and places them where its agent loop expects them. The built-in runner loads instructions and reference files; runners with code execution may also run skill scripts.

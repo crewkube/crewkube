@@ -12,6 +12,5 @@
 
 - Asynchronous and streaming invocation (`AgentRun`)
 - Shared model and runner profiles
-- Skills in the built-in runner
 - An egress proxy for out-of-process policy enforcement
-- Portable skill artifacts
+- Skills as OCI artifacts, and a shared skill catalog across namespaces
