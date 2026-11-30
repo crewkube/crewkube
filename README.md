@@ -7,7 +7,7 @@
 
 Crewkube is an open-source, Kubernetes-native framework for defining, deploying, and connecting task-focused AI agents. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. Pluggable harnesses let teams choose how their agents run while preserving their application-facing interfaces. Crewkube is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
 
-> **Status: design phase.** There is no runnable code yet. The architecture is being shaped in public in [`docs/proposals/`](docs/proposals/) — this is the best time to influence it.
+> **Status: design phase.** There is no runnable code yet. The architecture is being shaped in public in [`proposals/`](proposals/) — this is the best time to influence it.
 
 ## Why Crewkube
 
@@ -91,13 +91,13 @@ curl -X POST http://triage/v1/interfaces/classify -d '{"input": {...}}'
 
 | Milestone | Goal |
 |---|---|
-| **Design** *(now)* | Accept the [architecture](docs/proposals/0001-architecture.md) and runtime contract proposals. |
+| **Design** *(now)* | Accept the [architecture](proposals/0001-architecture.md) and runtime contract proposals. |
 | **v0.1** | Operator, `Agent` CRD, reference harness: a single agent is callable and loads skills and local tools. |
 | **v0.2** | Multi-agent: peer calls, MCP tools, caller authorization, `Application` status, Helm chart. |
 | **v0.3** | Second harness passing the runtime contract tests; workflow engine integration example. |
 | **v1beta1** | Stable API with conversion and a compatibility guarantee. |
 
-Later candidates: asynchronous and streaming invocation (`AgentRun`), shared model and harness profiles, an egress proxy for out-of-process policy enforcement, and portable skill artifacts. See the [extension roadmap](docs/proposals/0001-architecture.md#9-extension-roadmap).
+Later candidates: asynchronous and streaming invocation (`AgentRun`), shared model and harness profiles, an egress proxy for out-of-process policy enforcement, and portable skill artifacts. See the [extension roadmap](proposals/0001-architecture.md#9-extension-roadmap).
 
 ## Repository layout
 
@@ -107,7 +107,7 @@ Later candidates: asynchronous and streaming invocation (`AgentRun`), shared mod
 | `cmd/` | Operator and reference runtime binaries |
 | `internal/` | Implementation |
 | `config/` | Kustomize manifests (CRDs, RBAC, samples) |
-| `docs/` | Concepts, reference, and design [proposals](docs/proposals/) |
+| `docs/` | Concepts, reference, and the crewkube.com site |
 | `examples/` | End-to-end scenarios |
 | `sdk/python/` | Python client, published as [`crewkube` on PyPI](https://pypi.org/project/crewkube/) |
 | `test/e2e/` | End-to-end tests on kind |
@@ -116,11 +116,11 @@ Later candidates: asynchronous and streaming invocation (`AgentRun`), shared mod
 
 Crewkube is in its design phase, and design feedback is the most valuable contribution right now:
 
-- **Review a proposal.** Read [`docs/proposals/`](docs/proposals/) and open an issue with questions, objections, or use cases it doesn't cover.
+- **Review a proposal.** Read [`proposals/`](proposals/) and open an issue with questions, objections, or use cases it doesn't cover.
 - **Share your use case.** Tell us how you would use agents on Kubernetes — it shapes the API.
 - **Propose a harness.** If you maintain an agent runtime, help shape the runtime contract so it fits.
 
-Larger changes start as a numbered proposal in `docs/proposals/`.
+Larger changes start as a numbered proposal in `proposals/`.
 
 ## License
 

@@ -5,9 +5,9 @@
 
 | Reference | Status |
 |---|---|
-| `Agent` API (`crewkube.com/v1alpha1`) | Draft in [Proposal 0001](../proposals/0001-architecture.md#2-api-surface-and-ownership) |
-| `Application` API (`crewkube.com/v1alpha1`) | Draft in [Proposal 0001](../proposals/0001-architecture.md#2-api-surface-and-ownership) |
-| Runtime contract | Scope in [Proposal 0001 §4](../proposals/0001-architecture.md#4-runtime-contract); full specification planned as proposal 0002 |
+| `Agent` API (`crewkube.com/v1alpha1`) | In design |
+| `Application` API (`crewkube.com/v1alpha1`) | In design |
+| Runtime contract | In design |
 
 ## API versioning
 

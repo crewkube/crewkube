@@ -16,10 +16,6 @@ nav = [
     { "Security" = "concepts/security.md" },
   ] },
   { "Reference" = "reference/index.md" },
-  { "Proposals" = [
-    "proposals/index.md",
-    { "0001: Architecture" = "proposals/0001-architecture.md" },
-  ] },
   { "Community" = [
     "community/index.md",
     { "Roadmap" = "community/roadmap.md" },

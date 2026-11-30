@@ -8,7 +8,7 @@ Because every runner image speaks the same contract, you can switch harnesses wi
 
 ## Runtime contract
 
-The runtime contract is the boundary that makes harnesses interchangeable. Its full specification is planned as proposal 0002.
+The runtime contract is the boundary that makes harnesses interchangeable. Its full specification is still in design.
 
 | Area | Contract |
 |---|---|

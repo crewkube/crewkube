@@ -66,4 +66,3 @@ curl -X POST http://triage/v1/interfaces/classify \
 ## Next steps
 
 - Learn the building blocks in [Concepts](../concepts/index.md).
-- Read the full design in [Proposal 0001](../proposals/0001-architecture.md).

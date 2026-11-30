@@ -112,7 +112,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 
 | Milestone | Goal |
 |---|---|
-| **Design** *(now)* | Accept the architecture and runtime contract proposals. |
+| **Design** *(now)* | Finalize the architecture and the runtime contract. |
 | **v0.1** | Operator, `Agent` CRD, reference harness: a single callable agent. |
 | **v0.2** | Multi-agent: peer calls, MCP tools, caller authorization, Helm chart. |
 | **v0.3** | Second harness passing the runtime contract tests; workflow engine example. |

@@ -4,10 +4,6 @@ Crewkube is in its design phase, and design feedback is the most valuable contri
 
 <div class="grid cards" markdown>
 
--   :lucide-message-square: **Review a proposal**
-
-    Read the [proposals](../proposals/index.md) and share questions, objections, or use cases they don't cover.
-
 -   :lucide-lightbulb: **Share your use case**
 
     Tell us how you would use agents on Kubernetes. It shapes the API.
