@@ -74,13 +74,13 @@ curl -X POST http://triage/v1/interfaces/classify -d '{"input": {...}}'
 | **Runner** | The container that runs the agent loop. Built in by default (Pydantic AI); custom runner images are an advanced option. |
 | **Runtime contract** | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
 
-**Agents decide, workflows order.** Crewkube does not replace workflow engines. Tools describe what an agent *may* call; when steps *must* happen in a fixed order, with approvals or durable retries, use a workflow engine and have it call agent interfaces.
+**Agents decide, flows order.** Tools describe what an agent *may* call. When steps *must* happen in a fixed order, in parallel, or with approval, define a `Flow`. Crewkube runs it with a simple built-in engine, or hands it to Argo Workflows; any other workflow engine can call agent interfaces directly.
 
 ## Design principles
 
 1. **Kubernetes-native, not Kubernetes-flavored.** CRDs, controllers, ServiceAccounts, NetworkPolicies, GitOps — no parallel control plane.
 2. **Standards over inventions.** MCP for tools, OpenTelemetry GenAI conventions for telemetry, plain HTTP for invocation.
-3. **Small core.** Three resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
+3. **Small core.** A handful of resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
 4. **Secure by default.** Per-agent identity, caller allowlists, native tools denied unless allowed, restricted Pods.
 5. **Out of the request path.** The operator configures; it never proxies traffic. Agents keep serving if it goes down.
 
@@ -90,8 +90,8 @@ curl -X POST http://triage/v1/interfaces/classify -d '{"input": {...}}'
 |---|---|
 | **Design** *(now)* | Accept the [architecture](proposals/0001-architecture.md) and runtime contract proposals. |
 | **v0.1** | Operator, `Agent` CRD, built-in runner (Pydantic AI): a single agent is callable, returns schema-validated output, and uses local tools. |
-| **v0.2** | Multi-agent: peer calls, MCP tools, caller authorization, `Application` status, Helm chart. |
-| **v0.3** | Second runner passing the runtime contract tests, opening custom runners; workflow engine integration example. |
+| **v0.2** | Multi-agent: peer calls, MCP tools, caller authorization, `Flow` with the built-in engine, `Application` status, Helm chart. |
+| **v0.3** | Second runner passing the runtime contract tests, opening custom runners; Argo Workflows as a flow engine. |
 | **v1beta1** | Stable API with conversion and a compatibility guarantee. |
 
 Later candidates: asynchronous and streaming invocation (`AgentRun`), shared model and runner profiles, an egress proxy for out-of-process policy enforcement, and skills as OCI artifacts. See the [extension roadmap](proposals/0001-architecture.md#9-extension-roadmap).

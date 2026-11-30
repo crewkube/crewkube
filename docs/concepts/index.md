@@ -12,20 +12,21 @@ The **operator** watches `Agent` and `Application` resources and creates the nat
 |---|---|
 | [Agent](agent.md) | One deployable agent: instructions, model, runner, interfaces, tools, policy, workload. |
 | [Skill](skills.md) | A reusable skill (`SKILL.md` and files) that agents load on demand. |
+| [Flow](flows.md) | Steps that call agents and services in order, in parallel, or after approval. Each run is a `FlowRun`. |
 | Application | Optional grouping of agents with aggregate status. |
 | [Interface](interfaces-and-tools.md) | A named, versioned operation an agent offers to callers. |
 | [Tool](interfaces-and-tools.md#tools) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
 | [Runner](runner.md) | The container that runs the agent loop. Built in by default; custom runner images are an advanced option. |
 | [Runtime contract](runner.md#runtime-contract) | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
 
-## Agents decide, workflows order
+## Agents decide, flows order
 
-Crewkube does not replace workflow engines. Tools describe what an agent *may* call. When steps *must* happen in a fixed order, with approvals or durable retries, use a workflow engine and have it call agent interfaces.
+Tools describe what an agent *may* call. When steps *must* happen in a fixed order, in parallel, or with approval, define a [Flow](flows.md). Crewkube runs it with a simple built-in engine, or hands it to Argo Workflows.
 
 ## Design principles
 
 1. **Kubernetes-native.** CRDs, controllers, ServiceAccounts, NetworkPolicies, and GitOps. No parallel control plane.
 2. **Standards over inventions.** MCP for tools, OpenTelemetry GenAI conventions for telemetry, plain HTTP for invocation.
-3. **Small core.** Three resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
+3. **Small core.** A handful of resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
 4. **Secure by default.** Per-agent identity, caller allowlists, native tools denied unless allowed, restricted Pods.
 5. **Out of the request path.** The operator configures; it never proxies traffic.

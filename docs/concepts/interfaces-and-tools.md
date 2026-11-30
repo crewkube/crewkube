@@ -31,4 +31,4 @@ Each `mcp` target maps one agent tool to one MCP tool. The agent sees only the t
 
 ## Workflows
 
-Tools describe what an agent *may* call; the agent decides at runtime. When steps *must* run in a fixed order, with approvals or durable retries, use a workflow engine and have it call agent interfaces like any other service.
+Tools describe what an agent *may* call; the agent decides at runtime. When steps *must* run in a fixed order, in parallel, or with approval, use a [Flow](flows.md), or have any workflow engine call agent interfaces like any other service.

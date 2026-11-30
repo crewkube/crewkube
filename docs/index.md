@@ -114,8 +114,8 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 |---|---|
 | **Design** *(now)* | Finalize the architecture and the runtime contract. |
 | **v0.1** | Operator, `Agent` CRD, built-in runner: a single callable agent with typed output. |
-| **v0.2** | Multi-agent: peer calls, MCP tools, caller authorization, Helm chart. |
-| **v0.3** | Second runner passing the runtime contract tests; workflow engine example. |
+| **v0.2** | Multi-agent: peer calls, MCP tools, caller authorization, flows, Helm chart. |
+| **v0.3** | Second runner passing the runtime contract tests; Argo Workflows as a flow engine. |
 | **v1beta1** | Stable API with a compatibility guarantee. |
 
 [Full roadmap](community/roadmap.md){ .md-button }

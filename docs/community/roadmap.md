@@ -4,8 +4,8 @@
 |---|---|
 | **Design** *(now)* | Finalize the architecture and the runtime contract. |
 | **v0.1** | Operator, `Agent` CRD, built-in runner (Pydantic AI): a single agent is callable, returns schema-validated output, and uses local tools. |
-| **v0.2** | Multi-agent: peer calls, MCP tools, caller authorization, `Application` status, Helm chart. |
-| **v0.3** | Second runner passing the runtime contract tests, opening custom runners; workflow engine integration example. |
+| **v0.2** | Multi-agent: peer calls, MCP tools, caller authorization, `Flow` with the built-in engine, `Application` status, Helm chart. |
+| **v0.3** | Second runner passing the runtime contract tests, opening custom runners; Argo Workflows as a flow engine. |
 | **v1beta1** | Stable API with conversion and a compatibility guarantee. |
 
 ## Later candidates

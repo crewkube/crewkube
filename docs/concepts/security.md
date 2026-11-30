@@ -24,9 +24,10 @@ interfaces:
     allowedCallers:
       - agent: triage            # a peer agent
       - serviceAccount: ops-cron # an ordinary workload
+      - flow: incident-report    # a flow
 ```
 
-Only `triage` and workloads running as `ops-cron` can call `summarize`. Every other caller is rejected.
+Only `triage`, workloads running as `ops-cron`, and the `incident-report` flow can call `summarize`. Every other caller is rejected.
 
 ## User context
 
