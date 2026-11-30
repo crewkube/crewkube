@@ -69,6 +69,22 @@ Or call the flow over HTTP like an agent. It answers `202 Accepted` with the run
 
 The built-in engine deliberately has no loops, sub-flows, or compensation steps. If you need them, switch the engine or call agents from any workflow engine directly.
 
+## Gate expensive steps
+
+Put a fast [decision agent](runner.md#mix-runners-per-agent) first, and run the expensive agents only when it says so:
+
+```yaml
+steps:
+  - name: gate
+    call: { agent: incident-gate, interface: decide }
+    input: { incident: "${flow.input}" }
+  - name: triage
+    dependsOn: [gate]
+    when: "${steps.gate.output.decision == 'escalate'}"
+    call: { agent: triage, interface: classify }
+    input: { incident: "${flow.input}" }
+```
+
 ## Security
 
 - Each flow has its own identity. An agent allows a flow by name: `allowedCallers: [{flow: incident-report}]`.
