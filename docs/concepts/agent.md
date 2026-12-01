@@ -15,6 +15,22 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 | `policy` | Runtime limits and permissions: deadlines, concurrency, tool-call budgets, allowed native tools for custom runners. |
 | `workload` | Replicas or autoscaling, compute resources, and credential mounts. |
 
+## Agent patterns
+
+An Agent has no `type` field. The Agent says **what** it does; the [runner](runner.md) decides **how** it reasons. Common patterns map to Crewkube like this:
+
+| Pattern | How you build it |
+|---|---|
+| **ReAct** (reason, call a tool, observe, repeat) | The built-in runner: a tool-calling loop using the model's native function calling. |
+| **Single-shot** (one call, no tools) | The built-in runner without tools. |
+| **Classifier or router** | An interface with an enum output schema, on the built-in runner with a small model or on a [decision runner](runner.md#mix-runners-per-agent). |
+| **Plan-and-execute, reflection** | A custom runner whose harness does it, or instructions in the built-in runner. |
+| **Supervisor or orchestrator** | An agent whose tools are other agents; the model decides whom to call. |
+| **Fixed pipeline** | A [Flow](flows.md); you decide the order. |
+| **Parallel fan-out** | A Flow with steps that do not depend on each other. |
+
+In short, the runner shapes the loop inside one agent, tools connect agents dynamically, and Flows connect them in a fixed order. Runner-specific loop options go into `runner.config`.
+
 ## What the operator creates
 
 For each Agent, the operator creates and owns:
