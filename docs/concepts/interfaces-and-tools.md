@@ -79,6 +79,8 @@ Many agents are talked to, not just called. With a **session**, each turn sees t
 
 ![Sessions: the proxy loads and appends history in a session store; the runner stays stateless](../assets/diagrams/sessions.svg)
 
+![One session turn: load and lock, run, validate, append](../assets/diagrams/session-sequence.svg)
+
 Enable sessions per interface:
 
 ```yaml

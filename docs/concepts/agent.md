@@ -60,8 +60,10 @@ For each Agent, the operator creates and owns:
 - a **ClusterIP Service**, the agent's stable address
 - a **ServiceAccount**, the agent's identity
 - a **ConfigMap** holding the effective configuration
-- an **egress NetworkPolicy**, where the platform supports it
+- an **ingress NetworkPolicy** that admits only the proxy, and an **egress NetworkPolicy**, where the network plugin enforces them
 - a **PodDisruptionBudget** when the agent runs more than one replica
+
+![What the operator generates for one Agent](../assets/diagrams/generated-resources.svg)
 
 Deleting the Agent removes these objects. Services and Secrets the agent only references are left untouched.
 

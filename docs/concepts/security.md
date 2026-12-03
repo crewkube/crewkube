@@ -10,7 +10,7 @@ A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a s
 
 | Boundary | How |
 |---|---|
-| Inbound | The proxy owns the Service port and the runner listens on localhost only, so every call passes authorization, schema validation, deadlines, and budgets. |
+| Inbound | The proxy owns the Service port and the runner listens on loopback only, so every call passes authorization, schema validation, deadlines, and budgets. An ingress NetworkPolicy admits only the proxy's ports. |
 | Credentials | Model keys and tokens are mounted into the proxy only. A runner that tries to call a model, tool, or peer around the proxy has no credentials, and the destination refuses. |
 | Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). |
 
@@ -43,7 +43,9 @@ A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a s
 | Runner that executes generated code | Sandbox runtime class (gVisor, Kata) required |
 | Unknown third-party runner | Not supported without a sandbox and an egress gateway |
 
-Ordinary Pods are not sufficient isolation for arbitrary untrusted code.
+Ordinary Pods are not sufficient isolation for arbitrary untrusted code. A NetworkPolicy applies to the whole Pod, not to one container, so it cannot stop a malicious runner from calling directly what the proxy may call. Missing credentials stop it at authenticated destinations; elsewhere only an egress gateway or a sandbox does.
+
+![What stops a runner that bypasses the proxy: missing credentials, then egress policy or gateway](../assets/diagrams/runner-bypass.svg)
 | Secrets and telemetry | Secret values stay out of resources, status, and logs. Prompts, tool payloads, and usernames stay out of default telemetry. |
 
 ## Budgets across call chains

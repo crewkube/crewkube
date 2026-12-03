@@ -15,12 +15,19 @@ By default, every agent uses the built-in Crewkube runner, built on [Pydantic AI
 - **LLM-agnostic.** Anthropic, OpenAI, Gemini, Bedrock, and OpenAI-compatible endpoints such as local models or gateways. Switching models changes the `model` field, not your callers.
 - **Typed.** Output is validated against the interface's output schema before it is returned. The schema guarantees structure, not correctness.
 - **Stateless.** Each request runs independently, so replicas scale freely behind one Service.
+- **No code needed.** The built-in runner is generic: it builds the agent from your YAML, with one tool per declared tool and the output type from your schema.
 - **Local tools** are Python functions in an image built on the Crewkube runner image.
+
+It is a Python service (Pydantic AI, FastAPI, Uvicorn, HTTPX, OpenTelemetry) with one asynchronous worker per container. It supports a documented subset of JSON Schema for output types; the proxy validates full JSON Schema 2020-12.
+
+![Generic and custom runners: the built-in runner needs only YAML; a custom runner adds an adapter and its own code](../assets/diagrams/generic-custom-runner.svg)
 
 ### Custom runners
 
 !!! info "Advanced"
     Custom runners will be documented as supported once a second runner passes the runtime contract tests (planned for v0.3).
+
+![Runner ecosystem: every runner implements the runtime contract under the proxy](../assets/diagrams/runner-ecosystem.svg)
 
 Crewkube is harness-agnostic by design: **another harness needs only an adapter.** A runner image is a harness (the agent loop) plus a thin adapter that implements the runtime contract. The built-in runner is built the same way: Pydantic AI plus the Crewkube adapter. With a custom runner you can deploy an agent built with another library, or a coding agent with skills and file tools, and callers see the same API.
 
@@ -63,31 +70,42 @@ The runtime contract is the boundary between Crewkube and a runner. It keeps the
 
 ### The Crewkube proxy
 
-Every agent Pod runs two containers: the runner and the **Crewkube proxy**, a sidecar that is the same for every runner. The proxy owns the agent's Service port; the runner listens on localhost only. This splits the work:
+Every agent Pod runs two containers: the runner and the **Crewkube proxy**, a sidecar that is the same for every runner. The proxy owns the agent's Service port; the runner listens on loopback only. **The proxy is the infrastructure runtime, the runner is the intelligence runtime, and the runtime contract is the boundary between them.**
+
+![Agent Pod: the proxy is the infrastructure runtime, the runner the intelligence runtime](../assets/diagrams/agent-pod.svg)
+
+This splits the work:
 
 | Crewkube proxy | Runner |
 |---|---|
 | Authenticates callers and checks `allowedCallers` and the user context | Runs the agent loop |
 | Validates input and output against the interface schemas | Returns output in the schema it is given |
-| Assigns run IDs, stores asynchronous runs, handles cancellation and idempotency keys | Serves one synchronous route on localhost; stops when the connection closes |
-| Holds model and tool credentials and forwards model, tool, and peer calls | Calls models, tools, and peers through the proxy |
+| Assigns run IDs, stores asynchronous runs, handles cancellation and idempotency keys | Serves the runner protocol on loopback; stops when the connection closes |
+| Holds model and tool credentials, validates tool arguments, and forwards model, tool, and peer calls | Builds the prompt, chooses tools, interprets their results; calls models and tools through the proxy |
 | Enforces deadlines and budgets; exports metrics and traces | Exports agent-loop traces |
 
-Security therefore never depends on runner code, and a custom runner only has to implement the agent loop: asynchronous runs, events, budgets, and authorization come from the proxy.
+Security therefore never depends on runner code, and a custom runner only has to implement the agent loop: asynchronous runs, sessions, events, budgets, and authorization come from the proxy. **The runner decides which tool to call; the proxy decides whether the call is permitted.**
+
+![One run: the proxy creates the run, the runner reasons, every model and tool call is authorized by the proxy, and the proxy validates the output](../assets/diagrams/execution-lifecycle.svg)
 
 ### Contract areas
 
 | Area | Contract |
 |---|---|
 | Configuration | The operator mounts the agent's effective configuration as one file. Credentials go to the proxy only. |
-| Inbound | The proxy forwards validated, authorized requests to the runner on localhost, with the run ID, deadline, output schema, and, for sessions, the earlier turns. |
-| Outbound | The runner calls models, tools, and peer agents through localhost endpoints of the proxy. |
-| Isolation | No data carries over between requests, and concurrent requests cannot see each other's data. A runner that cannot guarantee this runs one request at a time. |
-| Health | Liveness and readiness endpoints. Readiness fails on invalid configuration or missing capabilities. |
+| Inbound | The proxy calls `POST /v1/execute` on the runner (`127.0.0.1:8081`) with the run ID, a short-lived execution token, the interface, the validated input, the remaining limits, and, for sessions, the earlier turns. |
+| Outbound | The runner calls models and tools through loopback-only endpoints of the proxy, always with the run's execution token. Model calls use each provider's own API with the proxy as base URL; the proxy swaps the token for the real key. Every tool, whether MCP, HTTP, or a peer agent, uses one route, and the proxy validates the arguments. |
+| Isolation | No data carries over between requests, and concurrent requests cannot see each other's data; per-request state never lives in global variables. A runner that cannot guarantee this runs one request at a time. |
+| Health | `GET /health/live` and `GET /health/ready`, reached through the proxy. Readiness fails on invalid configuration or missing capabilities. |
 | Capabilities | Every runner must support synchronous calls, health checks, cancellation, trace propagation, isolation, and graceful shutdown. Streaming, history for sessions, checkpoints, code execution, skill formats, and native tools are optional and declared. An agent that needs a capability its runner lacks is not deployed, never silently degraded. |
+| Capability descriptor | `GET /v1/capabilities` lists the contract version, harness, and capabilities. |
 | Telemetry | OpenTelemetry export using the GenAI semantic conventions. |
 
-Contract tests check a runner image against the contract; the built-in runner passes them from v0.2. Candidates for the second runner are LangGraph, CrewAI, and the Claude Agent SDK.
+Contract tests check a runner image against the contract; the built-in runner passes them from v0.2. Candidates for the second runner are LangGraph, CrewAI, the OpenAI Agents SDK, and the Claude Agent SDK.
+
+![Model calls go through the proxy: the runner sends the execution token, the proxy swaps in the real credential](../assets/diagrams/model-invocation.svg)
+
+![One tool route for every target: a generic tool adapter in the runner, argument validation and authorization in the proxy](../assets/diagrams/tool-adapter.svg)
 
 ## Skills
 
