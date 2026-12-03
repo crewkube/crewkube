@@ -99,7 +99,7 @@ Security therefore never depends on runner code, and a custom runner only has to
 | Health | `GET /health/live` and `GET /health/ready`, reached through the proxy. Readiness fails on invalid configuration or missing capabilities. |
 | Capabilities | Every runner must support synchronous calls, health checks, cancellation, trace propagation, isolation, and graceful shutdown. Streaming, history for sessions, checkpoints, code execution, skill formats, and native tools are optional and declared. An agent that needs a capability its runner lacks is not deployed, never silently degraded. |
 | Capability descriptor | `GET /v1/capabilities` lists the contract version, harness, and capabilities. |
-| Telemetry | OpenTelemetry export using the GenAI semantic conventions. |
+| Telemetry | OpenTelemetry export through the proxy, using the GenAI semantic conventions. The runner has no network access of its own. |
 
 Contract tests check a runner image against the contract; the built-in runner passes them from v0.2. Candidates for the second runner are LangGraph, CrewAI, the OpenAI Agents SDK, and the Claude Agent SDK.
 

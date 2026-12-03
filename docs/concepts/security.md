@@ -12,7 +12,7 @@ A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a s
 |---|---|
 | Inbound | The proxy owns the Service port and the runner listens on loopback only, so every call passes authorization, schema validation, deadlines, and budgets. An ingress NetworkPolicy admits only the proxy's ports. |
 | Credentials | Model keys and tokens are mounted into the proxy only. A runner that tries to call a model, tool, or peer around the proxy has no credentials, and the destination refuses. |
-| Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). |
+| Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). NetworkPolicy cannot name external hosts such as a hosted model API, so agents that use one need the egress gateway to keep their runner off the internet. |
 
 ## Controls
 

@@ -61,7 +61,7 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
     Idempotency-Key: incident-4711
     ```
 
-    The agent answers `202 Accepted` with a run ID. Read status and output with `GET /v1/runs/{id}` from any replica, and cancel with `POST /v1/runs/{id}:cancel`. Sending the same idempotency key again returns the same run.
+    The agent answers `202 Accepted` with a run ID. Only the caller that started a run can read it. Read status and output with `GET /v1/runs/{id}` from any replica, and cancel with `POST /v1/runs/{id}:cancel`. Sending the same idempotency key again returns the same run.
 
 === "Events (v0.3)"
 
