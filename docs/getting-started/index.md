@@ -34,15 +34,15 @@ spec:
     - name: summarizeLogs
       description: Summarize incident log evidence.
       target:
-        agent: { name: log-summary, interface: summarize }
+        agent: { name: log-summary, interface: summarize, version: v1 }
   policy:
-    requestTimeoutSeconds: 45
-    maxToolCalls: 5
+    budget: { maxDuration: 45s, maxToolCalls: 5 } # (4)!
 ```
 
 1.  The system prompt. No `runner` section is needed: the built-in [runner](../concepts/runner.md) runs the agent with the model you name.
 2.  Operations callers can invoke. Only listed callers are allowed.
 3.  Operations the agent may call. Each tool has exactly one target.
+4.  Limits for the whole request, including calls the agent makes to other agents.
 
 ## Deploy and call it
 
@@ -50,10 +50,10 @@ spec:
 kubectl apply -f triage.yaml
 ```
 
-Crewkube creates a Deployment, Service, ServiceAccount, and configuration for the agent. Any allowed caller in the cluster can then invoke it over plain HTTP:
+Crewkube creates a Deployment, Service, ServiceAccount, and configuration for the agent. Any allowed caller in the cluster can then invoke the interface by name and version over plain HTTP:
 
 ```sh
-curl -X POST http://triage/v1/interfaces/classify \
+curl -X POST http://triage/v1/interfaces/classify/v1 \
   -H "Content-Type: application/json" \
   -d '{"input": {"title": "Checkout latency above 2s"}}'
 ```

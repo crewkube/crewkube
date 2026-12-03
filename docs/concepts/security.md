@@ -2,17 +2,30 @@
 
 Crewkube is secure by default: every agent has its own identity, every call is checked at the destination, every request is isolated, and nothing is open unless declared.
 
+## Enforcement outside the agent
+
+A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a sidecar in every agent Pod, enforces them, whichever runner is used:
+
+| Boundary | How |
+|---|---|
+| Inbound | The proxy owns the Service port and the runner listens on localhost only, so every call passes authorization, schema validation, deadlines, and budgets. |
+| Credentials | Model keys and tokens are mounted into the proxy only. A runner that tries to call a model, tool, or peer around the proxy has no credentials, and the destination refuses. |
+| Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.3). |
+
+## Controls
+
 | Area | Design |
 |---|---|
 | Workload identity | Each agent gets its own ServiceAccount. The default token is not automounted. |
 | Caller authorization | Callers send a ServiceAccount token issued for the target agent. The destination verifies it and checks the caller against the interface's `allowedCallers`. Unlisted callers are rejected. |
 | Revocation | Removing a caller from `allowedCallers` revokes access without touching the caller. |
-| End-user identity | A call can carry a `userContext` with the end user's username. It is accepted only from callers allowed to assert users, passed unchanged to tools and peer agents, and kept out of the prompt. |
+| End-user identity | A call can carry a `userContext` with the end user's username. It is accepted only from callers allowed to assert users, passed unchanged to tools and peer agents, and kept out of the prompt. Verified OIDC user tokens follow in v0.3. |
+| Budgets | Limits on duration, delegation depth, agent calls, tool calls, model calls, and tokens apply to the whole call tree: each child call gets a share carved out of its caller's remaining budget, so cascading calls cannot multiply it. |
 | Request isolation | Requests are independent: no memory, files, or caches with user data carry over, and concurrent requests cannot see each other's data. |
 | Native tools | The built-in runner has no file or shell tools. For custom runners that have them, they are denied unless listed in `policy.nativeTools`. |
-| Pod hardening | Non-root, read-only root filesystem, no privilege escalation, dropped capabilities, read-only skill mounts. |
-| Network | A default-deny egress NetworkPolicy that allows only the model endpoint and declared targets, where the platform supports it. |
-| Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and bounded delegation depth limit what an injected instruction can reach. |
+| Pod hardening | Non-root, read-only root filesystem, no privilege escalation, dropped capabilities, read-only skill mounts. Untrusted code can run under a sandbox runtime class such as gVisor or Kata. |
+| Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
+| Audit | Every run records its caller, a hash of the user, the agent revision, and its tool calls. |
 | Secrets and telemetry | Secret values stay out of resources, status, and logs. Prompts, tool payloads, and usernames stay out of default telemetry. |
 
 ## Example
@@ -53,4 +66,4 @@ interfaces:
       - serviceAccount: nightly-job  # may call, but not on a user's behalf
 ```
 
-The agent passes the user context unchanged to every tool and peer agent, and each tool decides what that user may see. The username never enters the model prompt, so a prompt injection cannot change it. Verified user tokens are planned as a second, stricter level.
+The agent passes the user context unchanged to every tool and peer agent, and each tool decides what that user may see. The username never enters the model prompt, so a prompt injection cannot change it. Verified user tokens are planned as a second, stricter level (v0.3).

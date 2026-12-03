@@ -1,6 +1,6 @@
 ---
-title: Kubernetes-native AI agents
-description: Open-source, Kubernetes-native framework for defining, deploying, and connecting task-focused AI agents.
+title: Agentic microservices on Kubernetes
+description: "Open-source, Kubernetes-native platform for agentic microservices: task-focused AI agents behind versioned, typed service interfaces."
 hide:
   - navigation
   - toc
@@ -12,7 +12,7 @@ hide:
 
 # AI agents as Kubernetes services with a typed contract
 
-Crewkube is an open-source framework for defining, deploying, and connecting task-focused AI agents. Start with one agent, grow into a multi-agent application, and deploy and scale each agent independently, alongside the microservices and workflow engines you already run.
+Crewkube is the open-source, Kubernetes-native platform for **agentic microservices**: task-focused AI agents behind a versioned, typed service interface. Start with one agent, grow into a multi-agent application, and deploy and scale each agent independently, alongside the microservices and workflow engines you already run.
 
 [Get started](getting-started/index.md){ .md-button .md-button--primary }
 [Learn the concepts](concepts/index.md){ .md-button }
@@ -35,7 +35,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 
     ---
 
-    Every interface is named and versioned, with input and output schemas, whichever model runs the agent. Callers get predictable data, not free-form text.
+    Every interface is named and versioned, with input and output schemas, whichever model runs the agent. Callers get data in a predictable structure, not free-form text.
 
 -   :lucide-container: **Plain Kubernetes**
 
@@ -47,7 +47,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 
     ---
 
-    Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares.
+    Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A Crewkube proxy enforces this, not the agent's code.
 
 -   :lucide-repeat: **LLM-agnostic**
 
@@ -89,7 +89,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
       tools:
         - name: summarizeLogs
           target:
-            agent: { name: log-summary, interface: summarize }
+            agent: { name: log-summary, interface: summarize, version: v1 }
     ```
 
 === "Deploy"
@@ -101,7 +101,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 === "Call"
 
     ```sh
-    curl -X POST http://triage/v1/interfaces/classify \
+    curl -X POST http://triage/v1/interfaces/classify/v1 \
       -H "Content-Type: application/json" \
       -d '{"input": {"title": "Checkout latency above 2s"}}'
     ```
@@ -113,9 +113,10 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 | Milestone | Goal |
 |---|---|
 | **Design** *(now)* | Finalize the architecture and the runtime contract. |
-| **v0.1** | Operator, `Agent` CRD, built-in runner: a single callable agent with typed output. |
-| **v0.2** | Multi-agent: peer calls, MCP tools, caller authorization, flows, Helm chart. |
-| **v0.3** | Second runner passing the runtime contract tests; Argo Workflows as a flow engine. |
+| **v0.1** | Operator, `Agent` CRD, built-in runner, Crewkube proxy: a single callable agent with typed output. |
+| **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree. |
+| **v0.3** | Second runner passing the runtime contract tests; flows, events, scale to zero. |
+| **v0.4** | Agent evaluation as a deployment gate, durable runs, A2A. |
 | **v1beta1** | Stable API with a compatibility guarantee. |
 
 [Full roadmap](community/roadmap.md){ .md-button }

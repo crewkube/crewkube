@@ -2,7 +2,7 @@
 
 Tools let an agent decide what to call. A **flow** decides for it: steps that must run in a fixed order, in parallel, or only after a person approves.
 
-!!! info "Planned for v0.2"
+!!! info "Planned for v0.3"
     Flows are part of the design and not yet implemented.
 
 ## Define a flow
@@ -42,7 +42,8 @@ spec:
 - **`dependsOn`** orders steps. Steps without a dependency between them run in parallel.
 - **`input`** and **`when`** use [CEL](https://kubernetes.io/docs/reference/using-api/cel/) expressions over the flow's input and earlier steps' outputs.
 - **`approval`** pauses the run until an allowed approver decides.
-- Every step has a timeout and bounded retries. Retried calls carry the same idempotency key, so they have no duplicate side effects.
+- Every step has a timeout and bounded retries. A retried call carries the same idempotency key. Agents deduplicate on it; a service step is safe to retry only if the service does too, otherwise set `retries: 0`.
+- Each step records the agent revision that served it.
 
 ## Run it
 
@@ -64,10 +65,10 @@ Or call the flow over HTTP like an agent. It answers `202 Accepted` with the run
 
 | `engine` | What runs the flow |
 |---|---|
-| `crewkube` (default) | The built-in engine: simple, no database. State lives in the `FlowRun`; step outputs are kept briefly in a Secret. |
+| `crewkube` (default) | The built-in engine for small flows: no database. State lives in the `FlowRun`; step outputs are kept briefly in a Secret. |
 | `argo` (v0.3) | [Argo Workflows](https://argoproj.github.io/workflows/). Crewkube translates the flow and mirrors the status back. Use it for large outputs, long history, and Argo's UI. |
 
-The built-in engine deliberately has no loops, sub-flows, or compensation steps. If you need them, switch the engine or call agents from any workflow engine directly.
+The built-in engine is deliberately small, and its limits are explicit: 20 steps per flow, 100 active runs per namespace, 256 KiB of step output per run (pass larger data as references), runs kept for 7 days, and no loops, sub-flows, or compensation steps. If you need more, switch the engine or call agents from any workflow engine directly. Adapters for Temporal and Dapr Workflow are candidates for later.
 
 ## Gate expensive steps
 

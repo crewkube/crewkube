@@ -1,6 +1,6 @@
 # Concepts
 
-Crewkube adds AI agents to applications that already run on Kubernetes. Each agent is declared as a custom resource, deployed as its own workload, and called like any other service.
+Crewkube adds AI agents to applications that already run on Kubernetes as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface. Each agent is declared as a custom resource, deployed as its own workload, and called like any other service.
 
 ![Crewkube architecture: GitOps applies resources, the operator reconciles agent workloads, callers invoke agents, agents call peers, tools, and models](../assets/architecture.svg)
 
@@ -18,6 +18,8 @@ The **operator** watches `Agent` and `Application` resources and creates the nat
 | [Tool](interfaces-and-tools.md#tools) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
 | [Runner](runner.md) | The container that runs the agent loop. Built in by default; custom runner images are an advanced option. |
 | [Runtime contract](runner.md#runtime-contract) | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
+| [Crewkube proxy](runner.md#the-crewkube-proxy) | A sidecar in every agent Pod that enforces authorization, schemas, and budgets and holds the credentials, independent of the runner. |
+| [Run](interfaces-and-tools.md#runs) | One execution of an interface, with an ID and a revision: synchronous, asynchronous, or triggered by an event. |
 
 ## Agents decide, flows order
 
@@ -29,4 +31,6 @@ Tools describe what an agent *may* call. When steps *must* happen in a fixed ord
 2. **Standards over inventions.** MCP for tools, OpenTelemetry GenAI conventions for telemetry, plain HTTP for invocation.
 3. **Small core.** A handful of resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
 4. **Secure by default.** Per-agent identity, caller allowlists, native tools denied unless allowed, restricted Pods.
-5. **Out of the request path.** The operator configures; it never proxies traffic.
+5. **Enforced outside the agent.** Authorization, budgets, and credentials live in the Crewkube proxy, never in runner code.
+6. **Out of the request path.** The operator configures; it never proxies traffic.
+7. **Integrate, don't rebuild.** Model gateways, brokers, workflow engines, and service meshes stay what the cluster already runs.

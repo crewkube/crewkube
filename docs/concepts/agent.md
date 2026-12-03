@@ -12,8 +12,8 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 | `skills` | [Skills](skills.md) the agent may load, by name. |
 | `interfaces` | Operations callers can invoke: name, version, input and output schemas, and allowed callers. |
 | `tools` | Operations the agent may call. Each has a description and exactly one target. |
-| `policy` | Runtime limits and permissions: deadlines, concurrency, tool-call budgets, allowed native tools for custom runners. |
-| `workload` | Replicas or autoscaling, compute resources, and credential mounts. |
+| `policy` | Limits and permissions: a budget for the whole request (duration, delegation depth, agent, tool, and model calls, tokens), concurrency, allowed native tools for custom runners. |
+| `workload` | Execution mode, replicas or autoscaling, and compute resources. |
 
 ## Agent patterns
 
@@ -35,7 +35,7 @@ In short, the runner shapes the loop inside one agent, tools connect agents dyna
 
 For each Agent, the operator creates and owns:
 
-- a **Deployment** running the runner image
+- a **Deployment** running the runner and the [Crewkube proxy](runner.md#the-crewkube-proxy)
 - a **ClusterIP Service**, the agent's stable address
 - a **ServiceAccount**, the agent's identity
 - a **ConfigMap** holding the effective configuration
@@ -48,10 +48,19 @@ Deleting the Agent removes these objects. Services and Secrets the agent only re
 - **Independent rollouts.** A configuration checksum on the Pod template means only agents whose configuration changed roll out.
 - **Safe failures.** An invalid spec is not applied. A running agent keeps its last good configuration, and its status explains why.
 - **Any order.** Cross-resource references are checked during reconciliation, so GitOps can apply files in any order.
+- **Revisions.** Each change creates an immutable revision: the configuration, image digests, model, skill contents, and tool versions. Every run records the revision that served it, for audit and regression analysis.
+
+## Execution modes
+
+| `workload.mode` | Fits |
+|---|---|
+| `Deployment` (default) | Agents called often. At least one replica, scaled on active runs. |
+| `OnDemand` (v0.3) | Agents called rarely. Scales to zero through KEDA or Knative; the first call waits for a cold start. |
+| `Job` (later) | Batch and isolated work: each asynchronous run gets its own Kubernetes Job. |
 
 ## Status
 
-Agents report the conditions `ResolvedRefs`, `WorkloadReady`, and `Ready`, each with actionable reasons, plus the agent's endpoint.
+Agents report the conditions `ResolvedRefs`, `WorkloadReady`, and `Ready`, each with actionable reasons, plus the agent's endpoint and current revision.
 
 ## Grouping agents in an Application
 

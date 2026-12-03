@@ -4,14 +4,64 @@ An **interface** is an operation an agent offers to callers. A **tool** is an op
 
 ## Interfaces
 
-Each interface has a name, a version, input and output schemas, and a list of allowed callers. All interfaces are served through one route of the [runtime contract](runner.md#runtime-contract):
+Each interface has a name, a version, input and output schemas, optional instructions for this operation, and a list of allowed callers. Callers address the name and the version:
 
 ```http
-POST /v1/interfaces/{name}
+POST /v1/interfaces/{name}/{version}
 Content-Type: application/json
 ```
 
-Any software that can send HTTP can call an agent: microservices, CronJobs, CI pipelines, and workflow engines. When an interface changes incompatibly, publish both versions, migrate callers, then remove the old one.
+`/v1` is the version of the Crewkube runtime API; `{name}/{version}` is your business contract. Any software that can send HTTP can call an agent: microservices, CronJobs, CI pipelines, event systems, and workflow engines.
+
+```yaml
+interfaces:
+  - name: classify
+    version: v1
+    inputSchema:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+    outputSchema:
+      type: object
+      required: [severity]
+      properties:
+        severity: { enum: [low, high, critical] }
+```
+
+- **Schemas** are JSON Schema 2020-12. Input is validated before the agent sees it, output before the caller does.
+- **Versions are promises.** An incompatible change to an existing version is refused, and the agent's status says why. Publish a new version, migrate callers, then remove the old one.
+- **Discovery.** Every agent serves `GET /v1/interfaces` and a generated OpenAPI document at `GET /v1/openapi.json`, so you can generate clients.
+- **Errors** use one envelope with stable codes such as `InvalidInput`, `Forbidden`, `DeadlineExceeded`, `BudgetExceeded`, and `Interrupted`, each saying whether a retry can help.
+
+!!! note "Structure, not truth"
+    A schema guarantees that a response has the expected structure. It does not guarantee that the content is correct. Measure correctness with evaluation datasets.
+
+## Runs
+
+Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and visible in traces.
+
+=== "Synchronous"
+
+    The response carries the output. Fits short tasks such as classifying a document.
+
+=== "Asynchronous (v0.2)"
+
+    For tasks that take minutes, ask for an asynchronous run:
+
+    ```http
+    POST /v1/interfaces/analyze/v1
+    Prefer: respond-async
+    Idempotency-Key: incident-4711
+    ```
+
+    The agent answers `202 Accepted` with a run ID. Read status and output with `GET /v1/runs/{id}` from any replica, and cancel with `POST /v1/runs/{id}:cancel`. Sending the same idempotency key again returns the same run.
+
+=== "Events (v0.3)"
+
+    Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. The event ID is the idempotency key, so a redelivered event does not start a second run. Crewkube has no message broker of its own.
+
+If a Pod dies during a run, the run ends as `Interrupted` with a record of the tool calls made so far, so the caller can decide what to do instead of retrying blindly.
 
 ## Tools
 
@@ -19,12 +69,12 @@ Each tool has a description and exactly one target:
 
 | Target | Resolves to |
 |---|---|
-| `agent` | A peer agent's interface, at its stable Service address. |
+| `agent` | A peer agent's interface and version, at its stable Service address. |
 | `service` | An ordinary Kubernetes Service operation: port, method, path, and contract. |
 | `mcp` | One named tool on an existing MCP server. |
 | `local` | A trusted handler packaged in the runner image (Python functions for the built-in runner). |
 
-Each `mcp` target maps one agent tool to one MCP tool. The agent sees only the tools it was granted, not everything a server offers.
+Each `mcp` target maps one agent tool to one MCP tool. The agent sees only the tools it was granted, not everything a server offers. Large data moves between agents as references to object storage, not inside the JSON.
 
 !!! note "A tool gives an address, not access"
     Declaring a tool tells the agent where to call. Whether the call is allowed is decided by the destination's `allowedCallers`. See [Security](security.md).

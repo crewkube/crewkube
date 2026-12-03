@@ -9,7 +9,7 @@ The **runner** is the container that runs an agent: it receives requests, runs t
 By default, every agent uses the built-in Crewkube runner, built on [Pydantic AI](https://ai.pydantic.dev/). You don't configure it: leave out the `runner` section and name a model.
 
 - **LLM-agnostic.** Anthropic, OpenAI, Gemini, Bedrock, and OpenAI-compatible endpoints such as local models or gateways. Switching models changes the `model` field, not your callers.
-- **Typed.** Output is validated against the interface's output schema before it is returned.
+- **Typed.** Output is validated against the interface's output schema before it is returned. The schema guarantees structure, not correctness.
 - **Stateless.** Each request runs independently, so replicas scale freely behind one Service.
 - **Local tools** are Python functions in an image built on the Crewkube runner image.
 
@@ -55,16 +55,35 @@ You get the same pattern with the built-in runner, a small model, and an enum ou
 
 ## Runtime contract
 
-The runtime contract is the HTTP boundary between Crewkube and a runner. It keeps the `Agent` API independent of any one agent library. Its full specification is still in design.
+The runtime contract is the boundary between Crewkube and a runner. It keeps the `Agent` API independent of any one agent library. Its full specification is still in design.
+
+### The Crewkube proxy
+
+Every agent Pod runs two containers: the runner and the **Crewkube proxy**, a sidecar that is the same for every runner. The proxy owns the agent's Service port; the runner listens on localhost only. This splits the work:
+
+| Crewkube proxy | Runner |
+|---|---|
+| Authenticates callers and checks `allowedCallers` and the user context | Runs the agent loop |
+| Validates input and output against the interface schemas | Returns output in the schema it is given |
+| Assigns run IDs, stores asynchronous runs, handles cancellation and idempotency keys | Serves one synchronous route on localhost; stops when the connection closes |
+| Holds model and tool credentials and forwards model, tool, and peer calls | Calls models, tools, and peers through the proxy |
+| Enforces deadlines and budgets; exports metrics and traces | Exports agent-loop traces |
+
+Security therefore never depends on runner code, and a custom runner only has to implement the agent loop: asynchronous runs, events, budgets, and authorization come from the proxy.
+
+### Contract areas
 
 | Area | Contract |
 |---|---|
-| Configuration | The operator mounts the agent's effective configuration as one file, and Secrets at referenced paths. |
-| Inbound | One route, `POST /v1/interfaces/{name}`, with a JSON envelope carrying input, deadline, delegation depth, and idempotency key. One error envelope with stable codes. |
-| Invocation modes | Synchronous request/response first. Asynchronous and streaming modes are reserved so they can be added without breaking changes. |
+| Configuration | The operator mounts the agent's effective configuration as one file. Credentials go to the proxy only. |
+| Inbound | The proxy forwards validated, authorized requests to the runner on localhost, with the run ID, deadline, and output schema. |
+| Outbound | The runner calls models, tools, and peer agents through localhost endpoints of the proxy. |
+| Isolation | No data carries over between requests, and concurrent requests cannot see each other's data. A runner that cannot guarantee this runs one request at a time. |
 | Health | Liveness and readiness endpoints. Readiness fails on invalid configuration or missing capabilities. |
-| Capabilities | Each runner publishes what it supports: model providers, tool target types, invocation modes, and enforced policy fields. |
+| Capabilities | Each runner publishes what it supports: model providers, tool target types, streaming, checkpoints, skill formats, and native tools. |
 | Telemetry | OpenTelemetry export using the GenAI semantic conventions. |
+
+Contract tests check a runner image against the contract. Candidates for the second runner are LangGraph and the Claude Agent SDK.
 
 ## Skills
 
