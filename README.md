@@ -64,6 +64,8 @@ curl -X POST http://triage/v1/interfaces/classify/v1 -d '{"input": {...}}'
 
 ## Core concepts
 
+![Crewkube architecture: callers invoke agents directly; each agent Pod runs a Crewkube proxy and a runner; agents reach models, tools, and optional state through the proxy; the control plane stays out of the request path](docs/assets/diagrams/architecture.svg)
+
 | Concept | What it is |
 |---|---|
 | **Agent** | One deployable agent: instructions, model, runner, interfaces, tools, policy, workload. |

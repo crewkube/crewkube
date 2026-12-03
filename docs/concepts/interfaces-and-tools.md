@@ -41,6 +41,8 @@ interfaces:
 
 Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and visible in traces.
 
+![Synchronous versus asynchronous invocation through the Crewkube proxy](../assets/diagrams/invocation.svg)
+
 === "Synchronous"
 
     The response carries the output. Fits short tasks such as classifying a document.
@@ -58,6 +60,8 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
     The agent answers `202 Accepted` with a run ID. Read status and output with `GET /v1/runs/{id}` from any replica, and cancel with `POST /v1/runs/{id}:cancel`. Sending the same idempotency key again returns the same run.
 
 === "Events (v0.3)"
+
+    ![Event sources reach agents through existing event systems as CloudEvents over HTTP](../assets/diagrams/event-driven-agents.svg)
 
     Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. The event ID is the idempotency key, so a redelivered event does not start a second run. Crewkube has no message broker of its own.
 

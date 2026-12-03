@@ -2,9 +2,9 @@
 
 Crewkube adds AI agents to applications that already run on Kubernetes as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface. Each agent is declared as a custom resource, deployed as its own workload, and called like any other service.
 
-![Crewkube architecture: GitOps applies resources, the operator reconciles agent workloads, callers invoke agents, agents call peers, tools, and models](../assets/architecture.svg)
+![Crewkube architecture: callers invoke agents directly; each agent Pod runs a Crewkube proxy and a runner; agents reach models, tools, and optional state through the proxy; the control plane stays out of the request path](../assets/diagrams/architecture.svg)
 
-The **operator** watches `Agent` and `Application` resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down.
+The **operator** watches Crewkube resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down. In every agent Pod, the **Crewkube proxy** receives the calls and enforces policy, and the **runner** does the reasoning.
 
 ## Building blocks
 

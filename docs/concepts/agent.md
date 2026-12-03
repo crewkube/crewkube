@@ -52,6 +52,8 @@ Deleting the Agent removes these objects. Services and Secrets the agent only re
 
 ## Execution modes
 
+![Deployment mode keeps one Pod per agent; OnDemand runs Pods only while called](../assets/diagrams/execution-modes.svg)
+
 | `workload.mode` | Fits |
 |---|---|
 | `Deployment` (default) | Agents called often. At least one replica, scaled on active runs. |

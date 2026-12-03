@@ -6,6 +6,8 @@ Crewkube is secure by default: every agent has its own identity, every call is c
 
 A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a sidecar in every agent Pod, enforces them, whichever runner is used:
 
+![Enforcement outside the runner: callers reach only the proxy, which holds the credentials; the runner has none](../assets/diagrams/enforcement.svg)
+
 | Boundary | How |
 |---|---|
 | Inbound | The proxy owns the Service port and the runner listens on localhost only, so every call passes authorization, schema validation, deadlines, and budgets. |
@@ -27,6 +29,12 @@ A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a s
 | Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
 | Audit | Every run records its caller, a hash of the user, the agent revision, and its tool calls. |
 | Secrets and telemetry | Secret values stay out of resources, status, and logs. Prompts, tool payloads, and usernames stay out of default telemetry. |
+
+## Budgets across call chains
+
+Limits per agent are not enough: if each agent may call three peers, one request already becomes 13 agent executions two levels down. Crewkube's budget covers the whole chain. Each child call receives a share of its caller's remaining budget, so the total can never exceed what the first caller allowed.
+
+![One request fans out into 13 agent executions](../assets/diagrams/cascading-agent-calls.svg)
 
 ## Example
 
