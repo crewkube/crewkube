@@ -28,6 +28,21 @@ A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a s
 | Pod hardening | Non-root, read-only root filesystem, no privilege escalation, dropped capabilities, read-only skill mounts. Untrusted code can run under a sandbox runtime class such as gVisor or Kata. |
 | Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
 | Audit | Every run records its caller, a hash of the user, the agent revision, and its tool calls. |
+| Secret references | An agent can mount only Secrets that the person creating it could read; creating an Agent is never a way around Secret permissions. |
+| SSRF | The proxy forwards only to declared targets and the model endpoint, and refuses cloud metadata and link-local addresses. |
+| Delegation | Each call carries the call chain, so a destination can tell the immediate caller, the user, and the original caller apart. An agent never uses its own broader rights on behalf of someone who lacks them. |
+| Tenants | One namespace per tenant, no references across namespaces, quotas per namespace. |
+
+## Runner trust
+
+| Runner | Isolation |
+|---|---|
+| Built-in runner | Restricted Pod |
+| Approved custom runner from an allowed, verified registry | Restricted Pod, proxy enforcement |
+| Runner that executes generated code | Sandbox runtime class (gVisor, Kata) required |
+| Unknown third-party runner | Not supported without a sandbox and an egress gateway |
+
+Ordinary Pods are not sufficient isolation for arbitrary untrusted code.
 | Secrets and telemetry | Secret values stay out of resources, status, and logs. Prompts, tool payloads, and usernames stay out of default telemetry. |
 
 ## Budgets across call chains

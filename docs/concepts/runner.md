@@ -4,6 +4,10 @@
 
 The **runner** is the container that runs an agent: it receives requests, runs the agent loop, calls the model and tools, and returns the result.
 
+Crewkube sits one level above agent frameworks. Which framework runs an agent is an implementation detail, like choosing Spring Boot or Quarkus for a microservice.
+
+![Crewkube sits one level above agent frameworks](../assets/diagrams/framework-layers.svg)
+
 ### Built-in runner
 
 By default, every agent uses the built-in Crewkube runner, built on [Pydantic AI](https://ai.pydantic.dev/). You don't configure it: leave out the `runner` section and name a model.
@@ -80,10 +84,10 @@ Security therefore never depends on runner code, and a custom runner only has to
 | Outbound | The runner calls models, tools, and peer agents through localhost endpoints of the proxy. |
 | Isolation | No data carries over between requests, and concurrent requests cannot see each other's data. A runner that cannot guarantee this runs one request at a time. |
 | Health | Liveness and readiness endpoints. Readiness fails on invalid configuration or missing capabilities. |
-| Capabilities | Each runner publishes what it supports: model providers, tool target types, streaming, checkpoints, skill formats, and native tools. |
+| Capabilities | Every runner must support synchronous calls, health checks, cancellation, trace propagation, isolation, and graceful shutdown. Streaming, checkpoints, sessions, code execution, skill formats, and native tools are optional and declared. An agent that needs a capability its runner lacks is not deployed, never silently degraded. |
 | Telemetry | OpenTelemetry export using the GenAI semantic conventions. |
 
-Contract tests check a runner image against the contract. Candidates for the second runner are LangGraph and the Claude Agent SDK.
+Contract tests check a runner image against the contract; the built-in runner passes them from v0.2. Candidates for the second runner are LangGraph, CrewAI, and the Claude Agent SDK.
 
 ## Skills
 

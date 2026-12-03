@@ -31,8 +31,12 @@ interfaces:
 
 - **Schemas** are JSON Schema 2020-12. Input is validated before the agent sees it, output before the caller does.
 - **Versions are promises.** An incompatible change to an existing version is refused, and the agent's status says why. Publish a new version, migrate callers, then remove the old one.
-- **Discovery.** Every agent serves `GET /v1/interfaces` and a generated OpenAPI document at `GET /v1/openapi.json`, so you can generate clients.
-- **Errors** use one envelope with stable codes such as `InvalidInput`, `Forbidden`, `DeadlineExceeded`, `BudgetExceeded`, and `Interrupted`, each saying whether a retry can help.
+- **Discovery.** Every agent serves `GET /v1/interfaces`, `GET /v1/interfaces/{name}/{version}`, and a generated OpenAPI document at `GET /v1/openapi.json`, so you can generate clients.
+- **Other protocols.** Adapters for MCP and A2A (planned) expose the same interfaces with the same authorization.
+
+    ![HTTP, MCP, and A2A clients share one canonical contract through the proxy](../assets/diagrams/protocol-adapters.svg)
+
+- **Errors** use one envelope with stable codes such as `InvalidInput`, `Forbidden`, `DeadlineExceeded`, `BudgetExceeded`, and `Interrupted`, each saying whether a retry can help. When an agent is busy it answers `503` or `429` with `Retry-After` at once, instead of timing out.
 
 !!! note "Structure, not truth"
     A schema guarantees that a response has the expected structure. It does not guarantee that the content is correct. Measure correctness with evaluation datasets.

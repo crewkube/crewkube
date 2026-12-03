@@ -11,6 +11,8 @@
 
 ## Define an agent
 
+The smallest agent needs only instructions, a model, and its allowed callers; see [the smallest agent](../concepts/agent.md#the-smallest-agent). This example shows more of what an agent can declare.
+
 An agent is one YAML resource. It declares what the agent does, which model runs it, which interfaces callers can invoke, and which tools it may use.
 
 ```yaml title="triage.yaml"

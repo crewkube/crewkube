@@ -6,7 +6,15 @@ Crewkube adds AI agents to applications that already run on Kubernetes as **agen
 
 The **operator** watches Crewkube resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down. In every agent Pod, the **Crewkube proxy** receives the calls and enforces policy, and the **runner** does the reasoning.
 
+## Start small
+
+You can deploy and call one agent without installing a database, message broker, workflow engine, or gateway. Everything else is optional and comes in levels; a lower level never requires a higher one.
+
+![Capability levels: core, distributed applications, optional integrations](../assets/diagrams/capability-levels.svg)
+
 ## Building blocks
+
+![Resource model: the Agent with embedded configuration, Skill, Flow, optional Application, and the generated Kubernetes resources](../assets/diagrams/resource-model.svg)
 
 | Concept | What it is |
 |---|---|
@@ -25,7 +33,15 @@ The **operator** watches Crewkube resources and creates the native Kubernetes ob
 
 Tools describe what an agent *may* call. When steps *must* happen in a fixed order, in parallel, or with approval, define a [Flow](flows.md). Crewkube runs it with a simple built-in engine, or hands it to Argo Workflows.
 
+## Agent engineering
+
+Crewkube supports the whole lifecycle of an agent, not only running it: define it in YAML, validate schemas and capabilities, evaluate it against test cases, deploy it through GitOps, observe it, and improve it.
+
+![Agent engineering lifecycle: define, validate, evaluate, deploy, observe, improve](../assets/diagrams/engineering-lifecycle.svg)
+
 ## Design principles
+
+*Simple by default. Scalable by design. Secure by construction. Extensible by contract. Kubernetes-native by choice.*
 
 1. **Kubernetes-native.** CRDs, controllers, ServiceAccounts, NetworkPolicies, and GitOps. No parallel control plane.
 2. **Standards over inventions.** MCP for tools, OpenTelemetry GenAI conventions for telemetry, plain HTTP for invocation.
@@ -33,4 +49,7 @@ Tools describe what an agent *may* call. When steps *must* happen in a fixed ord
 4. **Secure by default.** Per-agent identity, caller allowlists, native tools denied unless allowed, restricted Pods.
 5. **Enforced outside the agent.** Authorization, budgets, and credentials live in the Crewkube proxy, never in runner code.
 6. **Out of the request path.** The operator configures; it never proxies traffic.
+
+    ![The operator configures through the Kubernetes API; callers and agents talk directly](../assets/diagrams/operator-out-of-path.svg)
+
 7. **Integrate, don't rebuild.** Model gateways, brokers, workflow engines, and service meshes stay what the cluster already runs.

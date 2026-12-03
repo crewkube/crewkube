@@ -31,6 +31,27 @@ An Agent has no `type` field. The Agent says **what** it does; the [runner](runn
 
 In short, the runner shapes the loop inside one agent, tools connect agents dynamically, and Flows connect them in a fixed order. Runner-specific loop options go into `runner.config`.
 
+## The smallest agent
+
+Only instructions, a model, and who may call are required:
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: classifier
+spec:
+  instructions: Classify customer requests.
+  model:
+    provider: openai
+    name: gpt-5
+    credentialsRef: { name: model-credentials, key: api-key }
+  callers:
+    - serviceAccount: support-api
+```
+
+Without `interfaces`, the agent gets a default interface `ask` version `v1`: a prompt in, text out, at `POST /v1/interfaces/ask/v1`. Runner, resources, health checks, deadline, and concurrency have defaults. Nothing is open by default: without callers, no one can call the agent.
+
 ## What the operator creates
 
 For each Agent, the operator creates and owns:
@@ -40,6 +61,7 @@ For each Agent, the operator creates and owns:
 - a **ServiceAccount**, the agent's identity
 - a **ConfigMap** holding the effective configuration
 - an **egress NetworkPolicy**, where the platform supports it
+- a **PodDisruptionBudget** when the agent runs more than one replica
 
 Deleting the Agent removes these objects. Services and Secrets the agent only references are left untouched.
 
@@ -62,11 +84,11 @@ Deleting the Agent removes these objects. Services and Secrets the agent only re
 
 ## Status
 
-Agents report the conditions `ResolvedRefs`, `WorkloadReady`, and `Ready`, each with actionable reasons, plus the agent's endpoint and current revision.
+Agents report the conditions `ResolvedRefs`, `WorkloadReady`, `Ready`, and `Degraded` (a model, peer, or tool is failing), each with actionable reasons, plus the agent's endpoint and current revision. Readiness and liveness never depend on a model provider, so a provider outage causes errors, not restart storms.
 
 ## Grouping agents in an Application
 
-An optional `Application` groups agents and reports aggregate readiness. An agent joins by naming the Application in `spec.applicationRef`, the same way a Service selects Pods. Deleting an Application does not affect its agents.
+An optional `Application` groups agents and reports aggregate readiness, ownership, dependencies, metrics, and costs. It never creates or templates workloads. An agent joins by naming the Application in `spec.applicationRef`, the same way a Service selects Pods. Deleting an Application does not affect its agents.
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1

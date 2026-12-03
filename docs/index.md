@@ -12,7 +12,7 @@ hide:
 
 # AI agents as Kubernetes services with a typed contract
 
-Crewkube is the open-source, Kubernetes-native platform for **agentic microservices**: task-focused AI agents behind a versioned, typed service interface. Start with one agent, grow into a multi-agent application, and deploy and scale each agent independently, alongside the microservices and workflow engines you already run.
+Crewkube is the open-source, Kubernetes-native platform for **agentic microservices**: task-focused AI agents behind a versioned, typed service interface. Deploy AI agents as ordinary Kubernetes services, with typed contracts and without unnecessary infrastructure. Start with one agent, grow into a multi-agent application, and deploy and scale each agent independently, alongside the microservices and workflow engines you already run.
 
 [Get started](getting-started/index.md){ .md-button .md-button--primary }
 [Learn the concepts](concepts/index.md){ .md-button }
@@ -116,9 +116,9 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 |---|---|
 | **Design** *(now)* | Finalize the architecture and the runtime contract. |
 | **v0.1** | Operator, `Agent` CRD, built-in runner, Crewkube proxy: a single callable agent with typed output. |
-| **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree. |
-| **v0.3** | Second runner passing the runtime contract tests; flows, events, scale to zero. |
-| **v0.4** | Agent evaluation as a deployment gate, durable runs, A2A. |
+| **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree, backpressure. |
+| **v0.3** | Second runner, agent evaluation as a deployment gate, flows, events, scale to zero. |
+| **v0.4** | Durable runs, shared policies, A2A and MCP adapters. |
 | **v1beta1** | Stable API with a compatibility guarantee. |
 
 [Full roadmap](community/roadmap.md){ .md-button }
