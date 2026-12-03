@@ -12,7 +12,7 @@ A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a s
 |---|---|
 | Inbound | The proxy owns the Service port and the runner listens on localhost only, so every call passes authorization, schema validation, deadlines, and budgets. |
 | Credentials | Model keys and tokens are mounted into the proxy only. A runner that tries to call a model, tool, or peer around the proxy has no credentials, and the destination refuses. |
-| Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.3). |
+| Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). |
 
 ## Controls
 
@@ -30,6 +30,7 @@ A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a s
 | Audit | Every run records its caller, a hash of the user, the agent revision, and its tool calls. |
 | Secret references | An agent can mount only Secrets that the person creating it could read; creating an Agent is never a way around Secret permissions. |
 | SSRF | The proxy forwards only to declared targets and the model endpoint, and refuses cloud metadata and link-local addresses. |
+| Sessions | A session belongs to one user (or one calling service). Every turn is checked against the owner, history keeps no tool results, and sessions expire and can be deleted. |
 | Delegation | Each call carries the call chain, so a destination can tell the immediate caller, the user, and the original caller apart. An agent never uses its own broader rights on behalf of someone who lacks them. |
 | Tenants | One namespace per tenant, no references across namespaces, quotas per namespace. |
 

@@ -76,6 +76,7 @@ curl -X POST http://triage/v1/interfaces/classify/v1 -d '{"input": {...}}'
 | **Runtime contract** | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
 | **Crewkube proxy** | A sidecar in every agent Pod that authenticates callers, validates schemas, enforces budgets, records runs, and holds the credentials, whichever runner is used. |
 | **Run** | One execution of an interface, with an ID and a revision. Synchronous, or asynchronous with status and cancellation. |
+| **Session** | A conversation with an agent: the proxy keeps the history of each user's session, so runners stay stateless. |
 
 **Agents decide, flows order.** Tools describe what an agent *may* call. When steps *must* happen in a fixed order, in parallel, or with approval, define a `Flow`. Crewkube runs it with a simple built-in engine, or hands it to Argo Workflows; any other workflow engine can call agent interfaces directly.
 
@@ -94,11 +95,11 @@ curl -X POST http://triage/v1/interfaces/classify/v1 -d '{"input": {...}}'
 | **Design** *(now)* | Accept the [architecture](proposals/0001-architecture.md) and runtime contract proposals. |
 | **v0.1** | Foundation: operator, `Agent` and `Skill`, built-in runner (Pydantic AI), Crewkube proxy, versioned typed interfaces with OpenAPI, local tools, graceful shutdown, OpenTelemetry, Helm chart. First agent in five minutes. |
 | **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples. |
-| **v0.3** | Interoperability and quality: a second runner (custom runners supported), agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, artifacts by reference, verified user tokens, scale to zero. |
-| **v0.4** | Governance: durable run store and checkpoints, shared profiles and policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
+| **v0.3** | Interoperability and conversation: a second runner (custom runners supported), sessions and streaming, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, scale to zero. |
+| **v0.4** | Governance: durable run store and checkpoints, artifacts by reference, egress gateway, shared profiles and policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
 | **v1beta1** | Stable API with conversion and a compatibility guarantee. |
 
-Later candidates: streaming invocation, a `Trigger` resource for events, Job-based execution, and skills as OCI artifacts. See the [extension candidates](proposals/0001-architecture.md#10-extension-candidates).
+Later candidates: a `Trigger` resource for events, skills as OCI artifacts, and reusable agent packages. See the [extension candidates](proposals/0001-architecture.md#10-extension-candidates).
 
 ## Repository layout
 

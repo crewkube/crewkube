@@ -28,6 +28,7 @@ You can deploy and call one agent without installing a database, message broker,
 | [Runtime contract](runner.md#runtime-contract) | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
 | [Crewkube proxy](runner.md#the-crewkube-proxy) | A sidecar in every agent Pod that enforces authorization, schemas, and budgets and holds the credentials, independent of the runner. |
 | [Run](interfaces-and-tools.md#runs) | One execution of an interface, with an ID and a revision: synchronous, asynchronous, or triggered by an event. |
+| [Session](interfaces-and-tools.md#sessions) | A conversation with an agent. The proxy keeps each user's history in a session store; the runner stays stateless. |
 
 ## Agents decide, flows order
 

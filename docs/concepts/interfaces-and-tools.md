@@ -71,6 +71,43 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
 
 If a Pod dies during a run, the run ends as `Interrupted` with a record of the tool calls made so far, so the caller can decide what to do instead of retrying blindly.
 
+## Sessions
+
+!!! info "Planned for v0.3"
+
+Many agents are talked to, not just called. With a **session**, each turn sees the earlier turns. The Crewkube proxy keeps the conversation in a session store, so the runner stays stateless and any replica can answer any turn.
+
+![Sessions: the proxy loads and appends history in a session store; the runner stays stateless](../assets/diagrams/sessions.svg)
+
+Enable sessions per interface:
+
+```yaml
+interfaces:
+  - name: chat
+    version: v1
+    requireUserContext: true
+    session:
+      ttl: 24h
+      maxTurns: 50
+```
+
+Leave out the session ID on the first turn; the response returns one. Send it on later turns:
+
+```http
+POST /v1/interfaces/chat/v1
+Crewkube-Session-Id: s-7f3a9c
+If-Match: "4"
+```
+
+- **Your sessions only.** A session belongs to the user in the user context (or to the calling service when there is no user). Another user with the same session ID gets `SessionNotFound`.
+- **One turn at a time.** A concurrent turn gets `SessionBusy`. `If-Match` with the expected turn count makes retries safe: a turn is never added twice.
+- **Only successful turns count.** A failed, cancelled, or interrupted turn leaves the history unchanged.
+- **Inputs and outputs only.** Tool results are not kept, so a prompt injection in one tool result cannot steer later turns.
+- **Streaming.** With `Accept: text/event-stream`, text arrives as it is written, followed by the validated output.
+- **Retention.** Sessions expire after their TTL and can be read or deleted through `/v1/sessions`.
+
+Sessions need a session store (Redis or PostgreSQL). Without one, an agent that enables sessions is not deployed, and a caller can still hold a conversation by sending earlier turns in its own input.
+
 ## Tools
 
 Each tool has a description and exactly one target:

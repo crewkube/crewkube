@@ -80,11 +80,11 @@ Security therefore never depends on runner code, and a custom runner only has to
 | Area | Contract |
 |---|---|
 | Configuration | The operator mounts the agent's effective configuration as one file. Credentials go to the proxy only. |
-| Inbound | The proxy forwards validated, authorized requests to the runner on localhost, with the run ID, deadline, and output schema. |
+| Inbound | The proxy forwards validated, authorized requests to the runner on localhost, with the run ID, deadline, output schema, and, for sessions, the earlier turns. |
 | Outbound | The runner calls models, tools, and peer agents through localhost endpoints of the proxy. |
 | Isolation | No data carries over between requests, and concurrent requests cannot see each other's data. A runner that cannot guarantee this runs one request at a time. |
 | Health | Liveness and readiness endpoints. Readiness fails on invalid configuration or missing capabilities. |
-| Capabilities | Every runner must support synchronous calls, health checks, cancellation, trace propagation, isolation, and graceful shutdown. Streaming, checkpoints, sessions, code execution, skill formats, and native tools are optional and declared. An agent that needs a capability its runner lacks is not deployed, never silently degraded. |
+| Capabilities | Every runner must support synchronous calls, health checks, cancellation, trace propagation, isolation, and graceful shutdown. Streaming, history for sessions, checkpoints, code execution, skill formats, and native tools are optional and declared. An agent that needs a capability its runner lacks is not deployed, never silently degraded. |
 | Telemetry | OpenTelemetry export using the GenAI semantic conventions. |
 
 Contract tests check a runner image against the contract; the built-in runner passes them from v0.2. Candidates for the second runner are LangGraph, CrewAI, and the Claude Agent SDK.

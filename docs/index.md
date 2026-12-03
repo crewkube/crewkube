@@ -117,8 +117,8 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 | **Design** *(now)* | Finalize the architecture and the runtime contract. |
 | **v0.1** | Operator, `Agent` CRD, built-in runner, Crewkube proxy: a single callable agent with typed output. |
 | **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree, backpressure. |
-| **v0.3** | Second runner, agent evaluation as a deployment gate, flows, events, scale to zero. |
-| **v0.4** | Durable runs, shared policies, A2A and MCP adapters. |
+| **v0.3** | Second runner, sessions and streaming, agent evaluation as a deployment gate, flows, events, scale to zero. |
+| **v0.4** | Durable runs, artifacts, shared policies, A2A and MCP adapters. |
 | **v1beta1** | Stable API with a compatibility guarantee. |
 
 [Full roadmap](community/roadmap.md){ .md-button }
