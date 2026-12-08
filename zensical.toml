@@ -30,7 +30,7 @@ extra_css = ["assets/stylesheets/crewkube.css"]
 language = "en"
 # No Google Fonts: avoids sending visitor IPs to Google (GDPR); system fonts are used.
 font = false
-logo = "assets/icon-256.png"
+logo = "assets/logo/crewkube-logo.svg"
 favicon = "assets/favicon-32.png"
 features = [
   "announce.dismiss",
