@@ -2,11 +2,19 @@
 
 ## Runner
 
-The **runner** is the container that runs an agent: it receives requests, runs the agent loop, calls the model and tools, and returns the result.
+The **runner** is the container that runs an agent: it receives requests, runs the agent loop, calls the model and tools, and returns the result. It always runs next to the Crewkube proxy, and the runtime contract is the boundary between them.
+
+<figure markdown="span" id="figure-7-1">
+  ![Every agent Pod runs the Crewkube proxy, the same for every runner, and a runner made of an adapter and a harness; the runtime contract is the boundary between them](../assets/diagrams/runner-overview.svg)
+  <figcaption>Figure 7.1 · The runtime contract separates the Crewkube proxy from any runner</figcaption>
+</figure>
 
 Crewkube sits one level above agent frameworks. Which framework runs an agent is an implementation detail, like choosing Spring Boot or Quarkus for a microservice.
 
-![Crewkube sits one level above agent frameworks](../assets/diagrams/framework-layers.svg)
+<figure markdown="span" id="figure-7-2">
+  ![Crewkube sits one level above agent frameworks](../assets/diagrams/framework-layers.svg)
+  <figcaption>Figure 7.2 · Crewkube sits one level above agent frameworks</figcaption>
+</figure>
 
 ### Built-in runner
 
@@ -20,14 +28,20 @@ By default, every agent uses the built-in Crewkube runner, built on [Pydantic AI
 
 It is a Python service (Pydantic AI, FastAPI, Uvicorn, HTTPX, OpenTelemetry) with one asynchronous worker per container. It supports a documented subset of JSON Schema for output types; the proxy validates full JSON Schema 2020-12.
 
-![Generic and custom runners: the built-in runner needs only YAML; a custom runner adds an adapter and its own code](../assets/diagrams/generic-custom-runner.svg)
+<figure markdown="span" id="figure-7-3">
+  ![Generic and custom runners: the built-in runner needs only YAML; a custom runner adds an adapter and its own code](../assets/diagrams/generic-custom-runner.svg)
+  <figcaption>Figure 7.3 · Generic and custom runners</figcaption>
+</figure>
 
 ### Custom runners
 
 !!! info "Advanced"
     Custom runners will be documented as supported once a second runner passes the runtime contract tests (planned for v0.3).
 
-![Runner ecosystem: every runner implements the runtime contract under the proxy](../assets/diagrams/runner-ecosystem.svg)
+<figure markdown="span" id="figure-7-4">
+  ![Runner ecosystem: every runner implements the runtime contract under the proxy](../assets/diagrams/runner-ecosystem.svg)
+  <figcaption>Figure 7.4 · Runner ecosystem</figcaption>
+</figure>
 
 Crewkube is harness-agnostic by design: **another harness needs only an adapter.** A runner image is a harness (the agent loop) plus a thin adapter that implements the runtime contract. The built-in runner is built the same way: Pydantic AI plus the Crewkube adapter. With a custom runner you can deploy an agent built with another library, or a coding agent with skills and file tools, and callers see the same API.
 
@@ -72,7 +86,10 @@ The runtime contract is the boundary between Crewkube and a runner. It keeps the
 
 Every agent Pod runs two containers: the runner and the **Crewkube proxy**, a sidecar that is the same for every runner. The proxy owns the agent's Service port; the runner listens on loopback only. **The proxy is the infrastructure runtime, the runner is the intelligence runtime, and the runtime contract is the boundary between them.**
 
-![Agent Pod: the proxy is the infrastructure runtime, the runner the intelligence runtime](../assets/diagrams/agent-pod.svg)
+<figure markdown="span" id="figure-7-5">
+  ![Agent Pod: the proxy is the infrastructure runtime, the runner the intelligence runtime](../assets/diagrams/agent-pod.svg)
+  <figcaption>Figure 7.5 · Agent Pod: two runtimes, one contract</figcaption>
+</figure>
 
 This splits the work:
 
@@ -86,7 +103,10 @@ This splits the work:
 
 Security therefore never depends on runner code, and a custom runner only has to implement the agent loop: asynchronous runs, sessions, events, budgets, and authorization come from the proxy. **The runner decides which tool to call; the proxy decides whether the call is permitted.**
 
-![One run: the proxy creates the run, the runner reasons, every model and tool call is authorized by the proxy, and the proxy validates the output](../assets/diagrams/execution-lifecycle.svg)
+<figure markdown="span" id="figure-7-6">
+  ![One run: the proxy creates the run, the runner reasons, every model and tool call is authorized by the proxy, and the proxy validates the output](../assets/diagrams/execution-lifecycle.svg)
+  <figcaption>Figure 7.6 · One run: the runner decides, the proxy permits</figcaption>
+</figure>
 
 ### Contract areas
 
@@ -103,9 +123,12 @@ Security therefore never depends on runner code, and a custom runner only has to
 
 Contract tests check a runner image against the contract; the built-in runner passes them from v0.2. Candidates for the second runner are LangGraph, CrewAI, the OpenAI Agents SDK, and the Claude Agent SDK.
 
-![Model calls go through the proxy: the runner sends the execution token, the proxy swaps in the real credential](../assets/diagrams/model-invocation.svg)
+<figure markdown="span" id="figure-7-7">
+  ![Model calls go through the proxy: the runner sends the execution token, the proxy swaps in the real credential](../assets/diagrams/model-invocation.svg)
+  <figcaption>Figure 7.7 · Model calls go through the proxy</figcaption>
+</figure>
 
-![One tool route for every target: a generic tool adapter in the runner, argument validation and authorization in the proxy](../assets/diagrams/tool-adapter.svg)
+Tool calls take the same path; see [Figure 4.2](tools.md#figure-4-2).
 
 ## Skills
 

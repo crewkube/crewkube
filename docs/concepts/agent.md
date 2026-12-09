@@ -2,6 +2,11 @@
 
 An `Agent` declares one executable agent. Applying it creates everything the agent needs to run and be called.
 
+<figure markdown="span" id="figure-2-1">
+  ![An Agent resource with instructions, model, interfaces, tools, policy, and workload is reconciled by the operator into a Service and a Pod that runs the Crewkube proxy and the runner](../assets/diagrams/agent-overview.svg)
+  <figcaption>Figure 2.1 · One Agent resource becomes one running, callable service</figcaption>
+</figure>
+
 ## Spec sections
 
 | Section | Meaning |
@@ -10,8 +15,8 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 | `model` | Provider, model name, optional endpoint (for a gateway), and optional credential reference. The runner owns the model call. |
 | `runner` | Optional. Harness name (default `pydantic-ai`, the built-in runner), runner image for other harnesses, contract version, and configuration. |
 | `skills` | [Skills](skills.md) the agent may load, by name. |
-| `interfaces` | Operations callers can invoke: name, version, input and output schemas, and allowed callers. |
-| `tools` | Operations the agent may call. Each has a description and exactly one target. |
+| `interfaces` | [Interfaces](interfaces.md): operations callers can invoke: name, version, input and output schemas, and allowed callers. |
+| `tools` | [Tools](tools.md): operations the agent may call. Each has a description and exactly one target. |
 | `policy` | Limits and permissions: a budget for the whole request (duration, delegation depth, agent, tool, and model calls, tokens), concurrency, allowed native tools for custom runners. |
 | `workload` | Execution mode, replicas or autoscaling, and compute resources. |
 
@@ -63,7 +68,10 @@ For each Agent, the operator creates and owns:
 - an **ingress NetworkPolicy** that admits only the proxy, and an **egress NetworkPolicy**, where the network plugin enforces them
 - a **PodDisruptionBudget** when the agent runs more than one replica
 
-![What the operator generates for one Agent](../assets/diagrams/generated-resources.svg)
+<figure markdown="span" id="figure-2-2">
+  ![What the operator generates for one Agent](../assets/diagrams/generated-resources.svg)
+  <figcaption>Figure 2.2 · What the operator creates for one Agent</figcaption>
+</figure>
 
 Deleting the Agent removes these objects. Services and Secrets the agent only references are left untouched.
 
@@ -76,7 +84,10 @@ Deleting the Agent removes these objects. Services and Secrets the agent only re
 
 ## Execution modes
 
-![Deployment mode keeps one Pod per agent; OnDemand runs Pods only while called](../assets/diagrams/execution-modes.svg)
+<figure markdown="span" id="figure-2-3">
+  ![Deployment mode keeps one Pod per agent; OnDemand runs Pods only while called](../assets/diagrams/execution-modes.svg)
+  <figcaption>Figure 2.3 · Execution modes: Deployment and OnDemand</figcaption>
+</figure>
 
 | `workload.mode` | Fits |
 |---|---|

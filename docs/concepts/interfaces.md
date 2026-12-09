@@ -1,8 +1,27 @@
-# Interfaces and tools
+# Interfaces
 
-An **interface** is an operation an agent offers to callers. A **tool** is an operation the agent may use. Together they define everything an agent can receive and do.
+An **interface** is an operation an agent offers to callers: what the agent can be asked to do. It is the inbound side of an agent. The outbound side, what the agent may call, is its [tools](tools.md).
 
-## Interfaces
+<figure markdown="span" id="figure-3-1">
+  ![Callers such as microservices, flows, and peer agents reach an agent only through its named, versioned interfaces](../assets/diagrams/interface-overview.svg)
+  <figcaption>Figure 3.1 · Callers reach an agent only through its interfaces</figcaption>
+</figure>
+
+## Interfaces and tools
+
+Interfaces and tools mirror each other, but they are different things with different owners:
+
+| | Interface | Tool |
+|---|---|---|
+| Direction | Inbound: what callers may ask this agent | Outbound: what this agent may call |
+| Declared in | `spec.interfaces` | `spec.tools` |
+| Who decides to use it | The caller | The agent's model, at run time |
+| Contract | Name, version, input schema, output schema | Name, description, and exactly one target |
+| Access is granted by | This agent's `allowedCallers` | The destination; declaring a tool gives an address, not access |
+
+A call from one agent to another is both: a tool of the caller that targets an interface of the callee.
+
+## Define an interface
 
 Each interface has a name, a version, input and output schemas, optional instructions for this operation, and a list of allowed callers. Callers address the name and the version:
 
@@ -27,25 +46,36 @@ interfaces:
       required: [severity]
       properties:
         severity: { enum: [low, high, critical] }
+    allowedCallers:
+      - serviceAccount: support-api
 ```
 
 - **Schemas** are JSON Schema 2020-12. Input is validated before the agent sees it, output before the caller does.
 - **Versions are promises.** An incompatible change to an existing version is refused, and the agent's status says why. Publish a new version, migrate callers, then remove the old one.
+- **Callers.** Only callers listed in `allowedCallers` get through. See [Security](security.md).
 - **Discovery.** Every agent serves `GET /v1/interfaces`, `GET /v1/interfaces/{name}/{version}`, and a generated OpenAPI document at `GET /v1/openapi.json`, so you can generate clients.
-- **Other protocols.** Adapters for MCP and A2A (planned) expose the same interfaces with the same authorization.
-
-    ![HTTP, MCP, and A2A clients share one canonical contract through the proxy](../assets/diagrams/protocol-adapters.svg)
-
 - **Errors** use one envelope with stable codes such as `InvalidInput`, `Forbidden`, `DeadlineExceeded`, `BudgetExceeded`, and `Interrupted`, each saying whether a retry can help. When an agent is busy it answers `503` or `429` with `Retry-After` at once, instead of timing out.
 
 !!! note "Structure, not truth"
     A schema guarantees that a response has the expected structure. It does not guarantee that the content is correct. Measure correctness with evaluation datasets.
 
+### Other protocols
+
+Adapters for MCP and A2A (planned) expose the same interfaces with the same authorization, so MCP and A2A clients can call an agent without a second contract.
+
+<figure markdown="span" id="figure-3-2">
+  ![HTTP, MCP, and A2A clients share one canonical contract through the Crewkube proxy](../assets/diagrams/protocol-adapters.svg)
+  <figcaption>Figure 3.2 · One contract, several protocols</figcaption>
+</figure>
+
 ## Runs
 
 Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and visible in traces.
 
-![Synchronous versus asynchronous invocation through the Crewkube proxy](../assets/diagrams/invocation.svg)
+<figure markdown="span" id="figure-3-3">
+  ![Synchronous and asynchronous invocation through the Crewkube proxy](../assets/diagrams/invocation.svg)
+  <figcaption>Figure 3.3 · Synchronous and asynchronous runs</figcaption>
+</figure>
 
 === "Synchronous"
 
@@ -65,7 +95,10 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
 
 === "Events (v0.3)"
 
-    ![Event sources reach agents through existing event systems as CloudEvents over HTTP](../assets/diagrams/event-driven-agents.svg)
+    <figure markdown="span" id="figure-3-4">
+      ![Event sources reach agents through existing event systems as CloudEvents over HTTP](../assets/diagrams/event-driven-agents.svg)
+      <figcaption>Figure 3.4 · Events start asynchronous runs</figcaption>
+    </figure>
 
     Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. The event ID is the idempotency key, so a redelivered event does not start a second run. Crewkube has no message broker of its own.
 
@@ -77,9 +110,10 @@ If a Pod dies during a run, the run ends as `Interrupted` with a record of the t
 
 Many agents are talked to, not just called. With a **session**, each turn sees the earlier turns. The Crewkube proxy keeps the conversation in a session store, so the runner stays stateless and any replica can answer any turn.
 
-![Sessions: the proxy loads and appends history in a session store; the runner stays stateless](../assets/diagrams/sessions.svg)
-
-![One session turn: load and lock, run, validate, append](../assets/diagrams/session-sequence.svg)
+<figure markdown="span" id="figure-3-5">
+  ![Sessions: the Crewkube proxy loads and appends history in a session store; the runner stays stateless](../assets/diagrams/sessions.svg)
+  <figcaption>Figure 3.5 · The proxy keeps the conversation</figcaption>
+</figure>
 
 Enable sessions per interface:
 
@@ -101,6 +135,11 @@ Crewkube-Session-Id: s-7f3a9c
 If-Match: "4"
 ```
 
+<figure markdown="span" id="figure-3-6">
+  ![One session turn: check the owner, lock, load the history, run, validate, append, unlock](../assets/diagrams/session-sequence.svg)
+  <figcaption>Figure 3.6 · One session turn</figcaption>
+</figure>
+
 - **Your sessions only.** A session belongs to the user in the user context (or to the calling service when there is no user). Another user with the same session ID gets `SessionNotFound`.
 - **One turn at a time.** A concurrent turn gets `SessionBusy`. `If-Match` with the expected turn count makes retries safe: a turn is never added twice.
 - **Only successful turns count.** A failed, cancelled, or interrupted turn leaves the history unchanged.
@@ -109,23 +148,3 @@ If-Match: "4"
 - **Retention.** Sessions expire after their TTL and can be read or deleted through `/v1/sessions`.
 
 Sessions need a session store (Redis or PostgreSQL). Without one, an agent that enables sessions is not deployed, and a caller can still hold a conversation by sending earlier turns in its own input.
-
-## Tools
-
-Each tool has a description and exactly one target:
-
-| Target | Resolves to |
-|---|---|
-| `agent` | A peer agent's interface and version, at its stable Service address. |
-| `service` | An ordinary Kubernetes Service operation: port, method, path, and contract. |
-| `mcp` | One named tool on an existing MCP server. |
-| `local` | A trusted handler packaged in the runner image (Python functions for the built-in runner). |
-
-Each `mcp` target maps one agent tool to one MCP tool. The agent sees only the tools it was granted, not everything a server offers. Large data moves between agents as references to object storage, not inside the JSON.
-
-!!! note "A tool gives an address, not access"
-    Declaring a tool tells the agent where to call. Whether the call is allowed is decided by the destination's `allowedCallers`. See [Security](security.md).
-
-## Workflows
-
-Tools describe what an agent *may* call; the agent decides at runtime. When steps *must* run in a fixed order, in parallel, or with approval, use a [Flow](flows.md), or have any workflow engine call agent interfaces like any other service.

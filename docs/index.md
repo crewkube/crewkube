@@ -23,7 +23,10 @@ Crewkube is the open-source, Kubernetes-native platform for **agentic microservi
 
 Most agent frameworks are libraries or platforms of their own: the agent lives inside one process or a special runtime, and integrating, securing, and operating it is left to you. Crewkube makes each agent an ordinary Kubernetes service with a typed contract.
 
-![An agentic microservice: ordinary callers use a typed HTTP/JSON interface; the agent runs as a Deployment and Service and uses models, tools, and peer agents](assets/diagrams/core-architecture.svg)
+<figure markdown="span" id="figure-1-1">
+  ![An agentic microservice: ordinary callers use a typed HTTP/JSON interface; the agent runs as a Deployment and Service and uses models, tools, and peer agents](assets/diagrams/core-architecture.svg)
+  <figcaption>Figure 1.1 · An agentic microservice</figcaption>
+</figure>
 
 <div class="grid cards" markdown>
 

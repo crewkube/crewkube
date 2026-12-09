@@ -2,7 +2,17 @@
 
 Crewkube adds AI agents to applications that already run on Kubernetes as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface. Each agent is declared as a custom resource, deployed as its own workload, and called like any other service.
 
-![Crewkube architecture: callers invoke agents directly; each agent Pod runs a Crewkube proxy and a runner; agents reach models, tools, and optional state through the proxy; the control plane stays out of the request path](../assets/diagrams/architecture.svg)
+<figure markdown="span" id="figure-1-1">
+  ![An agentic microservice: ordinary callers use a typed HTTP/JSON interface; the agent runs as a Deployment and Service and uses models, tools, and peer agents](../assets/diagrams/core-architecture.svg)
+  <figcaption>Figure 1.1 · An agentic microservice</figcaption>
+</figure>
+
+Inside the cluster, it looks like this:
+
+<figure markdown="span" id="figure-1-2">
+  ![Crewkube architecture: callers invoke agents directly; each agent Pod runs a Crewkube proxy and a runner; agents reach models, tools, and optional state through the proxy; the control plane stays out of the request path](../assets/diagrams/architecture.svg)
+  <figcaption>Figure 1.2 · Crewkube architecture: execution plane and control plane</figcaption>
+</figure>
 
 The **operator** watches Crewkube resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down. In every agent Pod, the **Crewkube proxy** receives the calls and enforces policy, and the **runner** does the reasoning.
 
@@ -10,11 +20,17 @@ The **operator** watches Crewkube resources and creates the native Kubernetes ob
 
 You can deploy and call one agent without installing a database, message broker, workflow engine, or gateway. Everything else is optional and comes in levels; a lower level never requires a higher one.
 
-![Capability levels: core, distributed applications, optional integrations](../assets/diagrams/capability-levels.svg)
+<figure markdown="span" id="figure-1-3">
+  ![Capability levels: core, distributed applications, optional integrations](../assets/diagrams/capability-levels.svg)
+  <figcaption>Figure 1.3 · Capability levels</figcaption>
+</figure>
 
 ## Building blocks
 
-![Resource model: the Agent with embedded configuration, Skill, Flow, optional Application, and the generated Kubernetes resources](../assets/diagrams/resource-model.svg)
+<figure markdown="span" id="figure-1-4">
+  ![Resource model: the Agent with embedded configuration, Skill, Flow, optional Application, and the generated Kubernetes resources](../assets/diagrams/resource-model.svg)
+  <figcaption>Figure 1.4 · Resource model</figcaption>
+</figure>
 
 | Concept | What it is |
 |---|---|
@@ -22,13 +38,13 @@ You can deploy and call one agent without installing a database, message broker,
 | [Skill](skills.md) | A reusable skill (`SKILL.md` and files) that agents load on demand. |
 | [Flow](flows.md) | Steps that call agents and services in order, in parallel, or after approval. Each run is a `FlowRun`. |
 | Application | Optional grouping of agents with aggregate status. |
-| [Interface](interfaces-and-tools.md) | A named, versioned operation an agent offers to callers. |
-| [Tool](interfaces-and-tools.md#tools) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
+| [Interface](interfaces.md) | A named, versioned operation an agent offers to callers. |
+| [Tool](tools.md) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
 | [Runner](runner.md) | The container that runs the agent loop. Built in by default; custom runner images are an advanced option. |
 | [Runtime contract](runner.md#runtime-contract) | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
 | [Crewkube proxy](runner.md#the-crewkube-proxy) | A sidecar in every agent Pod that enforces authorization, schemas, and budgets and holds the credentials, independent of the runner. |
-| [Run](interfaces-and-tools.md#runs) | One execution of an interface, with an ID and a revision: synchronous, asynchronous, or triggered by an event. |
-| [Session](interfaces-and-tools.md#sessions) | A conversation with an agent. The proxy keeps each user's history in a session store; the runner stays stateless. |
+| [Run](interfaces.md#runs) | One execution of an interface, with an ID and a revision: synchronous, asynchronous, or triggered by an event. |
+| [Session](interfaces.md#sessions) | A conversation with an agent. The proxy keeps each user's history in a session store; the runner stays stateless. |
 
 ## Agents decide, flows order
 
@@ -38,7 +54,10 @@ Tools describe what an agent *may* call. When steps *must* happen in a fixed ord
 
 Crewkube supports the whole lifecycle of an agent, not only running it: define it in YAML, validate schemas and capabilities, evaluate it against test cases, deploy it through GitOps, observe it, and improve it.
 
-![Agent engineering lifecycle: define, validate, evaluate, deploy, observe, improve](../assets/diagrams/engineering-lifecycle.svg)
+<figure markdown="span" id="figure-1-5">
+  ![Agent engineering lifecycle: define, validate, evaluate, deploy, observe, improve](../assets/diagrams/engineering-lifecycle.svg)
+  <figcaption>Figure 1.5 · Agent engineering lifecycle</figcaption>
+</figure>
 
 ## Design principles
 
@@ -51,6 +70,18 @@ Crewkube supports the whole lifecycle of an agent, not only running it: define i
 5. **Enforced outside the agent.** Authorization, budgets, and credentials live in the Crewkube proxy, never in runner code.
 6. **Out of the request path.** The operator configures; it never proxies traffic.
 
-    ![The operator configures through the Kubernetes API; callers and agents talk directly](../assets/diagrams/operator-out-of-path.svg)
+    <figure markdown="span" id="figure-1-6">
+      ![The operator configures through the Kubernetes API; callers and agents talk directly](../assets/diagrams/operator-out-of-path.svg)
+      <figcaption>Figure 1.6 · The operator stays out of the request path</figcaption>
+    </figure>
 
 7. **Integrate, don't rebuild.** Model gateways, brokers, workflow engines, and service meshes stay what the cluster already runs.
+
+## Reading the diagrams
+
+Every diagram uses the same colours and line styles. Each has a figure number, so you can refer to it, for example "Figure 3.1", and link to it with `#figure-3-1`.
+
+<figure markdown="span" id="figure-1-7">
+  ![Diagram legend: slate for callers, external systems, and Kubernetes objects; blue for agents, runners, and Crewkube resources; teal for the Crewkube proxy and interfaces; violet for models, tools, and state; amber for events, approvals, and highlights; red for blocked; dashed for optional or planned](../assets/diagrams/diagram-legend.svg)
+  <figcaption>Figure 1.7 · Diagram legend</figcaption>
+</figure>

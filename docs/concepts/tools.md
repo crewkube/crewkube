@@ -1,0 +1,60 @@
+# Tools
+
+A **tool** is an operation an agent may call: a peer agent, an HTTP service, an MCP tool, or a local handler. It is the outbound side of an agent. The inbound side, what callers may ask the agent, is its [interfaces](interfaces.md#interfaces-and-tools).
+
+<figure markdown="span" id="figure-4-1">
+  ![An agent declares tools, each bound to one target; agent, service, and MCP targets are called through the Crewkube proxy; local tools run inside the runner](../assets/diagrams/tool-overview.svg)
+  <figcaption>Figure 4.1 · An agent reaches other systems only through its declared tools</figcaption>
+</figure>
+
+## Define a tool
+
+Each tool has a name, a description for the model, and exactly one target:
+
+```yaml
+tools:
+  - name: summarizeLogs
+    description: Summarize incident log evidence.
+    target:
+      agent:
+        name: log-summary
+        interface: summarize
+        version: v1
+  - name: normalizeSeverity
+    description: Map a severity label to the application's severity scale.
+    target:
+      mcp:
+        serviceRef: { name: incident-tools, port: http }
+        path: /mcp
+        tool: normalize-severity
+```
+
+| Target | Resolves to |
+|---|---|
+| `agent` | A peer agent's interface and version, at its stable Service address. |
+| `service` | An ordinary Kubernetes Service operation: port, method, path, and contract. |
+| `mcp` | One named tool on an existing MCP server. |
+| `local` | A trusted handler packaged in the runner image (Python functions for the built-in runner). |
+
+- **One MCP tool per tool.** Each `mcp` target maps one agent tool to one MCP tool. The agent sees only the tools it was granted, not everything a server offers.
+- **Your description, not the server's.** The model sees the description from the Agent, so an MCP server cannot inject instructions through its tool descriptions. A tool may also declare its `inputSchema`; calls are then refused while the server's schema differs.
+- **Checked on apply.** Duplicate or undeclared targets, and peer interface versions that do not exist, are refused, and the Agent's status says why.
+- **Large data** moves between agents as references to object storage, not inside the JSON.
+
+!!! note "A tool gives an address, not access"
+    Declaring a tool tells the agent where to call. Whether the call is allowed is decided by the destination, for a peer agent by its `allowedCallers`. See [Security](security.md).
+
+## How a tool call works
+
+**The agent decides which tool to call; the Crewkube proxy decides whether it may.** The runner reaches every target except `local` through one route on the proxy. The proxy validates the arguments, adds the agent's identity and the user context, counts the call against the budget, records it in the run, and forwards it. The runner never holds a credential and needs no MCP client.
+
+<figure markdown="span" id="figure-4-2">
+  ![One tool route for every target: a generic tool adapter in the runner; argument validation and authorization in the Crewkube proxy](../assets/diagrams/tool-adapter.svg)
+  <figcaption>Figure 4.2 · One tool route for every target</figcaption>
+</figure>
+
+`local` tools run inside the runner, outside the proxy's checks and budget, so keep them deterministic and free of credentials. Tools that need their own credentials run as a separate Service.
+
+## Tools or flows
+
+Tools describe what an agent *may* call; the agent decides at runtime. When steps *must* run in a fixed order, in parallel, or with approval, use a [Flow](flows.md), or have any workflow engine call agent interfaces like any other service.

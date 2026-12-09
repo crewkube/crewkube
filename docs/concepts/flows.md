@@ -2,13 +2,21 @@
 
 Tools let an agent decide what to call. A **flow** decides for it: steps that must run in a fixed order, in parallel, or only after a person approves.
 
+<figure markdown="span" id="figure-6-1">
+  ![The run input feeds two agent steps in parallel; a classify step depends on both; an approval step runs only if the result is critical; a publish step calls a service](../assets/diagrams/flow-overview.svg)
+  <figcaption>Figure 6.1 · A flow sets the order: parallel steps, a dependency, an approval</figcaption>
+</figure>
+
 !!! info "Planned for v0.3"
     Flows are part of the design and not yet implemented.
 
 !!! tip "You may not need a flow"
     Any workflow engine can call agents like any other service, and it then owns retries, history, and durability. Examples for Argo Workflows and Temporal are planned for v0.2. Use a `Flow` for small, simple cases.
 
-![An external workflow engine owns execution and calls Crewkube agents](../assets/diagrams/external-workflows.svg)
+<figure markdown="span" id="figure-6-2">
+  ![An external workflow engine owns execution and calls Crewkube agents](../assets/diagrams/external-workflows.svg)
+  <figcaption>Figure 6.2 · An external workflow engine calling Crewkube agents</figcaption>
+</figure>
 
 ## Define a flow
 

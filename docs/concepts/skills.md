@@ -2,6 +2,11 @@
 
 A **skill** is a folder with a `SKILL.md` (name, description, instructions) and optional reference files, in the open [Agent Skills format](https://agentskills.io/specification). An agent sees only each skill's name and description, and loads the full instructions when a task needs them. That keeps the context small.
 
+<figure markdown="span" id="figure-5-1">
+  ![The skill folder goes into a ConfigMap and is published as a Skill; an Agent names the skill, and its runner gets the files read-only and loads a skill when a task needs it](../assets/diagrams/skill-overview.svg)
+  <figcaption>Figure 5.1 · From a skill folder to a runner that loads it on demand</figcaption>
+</figure>
+
 Skills describe the task, not the harness, so the same skill works with every runner.
 
 ## Define a skill

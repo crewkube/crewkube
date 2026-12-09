@@ -6,7 +6,10 @@ Crewkube is secure by default: every agent has its own identity, every call is c
 
 A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a sidecar in every agent Pod, enforces them, whichever runner is used:
 
-![Enforcement outside the runner: callers reach only the proxy, which holds the credentials; the runner has none](../assets/diagrams/enforcement.svg)
+<figure markdown="span" id="figure-8-1">
+  ![Enforcement outside the runner: callers reach only the proxy, which holds the credentials; the runner has none](../assets/diagrams/enforcement.svg)
+  <figcaption>Figure 8.1 · Enforcement outside the runner</figcaption>
+</figure>
 
 | Boundary | How |
 |---|---|
@@ -33,6 +36,7 @@ A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a s
 | Sessions | A session belongs to one user (or one calling service). Every turn is checked against the owner, history keeps no tool results, and sessions expire and can be deleted. |
 | Delegation | Each call carries the call chain, so a destination can tell the immediate caller, the user, and the original caller apart. An agent never uses its own broader rights on behalf of someone who lacks them. |
 | Tenants | One namespace per tenant, no references across namespaces, quotas per namespace. |
+| Secrets and telemetry | Secret values stay out of resources, status, and logs. Prompts, tool payloads, and usernames stay out of default telemetry. |
 
 ## Runner trust
 
@@ -45,14 +49,19 @@ A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a s
 
 Ordinary Pods are not sufficient isolation for arbitrary untrusted code. A NetworkPolicy applies to the whole Pod, not to one container, so it cannot stop a malicious runner from calling directly what the proxy may call. Missing credentials stop it at authenticated destinations; elsewhere only an egress gateway or a sandbox does.
 
-![What stops a runner that bypasses the proxy: missing credentials, then egress policy or gateway](../assets/diagrams/runner-bypass.svg)
-| Secrets and telemetry | Secret values stay out of resources, status, and logs. Prompts, tool payloads, and usernames stay out of default telemetry. |
+<figure markdown="span" id="figure-8-2">
+  ![What stops a runner that bypasses the proxy: missing credentials, then egress policy or gateway](../assets/diagrams/runner-bypass.svg)
+  <figcaption>Figure 8.2 · What stops a runner that bypasses the proxy</figcaption>
+</figure>
 
 ## Budgets across call chains
 
 Limits per agent are not enough: if each agent may call three peers, one request already becomes 13 agent executions two levels down. Crewkube's budget covers the whole chain. Each child call receives a share of its caller's remaining budget, so the total can never exceed what the first caller allowed.
 
-![One request fans out into 13 agent executions](../assets/diagrams/cascading-agent-calls.svg)
+<figure markdown="span" id="figure-8-3">
+  ![One request fans out into 13 agent executions](../assets/diagrams/cascading-agent-calls.svg)
+  <figcaption>Figure 8.3 · Cascading agent calls</figcaption>
+</figure>
 
 ## Example
 
