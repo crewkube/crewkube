@@ -2,29 +2,29 @@
 
 ## Runner
 
-The **runner** is the container that runs an agent: it receives requests, runs the agent loop, calls the model and tools, and returns the result. It always runs next to the Crewkube proxy, and the runtime contract is the boundary between them.
+The **runner** is the container that runs an agent: it receives requests, runs the agent loop, calls the model and tools, and returns the result. It always runs next to the CrewKube proxy, and the runtime contract is the boundary between them.
 
 <figure markdown="span" id="figure-7-1">
-  ![Every agent Pod runs the Crewkube proxy, the same for every runner, and a runner made of an adapter and a harness; the runtime contract is the boundary between them](../assets/diagrams/runner-overview.svg)
-  <figcaption>Figure 7.1 · The runtime contract separates the Crewkube proxy from any runner</figcaption>
+  ![Every agent Pod runs the CrewKube proxy, the same for every runner, and a runner made of an adapter and a harness; the runtime contract is the boundary between them](../assets/diagrams/runner-overview.svg)
+  <figcaption>Figure 7.1 · The runtime contract separates the CrewKube proxy from any runner</figcaption>
 </figure>
 
-Crewkube sits one level above agent frameworks. Which framework runs an agent is an implementation detail, like choosing Spring Boot or Quarkus for a microservice.
+CrewKube sits one level above agent frameworks. Which framework runs an agent is an implementation detail, like choosing Spring Boot or Quarkus for a microservice.
 
 <figure markdown="span" id="figure-7-2">
-  ![Crewkube sits one level above agent frameworks](../assets/diagrams/framework-layers.svg)
-  <figcaption>Figure 7.2 · Crewkube sits one level above agent frameworks</figcaption>
+  ![CrewKube sits one level above agent frameworks](../assets/diagrams/framework-layers.svg)
+  <figcaption>Figure 7.2 · CrewKube sits one level above agent frameworks</figcaption>
 </figure>
 
 ### Built-in runner
 
-By default, every agent uses the built-in Crewkube runner, built on [Pydantic AI](https://ai.pydantic.dev/). You don't configure it: leave out the `runner` section and name a model.
+By default, every agent uses the built-in CrewKube runner, built on [Pydantic AI](https://ai.pydantic.dev/). You don't configure it: leave out the `runner` section and name a model.
 
 - **LLM-agnostic.** Anthropic, OpenAI, Gemini, Bedrock, and OpenAI-compatible endpoints such as local models or gateways. Switching models changes the `model` field, not your callers.
 - **Typed.** Output is validated against the interface's output schema before it is returned. The schema guarantees structure, not correctness.
 - **Stateless.** Each request runs independently, so replicas scale freely behind one Service.
 - **No code needed.** The built-in runner is generic: it builds the agent from your YAML, with one tool per declared tool and the output type from your schema.
-- **Local tools** are Python functions in an image built on the Crewkube runner image.
+- **Local tools** are Python functions in an image built on the CrewKube runner image.
 
 It is a Python service (Pydantic AI, FastAPI, Uvicorn, HTTPX, OpenTelemetry) with one asynchronous worker per container. It supports a documented subset of JSON Schema for output types; the proxy validates full JSON Schema 2020-12.
 
@@ -43,7 +43,7 @@ It is a Python service (Pydantic AI, FastAPI, Uvicorn, HTTPX, OpenTelemetry) wit
   <figcaption>Figure 7.4 · Runner ecosystem</figcaption>
 </figure>
 
-Crewkube is harness-agnostic by design: **another harness needs only an adapter.** A runner image is a harness (the agent loop) plus a thin adapter that implements the runtime contract. The built-in runner is built the same way: Pydantic AI plus the Crewkube adapter. With a custom runner you can deploy an agent built with another library, or a coding agent with skills and file tools, and callers see the same API.
+CrewKube is harness-agnostic by design: **another harness needs only an adapter.** A runner image is a harness (the agent loop) plus a thin adapter that implements the runtime contract. The built-in runner is built the same way: Pydantic AI plus the CrewKube adapter. With a custom runner you can deploy an agent built with another library, or a coding agent with skills and file tools, and callers see the same API.
 
 ```yaml
 spec:
@@ -80,11 +80,11 @@ You get the same pattern with the built-in runner, a small model, and an enum ou
 
 ## Runtime contract
 
-The runtime contract is the boundary between Crewkube and a runner. It keeps the `Agent` API independent of any one agent library. Its full specification is still in design.
+The runtime contract is the boundary between CrewKube and a runner. It keeps the `Agent` API independent of any one agent library. Its full specification is still in design.
 
-### The Crewkube proxy
+### The CrewKube proxy
 
-Every agent Pod runs two containers: the runner and the **Crewkube proxy**, a sidecar that is the same for every runner. The proxy owns the agent's Service port; the runner listens on loopback only. **The proxy is the infrastructure runtime, the runner is the intelligence runtime, and the runtime contract is the boundary between them.**
+Every agent Pod runs two containers: the runner and the **CrewKube proxy**, a sidecar that is the same for every runner. The proxy owns the agent's Service port; the runner listens on loopback only. **The proxy is the infrastructure runtime, the runner is the intelligence runtime, and the runtime contract is the boundary between them.**
 
 <figure markdown="span" id="figure-7-5">
   ![Agent Pod: the proxy is the infrastructure runtime, the runner the intelligence runtime](../assets/diagrams/agent-pod.svg)
@@ -93,7 +93,7 @@ Every agent Pod runs two containers: the runner and the **Crewkube proxy**, a si
 
 This splits the work:
 
-| Crewkube proxy | Runner |
+| CrewKube proxy | Runner |
 |---|---|
 | Authenticates callers and checks `allowedCallers` and the user context | Runs the agent loop |
 | Validates input and output against the interface schemas | Returns output in the schema it is given |

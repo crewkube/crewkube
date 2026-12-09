@@ -1,6 +1,6 @@
 # Community
 
-Crewkube is in its design phase, and design feedback is the most valuable contribution right now.
+CrewKube is in its design phase, and design feedback is the most valuable contribution right now.
 
 <div class="grid cards" markdown>
 
@@ -20,4 +20,4 @@ Write to info(at)expava.com. Public issue tracking opens with the first release.
 
 ## License
 
-Crewkube is licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+CrewKube is licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).

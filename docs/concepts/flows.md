@@ -14,8 +14,8 @@ Tools let an agent decide what to call. A **flow** decides for it: steps that mu
     Any workflow engine can call agents like any other service, and it then owns retries, history, and durability. Examples for Argo Workflows and Temporal are planned for v0.2. Use a `Flow` for small, simple cases.
 
 <figure markdown="span" id="figure-6-2">
-  ![An external workflow engine owns execution and calls Crewkube agents](../assets/diagrams/external-workflows.svg)
-  <figcaption>Figure 6.2 · An external workflow engine calling Crewkube agents</figcaption>
+  ![An external workflow engine owns execution and calls CrewKube agents](../assets/diagrams/external-workflows.svg)
+  <figcaption>Figure 6.2 · An external workflow engine calling CrewKube agents</figcaption>
 </figure>
 
 ## Define a flow
@@ -79,7 +79,7 @@ Or call the flow over HTTP like an agent. It answers `202 Accepted` with the run
 | `engine` | What runs the flow |
 |---|---|
 | `crewkube` (default) | The built-in engine for small flows: no database. State lives in the `FlowRun`; step outputs are kept briefly in a Secret. |
-| `argo` (v0.3) | [Argo Workflows](https://argoproj.github.io/workflows/). Crewkube translates the flow and mirrors the status back. Use it for large outputs, long history, and Argo's UI. |
+| `argo` (v0.3) | [Argo Workflows](https://argoproj.github.io/workflows/). CrewKube translates the flow and mirrors the status back. Use it for large outputs, long history, and Argo's UI. |
 
 The built-in engine is deliberately small, and its limits are explicit: 20 steps per flow, 100 active runs per namespace, 256 KiB of step output per run (pass larger data as references), runs kept for 7 days, and no loops, sub-flows, or compensation steps. If you need more, switch the engine or call agents from any workflow engine directly. Adapters for Temporal and Dapr Workflow are candidates for later.
 

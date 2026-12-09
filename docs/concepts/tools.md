@@ -3,7 +3,7 @@
 A **tool** is an operation an agent may call: a peer agent, an HTTP service, an MCP tool, or a local handler. It is the outbound side of an agent. The inbound side, what callers may ask the agent, is its [interfaces](interfaces.md#interfaces-and-tools).
 
 <figure markdown="span" id="figure-4-1">
-  ![An agent declares tools, each bound to one target; agent, service, and MCP targets are called through the Crewkube proxy; local tools run inside the runner](../assets/diagrams/tool-overview.svg)
+  ![An agent declares tools, each bound to one target; agent, service, and MCP targets are called through the CrewKube proxy; local tools run inside the runner](../assets/diagrams/tool-overview.svg)
   <figcaption>Figure 4.1 · An agent reaches other systems only through its declared tools</figcaption>
 </figure>
 
@@ -46,10 +46,10 @@ tools:
 
 ## How a tool call works
 
-**The agent decides which tool to call; the Crewkube proxy decides whether it may.** The runner reaches every target except `local` through one route on the proxy. The proxy validates the arguments, adds the agent's identity and the user context, counts the call against the budget, records it in the run, and forwards it. The runner never holds a credential and needs no MCP client.
+**The agent decides which tool to call; the CrewKube proxy decides whether it may.** The runner reaches every target except `local` through one route on the proxy. The proxy validates the arguments, adds the agent's identity and the user context, counts the call against the budget, records it in the run, and forwards it. The runner never holds a credential and needs no MCP client.
 
 <figure markdown="span" id="figure-4-2">
-  ![One tool route for every target: a generic tool adapter in the runner; argument validation and authorization in the Crewkube proxy](../assets/diagrams/tool-adapter.svg)
+  ![One tool route for every target: a generic tool adapter in the runner; argument validation and authorization in the CrewKube proxy](../assets/diagrams/tool-adapter.svg)
   <figcaption>Figure 4.2 · One tool route for every target</figcaption>
 </figure>
 

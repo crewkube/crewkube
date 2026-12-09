@@ -28,7 +28,7 @@ spec:
       name: incident-triage-skill
 ```
 
-Crewkube checks the `SKILL.md` and shows the result:
+CrewKube checks the `SKILL.md` and shows the result:
 
 ```sh
 kubectl get skills

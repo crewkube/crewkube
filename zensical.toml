@@ -1,5 +1,5 @@
 [project]
-site_name = "Crewkube"
+site_name = "CrewKube"
 site_url = "https://crewkube.com/"
 site_description = "Kubernetes-native framework for defining, deploying, and connecting task-focused AI agents."
 copyright = "Copyright &copy; 2026 Expava GmbH · Apache License 2.0 · <a href=\"/impressum/\">Impressum</a> · <a href=\"/datenschutz/\">Datenschutz</a>"

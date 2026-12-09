@@ -1,7 +1,7 @@
 # Getting started
 
 !!! warning "Not yet installable"
-    Crewkube is in its design phase. The examples below show the planned API and are not runnable yet. Installation instructions will appear here with the first release (v0.1).
+    CrewKube is in its design phase. The examples below show the planned API and are not runnable yet. Installation instructions will appear here with the first release (v0.1).
 
 ## What you will need
 
@@ -52,7 +52,7 @@ spec:
 kubectl apply -f triage.yaml
 ```
 
-Crewkube creates a Deployment, Service, ServiceAccount, and configuration for the agent. Any allowed caller in the cluster can then invoke the interface by name and version over plain HTTP:
+CrewKube creates a Deployment, Service, ServiceAccount, and configuration for the agent. Any allowed caller in the cluster can then invoke the interface by name and version over plain HTTP:
 
 ```sh
 curl -X POST http://triage/v1/interfaces/classify/v1 \

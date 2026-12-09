@@ -30,7 +30,7 @@ POST /v1/interfaces/{name}/{version}
 Content-Type: application/json
 ```
 
-`/v1` is the version of the Crewkube runtime API; `{name}/{version}` is your business contract. Any software that can send HTTP can call an agent: microservices, CronJobs, CI pipelines, event systems, and workflow engines.
+`/v1` is the version of the CrewKube runtime API; `{name}/{version}` is your business contract. Any software that can send HTTP can call an agent: microservices, CronJobs, CI pipelines, event systems, and workflow engines.
 
 ```yaml
 interfaces:
@@ -64,7 +64,7 @@ interfaces:
 Adapters for MCP and A2A (planned) expose the same interfaces with the same authorization, so MCP and A2A clients can call an agent without a second contract.
 
 <figure markdown="span" id="figure-3-2">
-  ![HTTP, MCP, and A2A clients share one canonical contract through the Crewkube proxy](../assets/diagrams/protocol-adapters.svg)
+  ![HTTP, MCP, and A2A clients share one canonical contract through the CrewKube proxy](../assets/diagrams/protocol-adapters.svg)
   <figcaption>Figure 3.2 · One contract, several protocols</figcaption>
 </figure>
 
@@ -73,7 +73,7 @@ Adapters for MCP and A2A (planned) expose the same interfaces with the same auth
 Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and visible in traces.
 
 <figure markdown="span" id="figure-3-3">
-  ![Synchronous and asynchronous invocation through the Crewkube proxy](../assets/diagrams/invocation.svg)
+  ![Synchronous and asynchronous invocation through the CrewKube proxy](../assets/diagrams/invocation.svg)
   <figcaption>Figure 3.3 · Synchronous and asynchronous runs</figcaption>
 </figure>
 
@@ -100,7 +100,7 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
       <figcaption>Figure 3.4 · Events start asynchronous runs</figcaption>
     </figure>
 
-    Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. The event ID is the idempotency key, so a redelivered event does not start a second run. Crewkube has no message broker of its own.
+    Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. The event ID is the idempotency key, so a redelivered event does not start a second run. CrewKube has no message broker of its own.
 
 If a Pod dies during a run, the run ends as `Interrupted` with a record of the tool calls made so far, so the caller can decide what to do instead of retrying blindly.
 
@@ -108,10 +108,10 @@ If a Pod dies during a run, the run ends as `Interrupted` with a record of the t
 
 !!! info "Planned for v0.3"
 
-Many agents are talked to, not just called. With a **session**, each turn sees the earlier turns. The Crewkube proxy keeps the conversation in a session store, so the runner stays stateless and any replica can answer any turn.
+Many agents are talked to, not just called. With a **session**, each turn sees the earlier turns. The CrewKube proxy keeps the conversation in a session store, so the runner stays stateless and any replica can answer any turn.
 
 <figure markdown="span" id="figure-3-5">
-  ![Sessions: the Crewkube proxy loads and appends history in a session store; the runner stays stateless](../assets/diagrams/sessions.svg)
+  ![Sessions: the CrewKube proxy loads and appends history in a session store; the runner stays stateless](../assets/diagrams/sessions.svg)
   <figcaption>Figure 3.5 · The proxy keeps the conversation</figcaption>
 </figure>
 

@@ -12,16 +12,16 @@ hide:
 
 # AI agents as Kubernetes services with a typed contract
 
-Crewkube is the open-source, Kubernetes-native platform for **agentic microservices**: task-focused AI agents behind a versioned, typed service interface. Deploy AI agents as ordinary Kubernetes services, with typed contracts and without unnecessary infrastructure. Start with one agent, grow into a multi-agent application, and deploy and scale each agent independently, alongside the microservices and workflow engines you already run.
+CrewKube is the open-source, Kubernetes-native platform for **agentic microservices**: task-focused AI agents behind a versioned, typed service interface. Deploy AI agents as ordinary Kubernetes services, with typed contracts and without unnecessary infrastructure. Start with one agent, grow into a multi-agent application, and deploy and scale each agent independently, alongside the microservices and workflow engines you already run.
 
 [Get started](getting-started/index.md){ .md-button .md-button--primary }
 [Learn the concepts](concepts/index.md){ .md-button }
 
 </div>
 
-## Why Crewkube
+## Why CrewKube
 
-Most agent frameworks are libraries or platforms of their own: the agent lives inside one process or a special runtime, and integrating, securing, and operating it is left to you. Crewkube makes each agent an ordinary Kubernetes service with a typed contract.
+Most agent frameworks are libraries or platforms of their own: the agent lives inside one process or a special runtime, and integrating, securing, and operating it is left to you. CrewKube makes each agent an ordinary Kubernetes service with a typed contract.
 
 <figure markdown="span" id="figure-1-1">
   ![An agentic microservice: ordinary callers use a typed HTTP/JSON interface; the agent runs as a Deployment and Service and uses models, tools, and peer agents](assets/diagrams/core-architecture.svg)
@@ -52,7 +52,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 
     ---
 
-    Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A Crewkube proxy enforces this, not the agent's code.
+    Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A CrewKube proxy enforces this, not the agent's code.
 
 -   :lucide-repeat: **LLM-agnostic**
 
@@ -118,7 +118,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 | Milestone | Goal |
 |---|---|
 | **Design** *(now)* | Finalize the architecture and the runtime contract. |
-| **v0.1** | Operator, `Agent` CRD, built-in runner, Crewkube proxy: a single callable agent with typed output. |
+| **v0.1** | Operator, `Agent` CRD, built-in runner, CrewKube proxy: a single callable agent with typed output. |
 | **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree, backpressure. |
 | **v0.3** | Second runner, sessions and streaming, agent evaluation as a deployment gate, flows, events, scale to zero. |
 | **v0.4** | Durable runs, artifacts, shared policies, A2A and MCP adapters. |

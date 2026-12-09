@@ -25,4 +25,4 @@ Web: [expava.com](https://expava.com)
 
 ## Legal notice
 
-Crewkube and crewkube.com are operated by Expava GmbH, Am Wolfersberg 5, 70376 Stuttgart, Germany, represented by the managing director Dr. Hamidreza Kobdani. Registered at the Stuttgart local court (Amtsgericht Stuttgart), HRB 742256. Contact: info(at)expava.com, +49 176 2310 6190.
+CrewKube and crewkube.com are operated by Expava GmbH, Am Wolfersberg 5, 70376 Stuttgart, Germany, represented by the managing director Dr. Hamidreza Kobdani. Registered at the Stuttgart local court (Amtsgericht Stuttgart), HRB 742256. Contact: info(at)expava.com, +49 176 2310 6190.

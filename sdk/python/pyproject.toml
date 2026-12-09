@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "crewkube"
 version = "0.0.0"
-description = "Python client for Crewkube, a Kubernetes-native framework for task-focused AI agents (early development)."
+description = "Python client for CrewKube, a Kubernetes-native framework for task-focused AI agents (early development)."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.9"

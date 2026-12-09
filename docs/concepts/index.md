@@ -1,6 +1,6 @@
 # Concepts
 
-Crewkube adds AI agents to applications that already run on Kubernetes as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface. Each agent is declared as a custom resource, deployed as its own workload, and called like any other service.
+CrewKube adds AI agents to applications that already run on Kubernetes as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface. Each agent is declared as a custom resource, deployed as its own workload, and called like any other service.
 
 <figure markdown="span" id="figure-1-1">
   ![An agentic microservice: ordinary callers use a typed HTTP/JSON interface; the agent runs as a Deployment and Service and uses models, tools, and peer agents](../assets/diagrams/core-architecture.svg)
@@ -10,11 +10,11 @@ Crewkube adds AI agents to applications that already run on Kubernetes as **agen
 Inside the cluster, it looks like this:
 
 <figure markdown="span" id="figure-1-2">
-  ![Crewkube architecture: callers invoke agents directly; each agent Pod runs a Crewkube proxy and a runner; agents reach models, tools, and optional state through the proxy; the control plane stays out of the request path](../assets/diagrams/architecture.svg)
-  <figcaption>Figure 1.2 · Crewkube architecture: execution plane and control plane</figcaption>
+  ![CrewKube architecture: callers invoke agents directly; each agent Pod runs a CrewKube proxy and a runner; agents reach models, tools, and optional state through the proxy; the control plane stays out of the request path](../assets/diagrams/architecture.svg)
+  <figcaption>Figure 1.2 · CrewKube architecture: execution plane and control plane</figcaption>
 </figure>
 
-The **operator** watches Crewkube resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down. In every agent Pod, the **Crewkube proxy** receives the calls and enforces policy, and the **runner** does the reasoning.
+The **operator** watches CrewKube resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down. In every agent Pod, the **CrewKube proxy** receives the calls and enforces policy, and the **runner** does the reasoning.
 
 ## Start small
 
@@ -42,17 +42,17 @@ You can deploy and call one agent without installing a database, message broker,
 | [Tool](tools.md) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
 | [Runner](runner.md) | The container that runs the agent loop. Built in by default; custom runner images are an advanced option. |
 | [Runtime contract](runner.md#runtime-contract) | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
-| [Crewkube proxy](runner.md#the-crewkube-proxy) | A sidecar in every agent Pod that enforces authorization, schemas, and budgets and holds the credentials, independent of the runner. |
+| [CrewKube proxy](runner.md#the-crewkube-proxy) | A sidecar in every agent Pod that enforces authorization, schemas, and budgets and holds the credentials, independent of the runner. |
 | [Run](interfaces.md#runs) | One execution of an interface, with an ID and a revision: synchronous, asynchronous, or triggered by an event. |
 | [Session](interfaces.md#sessions) | A conversation with an agent. The proxy keeps each user's history in a session store; the runner stays stateless. |
 
 ## Agents decide, flows order
 
-Tools describe what an agent *may* call. When steps *must* happen in a fixed order, in parallel, or with approval, define a [Flow](flows.md). Crewkube runs it with a simple built-in engine, or hands it to Argo Workflows.
+Tools describe what an agent *may* call. When steps *must* happen in a fixed order, in parallel, or with approval, define a [Flow](flows.md). CrewKube runs it with a simple built-in engine, or hands it to Argo Workflows.
 
 ## Agent engineering
 
-Crewkube supports the whole lifecycle of an agent, not only running it: define it in YAML, validate schemas and capabilities, evaluate it against test cases, deploy it through GitOps, observe it, and improve it.
+CrewKube supports the whole lifecycle of an agent, not only running it: define it in YAML, validate schemas and capabilities, evaluate it against test cases, deploy it through GitOps, observe it, and improve it.
 
 <figure markdown="span" id="figure-1-5">
   ![Agent engineering lifecycle: define, validate, evaluate, deploy, observe, improve](../assets/diagrams/engineering-lifecycle.svg)
@@ -67,7 +67,7 @@ Crewkube supports the whole lifecycle of an agent, not only running it: define i
 2. **Standards over inventions.** MCP for tools, OpenTelemetry GenAI conventions for telemetry, plain HTTP for invocation.
 3. **Small core.** A handful of resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
 4. **Secure by default.** Per-agent identity, caller allowlists, native tools denied unless allowed, restricted Pods.
-5. **Enforced outside the agent.** Authorization, budgets, and credentials live in the Crewkube proxy, never in runner code.
+5. **Enforced outside the agent.** Authorization, budgets, and credentials live in the CrewKube proxy, never in runner code.
 6. **Out of the request path.** The operator configures; it never proxies traffic.
 
     <figure markdown="span" id="figure-1-6">
@@ -82,6 +82,6 @@ Crewkube supports the whole lifecycle of an agent, not only running it: define i
 Every diagram uses the same colours and line styles. Each has a figure number, so you can refer to it, for example "Figure 3.1", and link to it with `#figure-3-1`.
 
 <figure markdown="span" id="figure-1-7">
-  ![Diagram legend: slate for callers, external systems, and Kubernetes objects; blue for agents, runners, and Crewkube resources; teal for the Crewkube proxy and interfaces; violet for models, tools, and state; amber for events, approvals, and highlights; red for blocked; dashed for optional or planned](../assets/diagrams/diagram-legend.svg)
+  ![Diagram legend: slate for callers, external systems, and Kubernetes objects; blue for agents, runners, and CrewKube resources; teal for the CrewKube proxy and interfaces; violet for models, tools, and state; amber for events, approvals, and highlights; red for blocked; dashed for optional or planned](../assets/diagrams/diagram-legend.svg)
   <figcaption>Figure 1.7 · Diagram legend</figcaption>
 </figure>

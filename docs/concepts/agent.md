@@ -3,7 +3,7 @@
 An `Agent` declares one executable agent. Applying it creates everything the agent needs to run and be called.
 
 <figure markdown="span" id="figure-2-1">
-  ![An Agent resource with instructions, model, interfaces, tools, policy, and workload is reconciled by the operator into a Service and a Pod that runs the Crewkube proxy and the runner](../assets/diagrams/agent-overview.svg)
+  ![An Agent resource with instructions, model, interfaces, tools, policy, and workload is reconciled by the operator into a Service and a Pod that runs the CrewKube proxy and the runner](../assets/diagrams/agent-overview.svg)
   <figcaption>Figure 2.1 · One Agent resource becomes one running, callable service</figcaption>
 </figure>
 
@@ -22,7 +22,7 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 
 ## Agent patterns
 
-An Agent has no `type` field. The Agent says **what** it does; the [runner](runner.md) decides **how** it reasons. Common patterns map to Crewkube like this:
+An Agent has no `type` field. The Agent says **what** it does; the [runner](runner.md) decides **how** it reasons. Common patterns map to CrewKube like this:
 
 | Pattern | How you build it |
 |---|---|
@@ -61,7 +61,7 @@ Without `interfaces`, the agent gets a default interface `ask` version `v1`: a p
 
 For each Agent, the operator creates and owns:
 
-- a **Deployment** running the runner and the [Crewkube proxy](runner.md#the-crewkube-proxy)
+- a **Deployment** running the runner and the [CrewKube proxy](runner.md#the-crewkube-proxy)
 - a **ClusterIP Service**, the agent's stable address
 - a **ServiceAccount**, the agent's identity
 - a **ConfigMap** holding the effective configuration

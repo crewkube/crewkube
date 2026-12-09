@@ -1,8 +1,8 @@
 # crewkube
 
-Python client for **Crewkube**, a Kubernetes-native framework for defining, deploying, and connecting task-focused AI agents.
+Python client for **CrewKube**, a Kubernetes-native framework for defining, deploying, and connecting task-focused AI agents.
 
-Crewkube is in its design phase. This release is an early placeholder for the Python client and contains no functionality yet. See https://crewkube.com for project updates.
+CrewKube is in its design phase. This release is an early placeholder for the Python client and contains no functionality yet. See https://crewkube.com for project updates.
 
 ## Development
 

@@ -1,10 +1,10 @@
 # Security
 
-Crewkube is secure by default: every agent has its own identity, every call is checked at the destination, every request is isolated, and nothing is open unless declared.
+CrewKube is secure by default: every agent has its own identity, every call is checked at the destination, every request is isolated, and nothing is open unless declared.
 
 ## Enforcement outside the agent
 
-A runner is never trusted to enforce its own limits. The **Crewkube proxy**, a sidecar in every agent Pod, enforces them, whichever runner is used:
+A runner is never trusted to enforce its own limits. The **CrewKube proxy**, a sidecar in every agent Pod, enforces them, whichever runner is used:
 
 <figure markdown="span" id="figure-8-1">
   ![Enforcement outside the runner: callers reach only the proxy, which holds the credentials; the runner has none](../assets/diagrams/enforcement.svg)
@@ -56,7 +56,7 @@ Ordinary Pods are not sufficient isolation for arbitrary untrusted code. A Netwo
 
 ## Budgets across call chains
 
-Limits per agent are not enough: if each agent may call three peers, one request already becomes 13 agent executions two levels down. Crewkube's budget covers the whole chain. Each child call receives a share of its caller's remaining budget, so the total can never exceed what the first caller allowed.
+Limits per agent are not enough: if each agent may call three peers, one request already becomes 13 agent executions two levels down. CrewKube's budget covers the whole chain. Each child call receives a share of its caller's remaining budget, so the total can never exceed what the first caller allowed.
 
 <figure markdown="span" id="figure-8-3">
   ![One request fans out into 13 agent executions](../assets/diagrams/cascading-agent-calls.svg)

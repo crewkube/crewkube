@@ -1,22 +1,22 @@
-# Crewkube
+# CrewKube
 
 **The Kubernetes-native platform for agentic microservices.**
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 ![Status](https://img.shields.io/badge/status-design%20phase-orange.svg)
 
-Crewkube is an open-source, Kubernetes-native platform for defining, deploying, connecting, and governing task-focused AI agents as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface, next to the deterministic microservices you already run. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. A built-in runner works with any major model provider, and teams that need a different agent library can bring their own runner image without changing their application-facing interfaces. Crewkube is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
+CrewKube is an open-source, Kubernetes-native platform for defining, deploying, connecting, and governing task-focused AI agents as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface, next to the deterministic microservices you already run. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. A built-in runner works with any major model provider, and teams that need a different agent library can bring their own runner image without changing their application-facing interfaces. CrewKube is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
 
 > **Status: design phase.** There is no runnable code yet. The architecture is being shaped in public in [`proposals/`](proposals/) — this is the best time to influence it.
 
-## Why Crewkube
+## Why CrewKube
 
-Most agent frameworks are libraries or platforms of their own: the agent lives inside one process or a special runtime, and integrating, securing, and operating it is left to you. Crewkube makes each agent an ordinary Kubernetes service with a typed contract:
+Most agent frameworks are libraries or platforms of their own: the agent lives inside one process or a special runtime, and integrating, securing, and operating it is left to you. CrewKube makes each agent an ordinary Kubernetes service with a typed contract:
 
 - **Callable like any microservice.** Agents speak plain HTTP and JSON. Your services, CronJobs, CI pipelines, and workflow engines call them like any other API, with no agent protocol or SDK required.
 - **Typed contracts.** Every interface is named and versioned, with input and output schemas, whichever model runs the agent. Callers get data in a predictable structure, not free-form text.
 - **Plain Kubernetes.** Each agent is a regular Deployment and Service with its own identity and scaling. No extra runtime layer or sandbox platform to install and operate.
-- **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A Crewkube proxy in every agent Pod enforces this and holds the credentials, so security never depends on the agent's code.
+- **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A CrewKube proxy in every agent Pod enforces this and holds the credentials, so security never depends on the agent's code.
 - **LLM-agnostic.** Use Anthropic, OpenAI, Gemini, Bedrock, or a local model; switching models changes one field, not your callers. Advanced teams can bring their own runner image through the open runtime contract.
 - **GitOps-ready.** An agent is a YAML resource. Review it in a pull request, deploy it with GitOps, and roll it back like any Deployment.
 
@@ -64,7 +64,7 @@ curl -X POST http://triage/v1/interfaces/classify/v1 -d '{"input": {...}}'
 
 ## Core concepts
 
-![Crewkube architecture: callers invoke agents directly; each agent Pod runs a Crewkube proxy and a runner; agents reach models, tools, and optional state through the proxy; the control plane stays out of the request path](docs/assets/diagrams/architecture.svg)
+![CrewKube architecture: callers invoke agents directly; each agent Pod runs a CrewKube proxy and a runner; agents reach models, tools, and optional state through the proxy; the control plane stays out of the request path](docs/assets/diagrams/architecture.svg)
 
 | Concept | What it is |
 |---|---|
@@ -74,11 +74,11 @@ curl -X POST http://triage/v1/interfaces/classify/v1 -d '{"input": {...}}'
 | **Tool** | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
 | **Runner** | The container that runs the agent loop. Built in by default (Pydantic AI); custom runner images are an advanced option. |
 | **Runtime contract** | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
-| **Crewkube proxy** | A sidecar in every agent Pod that authenticates callers, validates schemas, enforces budgets, records runs, and holds the credentials, whichever runner is used. |
+| **CrewKube proxy** | A sidecar in every agent Pod that authenticates callers, validates schemas, enforces budgets, records runs, and holds the credentials, whichever runner is used. |
 | **Run** | One execution of an interface, with an ID and a revision. Synchronous, or asynchronous with status and cancellation. |
 | **Session** | A conversation with an agent: the proxy keeps the history of each user's session, so runners stay stateless. |
 
-**Agents decide, flows order.** Tools describe what an agent *may* call. When steps *must* happen in a fixed order, in parallel, or with approval, define a `Flow`. Crewkube runs it with a simple built-in engine, or hands it to Argo Workflows; any other workflow engine can call agent interfaces directly.
+**Agents decide, flows order.** Tools describe what an agent *may* call. When steps *must* happen in a fixed order, in parallel, or with approval, define a `Flow`. CrewKube runs it with a simple built-in engine, or hands it to Argo Workflows; any other workflow engine can call agent interfaces directly.
 
 ## Design principles
 
@@ -93,7 +93,7 @@ curl -X POST http://triage/v1/interfaces/classify/v1 -d '{"input": {...}}'
 | Milestone | Goal |
 |---|---|
 | **Design** *(now)* | Accept the [architecture](proposals/0001-architecture.md) and runtime contract proposals. |
-| **v0.1** | Foundation: operator, `Agent` and `Skill`, built-in runner (Pydantic AI), Crewkube proxy, versioned typed interfaces with OpenAPI, local tools, graceful shutdown, OpenTelemetry, Helm chart. First agent in five minutes. |
+| **v0.1** | Foundation: operator, `Agent` and `Skill`, built-in runner (Pydantic AI), CrewKube proxy, versioned typed interfaces with OpenAPI, local tools, graceful shutdown, OpenTelemetry, Helm chart. First agent in five minutes. |
 | **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples. |
 | **v0.3** | Interoperability and conversation: a second runner (custom runners supported), sessions and streaming, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, scale to zero. |
 | **v0.4** | Governance: durable run store and checkpoints, artifacts by reference, egress gateway, shared profiles and policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
@@ -116,7 +116,7 @@ Later candidates: a `Trigger` resource for events, skills as OCI artifacts, and 
 
 ## Contributing
 
-Crewkube is in its design phase, and design feedback is the most valuable contribution right now:
+CrewKube is in its design phase, and design feedback is the most valuable contribution right now:
 
 - **Review a proposal.** Read [`proposals/`](proposals/) and open an issue with questions, objections, or use cases it doesn't cover.
 - **Share your use case.** Tell us how you would use agents on Kubernetes — it shapes the API.
