@@ -15,7 +15,7 @@ nav = [
     { "Tools" = "concepts/tools.md" },
     { "Skills" = "concepts/skills.md" },
     { "Flows" = "concepts/flows.md" },
-    { "Runner and runtime contract" = "concepts/runner.md" },
+    { "Runner" = "concepts/runner.md" },
     { "Security" = "concepts/security.md" },
   ] },
   { "Reference" = "reference/index.md" },
