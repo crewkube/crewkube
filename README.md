@@ -94,8 +94,8 @@ curl -X POST http://triage/v1/interfaces/classify/v1 -d '{"input": {...}}'
 |---|---|
 | **Design** *(now)* | Accept the [architecture](proposals/0001-architecture.md) and runtime contract proposals. |
 | **v0.1** | Foundation: operator, `Agent` and `Skill`, built-in runner (Pydantic AI), CrewKube proxy, versioned typed interfaces with OpenAPI, local tools, graceful shutdown, OpenTelemetry, Helm chart. First agent in five minutes. |
-| **v0.2** | Distributed agents: peer calls, MCP tools, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples. |
-| **v0.3** | Interoperability and conversation: a second runner (custom runners supported), sessions and streaming, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, scale to zero. |
+| **v0.2** | Distributed agents: peer calls, MCP tools, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
+| **v0.3** | Interoperability and conversation: a second runner (custom runners supported), sessions and streaming, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, scale to zero, a read-only dashboard. |
 | **v0.4** | Governance: durable run store and checkpoints, artifacts by reference, egress gateway, shared profiles and policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
 | **v1beta1** | Stable API with conversion and a compatibility guarantee. |
 

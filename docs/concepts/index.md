@@ -75,7 +75,7 @@ CrewKube supports the whole lifecycle of an agent, not only running it: define i
       <figcaption>Figure 1.6 · The operator stays out of the request path</figcaption>
     </figure>
 
-7. **Integrate, don't rebuild.** Model gateways, brokers, workflow engines, and service meshes stay what the cluster already runs.
+7. **Integrate, don't rebuild.** Model gateways, brokers, workflow engines, service meshes, and dashboards stay what the cluster already runs. CrewKube's own views come as a read-only Headlamp plugin and Grafana dashboards (planned).
 
 ## Reading the diagrams
 
