@@ -32,21 +32,25 @@ metadata:
 spec:
   agentSelector:                 # empty: every agent in the namespace
     matchLabels: { crewkube.com/env: production }
-  models:                        # only these may be used
-    - { provider: anthropic }
-    - { provider: openai, name: gpt-5 }
+  models:
+    enforcement: Hard            # every rule says Hard or Soft
+    allowed:                     # only these may be used
+      - { provider: anthropic }
+      - { provider: openai, name: gpt-5 }
   limits:                        # ceilings
+    enforcement: Soft
     budget: { maxDuration: 2m, maxModelCalls: 20, maxTokens: 200000 }
+  sessions: { enforcement: Hard, maxTtl: 7d }
   guardrails:                    # added to every matching agent
     input:  [{ check: pii, action: redact }]
     output: [{ check: secrets, action: block }]
-  sessions: { maxTtl: 7d }
 ```
 
 | Field | Effect |
 |---|---|
 | `agentSelector` | Which agents of the namespace the policy applies to. |
 | `models` | Agents may use only these providers and models. |
+| `enforcement` | On each rule: `Hard` or `Soft` (see below). |
 | `limits` | Ceilings. An agent may set lower values, never higher. |
 | `guardrails` | Required guardrails, in the same form as on an interface. Agents can add their own, not remove these. |
 | `sessions.maxTtl` | The longest time a conversation may be kept. |
@@ -69,20 +73,26 @@ Policy guardrails run first on inputs, so personal data is redacted before anyth
 
 | | Checks |
 |---|---|
-| **Operator** | When an agent or a policy changes: merges them and refuses agents that break a rule. |
+| **Operator** | When an agent or a policy changes: merges them, and refuses or suspends agents that break a `Hard` rule. |
 | **CrewKube proxy** | On every request: limits, ceilings, and every guardrail. It never reads policies itself. |
 | **Guard agent** | On request of a guardrail: answers allow or block with a reason. The proxy acts on it. |
 | **Runner** | Nothing. |
 
-## When rules change
+## Hard and soft rules
 
-| Change | Result |
-|---|---|
-| An agent change breaks a policy | Not rolled out. The previous version keeps serving, and the agent's status names the policy and the field. |
-| A policy adds a guardrail or lowers a ceiling | Every matching agent gets it at once, without editing the agent. |
-| A policy no longer allows an agent's model | The agent keeps serving, with the new protections, and is marked as not compliant. |
+Each rule says how strictly it is enforced:
 
-New configurations are refused; a stricter policy never takes a running agent down, but its protections always reach it.
+| | `Hard` | `Soft` |
+|---|---|---|
+| An agent change breaks the rule | Not rolled out; the previous version keeps serving | Rolled out |
+| A policy change makes a running agent break the rule | The agent is suspended: it answers every call with `PolicyViolation` until the agent or the policy is fixed | Keeps serving |
+| Status | The agent is marked as not compliant, naming the policy, rule, and field | Same |
+
+Introduce a new rule as `Soft`, check the policy's status for violations, then switch it to `Hard`. Required guardrails and caps on the budgets callers send always apply, whichever mode the other rules use.
+
+## When a policy changes
+
+Policy changes take effect without restarting anything. Every replica of every matching agent picks up the change, usually within a minute or two; requests already running finish under the old rules. Each run records which policies applied to it.
 
 ## Status
 
