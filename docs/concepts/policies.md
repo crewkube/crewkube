@@ -1,0 +1,108 @@
+# Policies
+
+!!! info "Planned for v0.3"
+
+An **AgentPolicy** sets rules for the agents of a namespace: which models they may use, how far their limits may go, and which guardrails they must have. Agent authors write agents; a namespace admin writes the policy, and authors cannot weaken it.
+
+<figure markdown="span" id="figure-9-1">
+  ![The agent author writes the Agent, the policy admin writes the AgentPolicy; the operator merges both into one effective configuration per agent and refuses violations; the CrewKube proxy enforces it on every request and calls optional guard agents](../assets/diagrams/governance.svg)
+  <figcaption>Figure 9.1 · Evaluated once by the operator, enforced on every request by the proxy</figcaption>
+</figure>
+
+## Limits, guardrails, and policies
+
+Three things, each with one job:
+
+| | What it is | Where | Written by |
+|---|---|---|---|
+| **Limits** | The agent's own budget, concurrency, and native tools | `spec.limits` in the [Agent](agent.md) | Agent author |
+| **Guardrails** | Checks on the content of inputs, outputs, and tool results | `guardrails` on an [interface](interfaces.md#guardrails), or required by a policy | Agent author or policy admin |
+| **AgentPolicy** | Rules for many agents: allowed models, ceilings for limits, required guardrails | Its own resource, one or more per namespace | Namespace admin |
+
+A guardrail runs on every request. A policy never runs itself: CrewKube merges it into the configuration of each agent it matches.
+
+## Define a policy
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: production
+  namespace: shop
+spec:
+  agentSelector:                 # empty: every agent in the namespace
+    matchLabels: { crewkube.com/env: production }
+  models:                        # only these may be used
+    - { provider: anthropic }
+    - { provider: openai, name: gpt-5 }
+  limits:                        # ceilings
+    budget: { maxDuration: 2m, maxModelCalls: 20, maxTokens: 200000 }
+  guardrails:                    # added to every matching agent
+    input:  [{ check: pii, action: redact }]
+    output: [{ check: secrets, action: block }]
+  sessions: { maxTtl: 7d }
+```
+
+| Field | Effect |
+|---|---|
+| `agentSelector` | Which agents of the namespace the policy applies to. |
+| `models` | Agents may use only these providers and models. |
+| `limits` | Ceilings. An agent may set lower values, never higher. |
+| `guardrails` | Required guardrails, in the same form as on an interface. Agents can add their own, not remove these. |
+| `sessions.maxTtl` | The longest time a conversation may be kept. |
+
+Tool approval and egress rules follow in v0.4.
+
+A policy never grants access: who may call an agent is decided only by that agent's `allowedCallers`. Image registries, signatures, and Pod security stay with the Kubernetes admission tools you already run.
+
+## Several policies
+
+When several policies match an agent, **the most restrictive wins**:
+
+- the lowest ceiling of each limit,
+- only the models every policy allows,
+- every required guardrail; if two name the same check, the stronger action wins (`block`, then `redact`, then `flag`).
+
+Policy guardrails run first on inputs, so personal data is redacted before anything else sees it, and last on outputs, so the policy has the final say. A budget a caller sends is capped at the ceiling, not refused.
+
+## Who checks what
+
+| | Checks |
+|---|---|
+| **Operator** | When an agent or a policy changes: merges them and refuses agents that break a rule. |
+| **CrewKube proxy** | On every request: limits, ceilings, and every guardrail. It never reads policies itself. |
+| **Guard agent** | On request of a guardrail: answers allow or block with a reason. The proxy acts on it. |
+| **Runner** | Nothing. |
+
+## When rules change
+
+| Change | Result |
+|---|---|
+| An agent change breaks a policy | Not rolled out. The previous version keeps serving, and the agent's status names the policy and the field. |
+| A policy adds a guardrail or lowers a ceiling | Every matching agent gets it at once, without editing the agent. |
+| A policy no longer allows an agent's model | The agent keeps serving, with the new protections, and is marked as not compliant. |
+
+New configurations are refused; a stricter policy never takes a running agent down, but its protections always reach it.
+
+## Status
+
+```console
+$ kubectl get agentpolicies
+NAME         AGENTS   VIOLATIONS   READY
+production   12       1            True
+```
+
+Each agent shows the condition `PolicyCompliant`, the policies that apply to it, and its effective limits. Every run records which policies applied and every guardrail decision, with its source.
+
+## Permissions
+
+The Helm chart includes two roles: `crewkube-agent-author` may manage agents, skills, and flows; `crewkube-policy-admin` may also manage policies.
+
+## Guard agents for many agents
+
+A guard agent checks callers like any agent. So that one guard can serve every agent a policy covers, allow them by selector:
+
+```yaml
+allowedCallers:
+  - agentSelector: {}       # every agent in this namespace
+```

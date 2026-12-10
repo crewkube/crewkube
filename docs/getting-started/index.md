@@ -37,7 +37,7 @@ spec:
       description: Summarize incident log evidence.
       target:
         agent: { name: log-summary, interface: summarize, version: v1 }
-  policy:
+  limits:
     budget: { maxDuration: 45s, maxToolCalls: 5 } # (4)!
 ```
 

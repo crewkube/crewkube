@@ -27,7 +27,7 @@ A runner is never trusted to enforce its own limits. The **CrewKube proxy**, a s
 | End-user identity | A call can carry a `userContext` with the end user's username. It is accepted only from callers allowed to assert users, passed unchanged to tools and peer agents, and kept out of the prompt. Verified OIDC user tokens follow in v0.3. |
 | Budgets | Limits on duration, delegation depth, agent calls, tool calls, model calls, and tokens apply to the whole call tree: each child call gets a share carved out of its caller's remaining budget, so cascading calls cannot multiply it. |
 | Request isolation | Requests are independent: no memory, files, or caches with user data carry over, and concurrent requests cannot see each other's data. |
-| Native tools | The built-in runner has no file or shell tools. For custom runners that have them, they are denied unless listed in `policy.nativeTools`. |
+| Native tools | The built-in runner has no file or shell tools. For custom runners that have them, they are denied unless listed in `limits.nativeTools`. |
 | Pod hardening | Non-root, read-only root filesystem, no privilege escalation, dropped capabilities, read-only skill mounts. Untrusted code can run under a sandbox runtime class such as gVisor or Kata. |
 | Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
 | Guardrails | Input and output checks in the proxy: built-in patterns, rules on typed data, and guard agents (planned). See [Guardrails](interfaces.md#guardrails). |

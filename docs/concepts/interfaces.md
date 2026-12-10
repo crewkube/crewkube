@@ -96,6 +96,8 @@ interfaces:
 !!! warning "Guardrails lower risk; they are not a security boundary"
     A classifier can miss an attack. What an agent can reach is limited by [authorization, credentials, and budgets](security.md).
 
+A namespace admin can require guardrails for many agents at once with an [AgentPolicy](policies.md).
+
 An interface with a blocking output guardrail streams no partial text; the caller receives the checked output at once.
 
 ## Runs

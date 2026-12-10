@@ -3,7 +3,7 @@
 An `Agent` declares one executable agent. Applying it creates everything the agent needs to run and be called.
 
 <figure markdown="span" id="figure-2-1">
-  ![An Agent resource with instructions, model, interfaces, tools, policy, and workload is reconciled by the operator into a Service and a Pod that runs the CrewKube proxy and the runner](../assets/diagrams/agent-overview.svg)
+  ![An Agent resource with instructions, model, interfaces, tools, limits, and workload is reconciled by the operator into a Service and a Pod that runs the CrewKube proxy and the runner](../assets/diagrams/agent-overview.svg)
   <figcaption>Figure 2.1 · One Agent resource becomes one running, callable service</figcaption>
 </figure>
 
@@ -17,7 +17,7 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 | `skills` | [Skills](skills.md) the agent may load, by name. |
 | `interfaces` | [Interfaces](interfaces.md): operations callers can invoke: name, version, input and output schemas, and allowed callers. |
 | `tools` | [Tools](tools.md): operations the agent may call. Each has a description and exactly one target. |
-| `policy` | Limits and permissions: a budget for the whole request (duration, delegation depth, agent, tool, and model calls, tokens), concurrency, allowed native tools for custom runners. |
+| `limits` | The agent's own limits: a budget for the whole request (duration, delegation depth, agent, tool, and model calls, tokens), concurrency, allowed native tools for custom runners. An [AgentPolicy](policies.md) can set ceilings. |
 | `workload` | Execution mode, replicas or autoscaling, and compute resources. |
 
 ## Agent patterns

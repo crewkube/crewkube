@@ -34,9 +34,10 @@ You can deploy and call one agent without installing a database, message broker,
 
 | Concept | What it is |
 |---|---|
-| [Agent](agent.md) | One deployable agent: instructions, model, runner, interfaces, tools, policy, workload. |
+| [Agent](agent.md) | One deployable agent: instructions, model, runner, interfaces, tools, limits, workload. |
 | [Skill](skills.md) | Reusable know-how: a description, instructions, and files that agents load on demand, checked against every agent that uses it. |
 | [Flow](flows.md) | Steps that call agents and services in order, in parallel, or after approval. Each run is a `FlowRun`. |
+| [AgentPolicy](policies.md) | Rules a namespace admin sets for its agents: allowed models, limit ceilings, required guardrails. |
 | Application | Optional grouping of agents with aggregate status. |
 | [Interface](interfaces.md) | A named, versioned operation an agent offers to callers. |
 | [Tool](tools.md) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
