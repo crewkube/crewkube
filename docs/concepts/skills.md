@@ -1,38 +1,66 @@
 # Skills
 
-A **skill** is a folder with a `SKILL.md` (name, description, instructions) and optional reference files, in the open [Agent Skills format](https://agentskills.io/specification). An agent sees only each skill's name and description, and loads the full instructions when a task needs them. That keeps the context small.
+A **skill** is know-how an agent loads when a task needs it: a description, instructions, and optional reference files. An agent sees only each skill's name and description, and loads the full instructions on demand. That keeps the context small. Skills describe the task, not the harness, so the same skill works with every runner.
 
 <figure markdown="span" id="figure-5-1">
-  ![The skill folder goes into a ConfigMap and is published as a Skill; an Agent names the skill, and its runner gets the files read-only and loads a skill when a task needs it](../assets/diagrams/skill-overview.svg)
-  <figcaption>Figure 5.1 · From a skill folder to a runner that loads it on demand</figcaption>
+  ![A Skill holds its content inline or pins an OCI artifact; CrewKube validates it and checks it against every Agent that uses it; the runner gets it read-only and loads it on demand](../assets/diagrams/skill-overview.svg)
+  <figcaption>Figure 5.1 · A Skill is validated once and checked against every Agent that uses it</figcaption>
 </figure>
-
-Skills describe the task, not the harness, so the same skill works with every runner.
 
 ## Define a skill
 
-Put the skill's files in a ConfigMap, then publish it as a `Skill`:
+A `Skill` holds the skill itself. One file, `kubectl apply`, done:
 
-```sh
-kubectl create configmap incident-triage-skill --from-file=skills/incident-triage/
-```
-
-```yaml title="incident-triage-skill.yaml"
+```yaml title="incident-triage.yaml"
 apiVersion: crewkube.com/v1alpha1
 kind: Skill
 metadata:
   name: incident-triage
 spec:
+  description: Triage an incident. Use when an alert or incident ID is given.
+  instructions: |
+    1. Get a log summary with summarizeLogs.
+    2. Rate the severity with the scale in severity-scale.md.
+    3. Recommend the next step.
+  files:
+    severity-scale.md: |
+      critical: customer-facing outage or data loss
+      high: degraded service, no workaround
+      low: everything else
+  requires:
+    tools: [summarizeLogs]   # every Agent that uses this skill must declare it
+```
+
+| Field | Meaning |
+|---|---|
+| `description` | What the skill is for and when to use it. This is all the model sees until it loads the skill, so make it specific. |
+| `instructions` | The steps the agent follows once it loads the skill. |
+| `files` | Optional reference files, by name. Text only. |
+| `requires.tools` | Tools the skill relies on. An agent that uses the skill must declare them. |
+
+The fields follow the open [Agent Skills format](https://agentskills.io/specification): `description` and `instructions` are the frontmatter and body of a `SKILL.md`, and `files` are its reference files. You can turn a skill folder into a Skill and back without losing anything.
+
+See what is available:
+
+```console
+$ kubectl get skills
+NAME              DESCRIPTION                                  SOURCE   USED BY   READY
+incident-triage   Triage an incident. Use when an alert or …   inline   2         True
+```
+
+### Larger or shared skills
+
+!!! info "Planned for v0.2"
+
+An inline skill is limited to 256 KiB, because Kubernetes objects must stay small. Package a larger skill, or one with binary files or scripts, as an OCI artifact and pin it by digest:
+
+```yaml
+spec:
   source:
-    configMap:
-      name: incident-triage-skill
+    oci: ghcr.io/acme/skills/incident-triage@sha256:4f2a…
 ```
 
-CrewKube checks the `SKILL.md` and shows the result:
-
-```sh
-kubectl get skills
-```
+CrewKube reads the `SKILL.md` from the artifact and shows its description like any other skill. A digest, not a tag, is required, so a skill changes only when you change the Skill.
 
 ## Use it in an agent
 
@@ -40,17 +68,30 @@ kubectl get skills
 spec:
   skills:
     - name: incident-triage
+  tools:
+    - name: summarizeLogs
+      # …
 ```
 
-The skill is mounted read-only into the agent's Pod. Several agents can use the same skill, and changing it rolls out only the agents that use it.
+Several agents can use the same skill. Changing it rolls out exactly the agents that use it, and every run records which version of the skill served it.
 
-## What the built-in runner loads
+## Checked before it runs
 
-The built-in runner loads a skill's instructions and reference files. It does not run scripts, because it has no code execution; the agent's status says so when a skill contains them. Runners with code execution can run skill scripts.
+- **Required tools.** If an agent uses a skill without declaring a tool the skill requires, the agent is not rolled out, and its status names the skill and the missing tool.
+- **Scripts.** The built-in runner has no code execution, so it cannot run skill scripts. An agent on the built-in runner that uses a skill with scripts is not rolled out unless you accept loading only the instructions and files:
 
-A skill never grants access by itself: an agent can only use the tools it declares.
+    ```yaml
+    skills:
+      - name: release-checklist
+        ignoreScripts: true
+    ```
+
+    Runners with code execution can run skill scripts.
+
+- **Format and size.** An invalid skill is not ready, and the agents that use it say why.
+
+A skill never grants access by itself: an agent can only use the tools it declares. Skills are mounted read-only into the agent's Pod.
 
 ## Coming later
 
-- Skills as OCI artifacts, pinned by digest, for explicit and immutable updates.
 - A shared skill catalog that agents in other namespaces can use.

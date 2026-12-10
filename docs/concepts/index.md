@@ -35,7 +35,7 @@ You can deploy and call one agent without installing a database, message broker,
 | Concept | What it is |
 |---|---|
 | [Agent](agent.md) | One deployable agent: instructions, model, runner, interfaces, tools, policy, workload. |
-| [Skill](skills.md) | A reusable skill (`SKILL.md` and files) that agents load on demand. |
+| [Skill](skills.md) | Reusable know-how: a description, instructions, and files that agents load on demand, checked against every agent that uses it. |
 | [Flow](flows.md) | Steps that call agents and services in order, in parallel, or after approval. Each run is a `FlowRun`. |
 | Application | Optional grouping of agents with aggregate status. |
 | [Interface](interfaces.md) | A named, versioned operation an agent offers to callers. |
