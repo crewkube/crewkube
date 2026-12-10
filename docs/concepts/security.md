@@ -30,6 +30,7 @@ A runner is never trusted to enforce its own limits. The **CrewKube proxy**, a s
 | Native tools | The built-in runner has no file or shell tools. For custom runners that have them, they are denied unless listed in `policy.nativeTools`. |
 | Pod hardening | Non-root, read-only root filesystem, no privilege escalation, dropped capabilities, read-only skill mounts. Untrusted code can run under a sandbox runtime class such as gVisor or Kata. |
 | Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
+| Guardrails | Input and output checks in the proxy: built-in patterns, rules on typed data, and guard agents (planned). See [Guardrails](interfaces.md#guardrails). |
 | Audit | Every run records its caller, a hash of the user, the agent revision, and its tool calls. |
 | Secret references | An agent can mount only Secrets that the person creating it could read; creating an Agent is never a way around Secret permissions. |
 | SSRF | The proxy forwards only to declared targets and the model endpoint, and refuses cloud metadata and link-local addresses. |

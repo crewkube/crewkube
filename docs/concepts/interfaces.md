@@ -68,6 +68,36 @@ Adapters for MCP and A2A (planned) expose the same interfaces with the same auth
   <figcaption>Figure 3.2 · One contract, several protocols</figcaption>
 </figure>
 
+## Guardrails
+
+!!! info "Planned for v0.2"
+
+Schemas check structure. **Guardrails** check content: personal data in an input, a leaked secret in an output, a business rule on a typed result. The CrewKube proxy enforces them, whichever runner the agent uses.
+
+```yaml
+interfaces:
+  - name: answer
+    version: v1
+    guardrails:
+      input:
+        - check: pii                 # built in
+          action: redact
+      output:
+        - check: secrets
+          action: block
+        - cel: "self.refund.amount <= 500"
+```
+
+- **Built-in checks** (`check`) for secrets, personal data, and size need no model call.
+- **CEL rules** (`cel`) state business rules on typed input or output, which free-text guardrails cannot do exactly.
+- **Guard agents** (v0.3) handle model-based checks such as prompt injection: any agent or service whose interface returns `{allow, reason}`.
+- **Actions.** `block` (the default) stops the call with `GuardrailViolation` for an input or `OutputBlocked` for an output. `redact` replaces the match and continues. `flag` only records it. Every decision is recorded with the run.
+
+!!! warning "Guardrails lower risk; they are not a security boundary"
+    A classifier can miss an attack. What an agent can reach is limited by [authorization, credentials, and budgets](security.md).
+
+An interface with a blocking output guardrail streams no partial text; the caller receives the checked output at once.
+
 ## Runs
 
 Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and visible in traces.
