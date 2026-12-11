@@ -13,7 +13,7 @@
 
 This walkthrough assumes you have an installed v0.1 chart, a namespace where you can create an Agent, a model credential, and permission to create a token for the caller ServiceAccount and port-forward to the agent. Cluster and credential setup are separate from the five-minute deployment target.
 
-In the same namespace, create an ordinary caller ServiceAccount and annotate the existing Secret so the gate can use it for this agent:
+In the same namespace, create an ordinary caller ServiceAccount and annotate the existing Secret so the gate can use it for both agents on this page:
 
 ```sh
 kubectl create serviceaccount demo-caller
