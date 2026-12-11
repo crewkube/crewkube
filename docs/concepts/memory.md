@@ -37,7 +37,7 @@ session:
 ```
 
 - **Group conversations.** With `owner: user`, each session belongs to one user. With `owner: caller`, it belongs to the calling service, such as a chat bot in an incident channel; several people talk in one session, and each turn still carries the user who is speaking, for tools, memory, and audit.
-- **Session state.** With `stateSchema`, the agent carries a small JSON object from turn to turn, such as the ticket under discussion or the step of a procedure. The gate validates it and stores it with the turn; the caller never sees it.
+- **Session state.** With `stateSchema`, the agent carries a small JSON object from turn to turn, such as the ticket under discussion or the step of a procedure. The gate validates it and stores it with the turn; it is omitted from invocation responses and available to the owner through the session API.
 
 Nothing is extracted from a session automatically. What should outlast the conversation, the agent saves to long-term memory.
 

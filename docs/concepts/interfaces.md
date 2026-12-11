@@ -56,7 +56,7 @@ interfaces:
 - **Versions are promises.** An incompatible change to an existing version is refused, and the agent's status says why. Publish a new version, migrate callers, then remove the old one.
 - **Callers.** Only callers listed in `allowedCallers` get through. See [Security](security.md).
 - **Discovery.** Every agent serves `GET /v1/interfaces`, `GET /v1/interfaces/{name}/{version}`, and a generated OpenAPI document at `GET /v1/openapi.json`, so you can generate clients.
-- **Errors** use RFC 9457 problem details with stable codes such as `InvalidInput`, `Forbidden`, `DeadlineExceeded`, `BudgetExceeded`, and `Interrupted`, each saying whether a retry can help. When an agent is busy it answers `503` or `429` with `Retry-After` at once, instead of timing out.
+- **Errors** use RFC 9457 problem details with stable codes such as `InvalidInput`, `Forbidden`, `DeadlineExceeded`, and `BudgetExceeded`. `Interrupted` and `Cancelled` are states of stored asynchronous runs. When an agent is busy it answers `503` or `429` with `Retry-After` at once, instead of timing out.
 
 !!! note "Structure, not truth"
     A schema guarantees that a response has the expected structure. It does not guarantee that the content is correct. Measure correctness with evaluation datasets.
@@ -146,7 +146,7 @@ interfaces:
 
 A namespace admin can require guardrails for many agents at once with an [AgentPolicy](policies.md).
 
-An interface with a blocking output guardrail streams no partial text; the caller receives the checked output at once.
+An interface with a `block` or `redact` output guardrail sends only the checked final output. Otherwise, streamed deltas are provisional.
 
 ## Runs
 
@@ -182,7 +182,7 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
 
     Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. The event ID is the idempotency key, so a redelivered event does not start a second run. CrewKube has no message broker of its own.
 
-If a Pod dies during a run, the run ends as `Interrupted` with a record of the tool calls made so far, so the caller can decide what to do instead of retrying blindly.
+If a Pod dies during a synchronous run, the caller can receive a connection error with an unknown outcome. An asynchronous run that had started is marked `Interrupted` and retains its recorded tool calls.
 
 ## Sessions
 
@@ -223,7 +223,7 @@ If-Match: "4"
 - **Your sessions only.** A session belongs to the user in the user context (or to the calling service when there is no user). Another user with the same session ID gets `SessionNotFound`. For group conversations, a session can belong to the calling service instead ([Memory](memory.md#session-memory)).
 - **One turn at a time.** A concurrent turn gets `SessionBusy`. `If-Match` with the expected turn count makes retries safe: a turn is never added twice.
 - **Only successful turns count.** A failed, cancelled, or interrupted turn leaves the history unchanged.
-- **Inputs and outputs only.** Tool results are not kept, so a prompt injection in one tool result cannot steer later turns.
+- **Inputs and outputs only.** Raw tool results are omitted. An injection can still influence stored input, output, or session state and affect later turns.
 - **Streaming.** With `Accept: text/event-stream`, text arrives as it is written, followed by the validated output.
 - **Retention.** Sessions expire after their TTL and can be read or deleted through `/v1/sessions`.
 - **Session state.** An optional `stateSchema` lets the agent carry a small, validated state from turn to turn ([Memory](memory.md#session-memory)).
