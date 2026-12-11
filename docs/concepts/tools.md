@@ -24,7 +24,9 @@ tools:
     description: Map a severity label to the application's severity scale.
     target:
       mcp:
-        serviceRef: { name: incident-tools, port: http }
+        serviceRef:
+          name: incident-tools
+          port: http
         path: /mcp
         tool: normalize-severity
 ```

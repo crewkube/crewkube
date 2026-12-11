@@ -30,8 +30,10 @@ session:
   stateSchema:         # optional, at most 8 KiB
     type: object
     properties:
-      ticketId: { type: string }
-      step: { type: integer }
+      ticketId:
+        type: string
+      step:
+        type: integer
 ```
 
 - **Group conversations.** With `owner: user`, each session belongs to one user. With `owner: caller`, it belongs to the calling service, such as a chat bot in an incident channel; several people talk in one session, and each turn still carries the user who is speaking, for tools, memory, and audit.
@@ -57,10 +59,14 @@ spec:
     ttl: 180d
     maxRecordsPerPartition: 500
   guardrails:                  # checked on every save
-    - { check: secrets, action: block }
-    - { check: pii, action: redact }
+    - check: secrets
+      action: block
+    - check: pii
+      action: redact
   access:                      # who may use this memory
-    - agentSelector: { matchLabels: { app: support } }
+    - agentSelector:
+        matchLabels:
+          app: support
       mode: readWrite          # read or readWrite
 ```
 

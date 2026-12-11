@@ -51,7 +51,9 @@ spec:
   model:
     provider: openai
     name: gpt-5
-    credentialsRef: { name: model-credentials, key: api-key }
+    credentialsRef:
+      name: model-credentials
+      key: api-key
   callers:
     - serviceAccount: support-api
 ```

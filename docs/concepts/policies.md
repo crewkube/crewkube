@@ -31,20 +31,33 @@ metadata:
   namespace: shop
 spec:
   agentSelector:                 # empty: every agent in the namespace
-    matchLabels: { crewkube.com/env: production }
+    matchLabels:
+      crewkube.com/env: production
   models:
     enforcement: Hard            # every rule says Hard or Soft
     allowed:                     # only these may be used
-      - { provider: anthropic }
-      - { provider: openai, name: gpt-5 }
+      - provider: anthropic
+      - provider: openai
+        name: gpt-5
   limits:                        # ceilings
     enforcement: Soft
-    budget: { maxDuration: 2m, maxModelCalls: 20, maxTokens: 200000 }
-  sessions: { enforcement: Hard, maxTtl: 7d }
-  memory: { enforcement: Hard, maxRetention: 90d }
+    budget:
+      maxDuration: 2m
+      maxModelCalls: 20
+      maxTokens: 200000
+  sessions:
+    enforcement: Hard
+    maxTtl: 7d
+  memory:
+    enforcement: Hard
+    maxRetention: 90d
   guardrails:                    # added to every matching agent
-    input:  [{ check: pii, action: redact }]
-    output: [{ check: secrets, action: block }]
+    input:
+      - check: pii
+        action: redact
+    output:
+      - check: secrets
+        action: block
 ```
 
 | Field | Effect |

@@ -40,12 +40,14 @@ interfaces:
       type: object
       required: [title]
       properties:
-        title: { type: string }
+        title:
+          type: string
     outputSchema:
       type: object
       required: [severity]
       properties:
-        severity: { enum: [low, high, critical] }
+        severity:
+          enum: [low, high, critical]
     allowedCallers:
       - serviceAccount: support-api
 ```

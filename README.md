@@ -35,7 +35,9 @@ spec:
   model:
     provider: anthropic
     name: claude-sonnet-5-5
-    credentialsRef: { name: model-credentials, key: api-key }
+    credentialsRef:
+      name: model-credentials
+      key: api-key
   interfaces:
     - name: classify
       version: v1
@@ -45,16 +47,23 @@ spec:
     - name: summarizeLogs
       description: Summarize incident log evidence.
       target:
-        agent: { name: log-summary, interface: summarize, version: v1 }
+        agent:
+          name: log-summary
+          interface: summarize
+          version: v1
     - name: normalizeSeverity
       description: Map a severity label to our severity scale.
       target:
         mcp:
-          serviceRef: { name: incident-tools, port: http }
+          serviceRef:
+            name: incident-tools
+            port: http
           path: /mcp
           tool: normalize-severity
   limits:
-    budget: { maxDuration: 45s, maxToolCalls: 5 }
+    budget:
+      maxDuration: 45s
+      maxToolCalls: 5
 ```
 
 ```sh

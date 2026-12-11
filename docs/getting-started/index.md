@@ -26,7 +26,9 @@ spec:
   model:
     provider: anthropic
     name: claude-sonnet-5-5
-    credentialsRef: { name: model-credentials, key: api-key }
+    credentialsRef:
+      name: model-credentials
+      key: api-key
   interfaces: # (2)!
     - name: classify
       version: v1
@@ -36,9 +38,14 @@ spec:
     - name: summarizeLogs
       description: Summarize incident log evidence.
       target:
-        agent: { name: log-summary, interface: summarize, version: v1 }
+        agent:
+          name: log-summary
+          interface: summarize
+          version: v1
   limits:
-    budget: { maxDuration: 45s, maxToolCalls: 5 } # (4)!
+    budget:  # (4)!
+      maxDuration: 45s
+      maxToolCalls: 5
 ```
 
 1.  The system prompt. No `runner` section is needed: the built-in [runner](../concepts/runner.md) runs the agent with the model you name.

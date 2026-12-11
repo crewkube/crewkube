@@ -94,7 +94,10 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
       tools:
         - name: summarizeLogs
           target:
-            agent: { name: log-summary, interface: summarize, version: v1 }
+            agent:
+              name: log-summary
+              interface: summarize
+              version: v1
     ```
 
 === "Deploy"

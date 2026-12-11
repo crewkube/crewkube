@@ -32,24 +32,36 @@ spec:
       assertsUser: true
   steps:
     - name: logs
-      call: { agent: log-summary, interface: summarize }
-      input: { incidentId: "${flow.input.incidentId}" }
+      call:
+        agent: log-summary
+        interface: summarize
+      input:
+        incidentId: "${flow.input.incidentId}"
     - name: metrics           # no dependency: runs in parallel with logs
-      call: { agent: metrics-check, interface: analyze }
-      input: { incidentId: "${flow.input.incidentId}" }
+      call:
+        agent: metrics-check
+        interface: analyze
+      input:
+        incidentId: "${flow.input.incidentId}"
     - name: classify
       dependsOn: [logs, metrics]
-      call: { agent: triage, interface: classify }
+      call:
+        agent: triage
+        interface: classify
       input:
         logs: "${steps.logs.output}"
         metrics: "${steps.metrics.output}"
     - name: approve
       dependsOn: [classify]
       when: "${steps.classify.output.severity == 'critical'}"
-      approval: { approvers: [{ group: oncall }] }
+      approval:
+        approvers:
+          - group: oncall
     - name: publish
       dependsOn: [approve]
-      call: { service: status-page, operation: publish }
+      call:
+        service: status-page
+        operation: publish
 ```
 
 - **`dependsOn`** orders steps. Steps without a dependency between them run in parallel.
@@ -79,43 +91,68 @@ Flows support the five common ways of combining agents. Each repetition has a li
 steps:
   # Routing: one of several agents answers, chosen by a classification
   - name: classify
-    call: { agent: triage, interface: classify }
-    input: { ticket: "${flow.input.ticket}" }
+    call:
+      agent: triage
+      interface: classify
+    input:
+      ticket: "${flow.input.ticket}"
   - name: answer
     dependsOn: [classify]
     route:
       on: "${steps.classify.output.category}"
       cases:
-        billing:   { agent: billing-agent, interface: answer }
-        technical: { agent: tech-agent, interface: answer }
-      default:     { agent: general-agent, interface: answer }
-    input: { ticket: "${flow.input.ticket}" }
+        billing:
+          agent: billing-agent
+          interface: answer
+        technical:
+          agent: tech-agent
+          interface: answer
+      default:
+        agent: general-agent
+        interface: answer
+    input:
+      ticket: "${flow.input.ticket}"
 
   # Orchestrator-workers: a planner returns tasks, one worker call per task
   - name: plan
-    call: { agent: planner, interface: plan }
-    input: { change: "${flow.input.change}" }
+    call:
+      agent: planner
+      interface: plan
+    input:
+      change: "${flow.input.change}"
   - name: work
     dependsOn: [plan]
     forEach: "${steps.plan.output.tasks}"
     maxItems: 10
     maxParallel: 5
-    call: { agent: coder, interface: implement }
-    input: { task: "${item}" }
+    call:
+      agent: coder
+      interface: implement
+    input:
+      task: "${item}"
   - name: combine
     dependsOn: [work]
-    call: { agent: integrator, interface: combine }
-    input: { results: "${steps.work.outputs}" }
+    call:
+      agent: integrator
+      interface: combine
+    input:
+      results: "${steps.work.outputs}"
 
   # Evaluator-optimizer: a reviewer sends feedback until it accepts
   - name: draft
-    call: { agent: writer, interface: draft }
+    call:
+      agent: writer
+      interface: draft
     input:
       brief: "${flow.input.brief}"
       feedback: "${attempt.feedback}"   # null on the first attempt
     evaluate:
-      call: { agent: reviewer, interface: review }
-      input: { brief: "${flow.input.brief}", draft: "${attempt.output}" }
+      call:
+        agent: reviewer
+        interface: review
+      input:
+        brief: "${flow.input.brief}"
+        draft: "${attempt.output}"
       accept: "${evaluation.approved}"
       feedback: "${evaluation.comments}"
       maxAttempts: 3
@@ -138,8 +175,10 @@ kind: FlowRun
 metadata:
   generateName: incident-report-
 spec:
-  flowRef: { name: incident-report }
-  input: { incidentId: "INC-4711" }
+  flowRef:
+    name: incident-report
+  input:
+    incidentId: "INC-4711"
 ```
 
 Or call the flow over HTTP like an agent. It answers `202 Accepted` with the run's name, and you can poll its status. A run can wait for approval for days without holding a connection open.
@@ -160,13 +199,19 @@ Put a fast [decision agent](runner.md#mix-runners-per-agent) first, and run the 
 ```yaml
 steps:
   - name: decide
-    call: { agent: incident-check, interface: decide }
-    input: { incident: "${flow.input}" }
+    call:
+      agent: incident-check
+      interface: decide
+    input:
+      incident: "${flow.input}"
   - name: triage
     dependsOn: [decide]
     when: "${steps.decide.output.decision == 'escalate'}"
-    call: { agent: triage, interface: classify }
-    input: { incident: "${flow.input}" }
+    call:
+      agent: triage
+      interface: classify
+    input:
+      incident: "${flow.input}"
 ```
 
 ## Security
