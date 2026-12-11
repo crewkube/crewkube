@@ -11,13 +11,13 @@ CrewKube is an open-source, Kubernetes-native platform for defining, deploying, 
 
 ## Why CrewKube
 
-Most agent frameworks are libraries or platforms of their own: the agent lives inside one process or a special runtime, and integrating, securing, and operating it is left to you. CrewKube makes each agent an ordinary Kubernetes service with a typed contract:
+Agent libraries help you build an agent's reasoning; running it as a secure, callable, observable service is left to you. CrewKube makes each agent an ordinary Kubernetes service with a typed contract:
 
 - **Callable like any microservice.** Agents speak plain HTTP and JSON. Your services, CronJobs, CI pipelines, and workflow engines call them like any other API, with no agent protocol or SDK required.
 - **Typed contracts.** Every interface is named and versioned, with input and output schemas, whichever model runs the agent. Callers get data in a predictable structure, not free-form text.
 - **Plain Kubernetes.** Each agent is a regular Deployment and Service with its own identity and scaling. No extra runtime layer or sandbox platform to install and operate.
 - **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A CrewKube gate in every agent Pod enforces this and holds the credentials, so security never depends on the agent's code.
-- **LLM-agnostic.** Use Anthropic, OpenAI, Gemini, Bedrock, or a local model; switching models changes one field, not your callers. Advanced teams can bring their own runner image through the open runtime contract.
+- **LLM-agnostic.** Use Anthropic, OpenAI, Gemini, Bedrock, or a local model; switching models changes one field, not your callers (re-run your evaluation, because quality changes with the model). Advanced teams can bring their own runner image through the open runtime contract.
 - **GitOps-ready.** An agent is a YAML resource. Review it in a pull request, deploy it with GitOps, and roll it back like any Deployment.
 
 ## A quick look
@@ -107,10 +107,10 @@ curl -X POST http://triage/v1/interfaces/classify/v1 \
 | Milestone | Goal |
 |---|---|
 | **Design** *(now)* | Accept the [architecture](proposals/0001-architecture.md) and runtime contract proposals. |
-| **v0.1** | Foundation: operator, `Agent` and `Skill`, built-in runner (Pydantic AI), CrewKube gate, versioned typed interfaces with OpenAPI, local tools, graceful shutdown, OpenTelemetry, Helm chart. First agent in five minutes. |
-| **v0.2** | Distributed agents: peer calls, MCP tools, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
-| **v0.3** | Interoperability and conversation: a second runner (custom runners supported), sessions and streaming, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, agent policies, scale to zero, a read-only dashboard. |
-| **v0.4** | Governance: durable run store and checkpoints, artifacts by reference, egress gateway, shared profiles, tool approval and egress rules in agent policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
+| **v0.1** | Foundation: operator, `Agent` and `Skill`, built-in runner (Pydantic AI), CrewKube gate, versioned typed interfaces with OpenAPI, decision interfaces, a `kubectl` plugin to call agents, local tools, graceful shutdown, OpenTelemetry, Helm chart. First agent in five minutes. |
+| **v0.2** | Distributed agents: peer calls, MCP tools, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, decision confidence and metrics, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
+| **v0.3** | Interoperability and conversation: a second runner (custom runners supported), sessions and streaming, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, guard agents, agent policies, scale to zero, a read-only dashboard. |
+| **v0.4** | Governance: durable run store and checkpoints, long-term memory (`AgentMemory`), artifacts by reference, egress gateway, shared profiles, tool approval and egress rules in agent policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
 | **v1beta1** | Stable API with conversion and a compatibility guarantee. |
 
 Later candidates: a `Trigger` resource for events, a shared skill catalog, and reusable agent packages. See the [extension candidates](proposals/0001-architecture.md#10-extension-candidates).

@@ -16,6 +16,10 @@ Inside the cluster, it looks like this:
 
 The **operator** watches CrewKube resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down. In every agent Pod, the **CrewKube gate** receives the calls and enforces policy, and the **runner** does the reasoning.
 
+## Who it is for
+
+CrewKube is for teams that already run services on Kubernetes and want to add agents as governed, typed services next to them. It is not a chat interface, a notebook tool, or an agent library: it runs agents built with one, and it needs a Kubernetes cluster.
+
 ## Start small
 
 You can deploy and call one agent without installing a database, message broker, workflow engine, or gateway. Everything else is optional and comes in levels; a lower level never requires a higher one.

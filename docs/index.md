@@ -21,7 +21,7 @@ CrewKube is the open-source, Kubernetes-native platform for **agentic microservi
 
 ## Why CrewKube
 
-Most agent frameworks are libraries or platforms of their own: the agent lives inside one process or a special runtime, and integrating, securing, and operating it is left to you. CrewKube makes each agent an ordinary Kubernetes service with a typed contract.
+Agent libraries help you build an agent's reasoning; running it as a secure, callable, observable service is left to you. CrewKube makes each agent an ordinary Kubernetes service with a typed contract.
 
 <figure markdown="span" id="figure-1-1">
   ![An agentic microservice: ordinary callers use a typed HTTP/JSON interface; the agent runs as a Deployment and Service and uses models, tools, and peer agents](assets/diagrams/core-architecture.svg)
@@ -58,7 +58,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 
     ---
 
-    Use Anthropic, OpenAI, Gemini, Bedrock, or a local model. Switching models changes one field, not your callers. Advanced teams can bring their own runner image.
+    Use Anthropic, OpenAI, Gemini, Bedrock, or a local model. Switching models changes one field, not your callers; re-run your evaluation, because quality changes with the model. Advanced teams can bring their own runner image.
 
 -   :lucide-git-branch: **GitOps-ready**
 
@@ -126,10 +126,10 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 | Milestone | Goal |
 |---|---|
 | **Design** *(now)* | Finalize the architecture and the runtime contract. |
-| **v0.1** | Operator, `Agent` CRD, built-in runner, CrewKube gate: a single callable agent with typed output. |
-| **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree, backpressure. |
-| **v0.3** | Second runner, sessions and streaming, agent evaluation as a deployment gate, flows, events, scale to zero. |
-| **v0.4** | Durable runs, long-term memory, artifacts, shared policies, A2A and MCP adapters. |
+| **v0.1** | Operator, `Agent` CRD, built-in runner, CrewKube gate: a single callable agent with typed output, including decision interfaces. |
+| **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree, backpressure, guardrails. |
+| **v0.3** | Second runner, sessions and streaming, agent evaluation as a deployment gate, flows, events, agent policies, scale to zero. |
+| **v0.4** | Durable runs, long-term memory, artifacts, tool approval and egress rules in policies, A2A and MCP adapters. |
 | **v1beta1** | Stable API with a compatibility guarantee. |
 
 [Full roadmap](community/roadmap.md){ .md-button }

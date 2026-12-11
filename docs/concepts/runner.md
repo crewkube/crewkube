@@ -1,6 +1,6 @@
 # Runner
 
-## Runner
+## What a runner does
 
 The **runner** is the container that runs an agent: it receives requests, runs the agent loop, calls the model and tools, and returns the result. It always runs next to the CrewKube gate, and the runtime contract is the boundary between them.
 
@@ -20,7 +20,7 @@ CrewKube sits one level above agent frameworks. Which framework runs an agent is
 
 By default, every agent uses the built-in CrewKube runner, built on [Pydantic AI](https://ai.pydantic.dev/). You don't configure it: leave out the `runner` section and name a model.
 
-- **LLM-agnostic.** Anthropic, OpenAI, Gemini, Bedrock, and OpenAI-compatible endpoints such as local models or gateways. Switching models changes the `model` field, not your callers.
+- **LLM-agnostic.** Anthropic, OpenAI, Gemini, Bedrock, and OpenAI-compatible endpoints such as local models or gateways. Switching models changes the `model` field, not your callers; re-run your evaluation, because quality changes with the model.
 - **Typed.** Output is validated against the interface's output schema before it is returned. The schema guarantees structure, not correctness.
 - **Stateless.** Each request runs independently, so replicas scale freely behind one Service.
 - **No code needed.** The built-in runner is generic: it builds the agent from your YAML, with one tool per declared tool and the output type from your schema.
