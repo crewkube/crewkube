@@ -91,6 +91,6 @@ Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when 
 
 - **No memory shared by all users.** Whatever one conversation wrote into it would reach everyone else, so it is the ideal place for a lasting prompt injection.
 - **No automatic recall or extraction yet.** The agent searches and saves through tools. Recalling before every turn and extracting facts after a session each cost a model call, and come later.
-- **No database of its own.** Long-term memory needs PostgreSQL, set up at installation; each namespace can reach only its own rows.
+- **No database of its own.** Long-term memory uses the PostgreSQL or Redis (version 8 or later, with search, persistence, and no eviction) set up at installation; each namespace can reach only its own records.
 
 An [AgentPolicy](policies.md) can cap how long memories keep records.
