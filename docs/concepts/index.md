@@ -11,7 +11,7 @@ Inside the cluster, it looks like this:
 
 <figure markdown="span" id="figure-1-2">
   ![CrewKube architecture: callers invoke agents directly; each agent Pod runs a gate and a runner; agents reach models, tools, and optional state through the gate; the control plane stays out of the request path](../assets/diagrams/architecture.svg)
-  <figcaption>Figure 1.2 · CrewKube architecture: execution plane and control plane</figcaption>
+  <figcaption>Figure 1.2 · CrewKube target architecture: execution plane and control plane</figcaption>
 </figure>
 
 The **operator** watches CrewKube resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down. In every agent Pod, the **CrewKube gate** receives the calls and enforces policy, and the **runner** does the reasoning.
@@ -59,7 +59,7 @@ Tools describe what an agent *may* call. When steps *must* happen in a fixed ord
 
 ## Agent engineering
 
-CrewKube supports the whole lifecycle of an agent, not only running it: define it in YAML, validate schemas and capabilities, evaluate it against test cases, deploy it through GitOps, observe it, and improve it.
+The planned lifecycle includes more than serving calls: define it in YAML, validate schemas and capabilities, evaluate it against test cases, deploy it through GitOps, observe it, and improve it.
 
 <figure markdown="span" id="figure-1-5">
   ![Agent engineering lifecycle: define, validate, evaluate, deploy, observe, improve](../assets/diagrams/engineering-lifecycle.svg)
@@ -86,7 +86,7 @@ CrewKube supports the whole lifecycle of an agent, not only running it: define i
 
 ## Reading the diagrams
 
-Every diagram uses the same colours and line styles. Each has a figure number, so you can refer to it, for example "Figure 3.1", and link to it with `#figure-3-1`.
+Every diagram uses the same colours and line styles. Each concept-page diagram has a figure number, so you can refer to it, for example "Figure 3.1", and link to it with `#figure-3-1`.
 
 <figure markdown="span" id="figure-1-7">
   ![Diagram legend: slate for callers, external systems, and Kubernetes objects; blue for agents, runners, and CrewKube resources; teal for the gate and interfaces; violet for models, tools, and state; amber for events, approvals, and highlights; red for blocked; dashed for optional or planned](../assets/diagrams/diagram-legend.svg)

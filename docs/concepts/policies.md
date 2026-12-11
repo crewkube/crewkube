@@ -107,7 +107,7 @@ Introduce a new rule as `Soft`, check the policy's status for violations, then s
 
 ## When a policy changes
 
-Policy changes take effect without restarting anything. Every replica of every matching agent picks up the change within the kubelet's sync period (one minute by default) plus a few seconds; requests already running finish under the old rules. To stop an agent at once, scale it to zero. Each run records which policies applied to it.
+Policy changes take effect without restarting anything. Activation depends on operator reconciliation, kubelet ConfigMap propagation, and gate reload. Check the applied policy digest on every replica to confirm convergence. Requests already running finish under the old rules. To stop an agent at once, scale it to zero. Each run records which policies applied to it.
 
 ## Status
 

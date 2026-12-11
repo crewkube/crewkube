@@ -1,6 +1,6 @@
 # Skills
 
-A **skill** is know-how an agent loads when a task needs it: a description, instructions, and optional reference files. An agent sees only each skill's name and description, and loads the full instructions on demand. That keeps the context small. Skills describe the task, not the harness, so the same skill works with every runner.
+A **skill** is know-how an agent loads when a task needs it: a description, instructions, and optional reference files. An agent sees only each skill's name and description, and loads the full instructions on demand. That keeps the context small. Skills describe the task, not the harness, and runners declare which skill formats and capabilities they support.
 
 <figure markdown="span" id="figure-5-1">
   ![A Skill holds its content inline or pins an OCI artifact; CrewKube validates it and checks it against every Agent that uses it; the runner gets it read-only and loads it on demand](../assets/diagrams/skill-overview.svg)
@@ -38,7 +38,7 @@ spec:
 | `files` | Optional reference files, by name. Text only. |
 | `requires.tools` | Tools the skill relies on. An agent that uses the skill must declare them. |
 
-The fields follow the open [Agent Skills format](https://agentskills.io/specification): `description` and `instructions` are the frontmatter and body of a `SKILL.md`, and `files` are its reference files. You can turn a skill folder into a Skill and back without losing anything.
+The fields follow the open [Agent Skills format](https://agentskills.io/specification): `description` and `instructions` are the frontmatter and body of a `SKILL.md`, and `files` are its reference files. A supported inline text skill can round-trip between a Skill resource and a folder.
 
 See what is available:
 

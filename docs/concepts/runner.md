@@ -74,7 +74,7 @@ model:
   endpoint: http://ollama.models.svc:11434/v1
 ```
 
-- **Private.** Inputs never leave the cluster. The CrewKube gate still forwards and counts every call.
+- **In-cluster model endpoint.** The gate forwards and counts the model request. Data locality also depends on what that endpoint forwards and on the configured tools and telemetry destinations.
 - **Cheap and fast** for small tasks: [decisions](interfaces.md#decisions), short extractions, classification.
 - **Not for everything.** Long tool loops and multi-step reasoning need larger models. Measure with evaluation before you choose.
 
@@ -117,7 +117,7 @@ Security therefore never depends on runner code, and a custom runner only has to
 | Configuration | The operator mounts the agent's effective configuration as one file. Credentials go to the gate only. |
 | Inbound | The gate calls `POST /v1/execute` on the runner (`127.0.0.1:8081`) with the run ID, a short-lived execution token, the interface, the validated input, the remaining limits, and, for sessions, the earlier turns. |
 | Outbound | The runner calls models and tools through loopback-only endpoints of the gate, always with the run's execution token. Model calls use each provider's own API with the gate as base URL; the gate swaps the token for the real key. Every tool, whether MCP, HTTP, or a peer agent, uses one route, and the gate validates the arguments. |
-| Isolation | No data carries over between requests, and concurrent requests cannot see each other's data; per-request state never lives in global variables. A runner that cannot guarantee this runs one request at a time. |
+| Isolation | No data carries over between requests, and concurrent requests cannot see each other's data; per-request state never lives in global variables. A runner may process one request at a time if it supports sequential isolation only. It still must clear request-specific state before accepting the next request. |
 | Health | `GET /health/live` and `GET /health/ready`, reached through the gate. Readiness fails on invalid configuration or missing capabilities. |
 | Capabilities | Every runner must support synchronous calls, health checks, cancellation, trace propagation, isolation, and graceful shutdown. Streaming, history for sessions, checkpoints, code execution, skill formats, and native tools are optional and declared. An agent that needs a capability its runner lacks is not deployed, never silently degraded. |
 | Capability descriptor | `GET /v1/capabilities` lists the contract version, harness, and capabilities. |

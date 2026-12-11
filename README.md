@@ -7,17 +7,17 @@
 
 CrewKube is an open-source, Kubernetes-native platform for defining, deploying, connecting, and governing task-focused AI agents as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface, next to the deterministic microservices you already run. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. A built-in runner works with any major model provider, and teams that need a different agent library can bring their own runner image without changing their application-facing interfaces. CrewKube is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
 
-> **Status: design phase.** There is no runnable code yet. The architecture is being shaped in public in [`proposals/`](proposals/) — this is the best time to influence it.
+> **Status: design phase.** There is no runnable code yet. The architecture is in draft. Public issue tracking opens with the first release.
 
 ## Why CrewKube
 
-Agent libraries help you build an agent's reasoning; running it as a secure, callable, observable service is left to you. CrewKube makes each agent an ordinary Kubernetes service with a typed contract:
+CrewKube packages an agent as a Kubernetes service with a typed contract, caller authorization, and telemetry:
 
 - **Callable like any microservice.** Agents speak plain HTTP and JSON. Your services, CronJobs, CI pipelines, and workflow engines call them like any other API, with no agent protocol or SDK required.
 - **Typed contracts.** Every interface is named and versioned, with input and output schemas, whichever model runs the agent. Callers get data in a predictable structure, not free-form text.
 - **Plain Kubernetes.** Each agent is a regular Deployment and Service with its own identity and scaling. No extra runtime layer or sandbox platform to install and operate.
 - **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A CrewKube gate in every agent Pod enforces this and holds the credentials, so security never depends on the agent's code.
-- **LLM-agnostic.** Use Anthropic, OpenAI, Gemini, Bedrock, or a local model; switching models changes one field, not your callers (re-run your evaluation, because quality changes with the model). Advanced teams can bring their own runner image through the open runtime contract.
+- **LLM-agnostic.** Use Anthropic, OpenAI, Gemini, Bedrock, or a local model; the caller contract can stay stable when supported models change. Check credentials, structured output, tool use, and quality for the new model. Advanced teams can bring their own runner image through the open runtime contract.
 - **GitOps-ready.** An agent is a YAML resource. Review it in a pull request, deploy it with GitOps, and roll it back like any Deployment.
 
 ## A quick look
@@ -115,7 +115,7 @@ curl -X POST http://triage/v1/interfaces/classify/v1 \
 
 Later candidates: a `Trigger` resource for events, a shared skill catalog, and reusable agent packages. See the [extension candidates](proposals/0001-architecture.md#10-extension-candidates).
 
-## Repository layout
+## Planned implementation layout
 
 | Path | Contents |
 |---|---|
@@ -125,14 +125,14 @@ Later candidates: a `Trigger` resource for events, a shared skill catalog, and r
 | `config/` | Kustomize manifests (CRDs, RBAC, samples) |
 | `docs/` | Concepts, reference, and the crewkube.com site |
 | `examples/` | End-to-end scenarios |
-| `sdk/python/` | Python client, published as [`crewkube` on PyPI](https://pypi.org/project/crewkube/) |
+| `sdk/python/` | Python package placeholder for the planned client |
 | `test/e2e/` | End-to-end tests on kind |
 
 ## Contributing
 
 CrewKube is in its design phase, and design feedback is the most valuable contribution right now:
 
-- **Review a proposal.** Read [`proposals/`](proposals/) and open an issue with questions, objections, or use cases it doesn't cover.
+- **Review a proposal.** Send design feedback to the project contact listed in the [community page](docs/community/index.md). Public issue tracking opens with the first release.
 - **Share your use case.** Tell us how you would use agents on Kubernetes — it shapes the API.
 - **Bring a runner.** If you maintain an agent library or runtime, help shape the runtime contract so it fits.
 

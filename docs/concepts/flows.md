@@ -206,7 +206,7 @@ Or call the flow over HTTP like an agent. It answers `202 Accepted` with the run
 | `crewkube` (default) | The built-in engine for small flows: no database. State lives in the `FlowRun`; step outputs are kept in a Secret for 7 days. |
 | `argo` (v0.3) | [Argo Workflows](https://argoproj.github.io/workflows/). CrewKube translates the flow and mirrors the status back. Use it for large outputs, long history, and Argo's UI. |
 
-The built-in engine is deliberately small, and its limits are explicit: 20 steps per flow, 100 active runs per namespace, 256 KiB of step output per run (pass larger data as references), 50 items per `forEach`, 5 attempts per `evaluate`, 200 calls per run, runs kept for 7 days, and no open loops, sub-flows, or compensation steps. The engine runs one active replica at a time (leader election); a restarted engine continues its runs from their status. If you need more, switch the engine or call agents from any workflow engine directly. Adapters for Temporal and Dapr Workflow are candidates for later.
+The built-in engine is deliberately small, and its limits are explicit: 20 steps per flow, 100 active runs per namespace, 256 KiB of step output per run (use application-managed references in v0.3; CrewKube-managed artifacts are planned for v0.4), 50 items per `forEach`, 5 attempts per `evaluate`, 200 calls per run, runs kept for 7 days, and no open loops, sub-flows, or compensation steps. The engine runs one active replica at a time (leader election); a restarted engine continues its runs from their status. If you need more, switch the engine or call agents from any workflow engine directly. Adapters for Temporal and Dapr Workflow are candidates for later.
 
 ## Skip expensive steps
 

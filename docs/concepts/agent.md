@@ -39,7 +39,7 @@ In short, the runner shapes the loop inside one agent, tools connect agents dyna
 
 ## The smallest agent
 
-Only instructions, a model, and who may call are required. A model hosted outside the cluster also needs the agent to allow internet egress:
+Instructions and a model configure the agent. To invoke it, allow at least one caller. A model hosted outside the cluster also needs the agent to allow internet egress:
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -60,7 +60,7 @@ spec:
     allowInternetEgress: true   # the model is hosted outside the cluster
 ```
 
-Without `interfaces`, the agent gets a default interface `ask` version `v1`: a prompt in, text out, at `POST /v1/interfaces/ask/v1`, callable by `callers`. Once you declare `interfaces`, list callers on each interface instead. Runner, resources, health checks, deadline, and concurrency have defaults. Nothing is open by default: without callers, no one can call the agent.
+Without `interfaces`, the agent gets a default interface `ask` version `v1`: JSON input with a string `prompt` and JSON output with a string `text`, at `POST /v1/interfaces/ask/v1`, callable by `callers`. Once you declare `interfaces`, list callers on each interface instead. Runner, resources, health checks, deadline, and concurrency have defaults. Nothing is open by default: without callers, no one can call the agent.
 
 ## What the operator creates
 

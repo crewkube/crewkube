@@ -21,11 +21,11 @@ CrewKube is the open-source, Kubernetes-native platform for **agentic microservi
 
 ## Why CrewKube
 
-Agent libraries help you build an agent's reasoning; running it as a secure, callable, observable service is left to you. CrewKube makes each agent an ordinary Kubernetes service with a typed contract.
+CrewKube packages an agent as a Kubernetes service with a typed contract, caller authorization, and telemetry.
 
-<figure markdown="span" id="figure-1-1">
+<figure markdown="span" id="home-agentic-microservice">
   ![An agentic microservice: ordinary callers use a typed HTTP/JSON interface; the agent runs as a Deployment and Service and uses models, tools, and peer agents](assets/diagrams/core-architecture.svg)
-  <figcaption>Figure 1.1 · An agentic microservice</figcaption>
+  <figcaption>[Figure 1.1 · An agentic microservice](concepts/index.md#figure-1-1)</figcaption>
 </figure>
 
 <div class="grid cards" markdown>
@@ -58,7 +58,7 @@ Agent libraries help you build an agent's reasoning; running it as a secure, cal
 
     ---
 
-    Use Anthropic, OpenAI, Gemini, Bedrock, or a local model. Switching models changes one field, not your callers; re-run your evaluation, because quality changes with the model. Advanced teams can bring their own runner image.
+    Use Anthropic, OpenAI, Gemini, Bedrock, or a local model. The caller contract can stay stable when supported models change. Check credentials, structured output, tool use, and quality for the new model. Advanced teams can bring their own runner image.
 
 -   :lucide-git-branch: **GitOps-ready**
 

@@ -102,7 +102,7 @@ interfaces:
     allowedCallers:
       - serviceAccount: shop-api
         assertsUser: true          # has logged the user in; may name them
-      - serviceAccount: nightly-job  # may call, but not on a user's behalf
+
 ```
 
 The agent passes the user context unchanged to every tool and peer agent, and each tool decides what that user may see. The username never enters the model prompt, so a prompt injection cannot change it. Verified user tokens are planned as a second, stricter level (v0.3).

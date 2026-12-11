@@ -55,7 +55,7 @@ tools:
 
 - **One MCP tool per tool.** Each `mcp` target maps one agent tool to one MCP tool. The agent sees only the tools it was granted, not everything a server offers.
 - **Your description, not the server's.** The model sees the description from the Agent, so an MCP server cannot inject instructions through its tool descriptions. A tool may also declare its `inputSchema`; calls are then refused while the server's schema differs.
-- **Checked on apply.** Duplicate or undeclared targets, and peer interface versions that do not exist, are refused, and the Agent's status says why.
+- **Checked during reconciliation.** An invalid target or unresolved peer interface version blocks rollout, and the Agent's status explains why.
 - **Large data** moves between agents as references to object storage, not inside the JSON (v0.4).
 
 !!! note "A tool gives an address, not access"
@@ -63,11 +63,11 @@ tools:
 
 ## How a tool call works
 
-**The agent decides which tool to call; the CrewKube gate decides whether it may.** The runner reaches every target except `local` through one route on the gate. The gate validates the arguments, adds the agent's identity (a token that only this target accepts) and the user context, counts the call against the budget, records it in the run, and forwards it. A service that verifies the token knows which agent is calling and can trust the user context; a service that does not verify it must ignore the user context. The runner never holds a credential and needs no MCP client.
+**The agent decides which tool to call; the CrewKube gate decides whether it may.** The runner reaches every target except `local` through one route on the gate. The gate validates the arguments, adds the agent's identity (a token scoped to the peer's namespace for agent calls, or to the target Service for HTTP and MCP calls) and the user context, counts the call against the budget, records it in the run, and forwards it. A service that verifies the token knows which agent is calling and can trust the user context; a service that does not verify it must ignore the user context. The runner never holds a credential and needs no MCP client.
 
 <figure markdown="span" id="figure-4-2">
-  ![One tool route for every target: a generic tool adapter in the runner; argument validation and authorization in the gate](../assets/diagrams/tool-adapter.svg)
-  <figcaption>Figure 4.2 · One tool route for every target</figcaption>
+  ![One tool route for remote targets: a generic tool adapter in the runner; argument validation and authorization in the gate](../assets/diagrams/tool-adapter.svg)
+  <figcaption>Figure 4.2 · One tool route for remote targets</figcaption>
 </figure>
 
 `local` tools run inside the runner, outside the gate's checks and budget, so keep them deterministic and free of credentials. Tools that need their own credentials run as a separate Service.

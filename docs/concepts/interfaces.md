@@ -55,7 +55,7 @@ interfaces:
 - **Schemas** are JSON Schema 2020-12. Input is validated before the agent sees it, output before the caller does.
 - **Versions are promises.** An incompatible change to an existing version is refused, and the agent's status says why. Publish a new version, migrate callers, then remove the old one.
 - **Callers.** Only callers listed in `allowedCallers` get through. See [Security](security.md).
-- **Discovery.** Every agent serves `GET /v1/interfaces`, `GET /v1/interfaces/{name}/{version}`, and a generated OpenAPI document at `GET /v1/openapi.json`, so you can generate clients.
+- **Discovery.** Every agent serves `GET /v1/interfaces`, `GET /v1/interfaces/{name}/{version}`, and a generated OpenAPI document at `GET /v1/openapi.json`, so you can generate clients. Authenticate discovery requests as you would an invocation. Discovery exposes only the interfaces the caller may invoke.
 - **Errors** use RFC 9457 problem details with stable codes such as `InvalidInput`, `Forbidden`, `DeadlineExceeded`, and `BudgetExceeded`. `Interrupted` and `Cancelled` are states of stored asynchronous runs. When an agent is busy it answers `503` or `429` with `Retry-After` at once, instead of timing out.
 
 !!! note "Structure, not truth"
@@ -105,7 +105,7 @@ The answer is always one of the options:
 - **Versions.** Adding or renaming an option needs a new interface version, because callers and [flows](flows.md#patterns) may not handle it.
 - **Metrics** count every decision per option, so a dashboard shows how often each outcome happens.
 
-Decisions run well on small models inside your cluster, such as Qwen3 4B on vLLM (with confidence) or Ollama (without). Your data then never leaves the cluster. See [Small and local models](runner.md#small-and-local-models).
+Decisions run well on small models inside your cluster, such as Qwen3 4B on vLLM (with confidence) or Ollama (without). The model request is sent to the configured in-cluster endpoint. Data locality also depends on that endpoint and on tool and telemetry destinations. See [Small and local models](runner.md#small-and-local-models).
 
 ### Other protocols
 
