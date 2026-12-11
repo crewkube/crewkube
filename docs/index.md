@@ -52,7 +52,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 
     ---
 
-    Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A CrewKube proxy enforces this, not the agent's code.
+    Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A CrewKube gate enforces this, not the agent's code.
 
 -   :lucide-repeat: **LLM-agnostic**
 
@@ -118,7 +118,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 | Milestone | Goal |
 |---|---|
 | **Design** *(now)* | Finalize the architecture and the runtime contract. |
-| **v0.1** | Operator, `Agent` CRD, built-in runner, CrewKube proxy: a single callable agent with typed output. |
+| **v0.1** | Operator, `Agent` CRD, built-in runner, CrewKube gate: a single callable agent with typed output. |
 | **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree, backpressure. |
 | **v0.3** | Second runner, sessions and streaming, agent evaluation as a deployment gate, flows, events, scale to zero. |
 | **v0.4** | Durable runs, long-term memory, artifacts, shared policies, A2A and MCP adapters. |

@@ -3,7 +3,7 @@
 An `Agent` declares one executable agent. Applying it creates everything the agent needs to run and be called.
 
 <figure markdown="span" id="figure-2-1">
-  ![An Agent resource with instructions, model, interfaces, tools, limits, and workload is reconciled by the operator into a Service and a Pod that runs the CrewKube proxy and the runner](../assets/diagrams/agent-overview.svg)
+  ![An Agent resource with instructions, model, interfaces, tools, limits, and workload is reconciled by the operator into a Service and a Pod that runs the CrewKube gate and the runner](../assets/diagrams/agent-overview.svg)
   <figcaption>Figure 2.1 · One Agent resource becomes one running, callable service</figcaption>
 </figure>
 
@@ -62,11 +62,11 @@ Without `interfaces`, the agent gets a default interface `ask` version `v1`: a p
 
 For each Agent, the operator creates and owns:
 
-- a **Deployment** running the runner and the [CrewKube proxy](runner.md#the-crewkube-proxy)
+- a **Deployment** running the runner and the [CrewKube gate](runner.md#the-crewkube-gate)
 - a **ClusterIP Service**, the agent's stable address
 - a **ServiceAccount**, the agent's identity
 - a **ConfigMap** holding the effective configuration
-- an **ingress NetworkPolicy** that admits only the proxy, and an **egress NetworkPolicy**, where the network plugin enforces them
+- an **ingress NetworkPolicy** that admits only the gate, and an **egress NetworkPolicy**, where the network plugin enforces them
 - a **PodDisruptionBudget** when the agent runs more than one replica
 
 <figure markdown="span" id="figure-2-2">

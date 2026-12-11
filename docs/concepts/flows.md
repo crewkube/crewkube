@@ -153,18 +153,18 @@ Or call the flow over HTTP like an agent. It answers `202 Accepted` with the run
 
 The built-in engine is deliberately small, and its limits are explicit: 20 steps per flow, 100 active runs per namespace, 256 KiB of step output per run (pass larger data as references), 50 items per `forEach`, 5 attempts per `evaluate`, 200 calls per run, runs kept for 7 days, and no open loops, sub-flows, or compensation steps. If you need more, switch the engine or call agents from any workflow engine directly. Adapters for Temporal and Dapr Workflow are candidates for later.
 
-## Gate expensive steps
+## Skip expensive steps
 
 Put a fast [decision agent](runner.md#mix-runners-per-agent) first, and run the expensive agents only when it says so:
 
 ```yaml
 steps:
-  - name: gate
-    call: { agent: incident-gate, interface: decide }
+  - name: decide
+    call: { agent: incident-check, interface: decide }
     input: { incident: "${flow.input}" }
   - name: triage
-    dependsOn: [gate]
-    when: "${steps.gate.output.decision == 'escalate'}"
+    dependsOn: [decide]
+    when: "${steps.decide.output.decision == 'escalate'}"
     call: { agent: triage, interface: classify }
     input: { incident: "${flow.input}" }
 ```

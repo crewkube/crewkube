@@ -5,8 +5,8 @@
 An **AgentPolicy** sets rules for the agents of a namespace: which models they may use, how far their limits may go, and which guardrails they must have. Agent authors write agents; a namespace admin writes the policy, and authors cannot weaken it.
 
 <figure markdown="span" id="figure-9-1">
-  ![The agent author writes the Agent, the policy admin writes the AgentPolicy; the operator merges both into one effective configuration per agent and refuses violations; the CrewKube proxy enforces it on every request and calls optional guard agents](../assets/diagrams/governance.svg)
-  <figcaption>Figure 9.1 · Evaluated once by the operator, enforced on every request by the proxy</figcaption>
+  ![The agent author writes the Agent, the policy admin writes the AgentPolicy; the operator merges both into one effective configuration per agent and refuses violations; the CrewKube gate enforces it on every request and calls optional guard agents](../assets/diagrams/governance.svg)
+  <figcaption>Figure 9.1 · Evaluated once by the operator, enforced on every request by the gate</figcaption>
 </figure>
 
 ## Limits, guardrails, and policies
@@ -76,8 +76,8 @@ Policy guardrails run first on inputs, so personal data is redacted before anyth
 | | Checks |
 |---|---|
 | **Operator** | When an agent or a policy changes: merges them, and refuses or suspends agents that break a `Hard` rule. |
-| **CrewKube proxy** | On every request: limits, ceilings, and every guardrail. It never reads policies itself. |
-| **Guard agent** | On request of a guardrail: answers allow or block with a reason. The proxy acts on it. |
+| **CrewKube gate** | On every request: limits, ceilings, and every guardrail. It never reads policies itself. |
+| **Guard agent** | On request of a guardrail: answers allow or block with a reason. The gate acts on it. |
 | **Runner** | Nothing. |
 
 ## Hard and soft rules

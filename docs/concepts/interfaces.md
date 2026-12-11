@@ -64,7 +64,7 @@ interfaces:
 Adapters for MCP and A2A (planned) expose the same interfaces with the same authorization, so MCP and A2A clients can call an agent without a second contract.
 
 <figure markdown="span" id="figure-3-2">
-  ![HTTP, MCP, and A2A clients share one canonical contract through the CrewKube proxy](../assets/diagrams/protocol-adapters.svg)
+  ![HTTP, MCP, and A2A clients share one canonical contract through the CrewKube gate](../assets/diagrams/protocol-adapters.svg)
   <figcaption>Figure 3.2 · One contract, several protocols</figcaption>
 </figure>
 
@@ -72,7 +72,7 @@ Adapters for MCP and A2A (planned) expose the same interfaces with the same auth
 
 !!! info "Planned for v0.2"
 
-Schemas check structure. **Guardrails** check content: personal data in an input, a leaked secret in an output, a business rule on a typed result. The CrewKube proxy enforces them, whichever runner the agent uses.
+Schemas check structure. **Guardrails** check content: personal data in an input, a leaked secret in an output, a business rule on a typed result. The CrewKube gate enforces them, whichever runner the agent uses.
 
 ```yaml
 interfaces:
@@ -105,7 +105,7 @@ An interface with a blocking output guardrail streams no partial text; the calle
 Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and visible in traces.
 
 <figure markdown="span" id="figure-3-3">
-  ![Synchronous and asynchronous invocation through the CrewKube proxy](../assets/diagrams/invocation.svg)
+  ![Synchronous and asynchronous invocation through the CrewKube gate](../assets/diagrams/invocation.svg)
   <figcaption>Figure 3.3 · Synchronous and asynchronous runs</figcaption>
 </figure>
 
@@ -140,11 +140,11 @@ If a Pod dies during a run, the run ends as `Interrupted` with a record of the t
 
 !!! info "Planned for v0.3"
 
-Many agents are talked to, not just called. With a **session**, each turn sees the earlier turns. The CrewKube proxy keeps the conversation in a session store, so the runner stays stateless and any replica can answer any turn.
+Many agents are talked to, not just called. With a **session**, each turn sees the earlier turns. The CrewKube gate keeps the conversation in a session store, so the runner stays stateless and any replica can answer any turn.
 
 <figure markdown="span" id="figure-3-5">
-  ![Sessions: the CrewKube proxy loads and appends history in a session store; the runner stays stateless](../assets/diagrams/sessions.svg)
-  <figcaption>Figure 3.5 · The proxy keeps the conversation</figcaption>
+  ![Sessions: the CrewKube gate loads and appends history in a session store; the runner stays stateless](../assets/diagrams/sessions.svg)
+  <figcaption>Figure 3.5 · The gate keeps the conversation</figcaption>
 </figure>
 
 Enable sessions per interface:

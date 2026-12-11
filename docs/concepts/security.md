@@ -4,17 +4,17 @@ CrewKube is secure by default: every agent has its own identity, every call is c
 
 ## Enforcement outside the agent
 
-A runner is never trusted to enforce its own limits. The **CrewKube proxy**, a sidecar in every agent Pod, enforces them, whichever runner is used:
+A runner is never trusted to enforce its own limits. The **CrewKube gate**, a sidecar in every agent Pod, enforces them, whichever runner is used:
 
 <figure markdown="span" id="figure-8-1">
-  ![Enforcement outside the runner: callers reach only the proxy, which holds the credentials; the runner has none](../assets/diagrams/enforcement.svg)
+  ![Enforcement outside the runner: callers reach only the gate, which holds the credentials; the runner has none](../assets/diagrams/enforcement.svg)
   <figcaption>Figure 8.1 · Enforcement outside the runner</figcaption>
 </figure>
 
 | Boundary | How |
 |---|---|
-| Inbound | The proxy owns the Service port and the runner listens on loopback only, so every call passes authorization, schema validation, deadlines, and budgets. An ingress NetworkPolicy admits only the proxy's ports. |
-| Credentials | Model keys and tokens are mounted into the proxy only. A runner that tries to call a model, tool, or peer around the proxy has no credentials, and the destination refuses. |
+| Inbound | The gate owns the Service port and the runner listens on loopback only, so every call passes authorization, schema validation, deadlines, and budgets. An ingress NetworkPolicy admits only the gate's ports. |
+| Credentials | Model keys and tokens are mounted into the gate only. A runner that tries to call a model, tool, or peer around the gate has no credentials, and the destination refuses. |
 | Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). NetworkPolicy cannot name external hosts such as a hosted model API, so agents that use one need the egress gateway to keep their runner off the internet. |
 
 ## Controls
@@ -30,12 +30,12 @@ A runner is never trusted to enforce its own limits. The **CrewKube proxy**, a s
 | Native tools | The built-in runner has no file or shell tools. For custom runners that have them, they are denied unless listed in `limits.nativeTools`. |
 | Pod hardening | Non-root, read-only root filesystem, no privilege escalation, dropped capabilities, read-only skill mounts. Untrusted code can run under a sandbox runtime class such as gVisor or Kata. |
 | Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
-| Guardrails | Input and output checks in the proxy: built-in patterns, rules on typed data, and guard agents (planned). See [Guardrails](interfaces.md#guardrails). |
+| Guardrails | Input and output checks in the gate: built-in patterns, rules on typed data, and guard agents (planned). See [Guardrails](interfaces.md#guardrails). |
 | Audit | Every run records its caller, a hash of the user, the agent revision, and its tool calls. |
 | Secret references | An agent can mount only Secrets that the person creating it could read; creating an Agent is never a way around Secret permissions. |
-| SSRF | The proxy forwards only to declared targets and the model endpoint, and refuses cloud metadata and link-local addresses. |
+| SSRF | The gate forwards only to declared targets and the model endpoint, and refuses cloud metadata and link-local addresses. |
 | Sessions | A session belongs to one user (or one calling service). Every turn is checked against the owner, history keeps no tool results, and sessions expire and can be deleted. |
-| Memory | Long-term memory is kept per user or per calling service. The proxy picks the partition, never the model, so an agent cannot read another user's records. Every save is checked by guardrails; records expire and can be deleted. |
+| Memory | Long-term memory is kept per user or per calling service. The gate picks the partition, never the model, so an agent cannot read another user's records. Every save is checked by guardrails; records expire and can be deleted. |
 | Delegation | Each call carries the call chain, so a destination can tell the immediate caller, the user, and the original caller apart. An agent never uses its own broader rights on behalf of someone who lacks them. |
 | Tenants | One namespace per tenant, no references across namespaces, quotas per namespace. |
 | Secrets and telemetry | Secret values stay out of resources, status, and logs. Prompts, tool payloads, and usernames stay out of default telemetry. |
@@ -45,15 +45,15 @@ A runner is never trusted to enforce its own limits. The **CrewKube proxy**, a s
 | Runner | Isolation |
 |---|---|
 | Built-in runner | Restricted Pod |
-| Approved custom runner from an allowed, verified registry | Restricted Pod, proxy enforcement |
+| Approved custom runner from an allowed, verified registry | Restricted Pod, gate enforcement |
 | Runner that executes generated code | Sandbox runtime class (gVisor, Kata) required |
 | Unknown third-party runner | Not supported without a sandbox and an egress gateway |
 
-Ordinary Pods are not sufficient isolation for arbitrary untrusted code. A NetworkPolicy applies to the whole Pod, not to one container, so it cannot stop a malicious runner from calling directly what the proxy may call. Missing credentials stop it at authenticated destinations; elsewhere only an egress gateway or a sandbox does.
+Ordinary Pods are not sufficient isolation for arbitrary untrusted code. A NetworkPolicy applies to the whole Pod, not to one container, so it cannot stop a malicious runner from calling directly what the gate may call. Missing credentials stop it at authenticated destinations; elsewhere only an egress gateway or a sandbox does.
 
 <figure markdown="span" id="figure-8-2">
-  ![What stops a runner that bypasses the proxy: missing credentials, then egress policy or gateway](../assets/diagrams/runner-bypass.svg)
-  <figcaption>Figure 8.2 · What stops a runner that bypasses the proxy</figcaption>
+  ![What stops a runner that bypasses the gate: missing credentials, then egress policy or gateway](../assets/diagrams/runner-bypass.svg)
+  <figcaption>Figure 8.2 · What stops a runner that bypasses the gate</figcaption>
 </figure>
 
 ## Budgets across call chains

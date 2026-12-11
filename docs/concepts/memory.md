@@ -2,11 +2,11 @@
 
 !!! info "Planned: sessions in v0.3, long-term memory in v0.4"
 
-Agents remember on three levels: within one run, within one conversation, and across conversations. The runner keeps none of them from one request to the next. The CrewKube proxy loads session and long-term memory and decides whose memory a run may see, so the model can never reach another user's memory, even when a prompt injection asks it to.
+Agents remember on three levels: within one run, within one conversation, and across conversations. The runner keeps none of them from one request to the next. The CrewKube gate loads session and long-term memory and decides whose memory a run may see, so the model can never reach another user's memory, even when a prompt injection asks it to.
 
 <figure markdown="span" id="figure-10-1">
-  ![Memory: the runner holds working memory for one run only; the CrewKube proxy checks the caller and the user, loads session memory for this conversation from the session store, and reaches long-term memory in an AgentMemory, scoped to that user, in the memory store](../assets/diagrams/memory-overview.svg)
-  <figcaption>Figure 10.1 · The runner keeps nothing; the proxy loads and scopes memory</figcaption>
+  ![Memory: the runner holds working memory for one run only; the CrewKube gate checks the caller and the user, loads session memory for this conversation from the session store, and reaches long-term memory in an AgentMemory, scoped to that user, in the memory store](../assets/diagrams/memory-overview.svg)
+  <figcaption>Figure 10.1 · The runner keeps nothing; the gate loads and scopes memory</figcaption>
 </figure>
 
 ## Three kinds of memory
@@ -14,7 +14,7 @@ Agents remember on three levels: within one run, within one conversation, and ac
 | Memory | Lasts | Holds | Where it lives | From |
 |---|---|---|---|---|
 | **Working memory** (short-term) | One run | Prompt, model messages, tool calls and results | The runner, only while the run lasts | v0.1 |
-| **Session memory** | One conversation, until its TTL | Each turn's input and output, and an optional session state | The session store, managed by the proxy | v0.3 |
+| **Session memory** | One conversation, until its TTL | Each turn's input and output, and an optional session state | The session store, managed by the gate | v0.3 |
 | **Long-term memory** | Across conversations, until its retention ends | Facts, preferences, and episodes about a user or a calling system | An `AgentMemory`, its records in the memory store | v0.4 |
 
 Knowledge that is the same for every user is not memory: put it in [Skills](skills.md), or in a search service behind a [tool](tools.md).
@@ -35,7 +35,7 @@ session:
 ```
 
 - **Group conversations.** With `owner: user`, each session belongs to one user. With `owner: caller`, it belongs to the calling service, such as a chat bot in an incident channel; several people talk in one session, and each turn still carries the user who is speaking, for tools, memory, and audit.
-- **Session state.** With `stateSchema`, the agent carries a small JSON object from turn to turn, such as the ticket under discussion or the step of a procedure. The proxy validates it and stores it with the turn; the caller never sees it.
+- **Session state.** With `stateSchema`, the agent carries a small JSON object from turn to turn, such as the ticket under discussion or the step of a procedure. The gate validates it and stores it with the turn; the caller never sees it.
 
 Nothing is extracted from a session automatically. What should outlast the conversation, the agent saves to long-term memory.
 
@@ -83,7 +83,7 @@ spec:
 
 ### How an agent uses it
 
-The agent sees three tools per memory: `customer_search`, `customer_save`, and `customer_forget`. Its instructions or a skill say what is worth remembering. The tools take a query or a text, never a user: the proxy picks the partition from the run. An agent working for alice reads and writes only alice's records.
+The agent sees three tools per memory: `customer_search`, `customer_save`, and `customer_forget`. Its instructions or a skill say what is worth remembering. The tools take a query or a text, never a user: the gate picks the partition from the run. An agent working for alice reads and writes only alice's records.
 
 Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when it was written and expires, and which agent, revision, and run wrote it. Users read and delete their own records at `/v1/memory/{name}`.
 

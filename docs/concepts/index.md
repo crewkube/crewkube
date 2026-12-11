@@ -10,11 +10,11 @@ CrewKube adds AI agents to applications that already run on Kubernetes as **agen
 Inside the cluster, it looks like this:
 
 <figure markdown="span" id="figure-1-2">
-  ![CrewKube architecture: callers invoke agents directly; each agent Pod runs a CrewKube proxy and a runner; agents reach models, tools, and optional state through the proxy; the control plane stays out of the request path](../assets/diagrams/architecture.svg)
+  ![CrewKube architecture: callers invoke agents directly; each agent Pod runs a CrewKube gate and a runner; agents reach models, tools, and optional state through the gate; the control plane stays out of the request path](../assets/diagrams/architecture.svg)
   <figcaption>Figure 1.2 · CrewKube architecture: execution plane and control plane</figcaption>
 </figure>
 
-The **operator** watches CrewKube resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down. In every agent Pod, the **CrewKube proxy** receives the calls and enforces policy, and the **runner** does the reasoning.
+The **operator** watches CrewKube resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down. In every agent Pod, the **CrewKube gate** receives the calls and enforces policy, and the **runner** does the reasoning.
 
 ## Start small
 
@@ -38,15 +38,15 @@ You can deploy and call one agent without installing a database, message broker,
 | [Skill](skills.md) | Reusable know-how: a description, instructions, and files that agents load on demand, checked against every agent that uses it. |
 | [Flow](flows.md) | Steps that call agents and services in order, in parallel, or after approval. Each run is a `FlowRun`. |
 | [AgentPolicy](policies.md) | Rules a namespace admin sets for its agents: allowed models, limit ceilings, required guardrails. |
-| [AgentMemory](memory.md#long-term-memory) | Long-term memory that agents share, kept per user or per calling service, scoped by the proxy. |
+| [AgentMemory](memory.md#long-term-memory) | Long-term memory that agents share, kept per user or per calling service, scoped by the gate. |
 | Application | Optional grouping of agents with aggregate status. |
 | [Interface](interfaces.md) | A named, versioned operation an agent offers to callers. |
 | [Tool](tools.md) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
 | [Runner](runner.md) | The container that runs the agent loop. Built in by default; custom runner images are an advanced option. |
 | [Runtime contract](runner.md#runtime-contract) | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
-| [CrewKube proxy](runner.md#the-crewkube-proxy) | A sidecar in every agent Pod that enforces authorization, schemas, and budgets and holds the credentials, independent of the runner. |
+| [CrewKube gate](runner.md#the-crewkube-gate) | A sidecar in every agent Pod, the same for every runner. Every call into or out of the runner passes through it; it enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. |
 | [Run](interfaces.md#runs) | One execution of an interface, with an ID and a revision: synchronous, asynchronous, or triggered by an event. |
-| [Session](interfaces.md#sessions) | A conversation with an agent. The proxy keeps each user's history in a session store; the runner stays stateless. |
+| [Session](interfaces.md#sessions) | A conversation with an agent. The gate keeps each user's history in a session store; the runner stays stateless. |
 | [Memory](memory.md) | What an agent remembers: within one run, within one session, and across sessions in an `AgentMemory`. |
 
 ## Agents decide, flows order
@@ -70,7 +70,7 @@ CrewKube supports the whole lifecycle of an agent, not only running it: define i
 2. **Standards over inventions.** MCP for tools, OpenTelemetry GenAI conventions for telemetry, plain HTTP for invocation.
 3. **Small core.** A handful of resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
 4. **Secure by default.** Per-agent identity, caller allowlists, native tools denied unless allowed, restricted Pods.
-5. **Enforced outside the agent.** Authorization, budgets, and credentials live in the CrewKube proxy, never in runner code.
+5. **Enforced outside the agent.** Authorization, budgets, and credentials live in the CrewKube gate, never in runner code.
 6. **Out of the request path.** The operator configures; it never proxies traffic.
 
     <figure markdown="span" id="figure-1-6">
@@ -85,6 +85,6 @@ CrewKube supports the whole lifecycle of an agent, not only running it: define i
 Every diagram uses the same colours and line styles. Each has a figure number, so you can refer to it, for example "Figure 3.1", and link to it with `#figure-3-1`.
 
 <figure markdown="span" id="figure-1-7">
-  ![Diagram legend: slate for callers, external systems, and Kubernetes objects; blue for agents, runners, and CrewKube resources; teal for the CrewKube proxy and interfaces; violet for models, tools, and state; amber for events, approvals, and highlights; red for blocked; dashed for optional or planned](../assets/diagrams/diagram-legend.svg)
+  ![Diagram legend: slate for callers, external systems, and Kubernetes objects; blue for agents, runners, and CrewKube resources; teal for the CrewKube gate and interfaces; violet for models, tools, and state; amber for events, approvals, and highlights; red for blocked; dashed for optional or planned](../assets/diagrams/diagram-legend.svg)
   <figcaption>Figure 1.7 · Diagram legend</figcaption>
 </figure>

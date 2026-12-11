@@ -3,7 +3,7 @@
 | Milestone | Goal |
 |---|---|
 | **Design** *(now)* | Finalize the architecture and the runtime contract. |
-| **v0.1** | Foundation: operator, `Agent` and `Skill`, built-in runner (Pydantic AI), CrewKube proxy, versioned typed interfaces with OpenAPI, local tools, graceful shutdown, OpenTelemetry, Helm chart. First agent in five minutes. |
+| **v0.1** | Foundation: operator, `Agent` and `Skill`, built-in runner (Pydantic AI), CrewKube gate, versioned typed interfaces with OpenAPI, local tools, graceful shutdown, OpenTelemetry, Helm chart. First agent in five minutes. |
 | **v0.2** | Distributed agents: peer calls, MCP tools, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
 | **v0.3** | Interoperability and conversation: a second runner (custom runners supported), sessions (including group sessions and session state) and streaming, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, agent policies, scale to zero, a read-only dashboard. |
 | **v0.4** | Governance: durable run store and checkpoints, long-term memory (`AgentMemory`), artifacts by reference, egress gateway, shared profiles, tool approval and egress rules in agent policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |

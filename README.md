@@ -16,7 +16,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 - **Callable like any microservice.** Agents speak plain HTTP and JSON. Your services, CronJobs, CI pipelines, and workflow engines call them like any other API, with no agent protocol or SDK required.
 - **Typed contracts.** Every interface is named and versioned, with input and output schemas, whichever model runs the agent. Callers get data in a predictable structure, not free-form text.
 - **Plain Kubernetes.** Each agent is a regular Deployment and Service with its own identity and scaling. No extra runtime layer or sandbox platform to install and operate.
-- **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A CrewKube proxy in every agent Pod enforces this and holds the credentials, so security never depends on the agent's code.
+- **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A CrewKube gate in every agent Pod enforces this and holds the credentials, so security never depends on the agent's code.
 - **LLM-agnostic.** Use Anthropic, OpenAI, Gemini, Bedrock, or a local model; switching models changes one field, not your callers. Advanced teams can bring their own runner image through the open runtime contract.
 - **GitOps-ready.** An agent is a YAML resource. Review it in a pull request, deploy it with GitOps, and roll it back like any Deployment.
 
@@ -64,7 +64,7 @@ curl -X POST http://triage/v1/interfaces/classify/v1 -d '{"input": {...}}'
 
 ## Core concepts
 
-![CrewKube architecture: callers invoke agents directly; each agent Pod runs a CrewKube proxy and a runner; agents reach models, tools, and optional state through the proxy; the control plane stays out of the request path](docs/assets/diagrams/architecture.svg)
+![CrewKube architecture: callers invoke agents directly; each agent Pod runs a CrewKube gate and a runner; agents reach models, tools, and optional state through the gate; the control plane stays out of the request path](docs/assets/diagrams/architecture.svg)
 
 | Concept | What it is |
 |---|---|
@@ -74,9 +74,9 @@ curl -X POST http://triage/v1/interfaces/classify/v1 -d '{"input": {...}}'
 | **Tool** | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
 | **Runner** | The container that runs the agent loop. Built in by default (Pydantic AI); custom runner images are an advanced option. |
 | **Runtime contract** | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
-| **CrewKube proxy** | A sidecar in every agent Pod that authenticates callers, validates schemas, enforces budgets, records runs, and holds the credentials, whichever runner is used. |
+| **CrewKube gate** | A sidecar in every agent Pod that authenticates callers, validates schemas, enforces budgets, records runs, and holds the credentials, whichever runner is used. |
 | **Run** | One execution of an interface, with an ID and a revision. Synchronous, or asynchronous with status and cancellation. |
-| **Session** | A conversation with an agent: the proxy keeps the history of each user's session, so runners stay stateless. |
+| **Session** | A conversation with an agent: the gate keeps the history of each user's session, so runners stay stateless. |
 
 **Agents decide, flows order.** Tools describe what an agent *may* call. When steps *must* happen in a fixed order, in parallel, or with approval, define a `Flow`. CrewKube runs it with a simple built-in engine, or hands it to Argo Workflows; any other workflow engine can call agent interfaces directly.
 
@@ -93,7 +93,7 @@ curl -X POST http://triage/v1/interfaces/classify/v1 -d '{"input": {...}}'
 | Milestone | Goal |
 |---|---|
 | **Design** *(now)* | Accept the [architecture](proposals/0001-architecture.md) and runtime contract proposals. |
-| **v0.1** | Foundation: operator, `Agent` and `Skill`, built-in runner (Pydantic AI), CrewKube proxy, versioned typed interfaces with OpenAPI, local tools, graceful shutdown, OpenTelemetry, Helm chart. First agent in five minutes. |
+| **v0.1** | Foundation: operator, `Agent` and `Skill`, built-in runner (Pydantic AI), CrewKube gate, versioned typed interfaces with OpenAPI, local tools, graceful shutdown, OpenTelemetry, Helm chart. First agent in five minutes. |
 | **v0.2** | Distributed agents: peer calls, MCP tools, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
 | **v0.3** | Interoperability and conversation: a second runner (custom runners supported), sessions and streaming, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, agent policies, scale to zero, a read-only dashboard. |
 | **v0.4** | Governance: durable run store and checkpoints, artifacts by reference, egress gateway, shared profiles, tool approval and egress rules in agent policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
