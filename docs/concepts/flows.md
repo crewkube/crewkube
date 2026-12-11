@@ -1,6 +1,6 @@
 # Flows
 
-Tools let an agent decide what to call. A **flow** decides for it: steps that must run in a fixed order, in parallel, or only after a person approves.
+Tools let an agent decide what to call. A **flow** decides for it: steps that must run in a fixed order, in parallel, along one of several routes, once per task, until a reviewer accepts, or only after a person approves.
 
 <figure markdown="span" id="figure-6-1">
   ![The run input feeds two agent steps in parallel; a classify step depends on both; an approval step runs only if the result is critical; a publish step calls a service](../assets/diagrams/flow-overview.svg)
@@ -58,6 +58,76 @@ spec:
 - Every step has a timeout and bounded retries. A retried call carries the same idempotency key. Agents deduplicate on it; a service step is safe to retry only if the service does too, otherwise set `retries: 0`.
 - Each step records the agent revision that served it.
 
+## Patterns
+
+Flows support the five common ways of combining agents. Each repetition has a limit you set, so the largest possible run is known before it starts.
+
+<figure markdown="span" id="figure-6-3">
+  ![Flow patterns: chaining runs steps one after another; routing sends the input to one of several agents; parallel runs independent steps at once and merges them; orchestrator: a planning agent returns tasks and one worker call runs per task; evaluator: a review step sends feedback to the writing step until it accepts](../assets/diagrams/flow-patterns.svg)
+  <figcaption>Figure 6.3 · Five flow patterns</figcaption>
+</figure>
+
+| Pattern | Use it for | How |
+|---|---|---|
+| **Chaining** | Steps in a fixed order, each working on the previous output | `dependsOn`, and `when` to stop early |
+| **Routing** | Send an input to the agent for its kind | A `route` step |
+| **Parallel** | Independent subtasks at once, or the same task several times for a vote | Steps without a dependency; `forEach` for votes |
+| **Orchestrator** | Subtasks only known at run time: one agent plans, workers handle each task, a last step combines | `forEach` over the plan |
+| **Evaluator** | One agent writes, another reviews and gives feedback until it accepts | `evaluate` on a step |
+
+```yaml
+steps:
+  # Routing: one of several agents answers, chosen by a classification
+  - name: classify
+    call: { agent: triage, interface: classify }
+    input: { ticket: "${flow.input.ticket}" }
+  - name: answer
+    dependsOn: [classify]
+    route:
+      on: "${steps.classify.output.category}"
+      cases:
+        billing:   { agent: billing-agent, interface: answer }
+        technical: { agent: tech-agent, interface: answer }
+      default:     { agent: general-agent, interface: answer }
+    input: { ticket: "${flow.input.ticket}" }
+
+  # Orchestrator-workers: a planner returns tasks, one worker call per task
+  - name: plan
+    call: { agent: planner, interface: plan }
+    input: { change: "${flow.input.change}" }
+  - name: work
+    dependsOn: [plan]
+    forEach: "${steps.plan.output.tasks}"
+    maxItems: 10
+    maxParallel: 5
+    call: { agent: coder, interface: implement }
+    input: { task: "${item}" }
+  - name: combine
+    dependsOn: [work]
+    call: { agent: integrator, interface: combine }
+    input: { results: "${steps.work.outputs}" }
+
+  # Evaluator-optimizer: a reviewer sends feedback until it accepts
+  - name: draft
+    call: { agent: writer, interface: draft }
+    input:
+      brief: "${flow.input.brief}"
+      feedback: "${attempt.feedback}"   # null on the first attempt
+    evaluate:
+      call: { agent: reviewer, interface: review }
+      input: { brief: "${flow.input.brief}", draft: "${attempt.output}" }
+      accept: "${evaluation.approved}"
+      feedback: "${evaluation.comments}"
+      maxAttempts: 3
+      onExhausted: fail                 # or useLast
+```
+
+- **`route`** calls exactly one target, chosen by `on`. Later steps read `steps.answer.output`, whichever agent answered.
+- **`forEach`** runs the step once per item of a list, with `item` and `index` in the input. A list longer than `maxItems` fails the step instead of being cut short. `steps.work.outputs` holds the results in order. With `continueOnError: true`, a failed item does not stop the others.
+- **`evaluate`** asks a reviewer after each attempt. If `accept` is false, the step runs again with the feedback, at most `maxAttempts` times. Then `onExhausted` decides: `fail` the step, or `useLast` to go on with the last attempt. Without `call`, `accept` checks the step's own output with a rule.
+
+When the model itself should decide which agents to call and how often, use an agent with [other agents as tools](tools.md) instead of a flow. A flow step can call such an agent.
+
 ## Run it
 
 Create a run with `kubectl`:
@@ -81,7 +151,7 @@ Or call the flow over HTTP like an agent. It answers `202 Accepted` with the run
 | `crewkube` (default) | The built-in engine for small flows: no database. State lives in the `FlowRun`; step outputs are kept briefly in a Secret. |
 | `argo` (v0.3) | [Argo Workflows](https://argoproj.github.io/workflows/). CrewKube translates the flow and mirrors the status back. Use it for large outputs, long history, and Argo's UI. |
 
-The built-in engine is deliberately small, and its limits are explicit: 20 steps per flow, 100 active runs per namespace, 256 KiB of step output per run (pass larger data as references), runs kept for 7 days, and no loops, sub-flows, or compensation steps. If you need more, switch the engine or call agents from any workflow engine directly. Adapters for Temporal and Dapr Workflow are candidates for later.
+The built-in engine is deliberately small, and its limits are explicit: 20 steps per flow, 100 active runs per namespace, 256 KiB of step output per run (pass larger data as references), 50 items per `forEach`, 5 attempts per `evaluate`, 200 calls per run, runs kept for 7 days, and no open loops, sub-flows, or compensation steps. If you need more, switch the engine or call agents from any workflow engine directly. Adapters for Temporal and Dapr Workflow are candidates for later.
 
 ## Gate expensive steps
 
