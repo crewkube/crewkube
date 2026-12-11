@@ -32,7 +32,7 @@ The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorizati
 | Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
 | Guardrails | Input and output checks in the gate: built-in patterns, rules on typed data, and guard agents (planned). See [Guardrails](interfaces.md#guardrails). |
 | Audit | Every run records its caller, a hash of the user, the agent revision, and its tool calls. |
-| Secret references | An agent can use a Secret only if the Secret's annotation `crewkube.com/usable-by` names it (or is `*`). Whoever controls the Secret decides, the same with `kubectl` and GitOps, so creating an Agent is never a way around Secret permissions. |
+| Secret references | An agent can use a Secret only if the Secret's annotation `crewkube.com/usable-by` names it (a comma-separated list such as `agent/triage,agent/classifier`, or `*`). Whoever controls the Secret decides, the same with `kubectl` and GitOps, so creating an Agent is never a way around Secret permissions. |
 | SSRF | The gate forwards only to declared targets and the model endpoint, and refuses cloud metadata and link-local addresses. |
 | Sessions | A session belongs to one user (or one calling service). Every turn is checked against the owner, history keeps no tool results, and sessions expire and can be deleted. |
 | Memory | Long-term memory is kept per user or per calling service; memory per calling service is not available in runs on behalf of a user. The gate picks the partition, never the model, so an agent cannot read another user's records. Every save is checked by guardrails; records expire and can be deleted. |
@@ -102,7 +102,6 @@ interfaces:
     allowedCallers:
       - serviceAccount: shop-api
         assertsUser: true          # has logged the user in; may name them
-
 ```
 
 The agent passes the user context unchanged to every tool and peer agent, and each tool decides what that user may see. The username never enters the model prompt, so a prompt injection cannot change it. Verified user tokens are planned as a second, stricter level (v0.3).

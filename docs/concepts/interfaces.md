@@ -100,12 +100,12 @@ A successful response contains one of the options. This example includes the opt
 
 - **Options with descriptions.** The descriptions tell the model what each option means. Keep the list short; small models do best with fewer than 10.
 - **Examples** show the model typical inputs and the right decision. They help small models most.
-- **Confidence (v0.2)** comes from the model's token probabilities, not from asking the model, because models are bad at judging their own certainty. The gate omits `confidence` when the selected provider, model, and structured-output mode do not supply usable token probabilities. The supported combinations will be verified before v0.2.
+- **Confidence (v0.2)** comes from the model's token probabilities, not from asking the model, because models are bad at judging their own certainty. The gate omits `confidence` when the selected provider, model, and structured-output mode do not supply usable token probabilities. OpenAI returns token probabilities; Anthropic and Ollama do not. The full list of supported combinations will be verified before v0.2.
 - **When unsure (v0.2).** With `minConfidence`, a decision below the threshold becomes `whenUnsure`, marked `unsure: true`. On a model without token probabilities, `minConfidence` is refused when you apply the Agent, so a decision is never unsure on every call.
 - **Versions.** Adding or renaming an option needs a new interface version, because callers and [flows](flows.md#patterns) may not handle it.
 - **Metrics (v0.2)** count every decision per option, so a dashboard shows how often each outcome happens.
 
-Small models served inside the cluster are candidates for bounded decisions. Verify accuracy and confidence support on your selected configuration. The model request is sent to the configured in-cluster endpoint. Data locality also depends on that endpoint and on tool and telemetry destinations. See [Small and local models](runner.md#small-and-local-models).
+Small models served inside the cluster, such as Qwen3 4B on vLLM or Ollama, are candidates for bounded decisions; `examples` help them most. Verify accuracy and confidence support on your selected configuration. The model request is sent to the configured in-cluster endpoint. Data locality also depends on that endpoint and on tool and telemetry destinations. See [Small and local models](runner.md#small-and-local-models).
 
 ### Other protocols
 

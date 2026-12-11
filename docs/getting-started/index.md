@@ -7,7 +7,7 @@
 
 - A Kubernetes cluster with working ingress and egress NetworkPolicy enforcement. For local testing, use [kind](https://kind.sigs.k8s.io/) with a network plugin that enforces those policies.
 - `kubectl`
-- Credentials for a model provider, stored in a Kubernetes Secret annotated with `crewkube.com/usable-by: agent/triage` for this example
+- Credentials for a model provider, stored in a Kubernetes Secret named `model-credentials`; the first step below allows the agents on this page to use it
 
 ## First synchronous agent (planned for v0.1)
 
@@ -17,7 +17,8 @@ In the same namespace, create an ordinary caller ServiceAccount and annotate the
 
 ```sh
 kubectl create serviceaccount demo-caller
-kubectl annotate secret model-credentials crewkube.com/usable-by=agent/classifier
+kubectl annotate secret model-credentials --overwrite \
+  crewkube.com/usable-by=agent/classifier,agent/triage
 ```
 
 Save this as `classifier.yaml`. The Secret contains the provider key under `api-key`.
