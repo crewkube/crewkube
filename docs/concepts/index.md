@@ -32,7 +32,7 @@ You can deploy and call one agent without installing a database, message broker,
 ## Building blocks
 
 <figure markdown="span" id="figure-1-4">
-  ![Resource model: the Agent with embedded configuration, Skill, Flow, the planned AgentPolicy and AgentMemory, optional Application, and the generated Kubernetes resources](../assets/diagrams/resource-model.svg)
+  ![Resource model: the Agent with embedded configuration, Skill, Flow, the optional AgentPolicy and AgentMemory, optional Application, and the generated Kubernetes resources](../assets/diagrams/resource-model.svg)
   <figcaption>Figure 1.4 · Resource model</figcaption>
 </figure>
 
@@ -89,6 +89,6 @@ The planned lifecycle includes more than serving calls: define it in YAML, valid
 Every diagram uses the same colours and line styles. Each concept-page diagram has a figure number, so you can refer to it, for example "Figure 3.1", and link to it with `#figure-3-1`.
 
 <figure markdown="span" id="figure-1-7">
-  ![Diagram legend: slate for callers, external systems, and Kubernetes objects; blue for agents, runners, and CrewKube resources; teal for the gate and interfaces; violet for models, tools, and state; amber for events, approvals, and highlights; red for blocked; dashed for optional or planned](../assets/diagrams/diagram-legend.svg)
+  ![Diagram legend: slate for callers, external systems, and Kubernetes objects; blue for agents, runners, and CrewKube resources; teal for the gate and interfaces; violet for models, tools, and state; amber for events, approvals, and highlights; red for blocked; dashed for optional](../assets/diagrams/diagram-legend.svg)
   <figcaption>Figure 1.7 · Diagram legend</figcaption>
 </figure>
