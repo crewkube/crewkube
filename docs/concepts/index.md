@@ -10,7 +10,7 @@ CrewKube adds AI agents to applications that already run on Kubernetes as **agen
 Inside the cluster, it looks like this:
 
 <figure markdown="span" id="figure-1-2">
-  ![CrewKube architecture: callers invoke agents directly; each agent Pod runs a CrewKube gate and a runner; agents reach models, tools, and optional state through the gate; the control plane stays out of the request path](../assets/diagrams/architecture.svg)
+  ![CrewKube architecture: callers invoke agents directly; each agent Pod runs a gate and a runner; agents reach models, tools, and optional state through the gate; the control plane stays out of the request path](../assets/diagrams/architecture.svg)
   <figcaption>Figure 1.2 · CrewKube architecture: execution plane and control plane</figcaption>
 </figure>
 
@@ -85,6 +85,6 @@ CrewKube supports the whole lifecycle of an agent, not only running it: define i
 Every diagram uses the same colours and line styles. Each has a figure number, so you can refer to it, for example "Figure 3.1", and link to it with `#figure-3-1`.
 
 <figure markdown="span" id="figure-1-7">
-  ![Diagram legend: slate for callers, external systems, and Kubernetes objects; blue for agents, runners, and CrewKube resources; teal for the CrewKube gate and interfaces; violet for models, tools, and state; amber for events, approvals, and highlights; red for blocked; dashed for optional or planned](../assets/diagrams/diagram-legend.svg)
+  ![Diagram legend: slate for callers, external systems, and Kubernetes objects; blue for agents, runners, and CrewKube resources; teal for the gate and interfaces; violet for models, tools, and state; amber for events, approvals, and highlights; red for blocked; dashed for optional or planned](../assets/diagrams/diagram-legend.svg)
   <figcaption>Figure 1.7 · Diagram legend</figcaption>
 </figure>

@@ -5,7 +5,7 @@
 An **AgentPolicy** sets rules for the agents of a namespace: which models they may use, how far their limits may go, and which guardrails they must have. Agent authors write agents; a namespace admin writes the policy, and authors cannot weaken it.
 
 <figure markdown="span" id="figure-9-1">
-  ![The agent author writes the Agent, the policy admin writes the AgentPolicy; the operator merges both into one effective configuration per agent and refuses violations; the CrewKube gate enforces it on every request and calls optional guard agents](../assets/diagrams/governance.svg)
+  ![The agent author writes the Agent, the policy admin writes the AgentPolicy; the operator merges both into one effective configuration per agent and refuses violations; the gate enforces it on every request and calls optional guard agents](../assets/diagrams/governance.svg)
   <figcaption>Figure 9.1 · Evaluated once by the operator, enforced on every request by the gate</figcaption>
 </figure>
 

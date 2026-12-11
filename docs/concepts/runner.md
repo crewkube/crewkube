@@ -5,7 +5,7 @@
 The **runner** is the container that runs an agent: it receives requests, runs the agent loop, calls the model and tools, and returns the result. It always runs next to the CrewKube gate, and the runtime contract is the boundary between them.
 
 <figure markdown="span" id="figure-7-1">
-  ![Every agent Pod runs the CrewKube gate, the same for every runner, and a runner made of an adapter and a harness; the runtime contract is the boundary between them](../assets/diagrams/runner-overview.svg)
+  ![Every agent Pod runs the gate, the same for every runner, and a runner made of an adapter and a harness; the runtime contract is the boundary between them](../assets/diagrams/runner-overview.svg)
   <figcaption>Figure 7.1 · The runtime contract separates the CrewKube gate from any runner</figcaption>
 </figure>
 

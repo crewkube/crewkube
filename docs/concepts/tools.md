@@ -3,7 +3,7 @@
 A **tool** is an operation an agent may call: a peer agent, an HTTP service, an MCP tool, or a local handler. It is the outbound side of an agent. The inbound side, what callers may ask the agent, is its [interfaces](interfaces.md#interfaces-and-tools).
 
 <figure markdown="span" id="figure-4-1">
-  ![An agent declares tools, each bound to one target; agent, service, and MCP targets are called through the CrewKube gate; local tools run inside the runner](../assets/diagrams/tool-overview.svg)
+  ![An agent declares tools, each bound to one target; agent, service, and MCP targets are called through the gate; local tools run inside the runner](../assets/diagrams/tool-overview.svg)
   <figcaption>Figure 4.1 · An agent reaches other systems only through its declared tools</figcaption>
 </figure>
 
@@ -51,7 +51,7 @@ tools:
 **The agent decides which tool to call; the CrewKube gate decides whether it may.** The runner reaches every target except `local` through one route on the gate. The gate validates the arguments, adds the agent's identity and the user context, counts the call against the budget, records it in the run, and forwards it. The runner never holds a credential and needs no MCP client.
 
 <figure markdown="span" id="figure-4-2">
-  ![One tool route for every target: a generic tool adapter in the runner; argument validation and authorization in the CrewKube gate](../assets/diagrams/tool-adapter.svg)
+  ![One tool route for every target: a generic tool adapter in the runner; argument validation and authorization in the gate](../assets/diagrams/tool-adapter.svg)
   <figcaption>Figure 4.2 · One tool route for every target</figcaption>
 </figure>
 

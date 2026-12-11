@@ -3,7 +3,7 @@
 An `Agent` declares one executable agent. Applying it creates everything the agent needs to run and be called.
 
 <figure markdown="span" id="figure-2-1">
-  ![An Agent resource with instructions, model, interfaces, tools, limits, and workload is reconciled by the operator into a Service and a Pod that runs the CrewKube gate and the runner](../assets/diagrams/agent-overview.svg)
+  ![An Agent resource with instructions, model, interfaces, tools, limits, and workload is reconciled by the operator into a Service and a Pod that runs the gate and the runner](../assets/diagrams/agent-overview.svg)
   <figcaption>Figure 2.1 · One Agent resource becomes one running, callable service</figcaption>
 </figure>
 
