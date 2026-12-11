@@ -81,7 +81,7 @@ spec:
 
 | Field | Effect |
 |---|---|
-| `partition` | `user`: one partition per user, from the trusted [user context](security.md#user-context). `caller`: one partition per calling service. |
+| `partition` | `user`: one partition per user, from the trusted [user context](security.md#user-context). `caller`: one partition per calling service, for memory about systems, not people; in a run on behalf of a user its tools fail, so a shared front end such as a group chat bot cannot turn it into memory shared by its users. |
 | `search` | `fulltext` needs no model. `vector` searches by meaning and needs an embedding model. |
 | `retention` | Records expire after `ttl`; a full partition drops its oldest records. |
 | `guardrails` | Checks on every saved record, in the same form as on an [interface](interfaces.md#guardrails). |

@@ -46,6 +46,8 @@ spec:
     budget:  # (4)!
       maxDuration: 45s
       maxToolCalls: 5
+  workload:
+    allowInternetEgress: true   # the model is hosted outside the cluster
 ```
 
 1.  The system prompt. No `runner` section is needed: the built-in [runner](../concepts/runner.md) runs the agent with the model you name.

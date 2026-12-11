@@ -98,6 +98,8 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
               name: log-summary
               interface: summarize
               version: v1
+      workload:
+        allowInternetEgress: true   # the model is hosted outside the cluster
     ```
 
 === "Deploy"

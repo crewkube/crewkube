@@ -64,6 +64,8 @@ spec:
     budget:
       maxDuration: 45s
       maxToolCalls: 5
+  workload:
+    allowInternetEgress: true   # the model is hosted outside the cluster
 ```
 
 ```sh

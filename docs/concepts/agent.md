@@ -19,7 +19,7 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 | `tools` | [Tools](tools.md): operations the agent may call. Each has a description and exactly one target. |
 | `memory` | Long-term [memories](memory.md) the agent uses, by name, read-only or read-write (v0.4). |
 | `limits` | The agent's own limits: a budget for the whole request (duration, delegation depth, agent, tool, and model calls, tokens), concurrency, allowed native tools for custom runners. An [AgentPolicy](policies.md) can set ceilings. |
-| `workload` | Execution mode, replicas or autoscaling, and compute resources. |
+| `workload` | Execution mode, replicas or autoscaling, compute resources, and `allowInternetEgress`, which a model hosted outside the cluster needs ([Security](security.md)). |
 
 ## Agent patterns
 
@@ -39,7 +39,7 @@ In short, the runner shapes the loop inside one agent, tools connect agents dyna
 
 ## The smallest agent
 
-Only instructions, a model, and who may call are required:
+Only instructions, a model, and who may call are required. A model hosted outside the cluster also needs the agent to allow internet egress:
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -56,6 +56,8 @@ spec:
       key: api-key
   callers:
     - serviceAccount: support-api
+  workload:
+    allowInternetEgress: true   # the model is hosted outside the cluster
 ```
 
 Without `interfaces`, the agent gets a default interface `ask` version `v1`: a prompt in, text out, at `POST /v1/interfaces/ask/v1`. Runner, resources, health checks, deadline, and concurrency have defaults. Nothing is open by default: without callers, no one can call the agent.
@@ -68,7 +70,7 @@ For each Agent, the operator creates and owns:
 - a **ClusterIP Service**, the agent's stable address
 - a **ServiceAccount**, the agent's identity
 - a **ConfigMap** holding the effective configuration
-- an **ingress NetworkPolicy** that admits only the gate, and an **egress NetworkPolicy**, where the network plugin enforces them
+- an **ingress NetworkPolicy** that admits only the gate, and an **egress NetworkPolicy** that allows in-cluster destinations only, plus HTTPS to the internet if the agent sets `allowInternetEgress`, where the network plugin enforces them
 - a **PodDisruptionBudget** when the agent runs more than one replica
 
 <figure markdown="span" id="figure-2-2">

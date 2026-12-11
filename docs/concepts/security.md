@@ -15,13 +15,13 @@ A runner is never trusted to enforce its own limits. The **CrewKube gate**, a si
 |---|---|
 | Inbound | The gate owns the Service port and the runner listens on loopback only, so every call passes authorization, schema validation, deadlines, and budgets. An ingress NetworkPolicy admits only the gate's ports. |
 | Credentials | Model keys and tokens are mounted into the gate only. A runner that tries to call a model, tool, or peer around the gate has no credentials, and the destination refuses. |
-| Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). NetworkPolicy cannot name external hosts such as a hosted model API, so agents that use one need the egress gateway to keep their runner off the internet. |
+| Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). NetworkPolicy cannot name external hosts such as a hosted model API, so an agent that calls one must opt in with `workload.allowInternetEgress: true`, which opens HTTPS for the whole Pod, runner included. To keep the runner off the internet, point `model.endpoint` at an in-cluster model gateway or egress proxy; then no opt-in is needed. |
 
 ## Controls
 
 | Area | Design |
 |---|---|
-| Workload identity | Each agent gets its own ServiceAccount. The default token is not automounted. |
+| Workload identity | Each agent gets its own ServiceAccount. The default token is not automounted. The gate gets short-lived tokens for its calls and, for asynchronous runs, access to its own namespace's run records only, never to Secrets. |
 | Caller authorization | Callers send a ServiceAccount token issued for the target agent. The destination verifies it and checks the caller against the interface's `allowedCallers`. Unlisted callers are rejected. |
 | Revocation | Removing a caller from `allowedCallers` revokes access without touching the caller. |
 | End-user identity | A call can carry a `userContext` with the end user's username. It is accepted only from callers allowed to assert users, passed unchanged to tools and peer agents, and kept out of the prompt. Verified OIDC user tokens follow in v0.3. |
@@ -32,12 +32,12 @@ A runner is never trusted to enforce its own limits. The **CrewKube gate**, a si
 | Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
 | Guardrails | Input and output checks in the gate: built-in patterns, rules on typed data, and guard agents (planned). See [Guardrails](interfaces.md#guardrails). |
 | Audit | Every run records its caller, a hash of the user, the agent revision, and its tool calls. |
-| Secret references | An agent can mount only Secrets that the person creating it could read; creating an Agent is never a way around Secret permissions. |
+| Secret references | An agent can use a Secret only if the Secret's annotation `crewkube.com/usable-by` names it (or is `*`). Whoever controls the Secret decides, the same with `kubectl` and GitOps, so creating an Agent is never a way around Secret permissions. |
 | SSRF | The gate forwards only to declared targets and the model endpoint, and refuses cloud metadata and link-local addresses. |
 | Sessions | A session belongs to one user (or one calling service). Every turn is checked against the owner, history keeps no tool results, and sessions expire and can be deleted. |
-| Memory | Long-term memory is kept per user or per calling service. The gate picks the partition, never the model, so an agent cannot read another user's records. Every save is checked by guardrails; records expire and can be deleted. |
+| Memory | Long-term memory is kept per user or per calling service; memory per calling service is not available in runs on behalf of a user. The gate picks the partition, never the model, so an agent cannot read another user's records. Every save is checked by guardrails; records expire and can be deleted. |
 | Delegation | Each call carries the call chain, so a destination can tell the immediate caller, the user, and the original caller apart. An agent never uses its own broader rights on behalf of someone who lacks them. |
-| Tenants | One namespace per tenant, no references across namespaces, quotas per namespace. |
+| Tenants | One namespace per tenant, no references across namespaces, quotas per namespace. Session, memory, and run stores are partitioned per namespace, each with its own credentials. |
 | Secrets and telemetry | Secret values stay out of resources, status, and logs. Prompts, tool payloads, and usernames stay out of default telemetry. |
 
 ## Runner trust
