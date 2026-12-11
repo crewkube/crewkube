@@ -25,7 +25,7 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 
 <figure markdown="span" id="home-agentic-microservice">
   ![An agentic microservice: ordinary callers use a typed HTTP/JSON interface; the agent runs as a Deployment and Service and uses models, tools, and peer agents](assets/diagrams/core-architecture.svg)
-  <figcaption>[Figure 1.1 · An agentic microservice](concepts/index.md#figure-1-1)</figcaption>
+  <figcaption markdown="span">[Figure 1.1 · An agentic microservice](concepts/index.md#figure-1-1)</figcaption>
 </figure>
 
 <div class="grid cards" markdown>
