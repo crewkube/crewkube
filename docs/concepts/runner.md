@@ -75,7 +75,7 @@ model:
 ```
 
 - **In-cluster model endpoint.** The gate forwards and counts the model request. Data locality also depends on what that endpoint forwards and on the configured tools and telemetry destinations.
-- **Cheap and fast** for small tasks: [decisions](interfaces.md#decisions), short extractions, classification.
+- **Candidates** for bounded tasks: [decisions](interfaces.md#decisions), short extractions, classification.
 - **Not for everything.** Long tool loops and multi-step reasoning need larger models. Measure with evaluation before you choose.
 
 Run the model with Ollama, vLLM, or your model gateway. CrewKube connects to it; it does not deploy models.

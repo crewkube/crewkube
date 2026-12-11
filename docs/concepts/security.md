@@ -4,7 +4,7 @@ CrewKube is secure by default: every agent has its own identity, every call is c
 
 ## Enforcement outside the agent
 
-A runner is never trusted to enforce its own limits. The **CrewKube gate**, a sidecar in every agent Pod, enforces them, whichever runner is used:
+The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorization and limits on calls it handles. Runner-local limits depend on the runner implementation and its trust tier.
 
 <figure markdown="span" id="figure-8-1">
   ![Enforcement outside the runner: callers reach only the gate, which holds the credentials; the runner has none](../assets/diagrams/enforcement.svg)
