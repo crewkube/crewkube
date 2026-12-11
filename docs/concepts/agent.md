@@ -69,7 +69,7 @@ For each Agent, the operator creates and owns:
 - a **Deployment** running the runner and the [CrewKube gate](runner.md#the-crewkube-gate)
 - a **ClusterIP Service**, the agent's stable address
 - a **ServiceAccount**, the agent's identity
-- a **ConfigMap** holding the effective configuration
+- an immutable **ConfigMap** holding the effective configuration for each workload revision
 - an **ingress NetworkPolicy** that admits only the gate, and an **egress NetworkPolicy** that allows in-cluster destinations only, plus HTTPS to the internet if the agent sets `allowInternetEgress`, where the network plugin enforces them
 - a **PodDisruptionBudget** when the agent runs more than one replica
 
@@ -82,7 +82,7 @@ Deleting the Agent removes these objects. Services and Secrets the agent only re
 
 ## Lifecycle
 
-- **Independent rollouts.** A configuration checksum on the Pod template means only agents whose configuration changed roll out.
+- **Independent rollouts.** A workload revision references its own immutable configuration. During a rolling update, replicas can serve different revisions until the old replicas stop accepting calls.
 - **Safe failures.** An invalid spec is not applied. A running agent keeps its last good configuration, and its status explains why.
 - **Any order.** Cross-resource references are checked during reconciliation, so GitOps can apply files in any order.
 - **Revisions.** Each change creates an immutable revision: the configuration, image digests, model, skill contents, and tool versions. Every run records the revision that served it, for audit and regression analysis.
