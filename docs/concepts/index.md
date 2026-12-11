@@ -32,7 +32,7 @@ You can deploy and call one agent without installing a database, message broker,
 ## Building blocks
 
 <figure markdown="span" id="figure-1-4">
-  ![Resource model: the Agent with embedded configuration, Skill, Flow, optional Application, and the generated Kubernetes resources](../assets/diagrams/resource-model.svg)
+  ![Resource model: the Agent with embedded configuration, Skill, Flow, the planned AgentPolicy and AgentMemory, optional Application, and the generated Kubernetes resources](../assets/diagrams/resource-model.svg)
   <figcaption>Figure 1.4 · Resource model</figcaption>
 </figure>
 
