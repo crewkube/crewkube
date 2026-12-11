@@ -41,6 +41,7 @@ spec:
     enforcement: Soft
     budget: { maxDuration: 2m, maxModelCalls: 20, maxTokens: 200000 }
   sessions: { enforcement: Hard, maxTtl: 7d }
+  memory: { enforcement: Hard, maxRetention: 90d }
   guardrails:                    # added to every matching agent
     input:  [{ check: pii, action: redact }]
     output: [{ check: secrets, action: block }]
@@ -54,6 +55,7 @@ spec:
 | `limits` | Ceilings. An agent may set lower values, never higher. |
 | `guardrails` | Required guardrails, in the same form as on an interface. Agents can add their own, not remove these. |
 | `sessions.maxTtl` | The longest time a conversation may be kept. |
+| `memory.maxRetention` | The longest time a [memory](memory.md) used by the agents may keep a record (v0.4). |
 
 Tool approval and egress rules follow in v0.4.
 

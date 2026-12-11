@@ -18,6 +18,7 @@ nav = [
     { "Runner" = "concepts/runner.md" },
     { "Security" = "concepts/security.md" },
     { "Policies" = "concepts/policies.md" },
+    { "Memory" = "concepts/memory.md" },
   ] },
   { "Reference" = "reference/index.md" },
   { "Community" = [

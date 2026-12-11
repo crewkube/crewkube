@@ -38,6 +38,7 @@ You can deploy and call one agent without installing a database, message broker,
 | [Skill](skills.md) | Reusable know-how: a description, instructions, and files that agents load on demand, checked against every agent that uses it. |
 | [Flow](flows.md) | Steps that call agents and services in order, in parallel, or after approval. Each run is a `FlowRun`. |
 | [AgentPolicy](policies.md) | Rules a namespace admin sets for its agents: allowed models, limit ceilings, required guardrails. |
+| [AgentMemory](memory.md#long-term-memory) | Long-term memory that agents share, kept per user or per calling service, scoped by the proxy. |
 | Application | Optional grouping of agents with aggregate status. |
 | [Interface](interfaces.md) | A named, versioned operation an agent offers to callers. |
 | [Tool](tools.md) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
@@ -46,6 +47,7 @@ You can deploy and call one agent without installing a database, message broker,
 | [CrewKube proxy](runner.md#the-crewkube-proxy) | A sidecar in every agent Pod that enforces authorization, schemas, and budgets and holds the credentials, independent of the runner. |
 | [Run](interfaces.md#runs) | One execution of an interface, with an ID and a revision: synchronous, asynchronous, or triggered by an event. |
 | [Session](interfaces.md#sessions) | A conversation with an agent. The proxy keeps each user's history in a session store; the runner stays stateless. |
+| [Memory](memory.md) | What an agent remembers: within one run, within one session, and across sessions in an `AgentMemory`. |
 
 ## Agents decide, flows order
 

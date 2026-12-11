@@ -172,11 +172,12 @@ If-Match: "4"
   <figcaption>Figure 3.6 · One session turn</figcaption>
 </figure>
 
-- **Your sessions only.** A session belongs to the user in the user context (or to the calling service when there is no user). Another user with the same session ID gets `SessionNotFound`.
+- **Your sessions only.** A session belongs to the user in the user context (or to the calling service when there is no user). Another user with the same session ID gets `SessionNotFound`. For group conversations, a session can belong to the calling service instead ([Memory](memory.md#session-memory)).
 - **One turn at a time.** A concurrent turn gets `SessionBusy`. `If-Match` with the expected turn count makes retries safe: a turn is never added twice.
 - **Only successful turns count.** A failed, cancelled, or interrupted turn leaves the history unchanged.
 - **Inputs and outputs only.** Tool results are not kept, so a prompt injection in one tool result cannot steer later turns.
 - **Streaming.** With `Accept: text/event-stream`, text arrives as it is written, followed by the validated output.
 - **Retention.** Sessions expire after their TTL and can be read or deleted through `/v1/sessions`.
+- **Session state.** An optional `stateSchema` lets the agent carry a small, validated state from turn to turn ([Memory](memory.md#session-memory)).
 
 Sessions need a session store (Redis or PostgreSQL). Without one, an agent that enables sessions is not deployed, and a caller can still hold a conversation by sending earlier turns in its own input.

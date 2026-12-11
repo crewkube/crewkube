@@ -35,6 +35,7 @@ A runner is never trusted to enforce its own limits. The **CrewKube proxy**, a s
 | Secret references | An agent can mount only Secrets that the person creating it could read; creating an Agent is never a way around Secret permissions. |
 | SSRF | The proxy forwards only to declared targets and the model endpoint, and refuses cloud metadata and link-local addresses. |
 | Sessions | A session belongs to one user (or one calling service). Every turn is checked against the owner, history keeps no tool results, and sessions expire and can be deleted. |
+| Memory | Long-term memory is kept per user or per calling service. The proxy picks the partition, never the model, so an agent cannot read another user's records. Every save is checked by guardrails; records expire and can be deleted. |
 | Delegation | Each call carries the call chain, so a destination can tell the immediate caller, the user, and the original caller apart. An agent never uses its own broader rights on behalf of someone who lacks them. |
 | Tenants | One namespace per tenant, no references across namespaces, quotas per namespace. |
 | Secrets and telemetry | Secret values stay out of resources, status, and logs. Prompts, tool payloads, and usernames stay out of default telemetry. |
