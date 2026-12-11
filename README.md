@@ -22,7 +22,7 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 
 ## A quick look
 
-> Illustrative only — the API is a draft and not yet implemented.
+> Illustrative v0.2 example. The API is a draft, and peer and MCP targets are planned for v0.2.
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -41,6 +41,18 @@ spec:
   interfaces:
     - name: classify
       version: v1
+      inputSchema:
+        type: object
+        required: [title]
+        properties:
+          title:
+            type: string
+      outputSchema:
+        type: object
+        required: [severity]
+        properties:
+          severity:
+            enum: [low, high, critical]
       allowedCallers:
         - serviceAccount: incident-api
   tools:
@@ -100,7 +112,7 @@ curl -X POST http://triage/v1/interfaces/classify/v1 \
 2. **Standards over inventions.** MCP for tools, OpenTelemetry GenAI conventions for telemetry, plain HTTP for invocation.
 3. **Small core.** A handful of resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
 4. **Secure by default.** Per-agent identity, caller allowlists, native tools denied unless allowed, restricted Pods.
-5. **Out of the request path.** The operator configures; it never proxies traffic. Agents keep serving if it goes down.
+5. **Out of the request path.** The operator configures; it never proxies traffic. Existing agents can keep serving their last applied configuration while their runtime dependencies are available.
 
 ## Roadmap
 

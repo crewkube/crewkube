@@ -89,7 +89,7 @@ spec:
 
 ### How an agent uses it
 
-The agent sees three tools per memory: `customer_search`, `customer_save`, and `customer_forget`. Its instructions or a skill say what is worth remembering. The tools take a query or a text, never a user: the gate picks the partition from the run. An agent working for alice reads and writes only alice's records.
+The agent sees three tools per memory: `customer_search`, `customer_save`, and `customer_forget`. Its instructions or a skill say what is worth remembering. The tools take a query or a text, never a user: the gate picks the partition from the run. For a user-partitioned memory, an agent working for alice reads and writes only alice's records. An injection may still influence what it saves or deletes in that partition.
 
 Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when it was written and expires, and which agent, revision, and run wrote it. Users read and delete their own records at `/v1/memory/{name}`.
 

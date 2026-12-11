@@ -5,13 +5,13 @@
 
 ## What you will need
 
-- A Kubernetes cluster (any conformant distribution, or [kind](https://kind.sigs.k8s.io/) for local testing)
+- A Kubernetes cluster with working ingress and egress NetworkPolicy enforcement. For local testing, use [kind](https://kind.sigs.k8s.io/) with a network plugin that enforces those policies.
 - `kubectl`
-- Credentials for a model provider, stored in a Kubernetes Secret
+- Credentials for a model provider, stored in a Kubernetes Secret annotated with `crewkube.com/usable-by: agent/triage` for this example
 
 ## Define an agent
 
-The smallest agent needs only instructions, a model, and its allowed callers; see [the smallest agent](../concepts/agent.md#the-smallest-agent). This example shows more of what an agent can declare.
+The smallest agent needs only instructions, a model, and its allowed callers; see [the smallest agent](../concepts/agent.md#the-smallest-agent). This example shows the planned v0.2 peer-tool path. A first v0.1 agent uses the default interface without a peer target.
 
 An agent is one YAML resource. It declares what the agent does, which model runs it, which interfaces callers can invoke, and which tools it may use.
 
@@ -32,6 +32,18 @@ spec:
   interfaces: # (2)!
     - name: classify
       version: v1
+      inputSchema:
+        type: object
+        required: [title]
+        properties:
+          title:
+            type: string
+      outputSchema:
+        type: object
+        required: [severity]
+        properties:
+          severity:
+            enum: [low, high, critical]
       allowedCallers:
         - serviceAccount: incident-api
   tools: # (3)!

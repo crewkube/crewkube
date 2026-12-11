@@ -106,7 +106,7 @@ Agents report the conditions `ResolvedRefs`, `WorkloadReady`, `Ready`, and `Degr
 
 ## Grouping agents in an Application
 
-An optional `Application` groups agents and reports aggregate readiness, ownership, dependencies, metrics, and costs. It never creates or templates workloads. An agent joins by naming the Application in `spec.applicationRef`, the same way a Service selects Pods. Deleting an Application does not affect its agents.
+An optional `Application` groups agents and reports aggregate readiness, organizational ownership labels, and dependencies. Metrics and cost summaries depend on the available source data. It never creates or templates workloads. An agent joins by naming the Application in `spec.applicationRef`, the same way a Service selects Pods. Deleting an Application does not affect its agents.
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1

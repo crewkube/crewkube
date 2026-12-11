@@ -88,7 +88,7 @@ interfaces:
             title: Disk full on db-1
             errorRate: 0.4
           decision: escalate
-      minConfidence: 0.8            # optional
+      minConfidence: 0.8            # optional, from v0.2
       whenUnsure: escalate          # required with minConfidence
 ```
 
@@ -100,10 +100,10 @@ The answer is always one of the options:
 
 - **Options with descriptions.** The descriptions tell the model what each option means. Keep the list short; small models do best with fewer than 10.
 - **Examples** show the model typical inputs and the right decision. They help small models most.
-- **Confidence** comes from the model's token probabilities, not from asking the model, because models are bad at judging their own certainty. OpenAI and vLLM return token probabilities; Anthropic and Ollama don't, and then `confidence` is left out.
-- **When unsure.** With `minConfidence`, a decision below the threshold becomes `whenUnsure`, marked `unsure: true`. On a model without token probabilities, `minConfidence` is refused when you apply the Agent, so a decision is never unsure on every call.
+- **Confidence (v0.2)** comes from the model's token probabilities, not from asking the model, because models are bad at judging their own certainty. OpenAI and vLLM return token probabilities; Anthropic and Ollama don't, and then `confidence` is left out.
+- **When unsure (v0.2).** With `minConfidence`, a decision below the threshold becomes `whenUnsure`, marked `unsure: true`. On a model without token probabilities, `minConfidence` is refused when you apply the Agent, so a decision is never unsure on every call.
 - **Versions.** Adding or renaming an option needs a new interface version, because callers and [flows](flows.md#patterns) may not handle it.
-- **Metrics** count every decision per option, so a dashboard shows how often each outcome happens.
+- **Metrics (v0.2)** count every decision per option, so a dashboard shows how often each outcome happens.
 
 Decisions run well on small models inside your cluster, such as Qwen3 4B on vLLM (with confidence) or Ollama (without). The model request is sent to the configured in-cluster endpoint. Data locality also depends on that endpoint and on tool and telemetry destinations. See [Small and local models](runner.md#small-and-local-models).
 
@@ -139,7 +139,7 @@ interfaces:
 - **Built-in checks** (`check`) for secrets, personal data, and size need no model call.
 - **CEL rules** (`cel`) state business rules on typed input or output, which free-text guardrails cannot do exactly.
 - **Guard agents** (v0.3) handle model-based checks such as prompt injection: any agent or service whose interface returns `{allow, reason}`.
-- **Actions.** `block` (the default) stops the call with `GuardrailViolation` for an input or `OutputBlocked` for an output. `redact` replaces the match and continues. `flag` only records it. Every decision is recorded with the run.
+- **Actions.** `block` (the default) stops the call with `GuardrailViolation` for an input or `OutputBlocked` for an output. `redact` replaces matches for built-in checks. The gate revalidates the transformed payload before passing it on. `flag` only records it. Every decision is recorded with the run.
 
 !!! warning "Guardrails lower risk; they are not a security boundary"
     A classifier can miss an attack. What an agent can reach is limited by [authorization, credentials, and budgets](security.md).

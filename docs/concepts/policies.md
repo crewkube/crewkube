@@ -48,9 +48,6 @@ spec:
   sessions:
     enforcement: Hard
     maxTtl: 7d
-  memory:
-    enforcement: Hard
-    maxRetention: 90d
   guardrails:                    # added to every matching agent
     input:
       - check: pii
@@ -70,7 +67,7 @@ spec:
 | `sessions.maxTtl` | The longest time a conversation may be kept. |
 | `memory.maxRetention` | The longest time a [memory](memory.md) used by the agents may keep a record (v0.4). |
 
-Tool approval and egress rules follow in v0.4.
+Memory retention, tool approval, and egress rules follow in v0.4.
 
 A policy never grants access: who may call an agent is decided only by that agent's `allowedCallers`. Image registries, signatures, and Pod security stay with the Kubernetes admission tools you already run.
 

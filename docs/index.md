@@ -71,7 +71,7 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 ## A quick look
 
 !!! note "Illustrative only"
-    The API is a draft and not yet implemented.
+    The API is a draft. The peer tool in this example is planned for v0.2.
 
 === "Define"
 
@@ -86,9 +86,24 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
       model:
         provider: anthropic
         name: claude-sonnet-5-5
+        credentialsRef:
+          name: model-credentials
+          key: api-key
       interfaces:
         - name: classify
           version: v1
+          inputSchema:
+            type: object
+            required: [title]
+            properties:
+              title:
+                type: string
+          outputSchema:
+            type: object
+            required: [severity]
+            properties:
+              severity:
+                enum: [low, high, critical]
           allowedCallers:
             - serviceAccount: incident-api
       tools:

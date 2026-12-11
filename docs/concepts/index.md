@@ -14,7 +14,7 @@ Inside the cluster, it looks like this:
   <figcaption>Figure 1.2 · CrewKube target architecture: execution plane and control plane</figcaption>
 </figure>
 
-The **operator** watches CrewKube resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and agents keep serving if the operator is down. In every agent Pod, the **CrewKube gate** receives the calls and enforces policy, and the **runner** does the reasoning.
+The **operator** watches CrewKube resources and creates the native Kubernetes objects for each agent. It stays out of the request path: callers talk to agents directly, and existing agents can keep serving their last applied configuration while their runtime dependencies are available. In every agent Pod, the **CrewKube gate** receives the calls and enforces policy, and the **runner** does the reasoning.
 
 ## Who it is for
 

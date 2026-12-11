@@ -25,7 +25,7 @@ A runner is never trusted to enforce its own limits. The **CrewKube gate**, a si
 | Caller authorization | Callers send a ServiceAccount token issued for the agent's namespace (audience `crewkube.com/<namespace>`), one token for every agent there. The destination verifies it and checks the caller against the interface's `allowedCallers`. Unlisted callers are rejected. |
 | Revocation | Removing a caller from `allowedCallers` revokes access once the destination replicas serving the old configuration stop accepting calls. |
 | End-user identity | A call can carry a user context with the end user's username (`Crewkube-User` header). It is accepted only from callers allowed to assert users, passed unchanged to tools and peer agents, and kept out of the prompt. Verified OIDC user tokens follow in v0.3. |
-| Budgets | Limits on duration, delegation depth, agent calls, tool calls, model calls, and tokens apply to the whole call tree: each child call gets a share (by default an equal share of what is left) carved out of its caller's remaining budget, so cascading calls cannot multiply it. |
+| Budgets | Limits on duration, delegation depth, agent calls, tool calls, model calls, and tokens apply to the whole call tree: each child call gets a share (by default an equal share of what is left) carved out of its caller's remaining budget, so cascading calls cannot multiply it. If child usage is unknown, the parent keeps the reservation charged. |
 | Request isolation | Requests are independent: no memory, files, or caches with user data carry over, and concurrent requests cannot see each other's data. |
 | Native tools | The built-in runner has no file or shell tools. For custom runners that have them, they are denied unless listed in `limits.nativeTools`. |
 | Pod hardening | Non-root, read-only root filesystem, no privilege escalation, dropped capabilities, read-only skill mounts. Untrusted code can run under a sandbox runtime class such as gVisor or Kata. |
@@ -36,7 +36,7 @@ A runner is never trusted to enforce its own limits. The **CrewKube gate**, a si
 | SSRF | The gate forwards only to declared targets and the model endpoint, and refuses cloud metadata and link-local addresses. |
 | Sessions | A session belongs to one user (or one calling service). Every turn is checked against the owner, history keeps no tool results, and sessions expire and can be deleted. |
 | Memory | Long-term memory is kept per user or per calling service; memory per calling service is not available in runs on behalf of a user. The gate picks the partition, never the model, so an agent cannot read another user's records. Every save is checked by guardrails; records expire and can be deleted. |
-| Delegation | Each call carries the call chain, so a destination can tell the immediate caller, the user, and the original caller apart. An agent never uses its own broader rights on behalf of someone who lacks them. |
+| Delegation | Each call carries the call chain, so a destination can tell the immediate caller, the user, and the original caller apart. The immediate caller is authenticated. Destinations must separately authorize operations on behalf of the asserted user. |
 | Tenants | One namespace per tenant, no references across namespaces, quotas per namespace. Session, memory, and run stores are partitioned per namespace, each with its own credentials. |
 | Secrets and telemetry | Secret values stay out of resources, status, and logs. Prompts, tool payloads, and usernames stay out of default telemetry. |
 
