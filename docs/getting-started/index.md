@@ -9,7 +9,50 @@
 - `kubectl`
 - Credentials for a model provider, stored in a Kubernetes Secret annotated with `crewkube.com/usable-by: agent/triage` for this example
 
-## Define an agent
+## First synchronous agent (planned for v0.1)
+
+This walkthrough assumes you have an installed v0.1 chart, a namespace where you can create an Agent, a model credential, and permission to create a token for the caller ServiceAccount and port-forward to the agent. Cluster and credential setup are separate from the five-minute deployment target.
+
+In the same namespace, create an ordinary caller ServiceAccount and annotate the existing Secret so the gate can use it for this agent:
+
+```sh
+kubectl create serviceaccount demo-caller
+kubectl annotate secret model-credentials crewkube.com/usable-by=agent/classifier
+```
+
+Save this as `classifier.yaml`. The Secret contains the provider key under `api-key`.
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: classifier
+spec:
+  instructions: Classify this request as billing or support. Return only the category.
+  model:
+    provider: openai
+    name: gpt-5
+    credentialsRef:
+      name: model-credentials
+      key: api-key
+  callers:
+    - serviceAccount: demo-caller
+  workload:
+    allowInternetEgress: true
+```
+
+The example opts in to Pod-wide HTTPS for the hosted model. An in-cluster model endpoint avoids that opt-in.
+
+```sh
+kubectl apply -f classifier.yaml
+kubectl wait --for=condition=Ready agent/classifier --timeout=120s
+echo '{"prompt":"Please send me a copy of my invoice."}' | \
+  kubectl crewkube call classifier ask/v1 --caller demo-caller -f -
+```
+
+A successful call returns a JSON object with a string `text`, for example `{"text":"billing"}`. If readiness times out, inspect `kubectl describe agent classifier` for reference or workload conditions, then check the gate and runner container logs. If a call is rejected, check the selected namespace, ServiceAccount allowlist, and token and port-forward permissions.
+
+## Define an agent with a peer tool (planned for v0.2)
 
 The smallest agent needs only instructions, a model, and its allowed callers; see [the smallest agent](../concepts/agent.md#the-smallest-agent). This example shows the planned v0.2 peer-tool path. A first v0.1 agent uses the default interface without a peer target.
 

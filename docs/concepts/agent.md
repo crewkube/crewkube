@@ -104,6 +104,8 @@ Deleting the Agent removes these objects. Services and Secrets the agent only re
 
 Agents report the conditions `ResolvedRefs`, `WorkloadReady`, `Ready`, and `Degraded` (a model, peer, or tool is failing), each with actionable reasons, plus the agent's endpoint and current revision. Readiness and liveness never depend on a model provider, so a provider outage causes errors, not restart storms.
 
+For a failed rollout, start with the Agent's `ResolvedRefs`, `WorkloadReady`, and `Ready` conditions and their observed generation. Then inspect Pod events, followed by gate and runner logs. If the Pod is ready but calls fail, inspect caller authorization, the downstream error code, and the gate audit record. Treat a provider outage separately from probe failures.
+
 ## Grouping agents in an Application
 
 An optional `Application` groups agents and reports aggregate readiness, organizational ownership labels, and dependencies. Metrics and cost summaries depend on the available source data. It never creates or templates workloads. An agent joins by naming the Application in `spec.applicationRef`, the same way a Service selects Pods. Deleting an Application does not affect its agents.
