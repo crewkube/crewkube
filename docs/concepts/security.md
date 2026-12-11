@@ -22,9 +22,9 @@ A runner is never trusted to enforce its own limits. The **CrewKube gate**, a si
 | Area | Design |
 |---|---|
 | Workload identity | Each agent gets its own ServiceAccount. The default token is not automounted. The gate gets short-lived tokens for its calls and, for asynchronous runs, access to its own namespace's run records only, never to Secrets. |
-| Caller authorization | Callers send a ServiceAccount token issued for the target agent. The destination verifies it and checks the caller against the interface's `allowedCallers`. Unlisted callers are rejected. |
+| Caller authorization | Callers send a ServiceAccount token issued for the agent's namespace (audience `crewkube.com/<namespace>`), one token for every agent there. The destination verifies it and checks the caller against the interface's `allowedCallers`. Unlisted callers are rejected. |
 | Revocation | Removing a caller from `allowedCallers` revokes access without touching the caller. |
-| End-user identity | A call can carry a `userContext` with the end user's username. It is accepted only from callers allowed to assert users, passed unchanged to tools and peer agents, and kept out of the prompt. Verified OIDC user tokens follow in v0.3. |
+| End-user identity | A call can carry a user context with the end user's username (`Crewkube-User` header). It is accepted only from callers allowed to assert users, passed unchanged to tools and peer agents, and kept out of the prompt. Verified OIDC user tokens follow in v0.3. |
 | Budgets | Limits on duration, delegation depth, agent calls, tool calls, model calls, and tokens apply to the whole call tree: each child call gets a share carved out of its caller's remaining budget, so cascading calls cannot multiply it. |
 | Request isolation | Requests are independent: no memory, files, or caches with user data carry over, and concurrent requests cannot see each other's data. |
 | Native tools | The built-in runner has no file or shell tools. For custom runners that have them, they are denied unless listed in `limits.nativeTools`. |
@@ -83,11 +83,13 @@ Only `triage`, workloads running as `ops-cron`, and the `incident-report` flow c
 
 Applications often call an agent on behalf of many users. The caller passes the user along, so the agent's tools can return only that user's data:
 
-```json
-{
-  "input": { "orderId": "ORD-2031" },
-  "userContext": { "username": "alice" }
-}
+```http
+POST /v1/interfaces/answer/v1
+Authorization: Bearer <shop-api token>
+Crewkube-User: alice
+Content-Type: application/json
+
+{"orderId": "ORD-2031"}
 ```
 
 A username alone could be claimed by anyone, so the agent accepts it only from callers you mark with `assertsUser`:

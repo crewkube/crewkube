@@ -93,6 +93,7 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
             - serviceAccount: incident-api
       tools:
         - name: summarizeLogs
+          description: Summarize incident log evidence.
           target:
             agent:
               name: log-summary
@@ -111,9 +112,11 @@ Most agent frameworks are libraries or platforms of their own: the agent lives i
 === "Call"
 
     ```sh
+    # TOKEN: a ServiceAccount token of an allowed caller, audience crewkube.com/<namespace>
     curl -X POST http://triage/v1/interfaces/classify/v1 \
+      -H "Authorization: Bearer $TOKEN" \
       -H "Content-Type: application/json" \
-      -d '{"input": {"title": "Checkout latency above 2s"}}'
+      -d '{"title": "Checkout latency above 2s"}'
     ```
 
 [Walk through the example](getting-started/index.md){ .md-button }

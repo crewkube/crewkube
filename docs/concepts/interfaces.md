@@ -30,7 +30,7 @@ POST /v1/interfaces/{name}/{version}
 Content-Type: application/json
 ```
 
-`/v1` is the version of the CrewKube runtime API; `{name}/{version}` is your business contract. Any software that can send HTTP can call an agent: microservices, CronJobs, CI pipelines, event systems, and workflow engines.
+`/v1` is the version of the CrewKube runtime API; `{name}/{version}` is your business contract. The body is the input as your schema describes it, and the response is the output, nothing wrapped around it. The caller's token, the [user context](security.md#user-context), and the budget travel in headers. Any software that can send HTTP can call an agent: microservices, CronJobs, CI pipelines, event systems, and workflow engines.
 
 ```yaml
 interfaces:
@@ -56,7 +56,7 @@ interfaces:
 - **Versions are promises.** An incompatible change to an existing version is refused, and the agent's status says why. Publish a new version, migrate callers, then remove the old one.
 - **Callers.** Only callers listed in `allowedCallers` get through. See [Security](security.md).
 - **Discovery.** Every agent serves `GET /v1/interfaces`, `GET /v1/interfaces/{name}/{version}`, and a generated OpenAPI document at `GET /v1/openapi.json`, so you can generate clients.
-- **Errors** use one envelope with stable codes such as `InvalidInput`, `Forbidden`, `DeadlineExceeded`, `BudgetExceeded`, and `Interrupted`, each saying whether a retry can help. When an agent is busy it answers `503` or `429` with `Retry-After` at once, instead of timing out.
+- **Errors** use RFC 9457 problem details with stable codes such as `InvalidInput`, `Forbidden`, `DeadlineExceeded`, `BudgetExceeded`, and `Interrupted`, each saying whether a retry can help. When an agent is busy it answers `503` or `429` with `Retry-After` at once, instead of timing out.
 
 !!! note "Structure, not truth"
     A schema guarantees that a response has the expected structure. It does not guarantee that the content is correct. Measure correctness with evaluation datasets.

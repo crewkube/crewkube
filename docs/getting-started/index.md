@@ -61,13 +61,40 @@ spec:
 kubectl apply -f triage.yaml
 ```
 
-CrewKube creates a Deployment, Service, ServiceAccount, and configuration for the agent. Any allowed caller in the cluster can then invoke the interface by name and version over plain HTTP:
+CrewKube creates a Deployment, Service, ServiceAccount, and configuration for the agent. Try it from your machine; the `kubectl crewkube` plugin borrows the identity of an allowed caller (you need permission to create tokens for it):
+
+```sh
+echo '{"title": "Checkout latency above 2s"}' | \
+  kubectl crewkube call triage classify/v1 --caller incident-api -f -
+```
+
+In the cluster, the allowed caller sends its ServiceAccount token, issued for the agent's namespace, and the input as the body:
+
+```yaml title="incident-api Pod (excerpt)"
+spec:
+  serviceAccountName: incident-api
+  containers:
+    - name: app
+      volumeMounts:
+        - name: crewkube-token
+          mountPath: /var/run/crewkube
+  volumes:
+    - name: crewkube-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: crewkube.com/default   # crewkube.com/<namespace of the agent>
+              path: token
+```
 
 ```sh
 curl -X POST http://triage/v1/interfaces/classify/v1 \
+  -H "Authorization: Bearer $(cat /var/run/crewkube/token)" \
   -H "Content-Type: application/json" \
-  -d '{"input": {"title": "Checkout latency above 2s"}}'
+  -d '{"title": "Checkout latency above 2s"}'
 ```
+
+One token works for every agent in that namespace. Callers that are not on the agent's `allowedCallers` are rejected.
 
 ## Next steps
 

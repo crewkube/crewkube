@@ -70,7 +70,10 @@ spec:
 
 ```sh
 kubectl apply -f triage.yaml
-curl -X POST http://triage/v1/interfaces/classify/v1 -d '{"input": {...}}'
+# TOKEN: a ServiceAccount token of an allowed caller, audience crewkube.com/<namespace>
+curl -X POST http://triage/v1/interfaces/classify/v1 \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"title": "Checkout latency above 2s"}'
 ```
 
 ## Core concepts
