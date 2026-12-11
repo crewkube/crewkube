@@ -35,12 +35,14 @@ spec:
       call:
         agent: log-summary
         interface: summarize
+        version: v1
       input:
         incidentId: "${flow.input.incidentId}"
     - name: metrics           # no dependency: runs in parallel with logs
       call:
         agent: metrics-check
         interface: analyze
+        version: v1
       input:
         incidentId: "${flow.input.incidentId}"
     - name: classify
@@ -48,12 +50,13 @@ spec:
       call:
         agent: triage
         interface: classify
+        version: v1
       input:
         logs: "${steps.logs.output}"
         metrics: "${steps.metrics.output}"
     - name: approve
       dependsOn: [classify]
-      when: "${steps.classify.output.severity == 'critical'}"
+      when: "steps.classify.output.severity == 'critical'"
       approval:
         approvers:
           - group: oncall
@@ -61,11 +64,15 @@ spec:
       dependsOn: [approve]
       call:
         service: status-page
-        operation: publish
+        port: http
+        method: POST
+        path: /v1/incidents
+      input:
+        report: "${steps.classify.output}"
 ```
 
 - **`dependsOn`** orders steps. Steps without a dependency between them run in parallel.
-- **`input`** and **`when`** use [CEL](https://kubernetes.io/docs/reference/using-api/cel/) expressions over the flow's input and earlier steps' outputs.
+- **Expressions** are [CEL](https://kubernetes.io/docs/reference/using-api/cel/) over the flow's input (`flow.input`) and earlier steps' outputs (`steps.<name>.output`). `when`, `on`, `forEach`, `accept`, and `feedback` are plain CEL. In `input`, a value written exactly `"${...}"` is evaluated and keeps its type, so `"${steps.logs.output}"` passes an object; any other value is taken literally.
 - **`approval`** pauses the run until an allowed approver decides.
 - Every step has a timeout and bounded retries. A retried call carries the same idempotency key. Agents deduplicate on it; a service step is safe to retry only if the service does too, otherwise set `retries: 0`.
 - Each step records the agent revision that served it.
@@ -92,24 +99,28 @@ steps:
   # Routing: one of several agents answers, chosen by a classification
   - name: classify
     call:
-      agent: triage
-      interface: classify
+      agent: ticket-router
+      interface: route          # a decision interface: billing, technical, other
+      version: v1
     input:
       ticket: "${flow.input.ticket}"
   - name: answer
     dependsOn: [classify]
     route:
-      on: "${steps.classify.output.category}"
+      on: "steps.classify.output.decision"
       cases:
         billing:
           agent: billing-agent
           interface: answer
+          version: v1
         technical:
           agent: tech-agent
           interface: answer
+          version: v1
       default:
         agent: general-agent
         interface: answer
+        version: v1
     input:
       ticket: "${flow.input.ticket}"
 
@@ -118,16 +129,18 @@ steps:
     call:
       agent: planner
       interface: plan
+      version: v1
     input:
       change: "${flow.input.change}"
   - name: work
     dependsOn: [plan]
-    forEach: "${steps.plan.output.tasks}"
+    forEach: "steps.plan.output.tasks"
     maxItems: 10
     maxParallel: 5
     call:
       agent: coder
       interface: implement
+      version: v1
     input:
       task: "${item}"
   - name: combine
@@ -135,6 +148,7 @@ steps:
     call:
       agent: integrator
       interface: combine
+      version: v1
     input:
       results: "${steps.work.outputs}"
 
@@ -143,6 +157,7 @@ steps:
     call:
       agent: writer
       interface: draft
+      version: v1
     input:
       brief: "${flow.input.brief}"
       feedback: "${attempt.feedback}"   # null on the first attempt
@@ -150,16 +165,17 @@ steps:
       call:
         agent: reviewer
         interface: review
+        version: v1
       input:
         brief: "${flow.input.brief}"
         draft: "${attempt.output}"
-      accept: "${evaluation.approved}"
-      feedback: "${evaluation.comments}"
+      accept: "evaluation.approved"
+      feedback: "evaluation.comments"
       maxAttempts: 3
       onExhausted: fail                 # or useLast
 ```
 
-- **`route`** calls exactly one target, chosen by `on`. Later steps read `steps.answer.output`, whichever agent answered.
+- **`route`** calls exactly one target, chosen by `on`. Route on a [decision interface](interfaces.md#decisions), and the cases are checked against its options before any run. Later steps read `steps.answer.output`, whichever agent answered.
 - **`forEach`** runs the step once per item of a list, with `item` and `index` in the input. A list longer than `maxItems` fails the step instead of being cut short. `steps.work.outputs` holds the results in order. With `continueOnError: true`, a failed item does not stop the others.
 - **`evaluate`** asks a reviewer after each attempt. If `accept` is false, the step runs again with the feedback, at most `maxAttempts` times. Then `onExhausted` decides: `fail` the step, or `useLast` to go on with the last attempt. Without `call`, `accept` checks the step's own output with a rule.
 
@@ -202,20 +218,22 @@ steps:
     call:
       agent: incident-check
       interface: decide
+      version: v1
     input:
       incident: "${flow.input}"
   - name: triage
     dependsOn: [decide]
-    when: "${steps.decide.output.decision == 'escalate'}"
+    when: "steps.decide.output.decision == 'escalate'"
     call:
       agent: triage
       interface: classify
+      version: v1
     input:
       incident: "${flow.input}"
 ```
 
 ## Security
 
-- Each flow has its own identity. An agent allows a flow by name: `allowedCallers: [{flow: incident-report}]`.
+- Each flow has its own identity. An agent allows a flow by name, with an `allowedCallers` entry `flow: incident-report`.
 - Callers of a flow are checked against its `allowedCallers`, and the user context is passed to every step.
 - Who may approve is controlled with Kubernetes RBAC.

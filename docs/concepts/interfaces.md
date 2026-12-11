@@ -100,12 +100,12 @@ The answer is always one of the options:
 
 - **Options with descriptions.** The descriptions tell the model what each option means. Keep the list short; small models do best with fewer than 10.
 - **Examples** show the model typical inputs and the right decision. They help small models most.
-- **Confidence** comes from the model's token probabilities, not from asking the model, because models are bad at judging their own certainty. Some providers don't return token probabilities; then `confidence` is left out.
-- **When unsure.** With `minConfidence`, a decision below the threshold (or without token probabilities) becomes `whenUnsure`, marked `unsure: true`.
+- **Confidence** comes from the model's token probabilities, not from asking the model, because models are bad at judging their own certainty. OpenAI and vLLM return token probabilities; Anthropic and Ollama don't, and then `confidence` is left out.
+- **When unsure.** With `minConfidence`, a decision below the threshold becomes `whenUnsure`, marked `unsure: true`. On a model without token probabilities, `minConfidence` is refused when you apply the Agent, so a decision is never unsure on every call.
 - **Versions.** Adding or renaming an option needs a new interface version, because callers and [flows](flows.md#patterns) may not handle it.
 - **Metrics** count every decision per option, so a dashboard shows how often each outcome happens.
 
-Decisions run well on small models inside your cluster, such as Qwen3 4B on Ollama or vLLM. Your data then never leaves the cluster. See [Small and local models](runner.md#small-and-local-models).
+Decisions run well on small models inside your cluster, such as Qwen3 4B on vLLM (with confidence) or Ollama (without). Your data then never leaves the cluster. See [Small and local models](runner.md#small-and-local-models).
 
 ### Other protocols
 

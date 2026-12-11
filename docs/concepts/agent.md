@@ -60,7 +60,7 @@ spec:
     allowInternetEgress: true   # the model is hosted outside the cluster
 ```
 
-Without `interfaces`, the agent gets a default interface `ask` version `v1`: a prompt in, text out, at `POST /v1/interfaces/ask/v1`. Runner, resources, health checks, deadline, and concurrency have defaults. Nothing is open by default: without callers, no one can call the agent.
+Without `interfaces`, the agent gets a default interface `ask` version `v1`: a prompt in, text out, at `POST /v1/interfaces/ask/v1`, callable by `callers`. Once you declare `interfaces`, list callers on each interface instead. Runner, resources, health checks, deadline, and concurrency have defaults. Nothing is open by default: without callers, no one can call the agent.
 
 ## What the operator creates
 

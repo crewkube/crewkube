@@ -29,12 +29,27 @@ tools:
           port: http
         path: /mcp
         tool: normalize-severity
+  - name: lookupOrder
+    description: Look up an order by its ID.
+    target:
+      service:
+        serviceRef:
+          name: orders
+          port: http
+        method: POST
+        path: /v1/orders/lookup
+        inputSchema:
+          type: object
+          required: [orderId]
+          properties:
+            orderId:
+              type: string
 ```
 
 | Target | Resolves to |
 |---|---|
 | `agent` | A peer agent's interface and version, at its stable Service address. |
-| `service` | An ordinary Kubernetes Service operation: port, method, path, and contract. |
+| `service` | One HTTP operation of an ordinary Kubernetes Service: `serviceRef` (name, port), `method`, `path`, an `inputSchema` for the arguments (sent as the JSON body), and an optional `outputSchema`. |
 | `mcp` | One named tool on an existing MCP server. |
 | `local` | A trusted handler packaged in the runner image (Python functions for the built-in runner). |
 
