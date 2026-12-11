@@ -20,6 +20,8 @@ Tools let an agent decide what to call. A **flow** decides for it: steps that mu
 
 ## Define a flow
 
+This standalone example assumes separate `log-summary`, `metrics-check`, and `incident-classifier` Agents that allow the Flow identity. Its classifier accepts `logs` and `metrics` and returns `severity`.
+
 ```yaml title="incident-report.yaml"
 apiVersion: crewkube.com/v1alpha1
 kind: Flow
@@ -48,7 +50,7 @@ spec:
     - name: classify
       dependsOn: [logs, metrics]
       call:
-        agent: triage
+        agent: incident-classifier
         interface: classify
         version: v1
       input:
@@ -88,7 +90,7 @@ Flows support the five common ways of combining agents. Each repetition has a li
 
 | Pattern | Use it for | How |
 |---|---|---|
-| **Chaining** | Steps in a fixed order, each working on the previous output | `dependsOn`, and `when` to stop early |
+| **Chaining** | Steps in a fixed order, each working on the previous output | `dependsOn` orders steps; `when` skips its own step |
 | **Routing** | Send an input to the agent for its kind | A `route` step |
 | **Parallel** | Independent subtasks at once, or the same task several times for a vote | Steps without a dependency; `forEach` for votes |
 | **Orchestrator** | Subtasks only known at run time: one agent plans, workers handle each task, a last step combines | `forEach` over the plan |

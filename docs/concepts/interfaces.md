@@ -180,7 +180,7 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
       <figcaption>Figure 3.4 · Events start asynchronous runs</figcaption>
     </figure>
 
-    Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. The event ID is the idempotency key, so a redelivered event does not start a second run. CrewKube has no message broker of its own.
+    Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. The gate deduplicates by event source and ID within the authenticated caller, interface version, and run retention window. CrewKube has no message broker of its own.
 
 If a Pod dies during a synchronous run, the caller can receive a connection error with an unknown outcome. An asynchronous run that had started is marked `Interrupted` and retains its recorded tool calls.
 

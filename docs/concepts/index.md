@@ -48,7 +48,7 @@ You can deploy and call one agent without installing a database, message broker,
 | [Tool](tools.md) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
 | [Runner](runner.md) | The container that runs the agent loop. Built in by default; custom runner images are an advanced option. |
 | [Runtime contract](runner.md#runtime-contract) | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
-| [CrewKube gate](runner.md#the-crewkube-gate) | A sidecar in every agent Pod, the same for every runner. Every call into or out of the runner passes through it; it enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. |
+| [CrewKube gate](runner.md#the-crewkube-gate) | A sidecar in every agent Pod, the same for every runner. It serves the agent's external API and mediates the runner's configured remote calls. It enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. |
 | [Run](interfaces.md#runs) | One execution of an interface, with an ID and a revision: synchronous, asynchronous, or triggered by an event. |
 | [Session](interfaces.md#sessions) | A conversation with an agent. The gate keeps each user's history in a session store; the runner stays stateless. |
 | [Memory](memory.md) | What an agent remembers: within one run, within one session, and across sessions in an `AgentMemory`. |

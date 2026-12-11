@@ -16,7 +16,7 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 - **Callable like any microservice.** Agents speak plain HTTP and JSON. Your services, CronJobs, CI pipelines, and workflow engines call them like any other API, with no agent protocol or SDK required.
 - **Typed contracts.** Every interface is named and versioned, with input and output schemas, whichever model runs the agent. Callers get data in a predictable structure, not free-form text.
 - **Plain Kubernetes.** Each agent is a regular Deployment and Service with its own identity and scaling. No extra runtime layer or sandbox platform to install and operate.
-- **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A CrewKube gate in every agent Pod enforces this and holds the credentials, so security never depends on the agent's code.
+- **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and the CrewKube gate checks declared remote tools and peers and holds their credentials. Network reachability depends on Pod-level controls and destination authentication.
 - **LLM-agnostic.** Use Anthropic, OpenAI, Gemini, Bedrock, or a local model; the caller contract can stay stable when supported models change. Check credentials, structured output, tool use, and quality for the new model. Advanced teams can bring their own runner image through the open runtime contract.
 - **GitOps-ready.** An agent is a YAML resource. Review it in a pull request, deploy it with GitOps, and roll it back like any Deployment.
 

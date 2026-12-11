@@ -86,7 +86,7 @@ The runtime contract is the boundary between CrewKube and a runner. It keeps the
 
 ### The CrewKube gate
 
-Every agent Pod runs two containers: the runner and the **CrewKube gate**, a sidecar that is the same for every runner. It is the agent's only way in and out: every call into or out of the runner passes through it, and it enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. The gate owns the agent's Service port; the runner listens on loopback only. **The gate is the infrastructure runtime, the runner is the intelligence runtime, and the runtime contract is the boundary between them.**
+Every agent Pod runs two containers: the runner and the **CrewKube gate**, a sidecar that is the same for every runner. It serves the agent's external API and mediates the runner's configured remote calls. It enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. The gate owns the agent's Service port; the runner listens on loopback only. **The gate is the infrastructure runtime, the runner is the intelligence runtime, and the runtime contract is the boundary between them.**
 
 <figure markdown="span" id="figure-7-5">
   ![Agent Pod: the gate is the infrastructure runtime, the runner the intelligence runtime](../assets/diagrams/agent-pod.svg)
@@ -103,7 +103,7 @@ This splits the work:
 | Holds model and tool credentials, validates tool arguments, and forwards model, tool, and peer calls | Builds the prompt, chooses tools, interprets their results; calls models and tools through the gate |
 | Enforces deadlines and budgets; exports metrics and traces | Exports agent-loop traces |
 
-Security therefore never depends on runner code, and a custom runner only has to implement the agent loop: asynchronous runs, sessions, events, budgets, and authorization come from the gate. **The runner decides which tool to call; the gate decides whether the call is permitted.**
+A compatible runner relies on the gate for asynchronous runs, sessions, events, remote budgets, and caller authorization. The trust assumptions for runner code and network access are described in [Security](security.md#runner-trust). **The runner decides which tool to call; the gate decides whether the call is permitted.**
 
 <figure markdown="span" id="figure-7-6">
   ![One run: the gate creates the run, the runner reasons, every model and tool call is authorized by the gate, and the gate validates the output](../assets/diagrams/execution-lifecycle.svg)
@@ -121,7 +121,7 @@ Security therefore never depends on runner code, and a custom runner only has to
 | Health | `GET /health/live` and `GET /health/ready`, reached through the gate. Readiness fails on invalid configuration or missing capabilities. |
 | Capabilities | Every runner must support synchronous calls, health checks, cancellation, trace propagation, isolation, and graceful shutdown. Streaming, history for sessions, checkpoints, code execution, skill formats, and native tools are optional and declared. An agent that needs a capability its runner lacks is not deployed, never silently degraded. |
 | Capability descriptor | `GET /v1/capabilities` lists the contract version, harness, and capabilities. |
-| Telemetry | OpenTelemetry export through the gate, using the GenAI semantic conventions. The runner has no network access of its own. |
+| Telemetry | OpenTelemetry export through the gate, using the GenAI semantic conventions. Direct network reachability is governed by Pod-level policy, which both containers share. |
 
 Contract tests check a runner image against the contract; the built-in runner passes them from v0.2. Candidates for the second runner are LangGraph, CrewAI, the OpenAI Agents SDK, and the Claude Agent SDK.
 

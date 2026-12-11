@@ -52,7 +52,7 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 
     ---
 
-    Every agent has its own identity. Callers must be explicitly allowed, and an agent can only reach the tools and peers it declares. A CrewKube gate enforces this, not the agent's code.
+    Every agent has its own identity. Callers must be explicitly allowed, and the CrewKube gate holds credentials and mediates declared remote tool calls. Pod-level network controls govern direct reachability.
 
 -   :lucide-repeat: **LLM-agnostic**
 

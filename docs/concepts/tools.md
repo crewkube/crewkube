@@ -63,7 +63,7 @@ tools:
 
 ## How a tool call works
 
-**The agent decides which tool to call; the CrewKube gate decides whether it may.** The runner reaches every target except `local` through one route on the gate. The gate validates the arguments, adds the agent's identity (a token scoped to the peer's namespace for agent calls, or to the target Service for HTTP and MCP calls) and the user context, counts the call against the budget, records it in the run, and forwards it. A service that verifies the token knows which agent is calling and can trust the user context; a service that does not verify it must ignore the user context. The runner never holds a credential and needs no MCP client.
+**The agent decides which tool to call; the CrewKube gate decides whether it may.** The runner reaches every target except `local` through one route on the gate. The gate validates the arguments, adds the agent's identity (a token scoped to the peer's namespace for agent calls, or to the target Service for HTTP and MCP calls) and the user context, counts the call against the budget, records it in the run, and forwards it. A service that verifies the token knows which agent is calling. It accepts user context only from agents it explicitly trusts to assert users and authorizes the operation for that user. The runner never holds a credential and needs no MCP client.
 
 <figure markdown="span" id="figure-4-2">
   ![One tool route for remote targets: a generic tool adapter in the runner; argument validation and authorization in the gate](../assets/diagrams/tool-adapter.svg)
