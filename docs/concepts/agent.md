@@ -29,7 +29,7 @@ An Agent has no `type` field. The Agent says **what** it does; the [runner](runn
 |---|---|
 | **ReAct** (reason, call a tool, observe, repeat) | The built-in runner: a tool-calling loop using the model's native function calling. |
 | **Single-shot** (one call, no tools) | The built-in runner without tools. |
-| **Classifier or router** | An interface with an enum output schema, on the built-in runner with a small model or on a [decision runner](runner.md#mix-runners-per-agent). |
+| **Classifier or router** | A [decision interface](interfaces.md#decisions) on the built-in runner, often with a small local model. |
 | **Plan-and-execute, reflection** | A custom runner whose harness does it, or instructions in the built-in runner. |
 | **Supervisor or orchestrator** | An agent whose tools are other agents; the model decides whom to call. |
 | **Fixed pipeline** | A [Flow](flows.md); you decide the order. |

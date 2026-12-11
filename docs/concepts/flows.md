@@ -194,7 +194,7 @@ The built-in engine is deliberately small, and its limits are explicit: 20 steps
 
 ## Skip expensive steps
 
-Put a fast [decision agent](runner.md#mix-runners-per-agent) first, and run the expensive agents only when it says so:
+Put a fast agent with a [decision interface](interfaces.md#decisions) first, and run the expensive agents only when it says so:
 
 ```yaml
 steps:

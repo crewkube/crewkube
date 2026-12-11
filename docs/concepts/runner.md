@@ -59,24 +59,26 @@ Each agent chooses its own runner, so one application can combine them:
 
 | Agent | Runner | Task |
 |---|---|---|
-| `incident-check` | A minimal decision runner | Decide quickly whether an incident needs attention |
+| `incident-check` | Built-in, with a small local model | Decide quickly whether an incident needs attention |
 | `triage` | Built-in (`pydantic-ai`) | Classify with tools and skills |
 | `fixer` | A coding-agent runner | Change code with file tools |
 
-A **decision runner** has no agent loop and no tools. It makes one call to a decision or classification model (for example Jev from TypeSafe AI) or a small LLM, and returns a label from a fixed set:
+### Small and local models
+
+The built-in runner works with any OpenAI-compatible endpoint, so a model running inside your cluster works like a hosted one:
 
 ```yaml
-spec:
-  instructions: Decide whether an incident needs a human.
-  runner:
-    harness: decision
-    image: registry.example.com/team/runner-decision:0.1.0
-  interfaces:
-    - name: decide
-      version: v1          # output schema: {"decision": "escalate" | "auto-resolve" | "ignore", "confidence": number}
+model:
+  provider: openai
+  name: qwen3:4b
+  endpoint: http://ollama.models.svc:11434/v1
 ```
 
-You get the same pattern with the built-in runner, a small model, and an enum output schema. A dedicated decision runner pays off when a specialized model gives better calibrated confidence. Hosted decision models send the input outside your cluster.
+- **Private.** Inputs never leave the cluster. The CrewKube gate still forwards and counts every call.
+- **Cheap and fast** for small tasks: [decisions](interfaces.md#decisions), short extractions, classification.
+- **Not for everything.** Long tool loops and multi-step reasoning need larger models. Measure with evaluation before you choose.
+
+Run the model with Ollama, vLLM, or your model gateway. CrewKube connects to it; it does not deploy models.
 
 ## Runtime contract
 

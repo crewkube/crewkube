@@ -61,6 +61,52 @@ interfaces:
 !!! note "Structure, not truth"
     A schema guarantees that a response has the expected structure. It does not guarantee that the content is correct. Measure correctness with evaluation datasets.
 
+## Decisions
+
+Many agents only decide: route a ticket, check whether an expensive step should run, approve or flag, pick a severity. A **decision interface** says so directly: list the options, and CrewKube builds the output schema, the prompt, and the metrics.
+
+```yaml
+interfaces:
+  - name: decide
+    version: v1
+    inputSchema:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+        errorRate:
+          type: number
+    decision:                       # instead of outputSchema
+      options:
+        escalate: A person must look at it now
+        auto-resolve: A known issue with an automatic fix
+        ignore: Noise; no action needed
+      reason: true                  # add a short reason; default false
+      examples:                     # optional; at most 20
+        - input:
+            title: Disk full on db-1
+            errorRate: 0.4
+          decision: escalate
+      minConfidence: 0.8            # optional
+      whenUnsure: escalate          # required with minConfidence
+```
+
+The answer is always one of the options:
+
+```json
+{ "decision": "escalate", "reason": "Error rate above 30 % on a database host", "confidence": 0.93, "unsure": false }
+```
+
+- **Options with descriptions.** The descriptions tell the model what each option means. Keep the list short; small models do best with fewer than 10.
+- **Examples** show the model typical inputs and the right decision. They help small models most.
+- **Confidence** comes from the model's token probabilities, not from asking the model, because models are bad at judging their own certainty. Some providers don't return token probabilities; then `confidence` is left out.
+- **When unsure.** With `minConfidence`, a decision below the threshold (or without token probabilities) becomes `whenUnsure`, marked `unsure: true`.
+- **Versions.** Adding or renaming an option needs a new interface version, because callers and [flows](flows.md#patterns) may not handle it.
+- **Metrics** count every decision per option, so a dashboard shows how often each outcome happens.
+
+Decisions run well on small models inside your cluster, such as Qwen3 4B on Ollama or vLLM. Your data then never leaves the cluster. See [Small and local models](runner.md#small-and-local-models).
+
 ### Other protocols
 
 Adapters for MCP and A2A (planned) expose the same interfaces with the same authorization, so MCP and A2A clients can call an agent without a second contract.
