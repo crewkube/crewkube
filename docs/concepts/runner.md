@@ -102,6 +102,37 @@ model:
 
 Run the model with Ollama, vLLM, or your model gateway. CrewKube connects to it; it does not deploy models.
 
+### Model gateways
+
+!!! info "Planned for v0.2"
+
+A **model gateway** is a shared proxy in front of the model providers, run by the platform team as an ordinary Deployment and Service. CrewKube ships none; point your agents at the one you run. It is the recommended setup for production.
+
+<figure markdown="span" id="figure-7-5">
+  ![Model gateway: each agent's gate calls one in-cluster gateway, which holds the provider keys, enforces quotas per agent, routes to hosted or in-cluster models, and is the only workload that leaves the cluster](../assets/diagrams/model-gateway.svg)
+  <figcaption>Figure 7.5 · The gate permits the call; the gateway serves it</figcaption>
+</figure>
+
+| The CrewKube gate decides | The model gateway decides |
+|---|---|
+| Whether this run may call the model: its budget, deadline, and limits | How and where the call is served: provider, fallback, translation |
+| Counting and tracing for the run | Provider keys, quotas per team, exact cost |
+
+Set the gateway once at installation, and agents without their own `model.endpoint` use it:
+
+```yaml
+modelGateway:
+  endpoint: http://llm.ai-gateway.svc/v1
+```
+
+- **No internet for agents.** Only the gateway reaches the providers, so agents need no `allowInternetEgress`.
+- **Per-agent quotas.** The gate tells the gateway which agent and run is calling, with a ServiceAccount token and `Crewkube-*` headers, so quotas and costs can be per agent without a key per agent.
+- **Aliases stay honest.** An agent can name an alias such as `support-default`. The gate records which model actually answered, so a switch shows up in metrics.
+- **One retry owner.** The gateway retries and falls back; the gate only backs off when the gateway answers `429`, and never past the deadline.
+- **Enforceable.** An [AgentPolicy](policies.md) can require that agents use only the gateway's endpoint.
+
+CrewKube works with any gateway that offers the OpenAI-compatible API, answers `429` with `Retry-After`, honours deadlines, reports the model that answered, and passes token probabilities through for [decisions](interfaces.md#decisions).
+
 ## Runtime contract
 
 The runtime contract is the boundary between CrewKube and a runner. It keeps the `Agent` API independent of any one agent library. Its full specification is still in design.
@@ -110,9 +141,9 @@ The runtime contract is the boundary between CrewKube and a runner. It keeps the
 
 Every agent Pod runs two containers: the runner and the **CrewKube gate**, a sidecar that is the same for every runner. It serves the agent's external API and mediates the runner's configured remote calls. It enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. The gate owns the agent's Service port; the runner listens on loopback only. **The gate is the infrastructure runtime, the runner is the intelligence runtime, and the runtime contract is the boundary between them.**
 
-<figure markdown="span" id="figure-7-5">
+<figure markdown="span" id="figure-7-6">
   ![Agent Pod: the gate is the infrastructure runtime, the runner the intelligence runtime](../assets/diagrams/agent-pod.svg)
-  <figcaption>Figure 7.5 · Agent Pod: two runtimes, one contract</figcaption>
+  <figcaption>Figure 7.6 · Agent Pod: two runtimes, one contract</figcaption>
 </figure>
 
 This splits the work:
@@ -127,9 +158,9 @@ This splits the work:
 
 A compatible runner relies on the gate for asynchronous runs, sessions, events, remote budgets, and caller authorization. The trust assumptions for runner code and network access are described in [Security](security.md#runner-trust). **The runner decides which tool to call; the gate decides whether the call is permitted.**
 
-<figure markdown="span" id="figure-7-6">
+<figure markdown="span" id="figure-7-7">
   ![One run: the gate creates the run, the runner reasons, every model and tool call is authorized by the gate, and the gate validates the output](../assets/diagrams/execution-lifecycle.svg)
-  <figcaption>Figure 7.6 · One run: the runner decides, the gate permits</figcaption>
+  <figcaption>Figure 7.7 · One run: the runner decides, the gate permits</figcaption>
 </figure>
 
 ### Contract areas
@@ -147,9 +178,9 @@ A compatible runner relies on the gate for asynchronous runs, sessions, events, 
 
 Contract tests check a runner image against the contract; the built-in runner passes them from v0.2. Candidates for the second runner are LangGraph, CrewAI, the OpenAI Agents SDK, and the Claude Agent SDK.
 
-<figure markdown="span" id="figure-7-7">
+<figure markdown="span" id="figure-7-8">
   ![Model calls go through the gate: the runner sends the execution token, the gate swaps in the real credential](../assets/diagrams/model-invocation.svg)
-  <figcaption>Figure 7.7 · Model calls go through the gate</figcaption>
+  <figcaption>Figure 7.8 · Model calls go through the gate</figcaption>
 </figure>
 
 Tool calls take the same path; see [Figure 4.2](tools.md#figure-4-2).

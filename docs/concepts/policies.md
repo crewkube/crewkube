@@ -35,6 +35,8 @@ spec:
       crewkube.com/env: production
   models:
     enforcement: Hard            # every rule says Hard or Soft
+    endpoints:                   # only through the model gateway
+      - http://llm.ai-gateway.svc/v1
     allowed:                     # only these may be used
       - provider: anthropic
       - provider: openai
@@ -60,7 +62,7 @@ spec:
 | Field | Effect |
 |---|---|
 | `agentSelector` | Which agents of the namespace the policy applies to. |
-| `models` | Agents may use only these providers and models. |
+| `models` | Agents may use only these providers and models, and with `endpoints` only these model endpoints, such as the [model gateway](runner.md#model-gateways). |
 | `enforcement` | On each rule: `Hard` or `Soft` (see below). |
 | `limits` | Ceilings. An agent may set lower values, never higher. |
 | `guardrails` | Required guardrails, in the same form as on an interface. Agents can add their own, not remove these. |
