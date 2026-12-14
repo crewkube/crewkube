@@ -14,8 +14,8 @@ The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorizati
 | Boundary | How |
 |---|---|
 | Inbound | The gate owns the Service port and the runner listens on loopback only, so every call passes authorization, schema validation, deadlines, and budgets. An ingress NetworkPolicy admits only the gate's ports. |
-| Credentials | Model keys and tokens are mounted into the gate only. A runner that tries to call a model, tool, or peer around the gate has no credentials, and the destination refuses. |
-| Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). NetworkPolicy cannot name external hosts such as a hosted model API, so an agent that calls one must opt in with `workload.allowInternetEgress: true`, which opens HTTPS for the whole Pod, runner included. To keep the runner off the internet, point `model.endpoint` at an in-cluster model gateway or egress proxy; then no opt-in is needed. |
+| Credentials | Model keys live only in the namespace's [model gateway](runner.md#model-providers); the agent's tokens are mounted into the gate only. A runner that tries to call a model, tool, or peer around the gate has no credentials, and the destination refuses. |
+| Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). Agent Pods never reach the internet: hosted models are called through the namespace's model gateway, the only workload with HTTPS to the internet. |
 
 ## Controls
 
@@ -32,8 +32,8 @@ The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorizati
 | Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
 | Guardrails | Input and output checks in the gate: built-in patterns, rules on typed data, and guard agents (planned). See [Guardrails](interfaces.md#guardrails). |
 | Audit | Every run records its caller, a hash of the user, the agent revision, and its tool calls. |
-| Secret references | An agent can use a Secret only if the Secret's annotation `crewkube.com/usable-by` names it (a comma-separated list such as `agent/triage,agent/classifier`, or `*`). Whoever controls the Secret decides, the same with `kubectl` and GitOps, so creating an Agent is never a way around Secret permissions. |
-| SSRF | The gate forwards only to declared targets and the model endpoint, and refuses cloud metadata and link-local addresses. |
+| Secret references | An agent can use a Secret only if the Secret's annotation `crewkube.com/usable-by` names its ModelProvider (a comma-separated list such as `modelprovider/openai,modelprovider/anthropic`, or `*`). Whoever controls the Secret decides, the same with `kubectl` and GitOps, so creating a ModelProvider is never a way around Secret permissions. |
+| SSRF | The gate forwards only to declared targets, the model gateway, and in-cluster model providers, and refuses cloud metadata and link-local addresses. |
 | Sessions | A session belongs to one user (or one calling service). Every turn is checked against the owner, history keeps no tool results, and sessions expire and can be deleted. |
 | Memory | Long-term memory is kept per user or per calling service; memory per calling service is not available in runs on behalf of a user. The gate picks the partition, never the model, so an agent cannot read another user's records. Every save is checked by guardrails; records expire and can be deleted. |
 | Delegation | Each call carries the call chain, so a destination can tell the immediate caller, the user, and the original caller apart. The immediate caller is authenticated. Destinations must separately authorize operations on behalf of the asserted user. |

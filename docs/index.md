@@ -86,9 +86,6 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
       model:
         provider: anthropic
         name: claude-sonnet-5-5
-        credentialsRef:
-          name: model-credentials
-          key: api-key
       interfaces:
         - name: classify
           version: v1
@@ -114,8 +111,6 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
               name: log-summary
               interface: summarize
               version: v1
-      workload:
-        allowInternetEgress: true   # the model is hosted outside the cluster
     ```
 
 === "Deploy"

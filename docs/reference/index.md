@@ -7,6 +7,7 @@
 |---|---|
 | `Agent` API (`crewkube.com/v1alpha1`) | In design |
 | `Skill` API | In design |
+| `ModelProvider` API | In design |
 | `Flow` and `FlowRun` APIs | In design (v0.3) |
 | `AgentPolicy` API | In design (v0.3) |
 | `AgentMemory` API | In design (v0.4) |

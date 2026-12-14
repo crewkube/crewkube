@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 8 340 138" width="476" height="193" role="img" aria-labelledby="t" font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif" fill="currentColor"><title id="t">Model gateway: each agent's gate calls one in-cluster gateway, which holds the provider keys, enforces quotas per agent, routes to hosted or in-cluster models, and is the only workload that leaves the cluster</title><style>svg{color:#0d0d0d}@media (prefers-color-scheme:dark){svg{color:#e6e9f0}}</style>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 8 340 138" width="476" height="193" role="img" aria-labelledby="t" font-family="ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif" fill="currentColor"><title id="t">Model gateway: each agent's gate calls the namespace's model gateway, which checks the agent, adds the provider key, and is the only workload that leaves the cluster</title><style>svg{color:#0d0d0d}@media (prefers-color-scheme:dark){svg{color:#e6e9f0}}</style>
 <rect x="8" y="18" width="92" height="28" rx="5" stroke="#397ac6" fill="#397ac6" fill-opacity=".1"/>
 <text x="54" y="30" text-anchor="middle" font-size="9" font-weight="bold">support</text>
 <text x="54" y="40" text-anchor="middle" font-size="7">runner → gate</text>
@@ -13,16 +13,16 @@
 <path d="M100 104 L130 82 M127.8 86.4 L130 82 L125.2 83.0" stroke="#8993a3" stroke-width="1.2" fill="none"/>
 <rect x="132" y="40" width="94" height="56" rx="5" stroke="#64748b" fill="#64748b" fill-opacity=".1"/>
 <text x="179" y="55" text-anchor="middle" font-size="9" font-weight="bold">Model gateway</text>
-<text x="179" y="67" text-anchor="middle" font-size="7">provider keys</text>
-<text x="179" y="77" text-anchor="middle" font-size="7">quotas per agent</text>
-<text x="179" y="87" text-anchor="middle" font-size="7">routing · fallback</text>
+<text x="179" y="67" text-anchor="middle" font-size="7">checks the agent</text>
+<text x="179" y="77" text-anchor="middle" font-size="7">adds the provider key</text>
+<text x="179" y="87" text-anchor="middle" font-size="7">forwards unchanged</text>
 <path d="M226 56 L254 38 M251.9 42.4 L254 38 L249.3 38.4" stroke="#8993a3" stroke-width="1.2" fill="none"/>
 <path d="M226 80 L254 98 M249.3 97.6 L254 98 L251.9 93.6" stroke="#8993a3" stroke-width="1.2" fill="none"/>
 <rect x="256" y="18" width="76" height="30" rx="5" stroke="#8b5cf6" fill="#8b5cf6" fill-opacity=".1"/>
 <text x="294" y="31" text-anchor="middle" font-size="9" font-weight="bold">Hosted models</text>
 <text x="294" y="41" text-anchor="middle" font-size="7">outside the cluster</text>
 <rect x="256" y="86" width="76" height="30" rx="5" stroke="#8b5cf6" fill="#8b5cf6" fill-opacity=".1"/>
-<text x="294" y="99" text-anchor="middle" font-size="9" font-weight="bold">In-cluster</text>
-<text x="294" y="109" text-anchor="middle" font-size="7">vLLM · Ollama</text>
-<text x="170" y="138" text-anchor="middle" font-size="7.5">The gate decides whether a run may call; the gateway decides how and where it is served</text>
+<text x="294" y="99" text-anchor="middle" font-size="9" font-weight="bold">In the cluster</text>
+<text x="294" y="109" text-anchor="middle" font-size="7">with a key</text>
+<text x="170" y="138" text-anchor="middle" font-size="7.5">Agent Pods never reach the internet; the gateway holds the keys and is the only way out</text>
 </svg>

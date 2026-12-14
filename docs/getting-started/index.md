@@ -7,23 +7,32 @@
 
 - A Kubernetes cluster with working ingress and egress NetworkPolicy enforcement. For local testing, use [kind](https://kind.sigs.k8s.io/) with a network plugin that enforces those policies.
 - `kubectl`
-- Credentials for a model provider, stored in a Kubernetes Secret named `model-credentials`; the first step below allows the agents on this page to use it
+- A key for a model provider, stored in a Kubernetes Secret named `openai-key` under `api-key`
 
 ## First synchronous agent (planned for v0.1)
 
 This walkthrough assumes you have an installed v0.1 chart, a namespace where you can create an Agent, a model credential, and permission to create a token for the caller ServiceAccount and port-forward to the agent. Cluster and credential setup are separate from the five-minute deployment target.
 
-In the same namespace, create an ordinary caller ServiceAccount and annotate the existing Secret so the gate can use it for both agents on this page:
+In the same namespace, create an ordinary caller ServiceAccount and allow the model provider below to use the Secret:
 
 ```sh
 kubectl create serviceaccount demo-caller
-kubectl annotate secret model-credentials --overwrite \
-  crewkube.com/usable-by=agent/classifier,agent/triage
+kubectl annotate secret openai-key crewkube.com/usable-by=modelprovider/openai
 ```
 
-Save this as `classifier.yaml`. The Secret contains the provider key under `api-key`.
+Save this as `classifier.yaml`. The `ModelProvider` connects the namespace to OpenAI; CrewKube generates a small model gateway that holds the key, so the agent never sees it and never reaches the internet.
 
 ```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: openai
+spec:
+  type: openai
+  credentialRef:
+    name: openai-key
+    key: api-key
+---
 apiVersion: crewkube.com/v1alpha1
 kind: Agent
 metadata:
@@ -33,16 +42,9 @@ spec:
   model:
     provider: openai
     name: gpt-5
-    credentialsRef:
-      name: model-credentials
-      key: api-key
   callers:
     - serviceAccount: demo-caller
-  workload:
-    allowInternetEgress: true
 ```
-
-The example opts in to Pod-wide HTTPS for the hosted model. An in-cluster model endpoint avoids that opt-in.
 
 ```sh
 kubectl apply -f classifier.yaml
@@ -57,7 +59,7 @@ A successful call returns a JSON object with a string `text`, for example `{"tex
 
 The smallest agent needs only instructions, a model, and its allowed callers; see [the smallest agent](../concepts/agent.md#the-smallest-agent). This example shows the planned v0.2 peer-tool path. A first v0.1 agent uses the default interface without a peer target.
 
-An agent is one YAML resource. It declares what the agent does, which model runs it, which interfaces callers can invoke, and which tools it may use.
+An agent is one YAML resource. It declares what the agent does, which model runs it, which interfaces callers can invoke, and which tools it may use. This example assumes a [ModelProvider](../concepts/runner.md#model-providers) named `anthropic` in the namespace.
 
 ```yaml title="triage.yaml"
 apiVersion: crewkube.com/v1alpha1
@@ -70,9 +72,6 @@ spec:
   model:
     provider: anthropic
     name: claude-sonnet-5-5
-    credentialsRef:
-      name: model-credentials
-      key: api-key
   interfaces: # (2)!
     - name: classify
       version: v1
@@ -102,8 +101,6 @@ spec:
     budget:  # (4)!
       maxDuration: 45s
       maxToolCalls: 5
-  workload:
-    allowInternetEgress: true   # the model is hosted outside the cluster
 ```
 
 1.  The system prompt. No `runner` section is needed: the built-in [runner](../concepts/runner.md) runs the agent with the model you name.

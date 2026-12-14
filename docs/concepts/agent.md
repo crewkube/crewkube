@@ -12,14 +12,14 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 | Section | Meaning |
 |---|---|
 | `instructions` | What the agent does and how: the system prompt handed to the runner. |
-| `model` | Provider, model name, optional endpoint (for a gateway), and optional credential reference. The runner owns the model call. |
+| `model` | The [ModelProvider](runner.md#model-providers) to use and the model name. The agent holds no endpoint or key. |
 | `runner` | Optional. Harness name (default `pydantic-ai`, the built-in runner), runner image for other harnesses, contract version, and configuration. |
 | `skills` | [Skills](skills.md) the agent may load, by name. |
 | `interfaces` | [Interfaces](interfaces.md): operations callers can invoke: name, version, input and output schemas, and allowed callers. |
 | `tools` | [Tools](tools.md): operations the agent may call. Each has a description and exactly one target. |
 | `memory` | Long-term [memories](memory.md) the agent uses, by name, read-only or read-write (v0.4). |
 | `limits` | The agent's own limits: a budget for the whole request (duration, delegation depth, agent, tool, and model calls, tokens), concurrency, allowed native tools for custom runners. An [AgentPolicy](policies.md) can set ceilings. |
-| `workload` | Execution mode, replicas or autoscaling, compute resources, and `allowInternetEgress`, which a model hosted outside the cluster needs ([Security](security.md)). |
+| `workload` | Execution mode, replicas or autoscaling, and compute resources. |
 
 ## Agent patterns
 
@@ -39,7 +39,7 @@ In short, the runner shapes the loop inside one agent, tools connect agents dyna
 
 ## The smallest agent
 
-Instructions and a model configure the agent. To invoke it, allow at least one caller. A model hosted outside the cluster also needs the agent to allow internet egress:
+Instructions and a model configure the agent; `provider` names a [ModelProvider](runner.md#model-providers) in the namespace. To invoke it, allow at least one caller:
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -51,13 +51,8 @@ spec:
   model:
     provider: openai
     name: gpt-5
-    credentialsRef:
-      name: model-credentials
-      key: api-key
   callers:
     - serviceAccount: support-api
-  workload:
-    allowInternetEgress: true   # the model is hosted outside the cluster
 ```
 
 Without `interfaces`, the agent gets a default interface `ask` version `v1`: JSON input with a string `prompt` and JSON output with a string `text`, at `POST /v1/interfaces/ask/v1`, callable by `callers`. Once you declare `interfaces`, list callers on each interface instead. Runner, resources, health checks, deadline, and concurrency have defaults. Nothing is open by default: without callers, no one can call the agent.
@@ -70,7 +65,7 @@ For each Agent, the operator creates and owns:
 - a **ClusterIP Service**, the agent's stable address
 - a **ServiceAccount**, the agent's identity
 - an immutable **ConfigMap** holding the effective configuration for each workload revision
-- an **ingress NetworkPolicy** that admits only the gate, and an **egress NetworkPolicy** that allows in-cluster destinations only, plus HTTPS to the internet if the agent sets `allowInternetEgress`, where the network plugin enforces them
+- an **ingress NetworkPolicy** that admits only the gate, and an **egress NetworkPolicy** that allows in-cluster destinations only, so the agent never reaches the internet, where the network plugin enforces them
 - a **PodDisruptionBudget** when the agent runs more than one replica
 
 <figure markdown="span" id="figure-2-2">
