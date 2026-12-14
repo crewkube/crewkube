@@ -32,7 +32,7 @@ You can deploy and call one agent without installing a database, message broker,
 ## Building blocks
 
 <figure markdown="span" id="figure-1-4">
-  ![Resource model: the Agent with embedded configuration, Skill, Flow, the optional AgentPolicy and AgentMemory, optional Application, and the generated Kubernetes resources](../assets/diagrams/resource-model.svg)
+  ![Resource model: the Agent with embedded configuration, Skill, Flow, the optional AgentPolicy, AgentMemory, and AgentKnowledge, optional Application, and the generated Kubernetes resources](../assets/diagrams/resource-model.svg)
   <figcaption>Figure 1.4 · Resource model</figcaption>
 </figure>
 
@@ -43,6 +43,7 @@ You can deploy and call one agent without installing a database, message broker,
 | [Flow](flows.md) | Steps that call agents and services in order, in parallel, or after approval. Each run is a `FlowRun`. |
 | [AgentPolicy](policies.md) | Rules a namespace admin sets for its agents: allowed models, limit ceilings, required guardrails. |
 | [AgentMemory](memory.md#long-term-memory) | Long-term memory that agents share, kept per user or per calling service, scoped by the gate. |
+| [AgentKnowledge](memory.md#knowledge) | Shared knowledge: curated facts that are the same for every user, read-only for agents. |
 | Application | Optional grouping of agents with aggregate status. |
 | [Interface](interfaces.md) | A named, versioned operation an agent offers to callers. |
 | [Tool](tools.md) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
@@ -51,7 +52,7 @@ You can deploy and call one agent without installing a database, message broker,
 | [CrewKube gate](runner.md#the-crewkube-gate) | A sidecar in every agent Pod, the same for every runner. It serves the agent's external API and mediates the runner's configured remote calls. It enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. |
 | [Run](interfaces.md#runs) | One execution of an interface, with an ID and a revision: synchronous, asynchronous, or triggered by an event. |
 | [Session](interfaces.md#sessions) | A conversation with an agent. The gate keeps each user's history in a session store; the runner stays stateless. |
-| [Memory](memory.md) | What an agent remembers: within one run, within one session, and across sessions in an `AgentMemory`. |
+| [Memory](memory.md) | What an agent remembers: within one run, within one session, across sessions in an `AgentMemory`, and the shared knowledge in an `AgentKnowledge`. |
 
 ## Agents decide, flows order
 

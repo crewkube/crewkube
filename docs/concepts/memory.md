@@ -1,23 +1,32 @@
 # Memory
 
-!!! info "Planned: sessions in v0.3, long-term memory in v0.4"
+!!! info "Planned: sessions in v0.3, long-term memory and knowledge in v0.4"
 
-Agents remember on three levels: within one run, within one conversation, and across conversations. The runner keeps none of them from one request to the next. The CrewKube gate loads session and long-term memory and decides whose memory a run may see, so the model can never reach another user's memory, even when a prompt injection asks it to.
+Agents remember on four layers: within one run, within one conversation, about one user across conversations, and what every user shares. The runner keeps none of them from one request to the next. The CrewKube gate loads the other three and decides whose memory a run may see, so the model can never reach another user's memory, even when a prompt injection asks it to.
 
 <figure markdown="span" id="figure-10-1">
-  ![Memory: the runner holds working memory for one run only; the gate checks the caller and the user, loads session memory for this conversation from the session store, and reaches long-term memory in an AgentMemory, scoped to that user, in the memory store](../assets/diagrams/memory-overview.svg)
+  ![Memory: the runner holds working memory for one run only; the gate checks the caller and the user, loads session memory for this conversation from the session store, reaches long-term memory in an AgentMemory, scoped to that user, and reads shared knowledge in an AgentKnowledge, the same for everyone](../assets/diagrams/memory-overview.svg)
   <figcaption>Figure 10.1 · The runner keeps nothing; the gate loads and scopes memory</figcaption>
 </figure>
 
-## Three kinds of memory
+## Four layers
 
-| Memory | Lasts | Holds | Where it lives | From |
-|---|---|---|---|---|
-| **Working memory** (short-term) | One run | Prompt, model messages, tool calls and results | The runner, only while the run lasts | v0.1 |
-| **Session memory** | One conversation, until its TTL | Each turn's input and output, and an optional session state | The session store, managed by the gate | v0.3 |
-| **Long-term memory** | Across conversations, until its retention ends | Facts, preferences, and episodes about a user or a calling system | An `AgentMemory`, its records in the memory store | v0.4 |
+| Layer | Scope | Who writes | Lasts | Where it lives | From |
+|---|---|---|---|---|---|
+| **Working memory** | One run | The runner | The run | The runner, only while the run lasts | v0.1 |
+| **Session** | One conversation | The gate, after each turn | Until its TTL or `maxTurns` | `session` on the interface; the session store | v0.3 |
+| **Memory** | One user, or one calling service | The agent, through tools | Until its retention ends | An `AgentMemory`; the memory store | v0.4 |
+| **Knowledge** | Everyone | People or a sync job; agents only read | Until its editors change it | An `AgentKnowledge`; the memory store | v0.4 |
 
-Knowledge that is the same for every user is not memory: put it in [Skills](skills.md), or in a search service behind a [tool](tools.md).
+In one line each: **knowledge** is what every agent should know, **memory** is what an agent learned about this user, and a **session** is what was said in this conversation.
+
+What fits where:
+
+| Need | Use |
+|---|---|
+| A few stable facts that belong to a task, such as a glossary or rules | Reference files in a [Skill](skills.md), versioned with the agent |
+| Curated domain facts that change without a redeploy | An [AgentKnowledge](#knowledge) |
+| Large document collections, such as manuals or a wiki | A search or retrieval service behind a [tool](tools.md); CrewKube parses and indexes no documents |
 
 ## Session memory
 
@@ -95,8 +104,50 @@ Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when 
 
 ### What it does not do
 
-- **No memory shared by all users.** Whatever one conversation wrote into it would reach everyone else, so it is the ideal place for a lasting prompt injection.
+- **No memory shared by all users.** Whatever one conversation wrote into it would reach everyone else, so it is the ideal place for a lasting prompt injection. Facts for everyone go into [knowledge](#knowledge), which people write and agents only read.
 - **No automatic recall or extraction yet.** The agent searches and saves through tools. Recalling before every turn and extracting facts after a session each cost a model call, and come later.
 - **No database of its own.** Long-term memory uses the PostgreSQL or Redis (version 8 or later, with search, persistence, and no eviction) set up at installation; each namespace can reach only its own records.
 
 An [AgentPolicy](policies.md) can cap how long memories keep records.
+
+## Knowledge
+
+An **AgentKnowledge** holds facts that are the same for every user, such as plans and prices, escalation rules, or a product glossary. People or a sync job write it; agents only read it, so no conversation can change what other users are told.
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: AgentKnowledge
+metadata:
+  name: billing
+  namespace: support
+spec:
+  description: Our plans, prices, and billing rules.
+  search: fulltext             # fulltext or vector (needs an embedding model)
+  maxRecords: 10000
+  guardrails:                  # applied to every written record
+    - check: secrets
+      action: block
+  editors:                     # who may write records; agents never can
+    - serviceAccount: billing-knowledge-sync
+  access:                      # the Agents that may read it
+    - agentSelector:
+        matchLabels:
+          app: support
+---
+# in the Agent
+spec:
+  knowledge:
+    - name: billing
+```
+
+| Field | Effect |
+|---|---|
+| `editors` | The ServiceAccounts that may write records, such as a sync job from Git or an editing tool. Agents are never editors. |
+| `access` | The agents that may read the knowledge. An agent also names it under `knowledge`. |
+| `search` | `fulltext` or `vector`, as for [memory](#long-term-memory). |
+| `maxRecords` | The most records it holds; it is meant for curated facts, up to thousands. |
+| `guardrails` | Checks on every written record. |
+
+The agent sees one tool, `billing_search`, and no tool to save or forget. Results come with their source and age, as data, never as instructions.
+
+Editors write records at `/v1/knowledge/billing/records/{key}` on any agent that uses it. Each record has a key chosen by the editor, a text of at most 8 KiB, and an optional source such as a document link. Repeating an import with the same keys updates records instead of adding duplicates. Every write records who made it and when.
