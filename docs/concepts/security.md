@@ -6,15 +6,15 @@ CrewKube is secure by default: every agent has its own identity, every call is c
 
 The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorization and limits on calls it handles. Runner-local limits depend on the runner implementation and its trust tier.
 
-<figure markdown="span" id="figure-8-1">
+<figure markdown="span" id="figure-9-1">
   ![Enforcement outside the runner: callers reach only the gate, which holds the credentials; the runner has none](../assets/diagrams/enforcement.svg)
-  <figcaption>Figure 8.1 · Enforcement outside the runner</figcaption>
+  <figcaption>Figure 9.1 · Enforcement outside the runner</figcaption>
 </figure>
 
 | Boundary | How |
 |---|---|
 | Inbound | The gate owns the Service port and the runner listens on loopback only, so every call passes authorization, schema validation, deadlines, and budgets. An ingress NetworkPolicy admits only the gate's ports. |
-| Credentials | Model keys live only in the namespace's [model gateway](runner.md#model-providers); the agent's tokens are mounted into the gate only. A runner that tries to call a model, tool, or peer around the gate has no credentials, and the destination refuses. |
+| Credentials | Model keys live only in the namespace's [model gateway](models.md#model-providers); the agent's tokens are mounted into the gate only. A runner that tries to call a model, tool, or peer around the gate has no credentials, and the destination refuses. |
 | Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). Agent Pods never reach the internet: hosted models are called through the namespace's model gateway, the only workload with HTTPS to the internet. |
 
 ## Controls
@@ -51,18 +51,18 @@ The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorizati
 
 Ordinary Pods are not sufficient isolation for arbitrary untrusted code. A NetworkPolicy applies to the whole Pod, not to one container, so it cannot stop a malicious runner from calling directly what the gate may call. Missing credentials stop it at authenticated destinations; elsewhere only an egress gateway or a sandbox does.
 
-<figure markdown="span" id="figure-8-2">
+<figure markdown="span" id="figure-9-2">
   ![What stops a runner that bypasses the gate: missing credentials, then egress policy or gateway](../assets/diagrams/runner-bypass.svg)
-  <figcaption>Figure 8.2 · What stops a runner that bypasses the gate</figcaption>
+  <figcaption>Figure 9.2 · What stops a runner that bypasses the gate</figcaption>
 </figure>
 
 ## Budgets across call chains
 
 Limits per agent are not enough: if each agent may call three peers, one request already becomes 13 agent executions two levels down. CrewKube's budget covers the whole chain. Each child call receives a share of its caller's remaining budget, so the total can never exceed what the first caller allowed.
 
-<figure markdown="span" id="figure-8-3">
+<figure markdown="span" id="figure-9-3">
   ![One request fans out into 13 agent executions](../assets/diagrams/cascading-agent-calls.svg)
-  <figcaption>Figure 8.3 · Cascading agent calls</figcaption>
+  <figcaption>Figure 9.3 · Cascading agent calls</figcaption>
 </figure>
 
 ## Example

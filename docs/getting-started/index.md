@@ -59,7 +59,7 @@ A successful call returns a JSON object with a string `text`, for example `{"tex
 
 The smallest agent needs only instructions, a model, and its allowed callers; see [the smallest agent](../concepts/agent.md#the-smallest-agent). This example shows the planned v0.2 peer-tool path. A first v0.1 agent uses the default interface without a peer target.
 
-An agent is one YAML resource. It declares what the agent does, which model runs it, which interfaces callers can invoke, and which tools it may use. This example assumes a [ModelProvider](../concepts/runner.md#model-providers) named `anthropic` in the namespace.
+An agent is one YAML resource. It declares what the agent does, which model runs it, which interfaces callers can invoke, and which tools it may use. This example assumes a [ModelProvider](../concepts/models.md#model-providers) named `anthropic` in the namespace.
 
 ```yaml title="triage.yaml"
 apiVersion: crewkube.com/v1alpha1

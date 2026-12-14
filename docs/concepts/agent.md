@@ -12,7 +12,7 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 | Section | Meaning |
 |---|---|
 | `instructions` | What the agent does and how: the system prompt handed to the runner. |
-| `model` | The [ModelProvider](runner.md#model-providers) to use and the model name. The agent holds no endpoint or key. |
+| `model` | The [ModelProvider](models.md#model-providers) to use and the model name. The agent holds no endpoint or key. |
 | `runner` | Optional. Harness name (default `pydantic-ai`, the built-in runner), runner image for other harnesses, contract version, and configuration. |
 | `skills` | [Skills](skills.md) the agent may load, by name. |
 | `interfaces` | [Interfaces](interfaces.md): operations callers can invoke: name, version, input and output schemas, and allowed callers. |
@@ -39,7 +39,7 @@ In short, the runner shapes the loop inside one agent, tools connect agents dyna
 
 ## The smallest agent
 
-Instructions and a model configure the agent; `provider` names a [ModelProvider](runner.md#model-providers) in the namespace. To invoke it, allow at least one caller:
+Instructions and a model configure the agent; `provider` names a [ModelProvider](models.md#model-providers) in the namespace. To invoke it, allow at least one caller:
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1

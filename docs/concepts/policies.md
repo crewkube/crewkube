@@ -4,9 +4,9 @@
 
 An **AgentPolicy** sets rules for the agents of a namespace: which models they may use, how far their limits may go, and which guardrails they must have. Agent authors write agents; a namespace admin writes the policy, and authors cannot weaken it.
 
-<figure markdown="span" id="figure-9-1">
+<figure markdown="span" id="figure-10-1">
   ![The agent author writes the Agent, the policy admin writes the AgentPolicy; the operator derives revision-specific workload configuration and a separate policy overlay; the gate enforces it on every request and calls optional guard agents](../assets/diagrams/governance.svg)
-  <figcaption>Figure 9.1 · Evaluated once by the operator, enforced on every request by the gate</figcaption>
+  <figcaption>Figure 10.1 · Evaluated once by the operator, enforced on every request by the gate</figcaption>
 </figure>
 
 ## Limits, guardrails, and policies
@@ -60,7 +60,7 @@ spec:
 | Field | Effect |
 |---|---|
 | `agentSelector` | Which agents of the namespace the policy applies to. |
-| `models` | Agents may use only these [model providers](runner.md#model-providers) and models. |
+| `models` | Agents may use only these [model providers](models.md#model-providers) and models. |
 | `enforcement` | On each rule: `Hard` or `Soft` (see below). |
 | `limits` | Ceilings. An agent may set lower values, never higher. |
 | `guardrails` | Required guardrails, in the same form as on an interface. Agents can add their own, not remove these. |

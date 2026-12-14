@@ -4,9 +4,9 @@
 
 Agents remember on four layers: within one run, within one conversation, about one user across conversations, and what every user shares. The runner keeps none of them from one request to the next. The CrewKube gate loads the other three and decides whose memory a run may see, so the model can never reach another user's memory, even when a prompt injection asks it to.
 
-<figure markdown="span" id="figure-10-1">
+<figure markdown="span" id="figure-11-1">
   ![Memory: the runner holds working memory for one run only; the gate checks the caller and the user, loads session memory for this conversation from the session store, reaches long-term memory in an AgentMemory, scoped to that user, and reads shared knowledge in an AgentKnowledge, the same for everyone](../assets/diagrams/memory-overview.svg)
-  <figcaption>Figure 10.1 · The runner keeps nothing; the gate loads and scopes memory</figcaption>
+  <figcaption>Figure 11.1 · The runner keeps nothing; the gate loads and scopes memory</figcaption>
 </figure>
 
 ## Four layers

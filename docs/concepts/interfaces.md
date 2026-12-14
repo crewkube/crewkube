@@ -105,7 +105,7 @@ A successful response contains one of the options. This example includes the opt
 - **Versions.** Adding or renaming an option needs a new interface version, because callers and [flows](flows.md#patterns) may not handle it.
 - **Metrics (v0.2)** count every decision per option, so a dashboard shows how often each outcome happens.
 
-Small models served inside the cluster, such as Qwen3 4B on vLLM or Ollama, are candidates for bounded decisions; `examples` help them most. Verify accuracy and confidence support on your selected configuration. The model request is sent to the configured in-cluster endpoint. Data locality also depends on that endpoint and on tool and telemetry destinations. See [Small and local models](runner.md#small-and-local-models).
+Small models served inside the cluster, such as Qwen3 4B on vLLM or Ollama, are candidates for bounded decisions; `examples` help them most. Verify accuracy and confidence support on your selected configuration. The model request is sent to the configured in-cluster endpoint. Data locality also depends on that endpoint and on tool and telemetry destinations. See [Small and local models](models.md#small-and-local-models).
 
 ### Other protocols
 

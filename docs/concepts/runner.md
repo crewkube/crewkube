@@ -20,7 +20,7 @@ CrewKube sits one level above agent frameworks. Which framework runs an agent is
 
 By default, every agent uses the built-in CrewKube runner, built on [Pydantic AI](https://ai.pydantic.dev/). You don't configure it: leave out the `runner` section and name a model.
 
-- **LLM-agnostic.** Anthropic, OpenAI, Gemini, Bedrock, and OpenAI-compatible endpoints such as local models or gateways. Switching models changes the `model` field, not your callers; re-run your evaluation, because quality changes with the model.
+- **LLM-agnostic.** Anthropic, OpenAI, Gemini, and OpenAI-compatible servers such as local models or gateways, connected through [model providers](models.md). Switching models changes the `model` field, not your callers; re-run your evaluation, because quality changes with the model.
 - **Typed.** Output is validated against the interface's output schema before it is returned. The schema guarantees structure, not correctness.
 - **Stateless.** Each request runs independently, so replicas scale freely behind one Service.
 - **No code needed.** The built-in runner is generic: it builds the agent from your YAML, with one tool per declared tool and the output type from your schema.
@@ -85,95 +85,6 @@ Each agent chooses its own runner, so one application can combine them:
 | `extract` | Nano (`nano`) | Pull fields from a ticket, scaling to zero when idle |
 | `fixer` | A coding-agent runner | Change code with file tools |
 
-### Small and local models
-
-The built-in runner works with any OpenAI-compatible server, so a model running inside your cluster works like a hosted one:
-
-```yaml
-apiVersion: crewkube.com/v1alpha1
-kind: ModelProvider
-metadata:
-  name: local
-spec:
-  type: openai-compatible
-  url: http://ollama.models.svc:11434/v1
----
-# in the Agent
-model:
-  provider: local
-  name: qwen3:4b
-```
-
-- **In-cluster model.** The gate calls the server directly and counts the request; without a key, no model gateway is needed. Data locality also depends on what that endpoint forwards and on the configured tools and telemetry destinations.
-- **Candidates** for bounded tasks: [decisions](interfaces.md#decisions), short extractions, classification.
-- **Not for everything.** Long tool loops and multi-step reasoning need larger models. Measure with evaluation before you choose.
-
-Run the model with Ollama, vLLM, or your model gateway. CrewKube connects to it; it does not deploy models.
-
-### Model providers
-
-An agent never holds a model endpoint or key. It names a **ModelProvider** in its namespace, which connects to one model service:
-
-```yaml
-apiVersion: crewkube.com/v1alpha1
-kind: ModelProvider
-metadata:
-  name: anthropic
-  namespace: support
-spec:
-  type: anthropic              # anthropic, openai, gemini, azure-openai, or openai-compatible
-  credentialRef:               # a Secret in the same namespace
-    name: anthropic-key
-    key: api-key
-  access:                      # optional; default: every Agent in the namespace
-    - agentSelector:
-        matchLabels:
-          app: support
----
-# in the Agent
-spec:
-  model:
-    provider: anthropic        # the ModelProvider's name
-    name: claude-sonnet-5-5
-```
-
-`type` sets the provider's URL and how its key is sent; `url` points elsewhere, such as a model in your cluster or an existing gateway. `access` limits which agents may use the provider. The Secret must allow it with the annotation `crewkube.com/usable-by: modelprovider/anthropic`.
-
-<figure markdown="span" id="figure-7-5">
-  ![Model gateway: each agent's gate calls the namespace's model gateway, which checks the agent, adds the provider key, and is the only workload that leaves the cluster](../assets/diagrams/model-gateway.svg)
-  <figcaption>Figure 7.5 · The gate permits the call; the model gateway adds the key</figcaption>
-</figure>
-
-For a provider with a key or outside the cluster, CrewKube generates a small **model gateway** in the namespace. It checks that the caller is an agent the provider admits, adds the key, and forwards the request unchanged, streaming the response back.
-
-- **Keys stay out of agent Pods.** One Secret per provider, in one place, rotated without touching any agent.
-- **No internet for agents.** Only the gateway reaches the providers; agent Pods never reach the internet.
-- **Nothing to install.** The gateway comes and goes with your model providers.
-
-| The CrewKube gate decides | The model gateway does |
-|---|---|
-| Whether this run may call the model: its budget, deadline, and allowed models | Checks the agent, adds the key, forwards the call |
-| Counting and tracing for the run | Request metrics per agent and provider |
-
-### Advanced model gateways
-
-The built-in gateway only forwards. For shared quotas across teams, model aliases, fallback between providers, translation between APIs, exact cost, or providers that sign requests such as Bedrock, run an existing model gateway and point a model provider at it:
-
-```yaml
-apiVersion: crewkube.com/v1alpha1
-kind: ModelProvider
-metadata:
-  name: gateway
-spec:
-  type: openai-compatible
-  url: http://llm.ai-gateway.svc/v1
-  credentialRef:                 # the gateway's own key, if it needs one
-    name: gateway-key
-    key: api-key
-```
-
-CrewKube works with any gateway that offers the OpenAI-compatible API, answers `429` with `Retry-After`, honours deadlines, reports the model that answered, and passes token probabilities through for [decisions](interfaces.md#decisions). The gate records which model actually answered, so a switch behind an alias shows up in metrics, and it asks the gateway not to cache answers for runs on behalf of a user.
-
 ## Runtime contract
 
 The runtime contract is the boundary between CrewKube and a runner. It keeps the `Agent` API independent of any one agent library. Its full specification is still in design.
@@ -182,9 +93,9 @@ The runtime contract is the boundary between CrewKube and a runner. It keeps the
 
 Every agent Pod runs two containers: the runner and the **CrewKube gate**, a sidecar that is the same for every runner. It serves the agent's external API and mediates the runner's configured remote calls. It enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. The gate owns the agent's Service port; the runner listens on loopback only. **The gate is the infrastructure runtime, the runner is the intelligence runtime, and the runtime contract is the boundary between them.**
 
-<figure markdown="span" id="figure-7-6">
+<figure markdown="span" id="figure-7-5">
   ![Agent Pod: the gate is the infrastructure runtime, the runner the intelligence runtime](../assets/diagrams/agent-pod.svg)
-  <figcaption>Figure 7.6 · Agent Pod: two runtimes, one contract</figcaption>
+  <figcaption>Figure 7.5 · Agent Pod: two runtimes, one contract</figcaption>
 </figure>
 
 This splits the work:
@@ -199,9 +110,9 @@ This splits the work:
 
 A compatible runner relies on the gate for asynchronous runs, sessions, events, remote budgets, and caller authorization. The trust assumptions for runner code and network access are described in [Security](security.md#runner-trust). **The runner decides which tool to call; the gate decides whether the call is permitted.**
 
-<figure markdown="span" id="figure-7-7">
+<figure markdown="span" id="figure-7-6">
   ![One run: the gate creates the run, the runner reasons, every model and tool call is authorized by the gate, and the gate validates the output](../assets/diagrams/execution-lifecycle.svg)
-  <figcaption>Figure 7.7 · One run: the runner decides, the gate permits</figcaption>
+  <figcaption>Figure 7.6 · One run: the runner decides, the gate permits</figcaption>
 </figure>
 
 ### Contract areas
@@ -219,9 +130,9 @@ A compatible runner relies on the gate for asynchronous runs, sessions, events, 
 
 Contract tests check a runner image against the contract; the built-in runner passes them from v0.2. Candidates for the second runner are LangGraph, CrewAI, the OpenAI Agents SDK, and the Claude Agent SDK.
 
-<figure markdown="span" id="figure-7-8">
+<figure markdown="span" id="figure-7-7">
   ![Model calls go through the gate: the runner sends the execution token, the gate checks it and forwards the call to the model gateway with its own token](../assets/diagrams/model-invocation.svg)
-  <figcaption>Figure 7.8 · Model calls go through the gate</figcaption>
+  <figcaption>Figure 7.7 · Model calls go through the gate</figcaption>
 </figure>
 
 Tool calls take the same path; see [Figure 4.2](tools.md#figure-4-2).

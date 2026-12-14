@@ -41,13 +41,14 @@ You can deploy and call one agent without installing a database, message broker,
 | [Agent](agent.md) | One deployable agent: instructions, model, runner, interfaces, tools, limits, workload. |
 | [Skill](skills.md) | Reusable know-how: a description, instructions, and files that agents load on demand, checked against every agent that uses it. |
 | [Flow](flows.md) | Steps that call agents and services in order, in parallel, or after approval. Each run is a `FlowRun`. |
-| [ModelProvider](runner.md#model-providers) | One connection to a model service: its type, URL, and key. Agents name it; a generated model gateway holds the key. |
+| [ModelProvider](models.md#model-providers) | One connection to a model service: its type, URL, and key. Agents name it; a generated model gateway holds the key. |
 | [AgentPolicy](policies.md) | Rules a namespace admin sets for its agents: allowed models, limit ceilings, required guardrails. |
 | [AgentMemory](memory.md#long-term-memory) | Long-term memory that agents share, kept per user or per calling service, scoped by the gate. |
 | [AgentKnowledge](memory.md#knowledge) | Shared knowledge: curated facts that are the same for every user, read-only for agents. |
 | Application | Optional grouping of agents with aggregate status. |
 | [Interface](interfaces.md) | A named, versioned operation an agent offers to callers. |
 | [Tool](tools.md) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
+| [Model](models.md) | A model an agent uses, connected through a `ModelProvider`; keys stay in a generated model gateway. |
 | [Runner](runner.md) | The container that runs the agent loop. Built in by default; custom runner images are an advanced option. |
 | [Runtime contract](runner.md#runtime-contract) | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
 | [CrewKube gate](runner.md#the-crewkube-gate) | A sidecar in every agent Pod, the same for every runner. It serves the agent's external API and mediates the runner's configured remote calls. It enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. |

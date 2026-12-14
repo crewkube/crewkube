@@ -1,0 +1,106 @@
+# Models
+
+!!! info "Planned for v0.1"
+
+Agents never hold a model endpoint or key. An agent names a **ModelProvider** in its namespace, and the CrewKube gate calls the model through it. For providers with a key or outside the cluster, CrewKube generates a small **model gateway** that holds the keys, so agent Pods never see a key and never reach the internet.
+
+<figure markdown="span" id="figure-8-1">
+  ![Model gateway: each agent's gate calls the namespace's model gateway, which checks the agent, adds the provider key, and is the only workload that leaves the cluster](../assets/diagrams/model-gateway.svg)
+  <figcaption>Figure 8.1 · The gate permits the call; the model gateway adds the key</figcaption>
+</figure>
+
+## Model providers
+
+A **ModelProvider** connects a namespace to one model service. Agents name it in `model.provider`:
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: anthropic
+  namespace: support
+spec:
+  type: anthropic              # anthropic, openai, gemini, azure-openai, or openai-compatible
+  credentialRef:               # a Secret in the same namespace
+    name: anthropic-key
+    key: api-key
+  access:                      # optional; default: every Agent in the namespace
+    - agentSelector:
+        matchLabels:
+          app: support
+---
+# in the Agent
+spec:
+  model:
+    provider: anthropic        # the ModelProvider's name
+    name: claude-sonnet-5-5
+```
+
+`type` sets the provider's URL and how its key is sent; `url` points elsewhere, such as a model in your cluster or an existing gateway. `access` limits which agents may use the provider. The Secret must allow it with the annotation `crewkube.com/usable-by: modelprovider/anthropic`.
+
+| `type` | Default URL | Key sent as |
+|---|---|---|
+| `anthropic` | Anthropic API | `x-api-key` |
+| `openai` | OpenAI API | `Authorization: Bearer` |
+| `gemini` | Gemini API | `x-goog-api-key` |
+| `azure-openai` | set `url` | `api-key` |
+| `openai-compatible` | set `url` | `Authorization: Bearer` |
+
+Switching models changes the agent's `model` field, never its callers. Re-run your evaluation after a switch, because quality changes with the model. An [AgentPolicy](policies.md) can limit which providers and models agents may use.
+
+## The model gateway
+
+For a provider with a key or outside the cluster, CrewKube generates a small **model gateway** in the namespace. It checks that the caller is an agent the provider admits, adds the key, and forwards the request unchanged, streaming the response back.
+
+- **Keys stay out of agent Pods.** One Secret per provider, in one place, rotated without touching any agent.
+- **No internet for agents.** Only the gateway reaches the providers; agent Pods never reach the internet.
+- **Nothing to install.** The gateway comes and goes with your model providers.
+
+| The CrewKube gate decides | The model gateway does |
+|---|---|
+| Whether this run may call the model: its budget, deadline, and allowed models | Checks the agent, adds the key, forwards the call |
+| Counting and tracing for the run | Request metrics per agent and provider |
+
+## Advanced model gateways
+
+The built-in gateway only forwards. For shared quotas across teams, model aliases, fallback between providers, translation between APIs, exact cost, or providers that sign requests such as Bedrock, run an existing model gateway and point a model provider at it:
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: gateway
+spec:
+  type: openai-compatible
+  url: http://llm.ai-gateway.svc/v1
+  credentialRef:                 # the gateway's own key, if it needs one
+    name: gateway-key
+    key: api-key
+```
+
+CrewKube works with any gateway that offers the OpenAI-compatible API, answers `429` with `Retry-After`, honours deadlines, reports the model that answered, and passes token probabilities through for [decisions](interfaces.md#decisions). The gate records which model actually answered, so a switch behind an alias shows up in metrics, and it asks the gateway not to cache answers for runs on behalf of a user.
+
+## Small and local models
+
+The built-in runner works with any OpenAI-compatible server, so a model running inside your cluster works like a hosted one:
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: local
+spec:
+  type: openai-compatible
+  url: http://ollama.models.svc:11434/v1
+---
+# in the Agent
+model:
+  provider: local
+  name: qwen3:4b
+```
+
+- **In-cluster model.** The gate calls the server directly and counts the request; without a key, no model gateway is needed. Data locality also depends on what that endpoint forwards and on the configured tools and telemetry destinations.
+- **Candidates** for bounded tasks: [decisions](interfaces.md#decisions), short extractions, classification.
+- **Not for everything.** Long tool loops and multi-step reasoning need larger models. Measure with evaluation before you choose.
+
+Run the model with Ollama, vLLM, or your model gateway. CrewKube connects to it; it does not deploy models.

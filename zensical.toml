@@ -16,6 +16,7 @@ nav = [
     { "Skills" = "concepts/skills.md" },
     { "Flows" = "concepts/flows.md" },
     { "Runner" = "concepts/runner.md" },
+    { "Models" = "concepts/models.md" },
     { "Security" = "concepts/security.md" },
     { "Policies" = "concepts/policies.md" },
     { "Memory" = "concepts/memory.md" },
