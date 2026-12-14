@@ -3,7 +3,7 @@
 CrewKube adds AI agents to applications that already run on Kubernetes as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface. Each agent is declared as a custom resource, deployed as its own workload, and called like any other service.
 
 <figure markdown="span" id="figure-1-1">
-  ![Agents as microservices: clients reach services and agents through the same API gateway, and the event broker delivers events to agents; each agent is its own service with a CrewKube gate and a runner; an agent calls existing services as tools and other agents as peers; only the model gateway reaches the model providers outside the cluster](../assets/diagrams/core-architecture.svg)
+  ![Agents as microservices: clients reach services and agents through the same API gateway, and an event broker delivers events to agents; each agent is its own service with interfaces, a CrewKube gate, a runner, and tools; an agent calls existing services as tools and other agents as peers; only the model gateway reaches model providers such as OpenAI, Anthropic, Google, and Azure outside the cluster](../assets/diagrams/core-architecture.svg)
   <figcaption>Figure 1.1 · An agentic microservice</figcaption>
 </figure>
 
