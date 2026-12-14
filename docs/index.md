@@ -1,6 +1,6 @@
 ---
 title: Agentic microservices on Kubernetes
-description: "Open-source, Kubernetes-native platform for agentic microservices: task-focused AI agents behind versioned, typed service interfaces."
+description: "Open-source, Kubernetes-native framework for building, deploying and operating agentic microservices: task-focused AI agents with typed, versioned service interfaces."
 hide:
   - navigation
   - toc
@@ -10,9 +10,11 @@ hide:
 
 <span class="ck-badge">Design phase · Apache 2.0</span>
 
-# AI agents as Kubernetes services with a typed contract
+# The Kubernetes-Native Framework for Agentic AI Microservices
 
-CrewKube is the open-source, Kubernetes-native platform for **agentic microservices**: task-focused AI agents behind a versioned, typed service interface. Deploy AI agents as ordinary Kubernetes services, with typed contracts and without unnecessary infrastructure. Start with one agent, grow into a multi-agent application, and deploy and scale each agent independently, alongside the microservices and workflow engines you already run.
+CrewKube is an open-source, Kubernetes-native framework for building, deploying and operating **agentic microservices**. It brings the proven principles of microservice architecture to Agentic AI, enabling task-focused, independently deployable and scalable AI agents with typed, versioned service interfaces.
+
+Start with a single agent and evolve into sophisticated multi-agent applications without unnecessary infrastructure. Integrate AI agents seamlessly with your existing microservices, APIs and workflow engines, while retaining the freedom to choose your AI models and agent frameworks.
 
 [Get started](getting-started/index.md){ .md-button .md-button--primary }
 [Learn the concepts](concepts/index.md){ .md-button }
