@@ -2,7 +2,7 @@
 
 !!! info "Planned for v0.1"
 
-Agents never hold a model endpoint or key. An agent names a **ModelProvider** in its namespace, and the CrewKube gate calls the model through it. For providers with a key or outside the cluster, CrewKube generates a small **model gateway** that holds the keys, so agent Pods never see a key and never reach the internet.
+**Bring your own model.** Agents never hold a model endpoint or key. An agent names a **ModelProvider** in its namespace, and the CrewKube gate calls the model through it. For providers with a key or outside the cluster, CrewKube generates a small **model gateway** that holds the keys, so agent Pods never see a key and never reach the internet.
 
 <figure markdown="span" id="figure-9-1">
   ![Model gateway: each agent's gate calls the namespace's model gateway, which checks the agent, adds the provider key, and is the only workload that leaves the cluster](../assets/diagrams/model-gateway.svg)

@@ -51,6 +51,7 @@ tools:
 | `agent` | A peer agent's interface and version, at its stable Service address. |
 | `service` | One HTTP operation of an ordinary Kubernetes Service: `serviceRef` (name, port), `method`, `path`, an `inputSchema` for the arguments (sent as the JSON body), and an optional `outputSchema`. |
 | `mcp` | One named tool on an existing MCP server. |
+| `a2a` | One skill of an A2A agent that CrewKube does not run, with an `inputSchema` and an optional credential (v0.4). Agents outside the cluster are reached only through the egress gateway. |
 | `local` | A trusted handler packaged in the runner image (Python functions for the built-in runner). |
 
 - **One MCP tool per tool.** Each `mcp` target maps one agent tool to one MCP tool. The agent sees only the tools it was granted, not everything a server offers.
@@ -71,6 +72,43 @@ tools:
 </figure>
 
 `local` tools run inside the runner, outside the gate's checks and budget, so keep them deterministic and free of credentials. Tools that need their own credentials run as a separate Service.
+
+## Approval
+
+!!! info "Planned for v0.4"
+
+Some calls should not happen without a person: a refund, a deletion, a message to a customer. Mark the tool:
+
+```yaml
+tools:
+  - name: refundOrder
+    description: Refund an order.
+    approval:
+      approvers:
+        - serviceAccount: support-console
+      timeout: 15m
+    target:
+      service: …
+```
+
+When the agent calls it, the gate holds the call and the run shows `AwaitingApproval` with the tool and its arguments. An approver, for example a support console acting for a user, answers with `POST /v1/runs/{id}:approve` or `:reject`. Approved, the call goes out unchanged. Rejected or timed out, the agent gets a tool result that says so and why, and can continue another way. Every decision goes into the run's [timeline](interfaces.md#timeline-and-run-events) and the audit log.
+
+The agent waits while the call is held, so approval works in asynchronous runs and within the run's deadline. For approvals that take hours or days, use an approval step in a [Flow](flows.md). An [agent policy](policies.md) can require approval for matching tools.
+
+## Many tools
+
+!!! info "Planned for v0.3"
+
+Every declared tool costs prompt tokens, and a model with dozens of tools to choose from chooses worse, small models most of all. With `toolSearch`, the model sees only the tools you pin and finds the rest when it needs them:
+
+```yaml
+spec:
+  toolSearch:
+    threshold: 20          # applies when more than 20 tools are declared
+    pinned: [lookupOrder]  # always shown
+```
+
+The gate adds two tools: `tools_search` returns up to five matching tools with their descriptions and input schemas, and `tools_call` calls one of them. Search covers only the agent's declared tools, and every call is checked like a direct call, so nothing new becomes reachable. It works with every runner.
 
 ## Tools or flows
 

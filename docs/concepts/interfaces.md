@@ -55,7 +55,7 @@ interfaces:
 - **Schemas** are JSON Schema 2020-12. Input is validated before the agent sees it, output before the caller does.
 - **Versions are promises.** An incompatible change to an existing version is refused, and the agent's status says why. Publish a new version, migrate callers, then remove the old one.
 - **Callers.** Only callers listed in `allowedCallers` get through. See [Security](security.md).
-- **Discovery.** Every agent serves `GET /v1/interfaces`, `GET /v1/interfaces/{name}/{version}`, and a generated OpenAPI document at `GET /v1/openapi.json`, so you can generate clients. Authenticate discovery requests as you would an invocation. Discovery exposes only the interfaces the caller may invoke.
+- **Discovery.** Every agent serves `GET /v1/interfaces`, `GET /v1/interfaces/{name}/{version}`, and a generated OpenAPI document at `GET /v1/openapi.json`, so you can generate clients. Authenticate discovery requests as you would an invocation. Discovery exposes only the interfaces the caller may invoke. To see every interface in a namespace, `kubectl crewkube catalog` prints the **interface catalog** (v0.2): one OpenAPI document for all agents and flows, ready to import into a developer portal such as Backstage.
 - **Errors** use RFC 9457 problem details with stable codes such as `InvalidInput`, `Forbidden`, `DeadlineExceeded`, and `BudgetExceeded`. `Interrupted` and `Cancelled` are states of stored asynchronous runs. When an agent is busy it answers `503` or `429` with `Retry-After` at once, instead of timing out.
 
 !!! note "Structure, not truth"
@@ -183,6 +183,19 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
     Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. The gate deduplicates by event source and ID within the authenticated caller, interface version, and run retention window. CrewKube has no message broker of its own.
 
 If a Pod dies during a synchronous run, the caller can receive a connection error with an unknown outcome. An asynchronous run that had started is marked `Interrupted` and retains its recorded tool calls.
+
+### Timeline and run events
+
+Every run has a **timeline**: what happened, in order and with times. It lists status changes, each tool call with its target, status, and duration, [approvals](tools.md#approval), and the run IDs of calls to peer agents. Payloads never appear in it. An asynchronous run keeps its timeline in the run store; a synchronous run's timeline is its trace.
+
+To follow a long run as it happens (v0.3), stream its timeline:
+
+```http
+GET /v1/runs/{id}/events
+Accept: text/event-stream
+```
+
+Each new entry arrives as an event, and the last event carries the status and output. After a dropped connection, `Last-Event-ID` continues where the stream stopped, from any replica. A progress view in a UI or a waiting Flow step needs no polling.
 
 ## Sessions
 

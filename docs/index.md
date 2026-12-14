@@ -56,11 +56,11 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 
     Every agent has its own identity. Callers must be explicitly allowed, and the CrewKube gate holds credentials and mediates declared remote tool calls. Pod-level network controls govern direct reachability.
 
--   :lucide-repeat: **LLM-agnostic**
+-   :lucide-repeat: **Bring your own model and agent**
 
     ---
 
-    Use Anthropic, OpenAI, Gemini, Bedrock, or a local model. The caller contract can stay stable when supported models change. Check credentials, structured output, tool use, and quality for the new model. Advanced teams can bring their own runner image.
+    **Bring your own model:** Anthropic, OpenAI, Gemini, Azure OpenAI, or any OpenAI-compatible server, including local models. **Bring your own agent:** run an agent built with another framework as a runner image. The caller contract stays the same either way.
 
 -   :lucide-git-branch: **GitOps-ready**
 

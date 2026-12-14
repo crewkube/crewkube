@@ -43,7 +43,7 @@ It is a Python service (Pydantic AI, FastAPI, Uvicorn, HTTPX, OpenTelemetry) wit
   <figcaption>Figure 8.4 · Runner ecosystem</figcaption>
 </figure>
 
-CrewKube is harness-agnostic by design: **another harness needs only an adapter.** A runner image is a harness (the agent loop) plus a thin adapter that implements the runtime contract. The built-in runner is built the same way: Pydantic AI plus the CrewKube adapter. With a custom runner you can deploy an agent built with another library, or a coding agent with skills and file tools, and callers see the same API.
+**Bring your own agent.** CrewKube is harness-agnostic by design: **another harness needs only an adapter.** A runner image is a harness (the agent loop) plus a thin adapter that implements the runtime contract. The built-in runner is built the same way: Pydantic AI plus the CrewKube adapter. With a custom runner you can deploy an agent built with another library, or a coding agent with skills and file tools, and callers see the same API.
 
 ```yaml
 spec:
