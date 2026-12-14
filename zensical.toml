@@ -22,6 +22,12 @@ nav = [
     { "Policies" = "concepts/policies.md" },
     { "Memory" = "concepts/memory.md" },
   ] },
+  { "Examples" = [
+    "examples/index.md",
+    { "Ticket triage" = "examples/ticket-triage.md" },
+    { "Log monitoring" = "examples/log-monitoring.md" },
+    { "Chat assistant" = "examples/chat-assistant.md" },
+  ] },
   { "Reference" = "reference/index.md" },
   { "Community" = [
     "community/index.md",
