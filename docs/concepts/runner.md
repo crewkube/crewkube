@@ -53,6 +53,27 @@ spec:
     contractVersion: v1alpha1
 ```
 
+### Nano runner
+
+!!! info "Planned for v0.2"
+
+The **nano runner** is a second built-in runner, written without any agent framework. Because the CrewKube gate already handles identity, schemas, budgets, tool calls, sessions, memory, and guardrails, the agent loop left to the runner is small, and nano does only that:
+
+- It talks to any OpenAI-compatible endpoint: OpenAI, vLLM, Ollama, or a model gateway.
+- It returns output that matches the interface's schema, with one repair attempt.
+- It calls tools through the gate until the model answers or a limit is reached.
+- It runs [decision interfaces](interfaces.md#decisions) with confidence from token probabilities.
+- It supports sessions and loads skills on demand.
+
+It is a small binary that starts fast, which suits agents that scale to zero. Choose it with:
+
+```yaml
+runner:
+  harness: nano
+```
+
+Nano deliberately has no planning, sub-agents, local Python tools, code execution, or checkpoints. Agents that need those use the Pydantic AI runner or a custom runner. Once nano matches the Pydantic AI runner on CrewKube's evaluation and contract tests, it becomes the default for new agents; the Pydantic AI runner stays available.
+
 ### Mix runners per agent
 
 Each agent chooses its own runner, so one application can combine them:
@@ -61,6 +82,7 @@ Each agent chooses its own runner, so one application can combine them:
 |---|---|---|
 | `incident-check` | Built-in, with a small local model | Decide quickly whether an incident needs attention |
 | `triage` | Built-in (`pydantic-ai`) | Classify with tools and skills |
+| `extract` | Nano (`nano`) | Pull fields from a ticket, scaling to zero when idle |
 | `fixer` | A coding-agent runner | Change code with file tools |
 
 ### Small and local models
