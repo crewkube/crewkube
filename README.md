@@ -85,7 +85,7 @@ curl -X POST http://triage/v1/interfaces/classify/v1 \
 
 ## Core concepts
 
-![CrewKube architecture: callers invoke agents directly; each agent Pod runs a gate and a runner; agents reach models, tools, and optional state through the gate; the control plane stays out of the request path](docs/assets/diagrams/architecture.svg)
+![CrewKube architecture inside the cluster: each Agent Pod has a CrewKube gate and a runner; the gate calls peer agents, services, MCP servers, optional state stores, and the model gateway, the only way out to model providers; the operator turns CrewKube resources into Kubernetes objects outside the request path](docs/assets/diagrams/architecture.svg)
 
 | Concept | What it is |
 |---|---|

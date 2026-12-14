@@ -25,7 +25,7 @@ An agent fits into a microservice architecture the way a service does. Each part
 Inside the cluster, it looks like this:
 
 <figure markdown="span" id="figure-1-2">
-  ![CrewKube architecture: callers invoke agents directly; each agent Pod runs a gate and a runner; agents reach models, tools, and optional state through the gate; the control plane stays out of the request path](../assets/diagrams/architecture.svg)
+  ![CrewKube architecture inside the cluster: each Agent Pod has a CrewKube gate and a runner; the gate calls peer agents, services, MCP servers, optional state stores, and the model gateway, the only way out to model providers; the operator turns CrewKube resources into Kubernetes objects outside the request path](../assets/diagrams/architecture.svg)
   <figcaption>Figure 1.2 · CrewKube target architecture: execution plane and control plane</figcaption>
 </figure>
 
