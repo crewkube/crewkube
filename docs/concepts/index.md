@@ -3,9 +3,24 @@
 CrewKube adds AI agents to applications that already run on Kubernetes as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface. Each agent is declared as a custom resource, deployed as its own workload, and called like any other service.
 
 <figure markdown="span" id="figure-1-1">
-  ![An agentic microservice: ordinary callers use a typed HTTP/JSON interface; the agent runs as a Deployment and Service and uses models, tools, and peer agents](../assets/diagrams/core-architecture.svg)
+  ![An agentic microservice: an API gateway, services, and an event broker call the agent through named, versioned interfaces; the CrewKube gate checks every call and the runner reasons; through the gate the agent calls deterministic tools, delegates to peer agents, reaches its model through the model gateway, and keeps sessions and memory](../assets/diagrams/core-architecture.svg)
   <figcaption>Figure 1.1 · An agentic microservice</figcaption>
 </figure>
+
+An agent fits into a microservice architecture the way a service does. Each part has a counterpart:
+
+| Microservice architecture | CrewKube |
+|---|---|
+| A service with its own Deployment, scaling, and identity | An [Agent](agent.md) |
+| A versioned API contract | [Interfaces](interfaces.md): named and versioned, each synchronous, an asynchronous run, a session with streaming, an event, or a decision |
+| A service mesh sidecar: identity, policy, telemetry | The [CrewKube gate](runner.md#the-crewkube-gate), which also knows schemas, budgets, guardrails, and the user |
+| Business logic | The [runner](runner.md) and its [model](models.md) |
+| Calls to other services | [Tools](tools.md): deterministic operations of services and MCP servers |
+| Requests to another team's service | Peer agents: delegation, with a share of the budget and the call chain |
+| A database per service | [Sessions and memory](memory.md), scoped by the gate |
+| Events from a message broker | CloudEvents posted to an interface; CrewKube has no broker of its own |
+| Orchestration and sagas | [Flows](flows.md) |
+| An egress gateway for external APIs | The [model gateway](models.md#the-model-gateway) for model traffic |
 
 Inside the cluster, it looks like this:
 
