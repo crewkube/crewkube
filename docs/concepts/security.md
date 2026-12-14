@@ -6,9 +6,9 @@ CrewKube is secure by default: every agent has its own identity, every call is c
 
 The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorization and limits on calls it handles. Runner-local limits depend on the runner implementation and its trust tier.
 
-<figure markdown="span" id="figure-9-1">
+<figure markdown="span" id="figure-10-1">
   ![Enforcement outside the runner: callers reach only the gate, which holds the credentials; the runner has none](../assets/diagrams/enforcement.svg)
-  <figcaption>Figure 9.1 · Enforcement outside the runner</figcaption>
+  <figcaption>Figure 10.1 · Enforcement outside the runner</figcaption>
 </figure>
 
 | Boundary | How |
@@ -51,18 +51,18 @@ The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorizati
 
 Ordinary Pods are not sufficient isolation for arbitrary untrusted code. A NetworkPolicy applies to the whole Pod, not to one container, so it cannot stop a malicious runner from calling directly what the gate may call. Missing credentials stop it at authenticated destinations; elsewhere only an egress gateway or a sandbox does.
 
-<figure markdown="span" id="figure-9-2">
+<figure markdown="span" id="figure-10-2">
   ![What stops a runner that bypasses the gate: missing credentials, then egress policy or gateway](../assets/diagrams/runner-bypass.svg)
-  <figcaption>Figure 9.2 · What stops a runner that bypasses the gate</figcaption>
+  <figcaption>Figure 10.2 · What stops a runner that bypasses the gate</figcaption>
 </figure>
 
 ## Budgets across call chains
 
 Limits per agent are not enough: if each agent may call three peers, one request already becomes 13 agent executions two levels down. CrewKube's budget covers the whole chain. Each child call receives a share of its caller's remaining budget, so the total can never exceed what the first caller allowed.
 
-<figure markdown="span" id="figure-9-3">
+<figure markdown="span" id="figure-10-3">
   ![One request fans out into 13 agent executions](../assets/diagrams/cascading-agent-calls.svg)
-  <figcaption>Figure 9.3 · Cascading agent calls</figcaption>
+  <figcaption>Figure 10.3 · Cascading agent calls</figcaption>
 </figure>
 
 ## Example

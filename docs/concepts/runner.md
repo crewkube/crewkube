@@ -4,16 +4,16 @@
 
 The **runner** is the container that runs an agent: it receives requests, runs the agent loop, calls the model and tools, and returns the result. It always runs next to the CrewKube gate, and the runtime contract is the boundary between them.
 
-<figure markdown="span" id="figure-7-1">
+<figure markdown="span" id="figure-8-1">
   ![Every agent Pod runs the gate, the same for every runner, and a runner made of an adapter and a harness; the runtime contract is the boundary between them](../assets/diagrams/runner-overview.svg)
-  <figcaption>Figure 7.1 · The runtime contract separates the CrewKube gate from any runner</figcaption>
+  <figcaption>Figure 8.1 · The runtime contract separates the CrewKube gate from any runner</figcaption>
 </figure>
 
 CrewKube sits one level above agent frameworks. Which framework runs an agent is an implementation detail, like choosing Spring Boot or Quarkus for a microservice.
 
-<figure markdown="span" id="figure-7-2">
+<figure markdown="span" id="figure-8-2">
   ![CrewKube sits one level above agent frameworks](../assets/diagrams/framework-layers.svg)
-  <figcaption>Figure 7.2 · CrewKube sits one level above agent frameworks</figcaption>
+  <figcaption>Figure 8.2 · CrewKube sits one level above agent frameworks</figcaption>
 </figure>
 
 ### Built-in runner
@@ -28,9 +28,9 @@ By default, every agent uses the built-in CrewKube runner, built on [Pydantic AI
 
 It is a Python service (Pydantic AI, FastAPI, Uvicorn, HTTPX, OpenTelemetry) with one asynchronous worker per container. It supports a documented subset of JSON Schema for output types; the gate validates full JSON Schema 2020-12.
 
-<figure markdown="span" id="figure-7-3">
+<figure markdown="span" id="figure-8-3">
   ![Generic and custom runners: the built-in runner needs only YAML; a custom runner adds an adapter and its own code](../assets/diagrams/generic-custom-runner.svg)
-  <figcaption>Figure 7.3 · Generic and custom runners</figcaption>
+  <figcaption>Figure 8.3 · Generic and custom runners</figcaption>
 </figure>
 
 ### Custom runners
@@ -38,9 +38,9 @@ It is a Python service (Pydantic AI, FastAPI, Uvicorn, HTTPX, OpenTelemetry) wit
 !!! info "Advanced"
     Custom runners will be documented as supported once a second runner passes the runtime contract tests (planned for v0.3).
 
-<figure markdown="span" id="figure-7-4">
+<figure markdown="span" id="figure-8-4">
   ![Runner ecosystem: every runner implements the runtime contract under the gate](../assets/diagrams/runner-ecosystem.svg)
-  <figcaption>Figure 7.4 · Runner ecosystem</figcaption>
+  <figcaption>Figure 8.4 · Runner ecosystem</figcaption>
 </figure>
 
 CrewKube is harness-agnostic by design: **another harness needs only an adapter.** A runner image is a harness (the agent loop) plus a thin adapter that implements the runtime contract. The built-in runner is built the same way: Pydantic AI plus the CrewKube adapter. With a custom runner you can deploy an agent built with another library, or a coding agent with skills and file tools, and callers see the same API.
@@ -91,29 +91,7 @@ The runtime contract is the boundary between CrewKube and a runner. It keeps the
 
 ### The CrewKube gate
 
-Every agent Pod runs two containers: the runner and the **CrewKube gate**, a sidecar that is the same for every runner. It serves the agent's external API and mediates the runner's configured remote calls. It enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. The gate owns the agent's Service port; the runner listens on loopback only. **The gate is the infrastructure runtime, the runner is the intelligence runtime, and the runtime contract is the boundary between them.**
-
-<figure markdown="span" id="figure-7-5">
-  ![Agent Pod: the gate is the infrastructure runtime, the runner the intelligence runtime](../assets/diagrams/agent-pod.svg)
-  <figcaption>Figure 7.5 · Agent Pod: two runtimes, one contract</figcaption>
-</figure>
-
-This splits the work:
-
-| CrewKube gate | Runner |
-|---|---|
-| Authenticates callers and checks `allowedCallers` and the user context | Runs the agent loop |
-| Validates input and output against the interface schemas | Returns output in the schema it is given |
-| Assigns run IDs, stores asynchronous runs, handles cancellation and idempotency keys | Serves the runner protocol on loopback; stops when the connection closes |
-| Holds model and tool credentials, validates tool arguments, and forwards model, tool, and peer calls | Builds the prompt, chooses tools, interprets their results; calls models and tools through the gate |
-| Enforces deadlines and budgets; exports metrics and traces | Exports agent-loop traces |
-
-A compatible runner relies on the gate for asynchronous runs, sessions, events, remote budgets, and caller authorization. The trust assumptions for runner code and network access are described in [Security](security.md#runner-trust). **The runner decides which tool to call; the gate decides whether the call is permitted.**
-
-<figure markdown="span" id="figure-7-6">
-  ![One run: the gate creates the run, the runner reasons, every model and tool call is authorized by the gate, and the gate validates the output](../assets/diagrams/execution-lifecycle.svg)
-  <figcaption>Figure 7.6 · One run: the runner decides, the gate permits</figcaption>
-</figure>
+Every agent Pod runs the runner next to the [CrewKube gate](gate.md), a sidecar that is the same for every runner. The gate serves the agent's API and checks and forwards every call the runner makes; the runner listens on loopback only. A runner relies on the gate for asynchronous runs, sessions, events, budgets, and caller authorization. The trust assumptions for runner code are described in [Security](security.md#runner-trust).
 
 ### Contract areas
 
@@ -129,13 +107,6 @@ A compatible runner relies on the gate for asynchronous runs, sessions, events, 
 | Telemetry | OpenTelemetry export through the gate, using the GenAI semantic conventions. Direct network reachability is governed by Pod-level policy, which both containers share. |
 
 Contract tests check a runner image against the contract; the built-in runner passes them from v0.2. Candidates for the second runner are LangGraph, CrewAI, the OpenAI Agents SDK, and the Claude Agent SDK.
-
-<figure markdown="span" id="figure-7-7">
-  ![Model calls go through the gate: the runner sends the execution token, the gate checks it and forwards the call to the model gateway with its own token](../assets/diagrams/model-invocation.svg)
-  <figcaption>Figure 7.7 · Model calls go through the gate</figcaption>
-</figure>
-
-Tool calls take the same path; see [Figure 4.2](tools.md#figure-4-2).
 
 ## Skills
 

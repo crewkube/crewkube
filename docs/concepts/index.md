@@ -13,7 +13,7 @@ An agent fits into a microservice architecture the way a service does. Each part
 |---|---|
 | A service with its own Deployment, scaling, and identity | An [Agent](agent.md) |
 | A versioned API contract | [Interfaces](interfaces.md): named and versioned, each synchronous, an asynchronous run, a session with streaming, an event, or a decision |
-| A service mesh sidecar: identity, policy, telemetry | The [CrewKube gate](runner.md#the-crewkube-gate), which also knows schemas, budgets, guardrails, and the user |
+| A service mesh sidecar: identity, policy, telemetry | The [CrewKube gate](gate.md), which also knows schemas, budgets, guardrails, and the user |
 | Business logic | The [runner](runner.md) and its [model](models.md) |
 | Calls to other services | [Tools](tools.md): deterministic operations of services and MCP servers |
 | Requests to another team's service | Peer agents: delegation, with a share of the budget and the call chain |
@@ -66,7 +66,7 @@ You can deploy and call one agent without installing a database, message broker,
 | [Model](models.md) | A model an agent uses, connected through a `ModelProvider`; keys stay in a generated model gateway. |
 | [Runner](runner.md) | The container that runs the agent loop. Built in by default; custom runner images are an advanced option. |
 | [Runtime contract](runner.md#runtime-contract) | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
-| [CrewKube gate](runner.md#the-crewkube-gate) | A sidecar in every agent Pod, the same for every runner. It serves the agent's external API and mediates the runner's configured remote calls. It enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. |
+| [CrewKube gate](gate.md) | A sidecar in every agent Pod, the same for every runner. It serves the agent's external API and mediates the runner's configured remote calls. It enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners. |
 | [Run](interfaces.md#runs) | One execution of an interface, with an ID and a revision: synchronous, asynchronous, or triggered by an event. |
 | [Session](interfaces.md#sessions) | A conversation with an agent. The gate keeps each user's history in a session store; the runner stays stateless. |
 | [Memory](memory.md) | What an agent remembers: within one run, within one session, across sessions in an `AgentMemory`, and the shared knowledge in an `AgentKnowledge`. |

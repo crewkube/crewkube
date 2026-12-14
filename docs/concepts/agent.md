@@ -61,7 +61,7 @@ Without `interfaces`, the agent gets a default interface `ask` version `v1`: JSO
 
 For each Agent, the operator creates and owns:
 
-- a **Deployment** running the runner and the [CrewKube gate](runner.md#the-crewkube-gate)
+- a **Deployment** running the runner and the [CrewKube gate](gate.md)
 - a **ClusterIP Service**, the agent's stable address
 - a **ServiceAccount**, the agent's identity
 - an immutable **ConfigMap** holding the effective configuration for each workload revision
