@@ -258,6 +258,21 @@ func TestInternalPortNeedsALiveExecutionToken(t *testing.T) {
 	if resp, b := call(t, models, "live", body); resp.StatusCode != 200 {
 		t.Errorf("live token: got %d %s", resp.StatusCode, b)
 	}
+
+	// Anthropic's SDK sends the token as x-api-key (0002 §4.1); it is accepted and removed too.
+	req, _ := http.NewRequest(http.MethodPost, models, strings.NewReader(body))
+	req.Header.Set("X-Api-Key", "live")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("x-api-key: %v %v", resp, err)
+	}
+	_ = resp.Body.Close()
+	reqs := e.model.Requests()
+	for _, h := range []string{"Authorization", "X-Api-Key", "Api-Key"} {
+		if v := reqs[len(reqs)-1].Header.Get(h); v != "" {
+			t.Errorf("%s left the Pod: %q", h, v)
+		}
+	}
 }
 
 func TestHealth(t *testing.T) {

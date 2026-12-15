@@ -27,6 +27,9 @@ import (
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
+// Version is nano's own version, reported in its capability descriptor.
+var Version = "0.0.0-dev"
+
 // Config is nano's configuration for one agent.
 type Config struct {
 	// ModelsURL is the gate's model passthrough for the agent's provider,
@@ -54,7 +57,10 @@ func (n *Nano) Handler() http.Handler {
 	mux.HandleFunc("GET /health/live", ok)
 	mux.HandleFunc("GET /health/ready", ok)
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, _ *http.Request) {
-		protocol.WriteJSON(w, http.StatusOK, map[string]any{"contract": "0.0", "harness": "nano", "capabilities": []string{}})
+		protocol.WriteJSON(w, http.StatusOK, protocol.Capabilities{
+			Contract: protocol.ContractVersion, Harness: "nano", Version: Version,
+			Protocols: []string{protocol.OpenAIChat}, Capabilities: []string{}, MaxConcurrency: 4,
+		})
 	})
 	mux.HandleFunc("POST /v1/execute", n.execute)
 	return mux

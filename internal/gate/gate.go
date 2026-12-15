@@ -188,7 +188,8 @@ func writeRunnerProblem(w http.ResponseWriter, status int, body []byte) {
 	var p protocol.Problem
 	if json.Unmarshal(body, &p) == nil {
 		switch p.Code {
-		case protocol.InvalidOutput, protocol.ModelUnavailable, protocol.DeadlineExceeded:
+		case protocol.InvalidOutput, protocol.ModelUnavailable, protocol.BudgetExceeded,
+			protocol.ToolFailed, protocol.DeadlineExceeded: // 0002 §3.2
 			protocol.WriteProblem(w, status, p.Code, p.Detail)
 			return
 		}
@@ -217,7 +218,11 @@ func (g *Gate) runnerHealth(path string) http.HandlerFunc {
 
 // model forwards a runner's model call unchanged, once its execution token names a live run.
 func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
+	// The runner's SDK sends the token where it sends its API key (0002 §4.1).
 	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if raw == "" {
+		raw = r.Header.Get("X-Api-Key")
+	}
 	g.mu.Lock()
 	_, live := g.runs[raw]
 	g.mu.Unlock()
@@ -235,7 +240,10 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Path, pr.Out.URL.RawPath = "/"+path, ""
 			pr.SetURL(target)
-			pr.Out.Header.Del("Authorization") // the execution token never leaves the Pod
+			// The execution token never leaves the Pod.
+			for _, h := range []string{"Authorization", "X-Api-Key", "Api-Key"} {
+				pr.Out.Header.Del(h)
+			}
 		},
 		FlushInterval: -1, // pass streamed answers on as they arrive
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {

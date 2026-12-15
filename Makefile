@@ -91,6 +91,10 @@ test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expect
 	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='!smoke'
 	$(MAKE) cleanup-test-e2e
 
+.PHONY: contract
+contract: ## Run the runtime contract tests (0002 §11) against nano. Also part of make test.
+	go test -race ./test/contract/...
+
 .PHONY: smoke
 smoke: setup-test-e2e ## Opt-in: the agent against a real small model (Ollama, Qwen3 0.6B); downloads about 4 GB.
 	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter=smoke -timeout 40m

@@ -32,10 +32,38 @@ const (
 	NotFound         = "NotFound"
 	PayloadTooLarge  = "PayloadTooLarge"
 	Internal         = "Internal"
+	BudgetExceeded   = "BudgetExceeded"
 	InvalidOutput    = "InvalidOutput"
+	ToolFailed       = "ToolFailed"
 	ModelUnavailable = "ModelUnavailable"
 	DeadlineExceeded = "DeadlineExceeded"
 )
+
+// ContractVersion is the runtime contract version (0002) this code implements.
+const ContractVersion = "0.1"
+
+// Model protocols a runner can speak to the gate (0002 §5).
+const (
+	OpenAIChat        = "openai-chat"
+	AnthropicMessages = "anthropic-messages"
+)
+
+// Capabilities is the runner's capability descriptor, served at GET /v1/capabilities (0002 §6).
+type Capabilities struct {
+	Contract       string   `json:"contract"`
+	Harness        string   `json:"harness"`
+	Version        string   `json:"version"`
+	Protocols      []string `json:"protocols"`
+	Capabilities   []string `json:"capabilities"`
+	MaxConcurrency int      `json:"maxConcurrency"`
+}
+
+// Limits is the remaining budget of one execution; zero means no limit from the gate.
+type Limits struct {
+	ModelCalls int `json:"modelCalls,omitempty"`
+	ToolCalls  int `json:"toolCalls,omitempty"`
+	Tokens     int `json:"tokens,omitempty"`
+}
 
 // Interface names one version of an agent interface.
 type Interface struct {
@@ -50,6 +78,7 @@ type ExecuteRequest struct {
 	Interface      Interface       `json:"interface"`
 	Input          json.RawMessage `json:"input"`
 	Deadline       time.Time       `json:"deadline"`
+	Limits         *Limits         `json:"limits,omitempty"`
 }
 
 // ExecuteResponse is the runner's answer to a successful execution.
