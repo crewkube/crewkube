@@ -93,6 +93,7 @@ The gate answers with [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem
 | `SessionConflict` | 412 | The session changed since the caller read it |
 | `PayloadTooLarge` | 413 | The input is too large |
 | `BudgetExceeded` | 422 | A limit or the call chain's budget is used up |
+| `CallCycle` | 422 | The agent is already in the call chain |
 | `GuardrailViolation` | 422 | An input guardrail blocked the call |
 | `RateLimited` | 429 | The agent's queue is full; retry after `Retry-After` |
 | `Internal` | 500 | An unexpected error |
