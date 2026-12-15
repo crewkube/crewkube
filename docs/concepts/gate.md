@@ -68,11 +68,12 @@ Tool calls take the same path; see [Figure 4.2](tools.md#figure-4-2).
 
 | Port | Who calls it | What it serves |
 |---|---|---|
-| `8080` | Callers, through the agent's Service on port 80 | Interfaces, runs, sessions, memory, and discovery |
+| `8080` | Callers, through the agent's Service on port 80 | Interfaces, runs, sessions, memory, and discovery; `/health/*` for the kubelet, the only routes without a caller token |
+| `9090` | Prometheus, from the monitoring namespaces | Metrics at `/metrics` |
 | `127.0.0.1:8082` | The runner only | Tools, models, telemetry, artifacts, and checkpoints, each with the execution token |
 | `127.0.0.1:8081` | The gate only | The runner protocol; the runner's health checks are forwarded through the gate, because the kubelet cannot reach loopback |
 
-The generated NetworkPolicy admits only the gate's port. Credentials are mounted into the gate container only; the runner never sees a key.
+The generated NetworkPolicy admits only the gate's ports: `8080` from the cluster, `9090` only from the monitoring namespaces. Credentials are mounted into the gate container only; the runner never sees a key.
 
 ## Configuration
 
