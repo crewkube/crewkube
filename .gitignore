@@ -11,3 +11,10 @@ build/
 dist/
 *.egg-info/
 site/
+
+# Go
+bin/
+cover.out
+*.test
+*.kubeconfig
+go.work

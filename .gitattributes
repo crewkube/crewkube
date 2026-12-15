@@ -1,0 +1,5 @@
+# Keep LF in the working tree on every platform, so shell scripts and the
+# Makefile also work in WSL with a Windows checkout.
+* text=auto eol=lf
+*.png binary
+*.ico binary

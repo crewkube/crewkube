@@ -1,0 +1,260 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package fakemodel
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+const (
+	chatPath     = "/v1/chat/completions"
+	messagesPath = "/v1/messages"
+)
+
+func post(t *testing.T, srv *httptest.Server, path, body string) (int, http.Header, map[string]any) {
+	t.Helper()
+	resp, err := http.Post(srv.URL+path, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST %s: %v", path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("decode response of %s: %v", path, err)
+	}
+	return resp.StatusCode, resp.Header, out
+}
+
+// get walks a decoded JSON value by map keys and slice indexes.
+func get(t *testing.T, v any, path ...any) any {
+	t.Helper()
+	for _, p := range path {
+		switch k := p.(type) {
+		case string:
+			m, ok := v.(map[string]any)
+			if !ok {
+				t.Fatalf("at %q: not an object: %v", k, v)
+			}
+			v = m[k]
+		case int:
+			s, ok := v.([]any)
+			if !ok || k >= len(s) {
+				t.Fatalf("at [%d]: not a long enough array: %v", k, v)
+			}
+			v = s[k]
+		}
+	}
+	return v
+}
+
+func TestChatCompletions(t *testing.T) {
+	tests := []struct {
+		name   string
+		reply  Reply
+		check  func(t *testing.T, out map[string]any)
+		finish string
+	}{
+		{
+			name:   "text",
+			reply:  Reply{Text: `{"severity":"high"}`},
+			finish: "stop",
+			check: func(t *testing.T, out map[string]any) {
+				if got := get(t, out, "choices", 0, "message", "content"); got != `{"severity":"high"}` {
+					t.Errorf("content = %v", got)
+				}
+				if got := get(t, out, "model"); got != "qwen3:4b" {
+					t.Errorf("model = %v, want the requested model", got)
+				}
+				if got := get(t, out, "usage", "total_tokens"); got != float64(15) {
+					t.Errorf("total_tokens = %v", got)
+				}
+			},
+		},
+		{
+			name:   "tool call",
+			reply:  Reply{ToolCalls: []ToolCall{{ID: "call_1", Name: "lookupOrder", Arguments: `{"id":"42"}`}}},
+			finish: "tool_calls",
+			check: func(t *testing.T, out map[string]any) {
+				if got := get(t, out, "choices", 0, "message", "content"); got != nil {
+					t.Errorf("content = %v, want null", got)
+				}
+				fn := get(t, out, "choices", 0, "message", "tool_calls", 0, "function")
+				if get(t, fn, "name") != "lookupOrder" || get(t, fn, "arguments") != `{"id":"42"}` {
+					t.Errorf("function = %v", fn)
+				}
+			},
+		},
+		{
+			name:   "token probabilities",
+			reply:  Reply{Text: "escalate", Logprobs: []TokenLogprob{{Token: "escalate", Logprob: -0.05}}},
+			finish: "stop",
+			check: func(t *testing.T, out map[string]any) {
+				if got := get(t, out, "choices", 0, "logprobs", "content", 0, "logprob"); got != -0.05 {
+					t.Errorf("logprob = %v", got)
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(New(tt.reply))
+			defer srv.Close()
+			status, _, out := post(t, srv, chatPath, `{"model":"qwen3:4b","messages":[]}`)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d", status)
+			}
+			if got := get(t, out, "choices", 0, "finish_reason"); got != tt.finish {
+				t.Errorf("finish_reason = %v, want %s", got, tt.finish)
+			}
+			tt.check(t, out)
+		})
+	}
+}
+
+func TestChatCompletionsUnderPrefix(t *testing.T) {
+	// Gemini serves the OpenAI-compatible API under /v1beta/openai/.
+	srv := httptest.NewServer(New(Reply{Text: "ok"}))
+	defer srv.Close()
+	if status, _, _ := post(t, srv, "/v1beta/openai/chat/completions", `{}`); status != http.StatusOK {
+		t.Errorf("status = %d", status)
+	}
+}
+
+func TestMessages(t *testing.T) {
+	srv := httptest.NewServer(New(
+		Reply{Text: "hello"},
+		Reply{ToolCalls: []ToolCall{{ID: "toolu_1", Name: "lookupOrder", Arguments: `{"id":"42"}`}}},
+	))
+	defer srv.Close()
+
+	_, _, out := post(t, srv, messagesPath, `{"model":"claude-sonnet-5-5"}`)
+	if get(t, out, "stop_reason") != "end_turn" || get(t, out, "content", 0, "text") != "hello" {
+		t.Errorf("text reply = %v", out)
+	}
+
+	_, _, out = post(t, srv, messagesPath, `{"model":"claude-sonnet-5-5"}`)
+	if get(t, out, "stop_reason") != "tool_use" {
+		t.Errorf("stop_reason = %v", get(t, out, "stop_reason"))
+	}
+	block := get(t, out, "content", 0)
+	if get(t, block, "type") != "tool_use" || get(t, block, "input", "id") != "42" {
+		t.Errorf("tool_use block = %v", block)
+	}
+}
+
+func TestErrorReply(t *testing.T) {
+	for _, path := range []string{chatPath, messagesPath} {
+		t.Run(path, func(t *testing.T) {
+			srv := httptest.NewServer(New(Reply{Status: http.StatusTooManyRequests, RetryAfter: "2"}))
+			defer srv.Close()
+			status, header, out := post(t, srv, path, `{}`)
+			if status != http.StatusTooManyRequests {
+				t.Errorf("status = %d", status)
+			}
+			if header.Get("Retry-After") != "2" {
+				t.Errorf("Retry-After = %q", header.Get("Retry-After"))
+			}
+			if get(t, out, "error", "message") == nil {
+				t.Errorf("no error message: %v", out)
+			}
+		})
+	}
+}
+
+func TestRepliesInOrderThenRepeatLast(t *testing.T) {
+	srv := httptest.NewServer(New(Reply{Text: "first"}, Reply{Text: "second"}))
+	defer srv.Close()
+	for i, want := range []string{"first", "second", "second"} {
+		_, _, out := post(t, srv, chatPath, `{}`)
+		if got := get(t, out, "choices", 0, "message", "content"); got != want {
+			t.Errorf("reply %d = %v, want %s", i, got, want)
+		}
+	}
+}
+
+func TestRecordsRequests(t *testing.T) {
+	fake := New(Reply{Text: "ok"})
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+chatPath, strings.NewReader(`{"model":"m","temperature":0}`))
+	req.Header.Set("Authorization", "Bearer run-token")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	got := fake.Requests()
+	if len(got) != 1 {
+		t.Fatalf("requests = %d, want 1", len(got))
+	}
+	if got[0].Path != chatPath || got[0].Header.Get("Authorization") != "Bearer run-token" || got[0].Body["model"] != "m" {
+		t.Errorf("recorded request = %+v", got[0])
+	}
+}
+
+func TestDelayStopsWhenClientGivesUp(t *testing.T) {
+	srv := httptest.NewServer(New(Reply{Text: "late", Delay: 5 * time.Second}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+chatPath, strings.NewReader(`{}`))
+	start := time.Now()
+	_, err := http.DefaultClient.Do(req)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want deadline exceeded", err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("waited %v; the delay should end with the client", time.Since(start))
+	}
+}
+
+func TestRejectsOtherRequests(t *testing.T) {
+	srv := httptest.NewServer(New())
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + chatPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("GET status = %d, want 405", resp.StatusCode)
+	}
+
+	if status, _, _ := post(t, srv, chatPath, `not json`); status != http.StatusBadRequest {
+		t.Errorf("invalid JSON status = %d, want 400", status)
+	}
+
+	resp, err = http.Post(srv.URL+"/v1/embeddings", "application/json", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown path status = %d, want 404", resp.StatusCode)
+	}
+}

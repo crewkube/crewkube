@@ -1,0 +1,284 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package fakemodel is a scripted model server for tests. It speaks the
+// OpenAI-compatible Chat Completions API and the Anthropic Messages API,
+// returns the replies it was given in order, and records every request, so
+// tests never depend on a real model.
+package fakemodel
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Reply is one scripted answer.
+type Reply struct {
+	// Text is the assistant's text, for example the JSON of a structured output.
+	Text string
+	// ToolCalls makes the reply a tool call instead of a final answer.
+	ToolCalls []ToolCall
+	// Logprobs are returned as token probabilities (Chat Completions only).
+	Logprobs []TokenLogprob
+	// Status, if set, answers with this HTTP error status instead of a reply.
+	Status int
+	// RetryAfter sets the Retry-After header of an error reply.
+	RetryAfter string
+	// Delay holds the reply back, or until the client gives up.
+	Delay time.Duration
+}
+
+// ToolCall is one tool call requested by the model. Arguments is JSON.
+type ToolCall struct {
+	ID        string
+	Name      string
+	Arguments string
+}
+
+// TokenLogprob is the log probability of one output token.
+type TokenLogprob struct {
+	Token   string  `json:"token"`
+	Logprob float64 `json:"logprob"`
+}
+
+// Request is a request the server received.
+type Request struct {
+	Path   string
+	Header http.Header
+	Body   map[string]any
+}
+
+// Server is an http.Handler. Use it with httptest.NewServer.
+type Server struct {
+	mu       sync.Mutex
+	replies  []Reply
+	next     int
+	requests []Request
+}
+
+// New returns a server that answers with the replies in order and repeats
+// the last one when they run out.
+func New(replies ...Reply) *Server {
+	return &Server{replies: replies}
+}
+
+// Requests returns a copy of the requests received so far.
+func (s *Server) Requests() []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Request(nil), s.requests...)
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	anthropic := strings.HasSuffix(r.URL.Path, "/messages")
+	if !anthropic && !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, anthropic, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	reply, n := s.record(Request{Path: r.URL.Path, Header: r.Header.Clone(), Body: body})
+
+	if reply.Delay > 0 {
+		select {
+		case <-time.After(reply.Delay):
+		case <-r.Context().Done():
+			return
+		}
+	}
+	if reply.Status != 0 && reply.Status != http.StatusOK {
+		if reply.RetryAfter != "" {
+			w.Header().Set("Retry-After", reply.RetryAfter)
+		}
+		writeError(w, anthropic, reply.Status, http.StatusText(reply.Status))
+		return
+	}
+	model, _ := body["model"].(string)
+	if anthropic {
+		writeJSON(w, http.StatusOK, messagesResponse(reply, model, n))
+	} else {
+		writeJSON(w, http.StatusOK, chatResponse(reply, model, n))
+	}
+}
+
+func (s *Server) record(req Request) (Reply, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.requests = append(s.requests, req)
+	n := len(s.requests)
+	if len(s.replies) == 0 {
+		return Reply{}, n
+	}
+	i := s.next
+	if s.next < len(s.replies)-1 {
+		s.next++
+	}
+	return s.replies[i], n
+}
+
+// Chat Completions response shapes.
+type chatToolCall struct {
+	ID       string       `json:"id"`
+	Type     string       `json:"type"`
+	Function chatFunction `json:"function"`
+}
+
+type chatFunction struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+type chatMessage struct {
+	Role      string         `json:"role"`
+	Content   *string        `json:"content"`
+	ToolCalls []chatToolCall `json:"tool_calls,omitempty"`
+}
+
+type chatLogprobs struct {
+	Content []TokenLogprob `json:"content"`
+}
+
+type chatChoice struct {
+	Index        int           `json:"index"`
+	Message      chatMessage   `json:"message"`
+	FinishReason string        `json:"finish_reason"`
+	Logprobs     *chatLogprobs `json:"logprobs,omitempty"`
+}
+
+type chatUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
+}
+
+type chatCompletion struct {
+	ID      string       `json:"id"`
+	Object  string       `json:"object"`
+	Created int64        `json:"created"`
+	Model   string       `json:"model"`
+	Choices []chatChoice `json:"choices"`
+	Usage   chatUsage    `json:"usage"`
+}
+
+// Messages API response shapes.
+type contentBlock struct {
+	Type  string          `json:"type"`
+	Text  string          `json:"text,omitempty"`
+	ID    string          `json:"id,omitempty"`
+	Name  string          `json:"name,omitempty"`
+	Input json.RawMessage `json:"input,omitempty"`
+}
+
+type messagesUsage struct {
+	InputTokens  int `json:"input_tokens"`
+	OutputTokens int `json:"output_tokens"`
+}
+
+type message struct {
+	ID         string         `json:"id"`
+	Type       string         `json:"type"`
+	Role       string         `json:"role"`
+	Model      string         `json:"model"`
+	Content    []contentBlock `json:"content"`
+	StopReason string         `json:"stop_reason"`
+	Usage      messagesUsage  `json:"usage"`
+}
+
+type apiError struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
+func chatResponse(r Reply, model string, n int) chatCompletion {
+	text := r.Text
+	msg := chatMessage{Role: "assistant", Content: &text}
+	finish := "stop"
+	if len(r.ToolCalls) > 0 {
+		for _, c := range r.ToolCalls {
+			msg.ToolCalls = append(msg.ToolCalls, chatToolCall{
+				ID: c.ID, Type: "function", Function: chatFunction{Name: c.Name, Arguments: c.Arguments},
+			})
+		}
+		if r.Text == "" {
+			msg.Content = nil
+		}
+		finish = "tool_calls"
+	}
+	choice := chatChoice{Message: msg, FinishReason: finish}
+	if len(r.Logprobs) > 0 {
+		choice.Logprobs = &chatLogprobs{Content: r.Logprobs}
+	}
+	return chatCompletion{
+		ID:      fmt.Sprintf("chatcmpl-fake-%d", n),
+		Object:  "chat.completion",
+		Model:   model,
+		Choices: []chatChoice{choice},
+		Usage:   chatUsage{PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15},
+	}
+}
+
+func messagesResponse(r Reply, model string, n int) message {
+	content := []contentBlock{}
+	if r.Text != "" {
+		content = append(content, contentBlock{Type: "text", Text: r.Text})
+	}
+	stop := "end_turn"
+	for _, c := range r.ToolCalls {
+		content = append(content, contentBlock{Type: "tool_use", ID: c.ID, Name: c.Name, Input: json.RawMessage(c.Arguments)})
+		stop = "tool_use"
+	}
+	return message{
+		ID:         fmt.Sprintf("msg_fake_%d", n),
+		Type:       "message",
+		Role:       "assistant",
+		Model:      model,
+		Content:    content,
+		StopReason: stop,
+		Usage:      messagesUsage{InputTokens: 10, OutputTokens: 5},
+	}
+}
+
+func writeError(w http.ResponseWriter, anthropic bool, status int, message string) {
+	e := apiError{Type: "api_error", Message: message}
+	if anthropic {
+		writeJSON(w, status, struct {
+			Type  string   `json:"type"`
+			Error apiError `json:"error"`
+		}{"error", e})
+		return
+	}
+	writeJSON(w, status, struct {
+		Error apiError `json:"error"`
+	}{e})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
