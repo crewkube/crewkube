@@ -23,19 +23,28 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 
 ## Agent patterns
 
-An Agent has no `type` field. The Agent says **what** it does; the [runner](runner.md) decides **how** it reasons. Common patterns map to CrewKube like this:
+An Agent has no `type` field. The Agent says **what** it does; the [runner](runner.md) decides **how** it reasons. Every pattern sits on one of three layers:
 
-| Pattern | How you build it |
-|---|---|
-| **ReAct** (reason, call a tool, observe, repeat) | The built-in runner: a tool-calling loop using the model's native function calling. |
-| **Single-shot** (one call, no tools) | The built-in runner without tools. |
-| **Classifier or router** | A [decision interface](interfaces.md#decisions) on the built-in runner, often with a small local model. |
-| **Plan-and-execute, reflection** | A custom runner whose harness does it, or instructions in the built-in runner. |
-| **Supervisor or orchestrator** | An agent whose tools are other agents; the model decides whom to call. |
-| **Fixed pipeline** | A [Flow](flows.md); you decide the order. |
-| **Parallel fan-out** | A Flow with steps that do not depend on each other. |
+| Layer | Who decides | Built with |
+|---|---|---|
+| Inside one agent | The runner's loop | The [runner](runner.md) |
+| Between agents, at run time | The model | [Other agents as tools](tools.md) |
+| Between agents, in a fixed order | You | A [Flow](flows.md) |
 
-In short, the runner shapes the loop inside one agent, tools connect agents dynamically, and Flows connect them in a fixed order. Runner-specific loop options go into `runner.config`.
+| Pattern | Layer | How you build it |
+|---|---|---|
+| **Single-shot** (one call, no tools) | Inside | The built-in runner without tools. |
+| **ReAct** (reason, call a tool, observe, repeat) | Inside | The built-in runner: a tool-calling loop using the model's native function calling. |
+| **Classifier** | Inside | A [decision interface](interfaces.md#decisions), often with a small local model. |
+| **Event-driven** | Inside | An event system posts CloudEvents to an interface as [asynchronous runs](interfaces.md#runs); the gate drops duplicates. |
+| **Supervisor** | Model | An agent whose tools are other agents; the model decides whom to call. A call cannot come back to an agent already in the chain. |
+| **Handoff** (another agent takes over a conversation) | Model | Not built in: sessions stay with one agent. A supervisor answers with the help of its peers, or your front end starts a new session with the other agent. |
+| **Chaining, routing, parallel** | Flow | Steps with `dependsOn`, a `route` step, steps that run at once. See [flow patterns](flows.md#patterns). |
+| **Plan-and-execute** | Flow | One agent plans, a `forEach` step runs a worker per task. |
+| **Reflection** (review and improve) | Flow | `evaluate` on a step: a reviewer sends feedback until it accepts. |
+| **Human in the loop** | Flow or tool | An `approval` step in a Flow, or [approval on a tool](tools.md#approval) for a single call. |
+
+Prefer the Flow layer when you know the steps in advance: each repetition has a limit, every step is recorded, and you can test it. A custom runner can plan or reflect inside one agent, but CrewKube then sees only one run. Runner-specific loop options go into `runner.config`.
 
 ## The smallest agent
 

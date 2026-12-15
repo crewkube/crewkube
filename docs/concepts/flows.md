@@ -81,7 +81,7 @@ spec:
 
 ## Patterns
 
-Flows support the five common ways of combining agents. Each repetition has a limit you set, so the largest possible run is known before it starts.
+Flows support the five common ways of combining agents in a fixed order; [Agent patterns](agent.md#agent-patterns) shows where the other patterns go. Each repetition has a limit you set, so the largest possible run is known before it starts.
 
 <figure markdown="span" id="figure-6-3">
   ![Flow patterns: chaining runs steps one after another; routing sends the input to one of several agents; parallel runs independent steps at once and merges them; orchestrator: a planning agent returns tasks and one worker call runs per task; evaluator: a review step sends feedback to the writing step until it accepts](../assets/diagrams/flow-patterns.svg)
