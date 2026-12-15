@@ -18,6 +18,7 @@ package schema
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -64,5 +65,19 @@ func TestCompileRefuses(t *testing.T) {
 	}
 	if _, err := c.Compile("x", json.RawMessage(`{}`)); err == nil {
 		t.Error("a duplicate name was accepted")
+	}
+}
+
+// Regression: an error found through $ref was dropped, so invalid data passed as valid.
+func TestValidateThroughRef(t *testing.T) {
+	s, err := NewCompiler().Compile("ref", []byte(`{"$defs":{"p":{"type":"string"}},"type":"object","properties":{"prompt":{"$ref":"#/$defs/p"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Validate(s, []byte(`{"prompt":1}`)); !strings.Contains(got, "/prompt") || !strings.Contains(got, "want string") {
+		t.Errorf("got %q", got)
+	}
+	if got := Validate(s, []byte(`{"prompt":"x"}`)); got != "" {
+		t.Errorf("valid data: %q", got)
 	}
 }

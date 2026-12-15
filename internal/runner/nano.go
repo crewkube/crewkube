@@ -51,6 +51,23 @@ type iface struct {
 	output       *schema.Schema
 	outputRaw    json.RawMessage
 	text         bool // the output is {text: string}: the model answers in plain text
+	decision     *protocol.Decision
+}
+
+// decisionModelSchema is what the model answers for a decision: the option, and the reason if asked for.
+func decisionModelSchema(d *protocol.Decision) json.RawMessage {
+	names := make([]string, 0, len(d.Options))
+	for _, o := range d.Options {
+		names = append(names, o.Name)
+	}
+	props := map[string]any{"decision": map[string]any{"type": "string", "enum": names}}
+	required := []string{"decision"}
+	if d.Reason {
+		props["reason"] = map[string]any{"type": "string"}
+		required = append(required, "reason")
+	}
+	out, _ := json.Marshal(map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false})
+	return out
 }
 
 // New prepares nano for an agent configuration and refuses one it cannot serve.
@@ -66,13 +83,18 @@ func New(cfg *protocol.AgentConfig) (*Nano, error) {
 	compiler := schema.NewCompiler()
 	for _, ic := range cfg.Interfaces {
 		key := protocol.Interface{Name: ic.Name, Version: ic.Version}
-		out, err := compiler.Compile(ic.Name+"/"+ic.Version+"/output", ic.OutputSchema)
+		// A decision asks the model only for the option (and reason); nano adds the rest.
+		modelSchema := ic.OutputSchema
+		if ic.Decision != nil {
+			modelSchema = decisionModelSchema(ic.Decision)
+		}
+		out, err := compiler.Compile(ic.Name+"/"+ic.Version+"/output", modelSchema)
 		if err != nil {
 			return nil, fmt.Errorf("nano: %w", err)
 		}
 		n.interfaces[key] = &iface{
-			name: ic.Name + "_" + ic.Version, instructions: ic.Instructions,
-			output: out, outputRaw: ic.OutputSchema, text: isTextOutput(ic.OutputSchema),
+			name: ic.Name + "_" + ic.Version, instructions: ic.Instructions, decision: ic.Decision,
+			output: out, outputRaw: modelSchema, text: ic.Decision == nil && isTextOutput(ic.OutputSchema),
 		}
 	}
 	return n, nil

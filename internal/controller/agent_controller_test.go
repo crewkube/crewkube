@@ -183,12 +183,38 @@ var _ = Describe("Agent reconciler", func() {
 			a.Spec.Callers = nil
 			a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "ask", Version: "v1",
 				InputSchema:  apiextensionsv1.JSON{Raw: []byte(`{"type":"nope"}`)},
-				OutputSchema: apiextensionsv1.JSON{Raw: []byte(`{}`)}}}
+				OutputSchema: &apiextensionsv1.JSON{Raw: []byte(`{}`)}}}
 		})
 
 		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "InvalidSchema"))
 		Eventually(condition(ns, condReady)).Should(hasReason(metav1.ConditionTrue, "LastConfiguration"))
 		Expect(configMapRef(deploymentOf(ns)())).To(Equal(good))
+	})
+
+	It("refuses an incompatible change to an interface version and accepts a new version", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		a := agent(ns)
+		a.Spec = decisionAgent().Spec
+		Expect(k8sClient.Create(ctx, a)).To(Succeed())
+		Eventually(deploymentOf(ns)).ShouldNot(BeNil())
+		markAvailable(ns)
+		Eventually(condition(ns, condReady)).Should(hasReason(metav1.ConditionTrue, "Ready"))
+		good := configMapRef(deploymentOf(ns)())
+
+		updateAgent(a, func(a *crewkubev1alpha1.Agent) { a.Spec.Interfaces[0].Decision.Options["retry"] = "Try again" })
+		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "IncompatibleInterfaceChange"))
+		Eventually(condition(ns, condReady)).Should(hasReason(metav1.ConditionTrue, "LastConfiguration"))
+		Expect(configMapRef(deploymentOf(ns)())).To(Equal(good))
+
+		updateAgent(a, func(a *crewkubev1alpha1.Agent) {
+			v2 := *a.Spec.Interfaces[0].DeepCopy()
+			v2.Version = "v2"
+			delete(a.Spec.Interfaces[0].Decision.Options, "retry")
+			a.Spec.Interfaces = append(a.Spec.Interfaces, v2)
+		})
+		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionTrue, "Resolved"))
+		Eventually(func() string { return configMapRef(deploymentOf(ns)()) }).ShouldNot(Equal(good))
 	})
 
 	It("reports an Agent without callers as not callable", func() {
@@ -220,7 +246,7 @@ var _ = Describe("Agent reconciler", func() {
 		ns := newNamespace()
 		a := agent(ns)
 		a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "ask", Version: "v1",
-			InputSchema: apiextensionsv1.JSON{Raw: []byte(`{}`)}, OutputSchema: apiextensionsv1.JSON{Raw: []byte(`{}`)}}}
+			InputSchema: apiextensionsv1.JSON{Raw: []byte(`{}`)}, OutputSchema: &apiextensionsv1.JSON{Raw: []byte(`{}`)}}}
 		Expect(k8sClient.Create(ctx, a)).To(MatchError(ContainSubstring("callers is the shorthand")))
 
 		b := agent(ns)

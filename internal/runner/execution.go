@@ -58,6 +58,13 @@ func (e *execution) run(ctx context.Context, input json.RawMessage) (json.RawMes
 		}
 		candidate := stripFences(answer)
 		problem := schema.Validate(e.iface.output, []byte(candidate))
+		if problem == "" && e.iface.decision != nil {
+			var d map[string]any
+			_ = json.Unmarshal([]byte(candidate), &d)
+			// shortcut: no confidence until token probabilities (v0.2), so a decision is never unsure.
+			d["unsure"] = false
+			return json.Marshal(d)
+		}
 		if problem == "" {
 			var compact bytes.Buffer
 			_ = json.Compact(&compact, []byte(candidate))
@@ -80,10 +87,32 @@ func (e *execution) systemPrompt() string {
 	if e.iface.instructions != "" {
 		parts = append(parts, e.iface.instructions)
 	}
+	if d := e.iface.decision; d != nil {
+		parts = append(parts, decisionPrompt(d))
+	}
 	if !e.iface.text {
 		parts = append(parts, "Answer only with JSON that matches this JSON Schema:\n"+string(e.iface.outputRaw))
 	}
 	return strings.TrimSpace(strings.Join(parts, "\n\n"))
+}
+
+// decisionPrompt lists the options with their meaning, then the examples (0001 §3, Decision interfaces).
+func decisionPrompt(d *protocol.Decision) string {
+	var b strings.Builder
+	b.WriteString("Decide by choosing exactly one of these options:")
+	for _, o := range d.Options {
+		fmt.Fprintf(&b, "\n- %s: %s", o.Name, o.Description)
+	}
+	if d.Reason {
+		b.WriteString("\nGive a short reason.")
+	}
+	if len(d.Examples) > 0 {
+		b.WriteString("\n\nExamples:")
+		for _, ex := range d.Examples {
+			fmt.Fprintf(&b, "\nInput: %s\nDecision: %s", ex.Input, ex.Decision)
+		}
+	}
+	return b.String()
 }
 
 // userPrompt is the prompt itself for the input {prompt: string}, otherwise the input as JSON.

@@ -139,7 +139,7 @@ func TestEffectiveInterfacesAndSchemaFormatting(t *testing.T) {
 	a.Spec.Interfaces = []crewkubev1alpha1.Interface{{
 		Name: "classify", Version: "v2", Instructions: "Pick one.",
 		InputSchema:    apiextensionsv1.JSON{Raw: []byte(`{"type": "object"}`)},
-		OutputSchema:   apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)},
+		OutputSchema:   &apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)},
 		AllowedCallers: []crewkubev1alpha1.Caller{{ServiceAccount: "x"}},
 	}}
 	e, err := effectiveConfig(a, testProvider(), "r")
@@ -170,7 +170,7 @@ func TestEffectiveRefuses(t *testing.T) {
 			a.Spec.Callers = nil
 			a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "x", Version: "v1",
 				InputSchema:  apiextensionsv1.JSON{Raw: []byte(`{"type":"nope"}`)},
-				OutputSchema: apiextensionsv1.JSON{Raw: []byte(`{}`)}}}
+				OutputSchema: &apiextensionsv1.JSON{Raw: []byte(`{}`)}}}
 		}, "InvalidSchema"},
 		"tiny deadline": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
 			a.Spec.Limits = &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxDuration: &metav1.Duration{Duration: time.Millisecond}}}
@@ -185,5 +185,50 @@ func TestEffectiveRefuses(t *testing.T) {
 				t.Errorf("got %v, want reason %s", err, tc.reason)
 			}
 		})
+	}
+}
+
+func decisionAgent() *crewkubev1alpha1.Agent {
+	a := testAgent()
+	a.Spec.Callers = nil
+	a.Spec.Interfaces = []crewkubev1alpha1.Interface{{
+		Name: "decide", Version: "v1", Description: "Pick a route.",
+		InputSchema: apiextensionsv1.JSON{Raw: []byte(`{"type":"object","properties":{"title":{"type":"string"}},"required":["title"]}`)},
+		Decision: &crewkubev1alpha1.Decision{
+			Options:  map[string]string{"escalate": "A person must look now", "ignore": "Noise", "auto-resolve": "Known fix"},
+			Reason:   true,
+			Examples: []crewkubev1alpha1.DecisionExample{{Input: apiextensionsv1.JSON{Raw: []byte(`{"title":"Disk full"}`)}, Decision: "escalate"}},
+		},
+		AllowedCallers: []crewkubev1alpha1.Caller{{ServiceAccount: "x"}},
+	}}
+	return a
+}
+
+func TestEffectiveDecision(t *testing.T) {
+	e, err := effectiveConfig(decisionAgent(), testProvider(), "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ic := e.agent.Interfaces[0]
+	if ic.Description != "Pick a route." || ic.Decision == nil || len(ic.Decision.Options) != 3 || ic.Decision.Options[0].Name != "auto-resolve" {
+		t.Fatalf("decision (options sorted): %+v", ic.Decision)
+	}
+	want := `{"additionalProperties":false,"properties":{"confidence":{"maximum":1,"minimum":0,"type":"number"},` +
+		`"decision":{"enum":["auto-resolve","escalate","ignore"]},"reason":{"type":"string"},"unsure":{"type":"boolean"}},` +
+		`"required":["decision","unsure","reason"],"type":"object"}`
+	if string(ic.OutputSchema) != want {
+		t.Errorf("generated output schema:\n%s\nwant\n%s", ic.OutputSchema, want)
+	}
+
+	for name, change := range map[string]func(*crewkubev1alpha1.Decision){
+		"example with an unknown option": func(d *crewkubev1alpha1.Decision) { d.Examples[0].Decision = "panic" },
+		"example input not matching":     func(d *crewkubev1alpha1.Decision) { d.Examples[0].Input.Raw = []byte(`{"title":3}`) },
+	} {
+		a := decisionAgent()
+		change(a.Spec.Interfaces[0].Decision)
+		var invalid *invalidSpec
+		if _, err := effectiveConfig(a, testProvider(), "r"); !errors.As(err, &invalid) || invalid.reason != "InvalidSchema" {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

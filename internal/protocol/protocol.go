@@ -139,13 +139,35 @@ type ModelConfig struct {
 	BaseURL  string `json:"baseURL"`
 }
 
-// InterfaceConfig is one interface version with its schemas.
+// InterfaceConfig is one interface version with its schemas. For a decision interface the
+// operator generates OutputSchema from Decision (0001 §3, Decision interfaces).
 type InterfaceConfig struct {
 	Name         string          `json:"name"`
 	Version      string          `json:"version"`
+	Description  string          `json:"description,omitempty"`
 	Instructions string          `json:"instructions,omitempty"`
 	InputSchema  json.RawMessage `json:"inputSchema"`
 	OutputSchema json.RawMessage `json:"outputSchema"`
+	Decision     *Decision       `json:"decision,omitempty"`
+}
+
+// Decision is a decision interface's options (sorted by name), reason flag, and examples.
+type Decision struct {
+	Options  []DecisionOption  `json:"options"`
+	Reason   bool              `json:"reason,omitempty"`
+	Examples []DecisionExample `json:"examples,omitempty"`
+}
+
+// DecisionOption is one option and what it means.
+type DecisionOption struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// DecisionExample is one input and the option it should get.
+type DecisionExample struct {
+	Input    json.RawMessage `json:"input"`
+	Decision string          `json:"decision"`
 }
 
 // ReadAgentConfig reads and checks the agent configuration file.

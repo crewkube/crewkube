@@ -27,6 +27,8 @@ import (
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 // Schema is a compiled schema.
@@ -81,11 +83,28 @@ func Validate(s *Schema, data []byte) string {
 		return err.Error()
 	}
 	var problems []string
-	for _, u := range ve.BasicOutput().Errors {
-		if u.Error != nil && !strings.HasPrefix(u.Error.String(), "validation failed") {
-			problems = append(problems, fmt.Sprintf("at '%s': %s", u.InstanceLocation, u.Error))
-		}
+	leaves(ve, &problems)
+	if len(problems) == 0 {
+		return "the data does not match the schema" // never "", which would mean valid
 	}
 	slices.Sort(problems) // the library reports causes in no fixed order; the same input gets the same detail
 	return strings.Join(problems, "; ")
+}
+
+var printer = message.NewPrinter(language.English)
+
+// leaves collects the innermost errors with their own messages; the library's basic output
+// labels some of them, such as those found through $ref, only "validation failed".
+func leaves(ve *jsonschema.ValidationError, out *[]string) {
+	if len(ve.Causes) == 0 {
+		var pointer strings.Builder // JSON Pointer of the instance location; "" is the whole document
+		for _, token := range ve.InstanceLocation {
+			pointer.WriteString("/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(token))
+		}
+		*out = append(*out, fmt.Sprintf("at '%s': %s", pointer.String(), ve.ErrorKind.LocalizedString(printer)))
+		return
+	}
+	for _, c := range ve.Causes {
+		leaves(c, out)
+	}
 }

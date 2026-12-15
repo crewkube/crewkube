@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -39,6 +40,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/protocol"
 )
 
 // Condition types and the field manager (0001 §8).
@@ -155,7 +157,40 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 	if err != nil {
 		return nil, err
 	}
-	return effectiveConfig(a, &p, r.RunnerImage)
+	e, err := effectiveConfig(a, &p, r.RunnerImage)
+	if err != nil {
+		return nil, err
+	}
+	prev, err := r.appliedConfig(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	if prev != nil {
+		if why := breakingChange(prev, &e.agent); why != "" {
+			return nil, &invalidSpec{"IncompatibleInterfaceChange", why}
+		}
+	}
+	return e, nil
+}
+
+// appliedConfig reads the agent configuration the agent runs now, or nil before the first rollout.
+func (r *AgentReconciler) appliedConfig(ctx context.Context, a *crewkubev1alpha1.Agent) (*protocol.AgentConfig, error) {
+	if a.Status.ConfigDigest == "" {
+		return nil, nil
+	}
+	var cm corev1.ConfigMap
+	err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Name + "-" + a.Status.ConfigDigest}, &cm)
+	if apierrors.IsNotFound(err) {
+		return nil, nil // shortcut: a deleted ConfigMap skips the check; revisions (later) keep the history
+	}
+	if err != nil {
+		return nil, err
+	}
+	var cfg protocol.AgentConfig
+	if err := json.Unmarshal([]byte(cm.Data["agent.json"]), &cfg); err != nil {
+		return nil, nil //nolint:nilerr // an unreadable old configuration cannot be compared; apply the new one
+	}
+	return &cfg, nil
 }
 
 // cluster finds the API server's addresses for the egress policy.

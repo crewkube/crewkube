@@ -22,6 +22,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -104,22 +106,18 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 
 	interfaces := spec.Interfaces
 	if len(interfaces) == 0 {
+		out := jsonOf(askOutput)
 		interfaces = []crewkubev1alpha1.Interface{{
-			Name: "ask", Version: "v1", AllowedCallers: spec.Callers,
-			InputSchema: jsonOf(askInput), OutputSchema: jsonOf(askOutput),
+			Name: "ask", Version: "v1", Description: "Answer a prompt with text.", AllowedCallers: spec.Callers,
+			InputSchema: jsonOf(askInput), OutputSchema: &out,
 		}}
 	}
 	compiler := schema.NewCompiler()
 	callers := map[string][]string{}
 	for _, in := range interfaces {
-		id := in.Name + "/" + in.Version
-		for _, s := range []struct {
-			kind string
-			raw  []byte
-		}{{"input", in.InputSchema.Raw}, {"output", in.OutputSchema.Raw}} {
-			if _, err := compiler.Compile(id+"/"+s.kind, s.raw); err != nil {
-				return nil, &invalidSpec{"InvalidSchema", fmt.Sprintf("interface %s: %v", id, err)}
-			}
+		ic, err := interfaceConfig(compiler, in)
+		if err != nil {
+			return nil, err
 		}
 		subjects := []string{}
 		for _, c := range in.AllowedCallers {
@@ -129,12 +127,9 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 			}
 			subjects = append(subjects, "system:serviceaccount:"+a.Namespace+":"+sa)
 		}
-		callers[id] = subjects
+		callers[ic.Name+"/"+ic.Version] = subjects
 		e.callerCount += len(subjects)
-		e.agent.Interfaces = append(e.agent.Interfaces, protocol.InterfaceConfig{
-			Name: in.Name, Version: in.Version, Instructions: in.Instructions,
-			InputSchema: compact(in.InputSchema.Raw), OutputSchema: compact(in.OutputSchema.Raw),
-		})
+		e.agent.Interfaces = append(e.agent.Interfaces, ic)
 	}
 
 	e.agent.Contract = protocol.ContractVersion
@@ -216,6 +211,72 @@ func resources(cpu, memory string) corev1.ResourceRequirements {
 		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(cpu), corev1.ResourceMemory: resource.MustParse(memory)},
 		Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(memory)},
 	}
+}
+
+// interfaceConfig checks one interface and turns it into its runner configuration;
+// for a decision interface it generates the output schema.
+func interfaceConfig(compiler *schema.Compiler, in crewkubev1alpha1.Interface) (protocol.InterfaceConfig, error) {
+	id := in.Name + "/" + in.Version
+	ic := protocol.InterfaceConfig{
+		Name: in.Name, Version: in.Version, Description: in.Description, Instructions: in.Instructions,
+		InputSchema: compact(in.InputSchema.Raw),
+	}
+	invalid := func(format string, args ...any) error {
+		return &invalidSpec{"InvalidSchema", "interface " + id + ": " + fmt.Sprintf(format, args...)}
+	}
+	input, err := compiler.Compile(id+"/input", ic.InputSchema)
+	if err != nil {
+		return ic, invalid("%v", err)
+	}
+	switch {
+	case in.Decision != nil:
+		d := in.Decision
+		ic.Decision = &protocol.Decision{Reason: d.Reason}
+		for _, name := range slices.Sorted(maps.Keys(d.Options)) {
+			if name == "" {
+				return ic, invalid("a decision option needs a name")
+			}
+			ic.Decision.Options = append(ic.Decision.Options, protocol.DecisionOption{Name: name, Description: d.Options[name]})
+		}
+		for i, ex := range d.Examples {
+			if _, ok := d.Options[ex.Decision]; !ok {
+				return ic, invalid("example %d decides %q, which is not an option", i+1, ex.Decision)
+			}
+			if problem := schema.Validate(input, ex.Input.Raw); problem != "" {
+				return ic, invalid("example %d's input does not match the input schema: %s", i+1, problem)
+			}
+			ic.Decision.Examples = append(ic.Decision.Examples, protocol.DecisionExample{Input: compact(ex.Input.Raw), Decision: ex.Decision})
+		}
+		ic.OutputSchema = decisionSchema(ic.Decision)
+	case in.OutputSchema != nil:
+		ic.OutputSchema = compact(in.OutputSchema.Raw)
+	}
+	if _, err := compiler.Compile(id+"/output", ic.OutputSchema); err != nil {
+		return ic, invalid("%v", err)
+	}
+	return ic, nil
+}
+
+// decisionSchema is the generated output schema of a decision interface (0001 §3).
+func decisionSchema(d *protocol.Decision) json.RawMessage {
+	names := make([]string, 0, len(d.Options))
+	for _, o := range d.Options {
+		names = append(names, o.Name)
+	}
+	props := map[string]any{
+		"decision":   map[string]any{"enum": names},
+		"confidence": map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+		"unsure":     map[string]any{"type": "boolean"},
+	}
+	required := []string{"decision", "unsure"}
+	if d.Reason {
+		props["reason"] = map[string]any{"type": "string"}
+		required = append(required, "reason")
+	}
+	out, _ := json.Marshal(map[string]any{
+		"type": "object", "properties": props, "required": required, "additionalProperties": false,
+	})
+	return out
 }
 
 // compact removes whitespace from a schema, so the digest does not depend on formatting.

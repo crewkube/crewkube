@@ -89,6 +89,7 @@ type Runner struct {
 }
 
 // Interface is one version of an inbound operation.
+// +kubebuilder:validation:XValidation:rule="has(self.outputSchema) != has(self.decision)",message="an interface has exactly one of outputSchema or decision"
 type Interface struct {
 	// Name of the interface, part of its route /v1/interfaces/{name}/{version}.
 	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9-]{0,62}$`
@@ -97,6 +98,11 @@ type Interface struct {
 	// Version of the interface, such as v1.
 	// +kubebuilder:validation:Pattern=`^v[0-9]{1,4}$`
 	Version string `json:"version"`
+
+	// Description says what the interface does; discovery and OpenAPI show it.
+	// +optional
+	// +kubebuilder:validation:MaxLength=1024
+	Description string `json:"description,omitempty"`
 
 	// Instructions are added to the agent's instructions for this interface.
 	// +optional
@@ -109,16 +115,49 @@ type Interface struct {
 	// +kubebuilder:validation:Type=object
 	InputSchema apiextensionsv1.JSON `json:"inputSchema"`
 
-	// OutputSchema is the JSON Schema 2020-12 of the response body.
+	// OutputSchema is the JSON Schema 2020-12 of the response body. Not with decision.
+	// +optional
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:validation:Type=object
-	OutputSchema apiextensionsv1.JSON `json:"outputSchema"`
+	OutputSchema *apiextensionsv1.JSON `json:"outputSchema,omitempty"`
+
+	// Decision makes the interface answer with one option from a fixed set; the operator
+	// generates the output schema. Not with outputSchema.
+	// +optional
+	Decision *Decision `json:"decision,omitempty"`
 
 	// AllowedCallers may call this interface. Without callers, nobody can.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
 	AllowedCallers []Caller `json:"allowedCallers,omitempty"`
+}
+
+// Decision is the output of a decision interface: one of its options.
+type Decision struct {
+	// Options maps each option's name to its description. Adding or renaming an option needs a new version.
+	// +kubebuilder:validation:MinProperties=2
+	// +kubebuilder:validation:MaxProperties=50
+	Options map[string]string `json:"options"`
+
+	// Reason adds a short reason to the output.
+	// +optional
+	Reason bool `json:"reason,omitempty"`
+
+	// Examples of inputs and their decisions, given to the model.
+	// +optional
+	// +kubebuilder:validation:MaxItems=20
+	Examples []DecisionExample `json:"examples,omitempty"`
+}
+
+// DecisionExample is one input and the option it should get.
+type DecisionExample struct {
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	Input apiextensionsv1.JSON `json:"input"`
+
+	// +kubebuilder:validation:MinLength=1
+	Decision string `json:"decision"`
 }
 
 // Caller is one identity allowed to call: a ServiceAccount, or another Agent, of the same namespace.

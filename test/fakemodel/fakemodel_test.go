@@ -258,3 +258,24 @@ func TestRejectsOtherRequests(t *testing.T) {
 		t.Errorf("unknown path status = %d, want 404", resp.StatusCode)
 	}
 }
+
+func TestFromSchema(t *testing.T) {
+	srv := httptest.NewServer(New(Reply{Text: "plain", FromSchema: true}))
+	defer srv.Close()
+
+	schema := `{"type":"object","required":["decision","n","tags","ok","limit","kind","maybe"],"properties":{` +
+		`"decision":{"enum":["escalate","ignore"]},"n":{"type":"integer"},"tags":{"type":"array"},"ok":{"type":"boolean"},` +
+		`"limit":{"type":"number","minimum":2},"kind":{"const":"k"},"maybe":{"type":["null","string"]},` +
+		`"nested":{"type":"object"}}}`
+	_, _, out := post(t, srv, "/v1/chat/completions",
+		`{"model":"m","messages":[],"response_format":{"type":"json_schema","json_schema":{"name":"x","schema":`+schema+`}}}`)
+	want := `{"decision":"escalate","kind":"k","limit":2,"maybe":null,"n":0,"ok":false,"tags":[]}`
+	if got := get(t, out, "choices", 0, "message", "content"); got != want {
+		t.Errorf("content = %v, want %s", got, want)
+	}
+
+	_, _, out = post(t, srv, "/v1/chat/completions", `{"model":"m","messages":[]}`)
+	if got := get(t, out, "choices", 0, "message", "content"); got != "plain" {
+		t.Errorf("without a schema: %v", got)
+	}
+}

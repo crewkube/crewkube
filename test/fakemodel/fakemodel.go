@@ -43,6 +43,10 @@ type Reply struct {
 	RetryAfter string
 	// Delay holds the reply back, or until the client gives up.
 	Delay time.Duration
+	// FromSchema answers a request for structured output (Chat Completions response_format
+	// json_schema) with a minimal instance of its schema instead of Text: the first enum value,
+	// every required property, empty or zero values otherwise.
+	FromSchema bool
 }
 
 // ToolCall is one tool call requested by the model. Arguments is JSON.
@@ -117,6 +121,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, anthropic, reply.Status, http.StatusText(reply.Status))
 		return
+	}
+	if reply.FromSchema {
+		if sch, ok := requestedSchema(body); ok {
+			b, _ := json.Marshal(instanceOf(sch))
+			reply.Text = string(b)
+		}
 	}
 	model, _ := body["model"].(string)
 	if anthropic {
@@ -281,4 +291,49 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func requestedSchema(body map[string]any) (map[string]any, bool) {
+	rf, _ := body["response_format"].(map[string]any)
+	js, _ := rf["json_schema"].(map[string]any)
+	sch, ok := js["schema"].(map[string]any)
+	return sch, ok
+}
+
+// instanceOf returns a minimal value that matches the schema, for the schemas tests use.
+func instanceOf(sch map[string]any) any {
+	if enum, ok := sch["enum"].([]any); ok && len(enum) > 0 {
+		return enum[0]
+	}
+	if c, ok := sch["const"]; ok {
+		return c
+	}
+	t, _ := sch["type"].(string)
+	if list, ok := sch["type"].([]any); ok && len(list) > 0 {
+		t, _ = list[0].(string)
+	}
+	switch t {
+	case "object":
+		out := map[string]any{}
+		props, _ := sch["properties"].(map[string]any)
+		required, _ := sch["required"].([]any)
+		for _, name := range required {
+			n, _ := name.(string)
+			p, _ := props[n].(map[string]any)
+			out[n] = instanceOf(p)
+		}
+		return out
+	case "array":
+		return []any{}
+	case "integer", "number":
+		if m, ok := sch["minimum"].(float64); ok {
+			return m
+		}
+		return 0
+	case "boolean":
+		return false
+	case "null":
+		return nil
+	}
+	return "fake"
 }

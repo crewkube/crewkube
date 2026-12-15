@@ -111,6 +111,48 @@ spec:
                           rule: has(self.serviceAccount) != has(self.agent)
                       maxItems: 64
                       type: array
+                    decision:
+                      description: |-
+                        Decision makes the interface answer with one option from a fixed set; the operator
+                        generates the output schema. Not with outputSchema.
+                      properties:
+                        examples:
+                          description: Examples of inputs and their decisions, given
+                            to the model.
+                          items:
+                            description: DecisionExample is one input and the option
+                              it should get.
+                            properties:
+                              decision:
+                                minLength: 1
+                                type: string
+                              input:
+                                x-kubernetes-preserve-unknown-fields: true
+                            required:
+                            - decision
+                            - input
+                            type: object
+                          maxItems: 20
+                          type: array
+                        options:
+                          additionalProperties:
+                            type: string
+                          description: Options maps each option's name to its description.
+                            Adding or renaming an option needs a new version.
+                          maxProperties: 50
+                          minProperties: 2
+                          type: object
+                        reason:
+                          description: Reason adds a short reason to the output.
+                          type: boolean
+                      required:
+                      - options
+                      type: object
+                    description:
+                      description: Description says what the interface does; discovery
+                        and OpenAPI show it.
+                      maxLength: 1024
+                      type: string
                     inputSchema:
                       description: InputSchema is the JSON Schema 2020-12 of the request
                         body.
@@ -127,7 +169,7 @@ spec:
                       type: string
                     outputSchema:
                       description: OutputSchema is the JSON Schema 2020-12 of the
-                        response body.
+                        response body. Not with decision.
                       type: object
                       x-kubernetes-preserve-unknown-fields: true
                     version:
@@ -137,9 +179,11 @@ spec:
                   required:
                   - inputSchema
                   - name
-                  - outputSchema
                   - version
                   type: object
+                  x-kubernetes-validations:
+                  - message: an interface has exactly one of outputSchema or decision
+                    rule: has(self.outputSchema) != has(self.decision)
                 maxItems: 32
                 type: array
                 x-kubernetes-list-map-keys:

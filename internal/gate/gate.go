@@ -128,6 +128,7 @@ func (g *Gate) Drain() { g.draining.Store(true) }
 func (g *Gate) Public() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/interfaces/{name}/{version}", g.invoke)
+	g.discovery(mux)
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /health/ready", g.ready)
 	// The kubelet cannot reach the runner's loopback port, so the runner's liveness probe comes through here.
@@ -158,14 +159,9 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	defer func() { g.metrics.observe(iface, g.known(iface), code, time.Since(start)) }()
 
 	// Every route but /health/* needs an authenticated caller, before anything about the agent is revealed.
-	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || raw == "" {
-		fail(http.StatusUnauthorized, protocol.Unauthenticated, "a bearer token is required")
-		return
-	}
-	token, err := g.verifier.Verify(r.Context(), raw)
-	if err != nil {
-		fail(http.StatusUnauthorized, protocol.Unauthenticated, "the token is not valid for this agent")
+	subject, refused := g.authenticate(r)
+	if refused != "" {
+		fail(http.StatusUnauthorized, protocol.Unauthenticated, refused)
 		return
 	}
 	sc, ok := g.interfaces[iface]
@@ -173,7 +169,7 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusNotFound, protocol.NotFound, "unknown interface or version")
 		return
 	}
-	if !slices.Contains(g.cfg.Callers[iface], token.Subject) {
+	if !slices.Contains(g.cfg.Callers[iface], subject) {
 		fail(http.StatusForbidden, protocol.Forbidden, "the caller is not allowed")
 		return
 	}

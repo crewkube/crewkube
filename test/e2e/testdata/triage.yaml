@@ -1,0 +1,49 @@
+# An Agent with a typed interface and a decision interface, next to the demo's fake model.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: triage
+  namespace: crewkube-demo
+spec:
+  instructions: Triage incidents.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  interfaces:
+    - name: summarize
+      version: v1
+      description: Summarize an incident.
+      inputSchema:
+        type: object
+        required:
+          - title
+        properties:
+          title:
+            type: string
+      outputSchema:
+        type: object
+        required:
+          - summary
+        properties:
+          summary:
+            type: string
+      allowedCallers:
+        - serviceAccount: caller
+    - name: decide
+      version: v1
+      description: Decide what to do with an incident.
+      inputSchema:
+        type: object
+        required:
+          - title
+        properties:
+          title:
+            type: string
+      decision:
+        options:
+          escalate: A person must look at it now
+          auto-resolve: A known issue with an automatic fix
+          ignore: Noise; no action needed
+        reason: true
+      allowedCallers:
+        - serviceAccount: caller

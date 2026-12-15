@@ -80,9 +80,11 @@ func deployAgent() {
 }
 
 // waitReady waits until the operator reports the Agent Ready: generated, rolled out, and callable.
-func waitReady() {
+func waitReady() { waitAgentReady("hello") }
+
+func waitAgentReady(name string) {
 	Eventually(func() (string, error) {
-		return utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "agent", "hello",
+		return utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "agent", name,
 			"-o", `jsonpath={.status.conditions[?(@.type=="Ready")].status}/{.status.observedGeneration}`))
 	}, "4m", "2s").Should(MatchRegexp(`^True/[1-9]`))
 }
@@ -95,12 +97,14 @@ func podIP() string {
 
 func removeAgent() {
 	if CurrentSpecReport().Failed() {
-		out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "logs", "deployment/hello", "--all-containers"))
+		out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "logs", "-l", "app.kubernetes.io/name=crewkube-agent",
+			"--all-containers", "--prefix", "--tail=200"))
 		_, _ = fmt.Fprintf(GinkgoWriter, "agent logs:\n%s", out)
-		out, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "agent", "hello", "-o", "yaml"))
-		_, _ = fmt.Fprintf(GinkgoWriter, "agent:\n%s", out)
+		out, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "agents", "-o", "yaml"))
+		_, _ = fmt.Fprintf(GinkgoWriter, "agents:\n%s", out)
 	}
-	_, _ = utils.Run(exec.Command("kubectl", "delete", "ns", agentNS, "--wait=false"))
+	// Wait, so the next container can create the namespace again.
+	_, _ = utils.Run(exec.Command("kubectl", "delete", "ns", agentNS, "--wait", "--timeout=3m"))
 }
 
 // The internal demo (0001 §13): the Helm chart and one Agent YAML give a callable agent.

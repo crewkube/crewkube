@@ -46,6 +46,12 @@ func config(baseURL string) *protocol.AgentConfig {
 			{Name: "ask", Version: "v1", InputSchema: json.RawMessage(anyIn), OutputSchema: json.RawMessage(textOut)},
 			{Name: "lookup", Version: "v2", Instructions: "Look the order up.",
 				InputSchema: json.RawMessage(anyIn), OutputSchema: json.RawMessage(orderOut)},
+			{Name: "route", Version: "v1", InputSchema: json.RawMessage(anyIn), OutputSchema: json.RawMessage(`{}`),
+				Decision: &protocol.Decision{
+					Options:  []protocol.DecisionOption{{Name: "billing", Description: "Money questions"}, {Name: "shipping", Description: "Where is my parcel"}},
+					Reason:   true,
+					Examples: []protocol.DecisionExample{{Input: json.RawMessage(`{"q":"refund?"}`), Decision: "billing"}},
+				}},
 		},
 	}
 }
@@ -296,5 +302,30 @@ func TestHelpers(t *testing.T) {
 		if got := stripFences(in); got != want {
 			t.Errorf("stripFences(%q) = %q", in, got)
 		}
+	}
+}
+
+func TestDecisionInterface(t *testing.T) {
+	srv, model, _ := serve(t,
+		fakemodel.Reply{Text: `{"decision":"returns","reason":"r"}`},
+		fakemodel.Reply{Text: `{"decision":"shipping","reason":"asks for the parcel"}`})
+	status, _, body := execute(t, srv.URL, "route/v1", `{"q":"Where is 4711?"}`, "")
+	if status != 200 || body != `{"output":{"decision":"shipping","reason":"asks for the parcel","unsure":false}}` {
+		t.Fatalf("got %d %s", status, body)
+	}
+	reqs := model.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("an unknown option gets one repair; got %d model calls", len(reqs))
+	}
+	system := messages(t, reqs[0])[0].Content
+	for _, want := range []string{"- billing: Money questions", "- shipping: Where is my parcel", "Give a short reason.",
+		`Input: {"q":"refund?"}` + "\nDecision: billing"} {
+		if !strings.Contains(system, want) {
+			t.Errorf("system prompt lacks %q:\n%s", want, system)
+		}
+	}
+	format, _ := json.Marshal(reqs[0].Body["response_format"])
+	if !strings.Contains(string(format), `"enum":["billing","shipping"]`) || strings.Contains(string(format), "unsure") {
+		t.Errorf("the model is asked for the option and reason only: %s", format)
 	}
 }

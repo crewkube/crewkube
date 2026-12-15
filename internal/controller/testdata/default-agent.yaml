@@ -19,6 +19,7 @@ data:
         {
           "name": "ask",
           "version": "v1",
+          "description": "Answer a prompt with text.",
           "inputSchema": {
             "type": "object",
             "properties": {
@@ -69,7 +70,7 @@ metadata:
     app.kubernetes.io/name: crewkube-agent
     crewkube.com/agent: helper
     crewkube.com/config: "true"
-  name: helper-27059474b2
+  name: helper-b8ce8d1e60
   namespace: shop
 ---
 apiVersion: v1
@@ -103,7 +104,7 @@ spec:
   template:
     metadata:
       annotations:
-        crewkube.com/config-digest: 27059474b2
+        crewkube.com/config-digest: b8ce8d1e60
       labels:
         app.kubernetes.io/instance: helper
         app.kubernetes.io/managed-by: crewkube
@@ -199,13 +200,13 @@ spec:
           items:
           - key: agent.json
             path: config.json
-          name: helper-27059474b2
+          name: helper-b8ce8d1e60
         name: agent-config
       - configMap:
           items:
           - key: gate.json
             path: config.json
-          name: helper-27059474b2
+          name: helper-b8ce8d1e60
         name: gate-config
 status: {}
 ---
