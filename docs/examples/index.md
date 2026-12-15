@@ -41,3 +41,8 @@ Each example is one use case from start to end: the problem, the setup, the reso
 | Document extraction | Pull fields from invoices or contracts | Typed output, asynchronous runs |
 | Customer support | Answer questions about orders | Existing services as tools, a peer agent, user context, approval |
 | Incident flow | Investigate an incident in fixed steps | A `Flow` with parallel steps, routing, and approval |
+| Pull request review | Review pull requests in CI | An agent called from a pipeline, typed findings |
+| SOC alert triage | Sort security alerts, send unsure ones to an analyst | A decision interface with confidence, events |
+| Kubernetes troubleshooting | Explain why a workload fails | Read-only tools, a typed diagnosis, a tool budget |
+| Supervisor with specialist agents | One agent asks specialists chosen at run time | Peer agents as tools, a shared budget |
+| Invoice checks with approval | Check invoices, a person approves exceptions | A `Flow` with routing and approval |
