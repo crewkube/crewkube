@@ -20,7 +20,7 @@ CrewKube sits one level above agent frameworks. Which framework runs an agent is
 
 By default, every agent uses the built-in CrewKube runner, **nano**. You don't configure it: leave out the `runner` section and name a model. Nano is written in Go without an agent framework: the CrewKube gate already handles identity, schemas, budgets, tool calls, sessions, memory, and guardrails, so the agent loop left to the runner is small, and nano does only that.
 
-- **LLM-agnostic.** It speaks the OpenAI-compatible API, which OpenAI, Azure OpenAI, Gemini, Anthropic, vLLM, Ollama, and model gateways offer, connected through [model providers](models.md). Switching models changes the `model` field, not your callers; re-run your evaluation, because quality changes with the model.
+- **LLM-agnostic.** It speaks the OpenAI-compatible API, which OpenAI, Azure OpenAI, Gemini, vLLM, Ollama, and model gateways offer, and Anthropic's own API, connected through [model providers](models.md). Switching models changes the `model` field, not your callers; re-run your evaluation, because quality changes with the model.
 - **Typed.** Output must match the interface's output schema, with one repair attempt; the gate validates it against full JSON Schema 2020-12 before it is returned. The schema guarantees structure, not correctness.
 - **Tools through the gate.** It calls tools until the model answers or a limit is reached.
 - **Decisions.** It runs [decision interfaces](interfaces.md#decisions) with confidence from token probabilities.
