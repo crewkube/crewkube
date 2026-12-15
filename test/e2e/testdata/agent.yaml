@@ -65,6 +65,48 @@ spec:
     - port: 80
       targetPort: 8080
 ---
+# The effective agent configuration, mounted into both containers (0002 §2).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-config
+  namespace: e2e-agent
+data:
+  config.json: |
+    {
+      "contract": "0.1",
+      "agent": {"namespace": "e2e-agent", "name": "agent"},
+      "instructions": "Answer in one sentence.",
+      "model": {
+        "provider": "local",
+        "protocol": "openai-chat",
+        "name": "fake",
+        "baseURL": "http://127.0.0.1:8082/internal/models/local"
+      },
+      "interfaces": [
+        {
+          "name": "ask",
+          "version": "v1",
+          "inputSchema": {"type": "object", "properties": {"prompt": {"type": "string"}}, "required": ["prompt"], "additionalProperties": false},
+          "outputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": false}
+        }
+      ]
+    }
+---
+# Gate-only configuration; the runner never sees it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-gate
+  namespace: e2e-agent
+data:
+  config.json: |
+    {
+      "audience": "crewkube.com/e2e-agent",
+      "allowedCallers": ["system:serviceaccount:e2e-agent:caller"],
+      "modelURL": "http://fakemodel/v1"
+    }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -89,14 +131,11 @@ spec:
       containers:
         - name: crewkube-gate
           image: ghcr.io/crewkube/gate:e2e
-          args:
-            - --audience=crewkube.com/e2e-agent
-            - --allowed-callers=system:serviceaccount:e2e-agent:caller
-            - --model-provider=default
-            - --model-url=http://fakemodel/v1
           ports:
             - name: http
               containerPort: 8080
+            - name: metrics
+              containerPort: 9090
           livenessProbe:
             httpGet:
               path: /health/live
@@ -121,16 +160,26 @@ spec:
             - name: gate-token
               mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               readOnly: true
+            - name: agent-config
+              mountPath: /etc/crewkube/agent
+              readOnly: true
+            - name: gate-config
+              mountPath: /etc/crewkube/gate
+              readOnly: true
         - name: runner
           image: ghcr.io/crewkube/runner:e2e
           args:
+            - --models-url=http://127.0.0.1:8082/internal/models/local
             - --model=fake
             - --instructions=Answer in one sentence.
-          # The kubelet cannot reach the runner's loopback port; its liveness check goes through the gate (decision 5).
+          # The kubelet cannot reach the runner's loopback port; its liveness check goes through the gate (0002 §7),
+          # tolerant enough that a gate restart does not restart the runner.
           livenessProbe:
             httpGet:
               path: /health/runner/live
               port: http
+            periodSeconds: 10
+            failureThreshold: 6
           resources:
             requests:
               cpu: 100m
@@ -143,7 +192,17 @@ spec:
             capabilities:
               drop:
                 - ALL
+          volumeMounts:
+            - name: agent-config
+              mountPath: /etc/crewkube/agent
+              readOnly: true
       volumes:
+        - name: agent-config
+          configMap:
+            name: agent-config
+        - name: gate-config
+          configMap:
+            name: agent-gate
         - name: gate-token
           projected:
             sources:

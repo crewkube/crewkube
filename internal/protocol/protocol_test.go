@@ -1,0 +1,62 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package protocol
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func write(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+const valid = `{"contract":"0.1","agent":{"namespace":"shop","name":"support"},
+"model":{"provider":"local","protocol":"openai-chat","name":"m","baseURL":"http://127.0.0.1:8082/internal/models/local"},
+"interfaces":[{"name":"ask","version":"v1","inputSchema":{},"outputSchema":{}}],"futureField":true}`
+
+func TestReadAgentConfig(t *testing.T) {
+	c, err := ReadAgentConfig(write(t, valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Agent.Name != "support" || c.Model.Protocol != OpenAIChat || len(c.Interfaces) != 1 {
+		t.Errorf("read %+v", c)
+	}
+}
+
+func TestReadAgentConfigRefuses(t *testing.T) {
+	for name, content := range map[string]string{
+		"not JSON":         `{`,
+		"other contract":   `{"contract":"9.9","model":{"provider":"p","protocol":"openai-chat"},"interfaces":[{}]}`,
+		"no provider":      `{"contract":"0.1","model":{"protocol":"openai-chat"},"interfaces":[{}]}`,
+		"unknown protocol": `{"contract":"0.1","model":{"provider":"p","protocol":"grpc"},"interfaces":[{}]}`,
+		"no interfaces":    `{"contract":"0.1","model":{"provider":"p","protocol":"openai-chat"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ReadAgentConfig(write(t, content)); err == nil {
+				t.Error("accepted")
+			}
+		})
+	}
+}

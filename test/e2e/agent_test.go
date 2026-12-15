@@ -113,6 +113,14 @@ var _ = Describe("Agent call", Ordered, func() {
 		Expect(status).To(Equal("401"), body)
 	})
 
+	It("counts calls in the gate's metrics on port 9090", func() {
+		ip := strings.TrimSpace(kubectl("get", "pod", "-l", "app=agent", "-o", "jsonpath={.items[0].status.podIP}"))
+		out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "run", "metrics", "--rm", "-i", "--restart=Never",
+			"--image="+curlImage, "--", "-s", fmt.Sprintf("http://%s:9090/metrics", ip)))
+		Expect(out).To(ContainSubstring(`crewkube_gate_calls_total{code="OK",interface="ask",version="v1"}`))
+		Expect(out).To(ContainSubstring(`crewkube_gate_calls_total{code="Forbidden",interface="ask",version="v1"}`))
+	})
+
 	It("keeps the runner and the gate's internal port inside the Pod", func() {
 		ip := strings.TrimSpace(kubectl("get", "pod", "-l", "app=agent", "-o", "jsonpath={.items[0].status.podIP}"))
 		for _, port := range []string{"8081", "8082"} {
@@ -133,9 +141,10 @@ var _ = Describe("Agent call with a real model", Ordered, Label("smoke"), func()
 		kubectl("exec", "deployment/ollama", "--", "ollama", "pull", "qwen3:0.6b")
 
 		By("pointing the agent at Ollama")
-		kubectl("patch", "deployment", "agent", "--type=json", "-p", `[
-			{"op":"replace","path":"/spec/template/spec/containers/0/args/3","value":"--model-url=http://ollama:11434/v1"},
-			{"op":"replace","path":"/spec/template/spec/containers/1/args/0","value":"--model=qwen3:0.6b"}]`)
+		kubectl("patch", "configmap", "agent-gate", "--type=merge", "-p", `{"data":{"config.json":
+			"{\"audience\":\"crewkube.com/e2e-agent\",\"allowedCallers\":[\"system:serviceaccount:e2e-agent:caller\"],\"modelURL\":\"http://ollama:11434/v1\"}"}}`)
+		kubectl("patch", "deployment", "agent", "--type=json", "-p",
+			`[{"op":"replace","path":"/spec/template/spec/containers/1/args/1","value":"--model=qwen3:0.6b"}]`)
 		kubectl("rollout", "status", "deployment/agent", "--timeout=3m")
 	})
 	AfterAll(removeAgent)

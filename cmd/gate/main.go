@@ -22,14 +22,13 @@ import (
 	"flag"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/crewkube/crewkube/internal/gate"
+	"github.com/crewkube/crewkube/internal/protocol"
 )
 
 const saDir = "/var/run/secrets/kubernetes.io/serviceaccount/"
@@ -37,58 +36,62 @@ const saDir = "/var/run/secrets/kubernetes.io/serviceaccount/"
 func main() {
 	listen := flag.String("listen", ":8080", "public address (Service port)")
 	internal := flag.String("internal", "127.0.0.1:8082", "loopback address for the runner's outbound calls")
+	metricsAddr := flag.String("metrics", ":9090", "metrics address")
 	runnerURL := flag.String("runner", "http://127.0.0.1:8081", "the runner's base URL")
-	audience := flag.String("audience", "", "required audience of caller tokens, crewkube.com/<namespace>")
-	callers := flag.String("allowed-callers", "",
-		"comma-separated subjects allowed to call, system:serviceaccount:<ns>:<name>")
-	provider := flag.String("model-provider", "default", "name of the model provider in /internal/models/{provider}/")
-	modelURL := flag.String("model-url", "", "base URL the provider's calls are forwarded to")
+	agentPath := flag.String("agent-config", protocol.AgentConfigPath, "agent configuration shared with the runner")
+	gatePath := flag.String("gate-config", gate.FilePath, "gate-only configuration")
 	apiURL := flag.String("api-server", "https://kubernetes.default.svc", "Kubernetes API server for issuer keys")
-	timeout := flag.Duration("timeout", 60*time.Second, "deadline of one call")
-	maxBody := flag.Int64("max-body", 1<<20, "largest request body in bytes")
+	drainDelay := flag.Duration("drain-delay", 5*time.Second,
+		"time between failing readiness and closing the port on shutdown")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	target, err := url.Parse(*modelURL)
-	if *audience == "" || *modelURL == "" || err != nil {
-		log.Error("--audience and a valid --model-url are required")
-		os.Exit(2)
+	fail := func(msg string, err error) {
+		log.Error(msg, "error", err)
+		os.Exit(1)
+	}
+	agent, err := protocol.ReadAgentConfig(*agentPath)
+	if err != nil {
+		fail("invalid agent configuration", err)
+	}
+	f, err := gate.ReadFile(*gatePath)
+	if err != nil {
+		fail("invalid gate configuration", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	verifier, err := gate.KubernetesVerifier(ctx, *apiURL, saDir+"ca.crt", saDir+"token", *audience)
+	verifier, err := gate.KubernetesVerifier(ctx, *apiURL, saDir+"ca.crt", saDir+"token", f.Audience)
 	if err != nil {
-		log.Error("caller token verification unavailable", "error", err)
-		os.Exit(1)
+		fail("caller token verification unavailable", err)
 	}
-	g := gate.New(gate.Config{
-		AllowedCallers: strings.Split(*callers, ","),
-		RunnerURL:      *runnerURL,
-		Models:         map[string]*url.URL{*provider: target},
-		Timeout:        *timeout,
-		MaxBody:        *maxBody,
-	}, verifier)
+	cfg := f.Config(agent, *runnerURL)
+	g, err := gate.New(cfg, verifier)
+	if err != nil {
+		fail("invalid configuration", err)
+	}
 
-	servers := []*http.Server{
-		{Addr: *listen, Handler: g.Public(), ReadHeaderTimeout: 10 * time.Second},
-		{Addr: *internal, Handler: g.Internal(), ReadHeaderTimeout: 10 * time.Second},
-	}
-	for _, s := range servers {
+	public := &http.Server{Addr: *listen, Handler: g.Public(), ReadHeaderTimeout: 10 * time.Second}
+	internalSrv := &http.Server{Addr: *internal, Handler: g.Internal(), ReadHeaderTimeout: 10 * time.Second}
+	metricsSrv := &http.Server{Addr: *metricsAddr, Handler: g.Metrics(), ReadHeaderTimeout: 10 * time.Second}
+	for _, s := range []*http.Server{public, internalSrv, metricsSrv} {
 		go func() {
 			if err := s.ListenAndServe(); err != http.ErrServerClosed {
-				log.Error("server stopped", "addr", s.Addr, "error", err)
-				os.Exit(1)
+				fail("server stopped: "+s.Addr, err)
 			}
 		}()
 	}
-	log.Info("gate started", "listen", *listen, "internal", *internal)
+	log.Info("gate started", "agent", agent.Agent.Namespace+"/"+agent.Agent.Name, "interfaces", len(agent.Interfaces))
 	<-ctx.Done()
 
-	// Let running calls finish, up to the call deadline.
-	shutdown, cancel := context.WithTimeout(context.Background(), *timeout)
+	// 0002 §8: fail readiness, let the endpoint removal spread, finish running calls up to their
+	// deadline, and close the internal port last so the runner can complete its model calls.
+	g.Drain()
+	time.Sleep(*drainDelay)
+	shutdown, cancel := context.WithTimeout(context.Background(), cfg.Timeout+5*time.Second)
 	defer cancel()
-	for _, s := range servers {
-		_ = s.Shutdown(shutdown)
-	}
+	_ = public.Shutdown(shutdown)
+	_ = internalSrv.Shutdown(shutdown)
+	_ = metricsSrv.Shutdown(shutdown)
+	log.Info("gate stopped")
 }

@@ -15,8 +15,9 @@ limitations under the License.
 */
 
 // Package gate is the CrewKube gate: the agent's only way in and out.
-// It authenticates callers, runs each call on the runner with a run-scoped
-// execution token, and forwards the runner's model calls.
+// It authenticates callers, validates input and output against the interface
+// schemas, runs each call on the runner with a run-scoped execution token, and
+// forwards the runner's model calls (proposal 0002).
 package gate
 
 import (
@@ -26,15 +27,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/crewkube/crewkube/internal/protocol"
 )
@@ -46,40 +50,105 @@ type Verifier interface {
 
 // Config is the gate's configuration for one agent.
 type Config struct {
+	// Agent is the effective agent configuration shared with the runner (0002 §2).
+	Agent *protocol.AgentConfig
 	// AllowedCallers are the token subjects that may call, e.g. system:serviceaccount:<ns>:<name>.
 	AllowedCallers []string
 	// RunnerURL is the runner's base URL on loopback, e.g. http://127.0.0.1:8081.
 	RunnerURL string
-	// Models maps a provider name to the base URL its calls are forwarded to.
-	Models map[string]*url.URL
-	// Timeout bounds one call. MaxBody bounds the request body in bytes.
-	Timeout time.Duration
-	MaxBody int64
+	// ModelURL is where calls to the agent's model provider are forwarded.
+	ModelURL *url.URL
+	// Timeout bounds one call, MaxBody the request body in bytes, Concurrency the calls served at once.
+	Timeout     time.Duration
+	MaxBody     int64
+	Concurrency int
+}
+
+// modelRoutes are the only provider routes the gate forwards, per protocol (0002 §5).
+var modelRoutes = map[string]string{
+	protocol.OpenAIChat:        "chat/completions",
+	protocol.AnthropicMessages: "v1/messages",
+}
+
+type schemas struct {
+	input, output *jsonschema.Schema
 }
 
 // Gate serves the agent's public port and its loopback-only internal port.
 type Gate struct {
-	cfg      Config
-	verifier Verifier
-	client   *http.Client
+	cfg        Config
+	verifier   Verifier
+	client     *http.Client
+	interfaces map[protocol.Interface]schemas
+	metrics    *metrics
+
+	inflight  atomic.Int64
+	runnerMax atomic.Int64 // the runner's maxConcurrency, once its descriptor was read
+	draining  atomic.Bool
 
 	mu   sync.Mutex
 	runs map[string]string // live execution token -> run ID
 }
 
-// New returns a gate. The verifier checks the issuer, audience, expiry, and signature of caller tokens.
-func New(cfg Config, verifier Verifier) *Gate {
-	return &Gate{cfg: cfg, verifier: verifier, client: &http.Client{}, runs: map[string]string{}}
+// New returns a gate. It compiles every interface's schemas and fails on an invalid one.
+// The verifier checks the issuer, audience, expiry, and signature of caller tokens.
+func New(cfg Config, verifier Verifier) (*Gate, error) {
+	if cfg.Agent == nil || cfg.ModelURL == nil || cfg.Concurrency < 1 {
+		return nil, errors.New("gate: agent configuration, model URL, and a concurrency of at least 1 are required")
+	}
+	g := &Gate{
+		cfg: cfg, verifier: verifier, client: &http.Client{},
+		interfaces: map[protocol.Interface]schemas{}, metrics: newMetrics(), runs: map[string]string{},
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.DefaultDraft(jsonschema.Draft2020)
+	for _, ic := range cfg.Agent.Interfaces {
+		key := protocol.Interface{Name: ic.Name, Version: ic.Version}
+		if _, dup := g.interfaces[key]; dup {
+			return nil, fmt.Errorf("gate: interface %s/%s is configured twice", ic.Name, ic.Version)
+		}
+		in, err := compile(compiler, ic.Name+"/"+ic.Version+"/input", ic.InputSchema)
+		if err != nil {
+			return nil, err
+		}
+		out, err := compile(compiler, ic.Name+"/"+ic.Version+"/output", ic.OutputSchema)
+		if err != nil {
+			return nil, err
+		}
+		g.interfaces[key] = schemas{input: in, output: out}
+	}
+	return g, nil
 }
+
+func compile(c *jsonschema.Compiler, name string, raw json.RawMessage) (*jsonschema.Schema, error) {
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("gate: schema %s is not JSON: %w", name, err)
+	}
+	loc := "urn:crewkube:" + name
+	if err := c.AddResource(loc, doc); err != nil {
+		return nil, fmt.Errorf("gate: schema %s: %w", name, err)
+	}
+	s, err := c.Compile(loc)
+	if err != nil {
+		return nil, fmt.Errorf("gate: schema %s: %w", name, err)
+	}
+	return s, nil
+}
+
+// Drain makes readiness fail, for shutdown (0002 §8). Calls in progress continue.
+func (g *Gate) Drain() { g.draining.Store(true) }
 
 // Public returns the handler for the Service port (8080).
 func (g *Gate) Public() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/interfaces/{name}/{version}", g.invoke)
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	mux.HandleFunc("GET /health/ready", g.runnerHealth("/health/ready"))
+	mux.HandleFunc("GET /health/ready", g.ready)
 	// The kubelet cannot reach the runner's loopback port, so the runner's liveness probe comes through here.
-	mux.HandleFunc("GET /health/runner/live", g.runnerHealth("/health/live"))
+	mux.HandleFunc("GET /health/runner/live", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(statusOf(g.runnerOK(r.Context(), "/health/live") == nil))
+	})
 	return mux
 }
 
@@ -90,37 +159,61 @@ func (g *Gate) Internal() http.Handler {
 	return mux
 }
 
+// Metrics returns the handler for the metrics port (9090).
+func (g *Gate) Metrics() http.Handler { return g.metrics.handler() }
+
 func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	iface := protocol.Interface{Name: r.PathValue("name"), Version: r.PathValue("version")}
-	// shortcut: only the default interface ask/v1 with a fixed schema; interfaces from the Agent come in step 3.
-	if iface != (protocol.Interface{Name: "ask", Version: "v1"}) {
-		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown interface or version")
-		return
+	code := "OK"
+	fail := func(status int, c, detail string) {
+		code = c
+		protocol.WriteProblem(w, status, c, detail)
 	}
+	defer func() { g.metrics.observe(iface, g.known(iface), code, time.Since(start)) }()
+
+	// Every route but /health/* needs an authenticated caller, before anything about the agent is revealed.
 	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || raw == "" {
-		protocol.WriteProblem(w, http.StatusUnauthorized, protocol.Unauthenticated, "a bearer token is required")
+		fail(http.StatusUnauthorized, protocol.Unauthenticated, "a bearer token is required")
 		return
 	}
 	token, err := g.verifier.Verify(r.Context(), raw)
 	if err != nil {
-		protocol.WriteProblem(w, http.StatusUnauthorized, protocol.Unauthenticated, "the token is not valid for this agent")
+		fail(http.StatusUnauthorized, protocol.Unauthenticated, "the token is not valid for this agent")
 		return
 	}
 	if !slices.Contains(g.cfg.AllowedCallers, token.Subject) {
-		protocol.WriteProblem(w, http.StatusForbidden, protocol.Forbidden, "the caller is not allowed")
+		fail(http.StatusForbidden, protocol.Forbidden, "the caller is not allowed")
+		return
+	}
+	sc, ok := g.interfaces[iface]
+	if !ok {
+		fail(http.StatusNotFound, protocol.NotFound, "unknown interface or version")
 		return
 	}
 
-	var input struct {
-		Prompt *string `json:"prompt"`
+	limit := int64(g.cfg.Concurrency)
+	if m := g.runnerMax.Load(); m > 0 && m < limit {
+		limit = m
 	}
-	body, err := readBody(w, r, g.cfg.MaxBody)
-	if err != nil {
+	if n := g.inflight.Add(1); n > limit {
+		g.inflight.Add(-1)
+		w.Header().Set("Retry-After", "1")
+		fail(http.StatusServiceUnavailable, protocol.Overloaded, "the agent is at its concurrency limit")
 		return
 	}
-	if err := strictUnmarshal(body, &input); err != nil || input.Prompt == nil {
-		protocol.WriteProblem(w, http.StatusBadRequest, protocol.InvalidInput, `the input must be {"prompt": string}`)
+	defer g.inflight.Add(-1)
+	g.metrics.inflight.Inc()
+	defer g.metrics.inflight.Dec()
+
+	body, status, c, detail := readBody(w, r, g.cfg.MaxBody)
+	if c != "" {
+		fail(status, c, detail)
+		return
+	}
+	if detail := validate(sc.input, body); detail != "" {
+		fail(http.StatusBadRequest, protocol.InvalidInput, detail)
 		return
 	}
 
@@ -141,82 +234,140 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	req, _ := json.Marshal(protocol.ExecuteRequest{
 		RunID: runID, ExecutionToken: execToken, Interface: iface, Input: body, Deadline: deadline,
 	})
-	status, out, err := g.execute(ctx, req)
+	resp, out, err := g.execute(ctx, req)
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		protocol.WriteProblem(w, http.StatusGatewayTimeout, protocol.DeadlineExceeded, "the call took longer than its deadline")
+		fail(http.StatusGatewayTimeout, protocol.DeadlineExceeded, "the call took longer than its deadline")
 		return
 	case err != nil:
-		protocol.WriteProblem(w, http.StatusInternalServerError, protocol.Internal, "the runner did not answer")
+		fail(http.StatusInternalServerError, protocol.Internal, "the runner did not answer")
 		return
-	case status != http.StatusOK:
-		writeRunnerProblem(w, status, out)
+	case resp.StatusCode != http.StatusOK:
+		status, c, detail := runnerProblem(resp.StatusCode, out)
+		if ra := resp.Header.Get("Retry-After"); ra != "" && c == protocol.ModelUnavailable {
+			w.Header().Set("Retry-After", ra)
+		}
+		fail(status, c, detail)
 		return
 	}
 
 	var res protocol.ExecuteResponse
-	var output struct {
-		Text *string `json:"text"`
+	if json.Unmarshal(out, &res) != nil || len(res.Output) == 0 {
+		fail(http.StatusBadGateway, protocol.InvalidOutput, "the runner returned no output")
+		return
 	}
-	if json.Unmarshal(out, &res) != nil || strictUnmarshal(res.Output, &output) != nil || output.Text == nil {
-		protocol.WriteProblem(w, http.StatusBadGateway, protocol.InvalidOutput, `the output must be {"text": string}`)
+	if detail := validate(sc.output, res.Output); detail != "" {
+		fail(http.StatusBadGateway, protocol.InvalidOutput, "the output does not match the interface: "+detail)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(res.Output)
 }
 
-// execute posts one execution to the runner and returns its status and body.
-func (g *Gate) execute(ctx context.Context, body []byte) (int, []byte, error) {
+// known reports whether iface is configured; metrics label only known interfaces.
+func (g *Gate) known(iface protocol.Interface) bool {
+	_, ok := g.interfaces[iface]
+	return ok
+}
+
+// execute posts one execution to the runner and returns its response and body.
+func (g *Gate) execute(ctx context.Context, body []byte) (*http.Response, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.cfg.RunnerURL+"/v1/execute", bytes.NewReader(body))
 	if err != nil {
-		return 0, nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := g.client.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var buf bytes.Buffer
 	_, err = buf.ReadFrom(resp.Body)
-	return resp.StatusCode, buf.Bytes(), err
+	return resp, buf.Bytes(), err
 }
 
-// writeRunnerProblem passes on a runner's problem with a known code; anything else becomes Internal.
-func writeRunnerProblem(w http.ResponseWriter, status int, body []byte) {
+// runnerProblem passes on the runner codes of 0002 §3.2 with their fixed status; anything else is Internal.
+func runnerProblem(status int, body []byte) (int, string, string) {
 	var p protocol.Problem
 	if json.Unmarshal(body, &p) == nil {
 		switch p.Code {
-		case protocol.InvalidOutput, protocol.ModelUnavailable, protocol.BudgetExceeded,
-			protocol.ToolFailed, protocol.DeadlineExceeded: // 0002 §3.2
-			protocol.WriteProblem(w, status, p.Code, p.Detail)
-			return
+		case protocol.InvalidOutput, protocol.ToolFailed:
+			return http.StatusBadGateway, p.Code, p.Detail
+		case protocol.ModelUnavailable:
+			return http.StatusServiceUnavailable, p.Code, p.Detail
+		case protocol.BudgetExceeded:
+			return http.StatusUnprocessableEntity, p.Code, p.Detail
+		case protocol.DeadlineExceeded:
+			return http.StatusGatewayTimeout, p.Code, p.Detail
 		}
 	}
-	protocol.WriteProblem(w, http.StatusInternalServerError, protocol.Internal, "the runner failed")
+	return http.StatusInternalServerError, protocol.Internal, fmt.Sprintf("the runner failed (%d)", status)
 }
 
-func (g *Gate) runnerHealth(path string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, g.cfg.RunnerURL+path, nil)
-		resp, err := g.client.Do(req)
-		if err != nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
+// ready reports ready when the gate is not draining, the runner is ready, and its descriptor fits (0002 §6, §7).
+func (g *Gate) ready(w http.ResponseWriter, r *http.Request) {
+	if g.draining.Load() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
 	}
+	if err := g.runnerOK(r.Context(), "/health/ready"); err != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(statusOf(g.checkDescriptor(r.Context()) == nil))
 }
 
-// model forwards a runner's model call unchanged, once its execution token names a live run.
+// checkDescriptor reads the runner's capability descriptor and checks it against the agent.
+func (g *Gate) checkDescriptor(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, g.cfg.RunnerURL+"/v1/capabilities", nil)
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var d protocol.Capabilities
+	if err := json.NewDecoder(resp.Body).Decode(&d); err != nil {
+		return err
+	}
+	switch {
+	case d.Contract != protocol.ContractVersion:
+		return fmt.Errorf("runner implements contract %q, the gate %q", d.Contract, protocol.ContractVersion)
+	case !slices.Contains(d.Protocols, g.cfg.Agent.Model.Protocol):
+		return fmt.Errorf("runner does not speak %s", g.cfg.Agent.Model.Protocol)
+	case d.MaxConcurrency < 1:
+		return errors.New("runner declares no concurrency")
+	}
+	g.runnerMax.Store(int64(d.MaxConcurrency))
+	return nil
+}
+
+func (g *Gate) runnerOK(ctx context.Context, path string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, g.cfg.RunnerURL+path, nil)
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("runner %s: %d", path, resp.StatusCode)
+	}
+	return nil
+}
+
+func statusOf(ok bool) int {
+	if ok {
+		return http.StatusOK
+	}
+	return http.StatusServiceUnavailable
+}
+
+// model forwards a runner's model call unchanged, once its execution token names a live run
+// and the route is one the protocol allows (0002 §4.2, §5).
 func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 	// The runner's SDK sends the token where it sends its API key (0002 §4.1).
 	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -230,16 +381,16 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 		protocol.WriteProblem(w, http.StatusUnauthorized, protocol.Unauthenticated, "a live execution token is required")
 		return
 	}
-	target, ok := g.cfg.Models[r.PathValue("provider")]
-	if !ok {
-		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown model provider")
+	path := r.PathValue("path")
+	if r.PathValue("provider") != g.cfg.Agent.Model.Provider || r.Method != http.MethodPost ||
+		path != modelRoutes[g.cfg.Agent.Model.Protocol] {
+		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown model provider or route")
 		return
 	}
-	path := r.PathValue("path")
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Path, pr.Out.URL.RawPath = "/"+path, ""
-			pr.SetURL(target)
+			pr.SetURL(g.cfg.ModelURL)
 			// The execution token never leaves the Pod.
 			for _, h := range []string{"Authorization", "X-Api-Key", "Api-Key"} {
 				pr.Out.Header.Del(h)
@@ -253,32 +404,53 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 	proxy.ServeHTTP(w, r)
 }
 
-// readBody reads at most limit bytes and answers PayloadTooLarge itself when the body is bigger.
-func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+// readBody reads at most limit bytes; on failure it returns the problem to answer.
+func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, int, string, string) {
 	var buf bytes.Buffer
-	_, err := buf.ReadFrom(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil {
+	if _, err := buf.ReadFrom(http.MaxBytesReader(w, r.Body, limit)); err != nil {
 		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-			protocol.WriteProblem(w, http.StatusRequestEntityTooLarge, protocol.PayloadTooLarge, "the request body is too large")
-		} else {
-			protocol.WriteProblem(w, http.StatusBadRequest, protocol.InvalidInput, "the request body could not be read")
+			return nil, http.StatusRequestEntityTooLarge, protocol.PayloadTooLarge, "the request body is too large"
 		}
-		return nil, err
+		return nil, http.StatusBadRequest, protocol.InvalidInput, "the request body could not be read"
 	}
-	return buf.Bytes(), nil
+	return buf.Bytes(), 0, "", ""
 }
 
-// strictUnmarshal decodes one JSON object and refuses unknown fields and trailing data.
-func strictUnmarshal(data []byte, v any) error {
+// validate checks one JSON document against a schema and returns what is wrong, or "".
+func validate(s *jsonschema.Schema, data []byte) string {
 	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
-		return err
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return "not JSON"
 	}
 	if dec.More() {
-		return errors.New("trailing data after the JSON value")
+		return "more than one JSON value"
 	}
-	return nil
+	err := s.Validate(v)
+	if err == nil {
+		return ""
+	}
+	var ve *jsonschema.ValidationError
+	if !errors.As(err, &ve) {
+		return err.Error()
+	}
+	var problems []string
+	for _, u := range leaves(ve.BasicOutput()) {
+		problems = append(problems, fmt.Sprintf("at '%s': %s", u.InstanceLocation, u.Error))
+	}
+	return strings.Join(problems, "; ")
+}
+
+// leaves returns the output units that carry an error and have no more specific causes.
+func leaves(u *jsonschema.OutputUnit) []jsonschema.OutputUnit {
+	var out []jsonschema.OutputUnit
+	for _, e := range u.Errors {
+		if e.Error != nil && !strings.HasPrefix(e.Error.String(), "validation failed") {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func randomHex(n int) string {

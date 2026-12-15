@@ -20,7 +20,9 @@ package protocol
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -34,6 +36,7 @@ const (
 	Internal         = "Internal"
 	BudgetExceeded   = "BudgetExceeded"
 	InvalidOutput    = "InvalidOutput"
+	Overloaded       = "Overloaded"
 	ToolFailed       = "ToolFailed"
 	ModelUnavailable = "ModelUnavailable"
 	DeadlineExceeded = "DeadlineExceeded"
@@ -106,4 +109,62 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// AgentConfigPath is where the operator mounts the effective agent configuration into both containers (0002 §2).
+const AgentConfigPath = "/etc/crewkube/agent/config.json"
+
+// AgentConfig is the effective agent configuration both containers read (0002 §2).
+// Unknown fields are ignored, so the operator can add fields within a contract minor version.
+type AgentConfig struct {
+	Contract     string            `json:"contract"`
+	Agent        AgentRef          `json:"agent"`
+	Instructions string            `json:"instructions"`
+	Model        ModelConfig       `json:"model"`
+	Interfaces   []InterfaceConfig `json:"interfaces"`
+}
+
+// AgentRef names the agent.
+type AgentRef struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+}
+
+// ModelConfig is the agent's model: its ModelProvider, the protocol the runner speaks, and the
+// base URL the runner gives its provider SDK (the gate's passthrough).
+type ModelConfig struct {
+	Provider string `json:"provider"`
+	Protocol string `json:"protocol"`
+	Name     string `json:"name"`
+	BaseURL  string `json:"baseURL"`
+}
+
+// InterfaceConfig is one interface version with its schemas.
+type InterfaceConfig struct {
+	Name         string          `json:"name"`
+	Version      string          `json:"version"`
+	Instructions string          `json:"instructions,omitempty"`
+	InputSchema  json.RawMessage `json:"inputSchema"`
+	OutputSchema json.RawMessage `json:"outputSchema"`
+}
+
+// ReadAgentConfig reads and checks the agent configuration file.
+func ReadAgentConfig(path string) (*AgentConfig, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var c AgentConfig
+	if err := json.Unmarshal(data, &c); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	switch {
+	case c.Contract != ContractVersion:
+		return nil, fmt.Errorf("%s: contract %q, this build implements %q", path, c.Contract, ContractVersion)
+	case c.Model.Provider == "" || (c.Model.Protocol != OpenAIChat && c.Model.Protocol != AnthropicMessages):
+		return nil, fmt.Errorf("%s: model needs a provider and a protocol (%s or %s)", path, OpenAIChat, AnthropicMessages)
+	case len(c.Interfaces) == 0:
+		return nil, fmt.Errorf("%s: no interfaces", path)
+	}
+	return &c, nil
 }

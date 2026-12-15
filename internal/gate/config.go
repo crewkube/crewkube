@@ -1,0 +1,78 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package gate
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"time"
+
+	"github.com/crewkube/crewkube/internal/protocol"
+)
+
+// FilePath is where the operator mounts the gate-only configuration; the runner never sees it.
+const FilePath = "/etc/crewkube/gate/config.json"
+
+// File is the gate-only configuration file. Missing values get the defaults of 0001 §14.1 decision 13.
+type File struct {
+	Audience       string   `json:"audience"`
+	AllowedCallers []string `json:"allowedCallers"`
+	ModelURL       string   `json:"modelURL"`
+	TimeoutSeconds int      `json:"timeoutSeconds"`
+	MaxBodyBytes   int64    `json:"maxBodyBytes"`
+	Concurrency    int      `json:"concurrency"`
+
+	modelURL *url.URL
+}
+
+// ReadFile reads and checks the gate-only configuration.
+func ReadFile(path string) (*File, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	f := File{TimeoutSeconds: 60, MaxBodyBytes: 1 << 20, Concurrency: 4}
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	u, err := url.Parse(f.ModelURL)
+	switch {
+	case f.Audience == "":
+		return nil, fmt.Errorf("%s: audience is required", path)
+	case err != nil || u.Scheme == "" || u.Host == "":
+		return nil, fmt.Errorf("%s: modelURL must be an absolute URL", path)
+	case f.TimeoutSeconds < 1 || f.MaxBodyBytes < 1 || f.Concurrency < 1:
+		return nil, fmt.Errorf("%s: timeoutSeconds, maxBodyBytes, and concurrency must be positive", path)
+	}
+	f.modelURL = u
+	return &f, nil
+}
+
+// Config combines the file with the agent configuration into the gate's Config.
+func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
+	return Config{
+		Agent:          agent,
+		AllowedCallers: f.AllowedCallers,
+		RunnerURL:      runnerURL,
+		ModelURL:       f.modelURL,
+		Timeout:        time.Duration(f.TimeoutSeconds) * time.Second,
+		MaxBody:        f.MaxBodyBytes,
+		Concurrency:    f.Concurrency,
+	}
+}

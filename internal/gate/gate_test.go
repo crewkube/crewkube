@@ -27,6 +27,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,9 +44,25 @@ const (
 	issuer   = "https://kubernetes.default.svc.cluster.local"
 	audience = "crewkube.com/shop"
 	caller   = "system:serviceaccount:shop:checkout"
+
+	askInput    = `{"type":"object","properties":{"prompt":{"type":"string"}},"required":["prompt"],"additionalProperties":false}`
+	askOutput   = `{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}`
+	classifyOut = `{"type":"object","properties":{"label":{"enum":["billing","technical"]}},"required":["label"]}`
 )
 
-// env is a gate with nano behind it and the fake model behind nano, all in this process.
+func agentConfig() *protocol.AgentConfig {
+	return &protocol.AgentConfig{
+		Contract: protocol.ContractVersion,
+		Agent:    protocol.AgentRef{Namespace: "shop", Name: "support"},
+		Model:    protocol.ModelConfig{Provider: "local", Protocol: protocol.OpenAIChat, Name: "small"},
+		Interfaces: []protocol.InterfaceConfig{
+			{Name: "ask", Version: "v1", InputSchema: json.RawMessage(askInput), OutputSchema: json.RawMessage(askOutput)},
+			{Name: "classify", Version: "v1", InputSchema: json.RawMessage(askInput), OutputSchema: json.RawMessage(classifyOut)},
+		},
+	}
+}
+
+// env is a gate with a runner behind it (nano by default) and the fake model behind the runner.
 type env struct {
 	gate   *Gate
 	public *httptest.Server
@@ -53,19 +70,31 @@ type env struct {
 	key    *ecdsa.PrivateKey
 }
 
-func newEnv(t testing.TB, runnerURL string, timeout time.Duration, replies ...fakemodel.Reply) *env {
+type options struct {
+	runnerURL   string
+	timeout     time.Duration
+	concurrency int
+}
+
+func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 	t.Helper()
+	if o.timeout == 0 {
+		o.timeout = time.Minute
+	}
+	if o.concurrency == 0 {
+		o.concurrency = 4
+	}
 	e := &env{model: fakemodel.New(replies...)}
 	modelSrv := httptest.NewServer(e.model)
 	t.Cleanup(modelSrv.Close)
 	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.gate.Internal().ServeHTTP(w, r) }))
 	t.Cleanup(internal.Close)
-	if runnerURL == "" {
+	if o.runnerURL == "" {
 		nano := httptest.NewServer(runner.New(runner.Config{
-			ModelsURL: internal.URL + "/internal/models/default", Model: "small", Instructions: "Be brief.",
+			ModelsURL: internal.URL + "/internal/models/local", Model: "small", Instructions: "Be brief.",
 		}).Handler())
 		t.Cleanup(nano.Close)
-		runnerURL = nano.URL
+		o.runnerURL = nano.URL
 	}
 
 	var err error
@@ -76,13 +105,18 @@ func newEnv(t testing.TB, runnerURL string, timeout time.Duration, replies ...fa
 	verifier := oidc.NewVerifier(issuer, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&e.key.PublicKey}},
 		&oidc.Config{ClientID: audience, SupportedSigningAlgs: []string{oidc.ES256}})
 	modelURL, _ := url.Parse(modelSrv.URL + "/v1")
-	e.gate = New(Config{
+	e.gate, err = New(Config{
+		Agent:          agentConfig(),
 		AllowedCallers: []string{caller},
-		RunnerURL:      runnerURL,
-		Models:         map[string]*url.URL{"default": modelURL},
-		Timeout:        timeout,
+		RunnerURL:      o.runnerURL,
+		ModelURL:       modelURL,
+		Timeout:        o.timeout,
 		MaxBody:        64,
+		Concurrency:    o.concurrency,
 	}, verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.public = httptest.NewServer(e.gate.Public())
 	t.Cleanup(e.public.Close)
 	return e
@@ -133,8 +167,35 @@ func code(t *testing.T, body string) string {
 	return p.Code
 }
 
+// fakeRunner serves health, the descriptor (raw JSON), and executions with execute.
+func fakeRunner(t *testing.T, descriptor any, execute http.HandlerFunc) string {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health/", func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, _ *http.Request) {
+		protocol.WriteJSON(w, http.StatusOK, descriptor)
+	})
+	if execute != nil {
+		mux.HandleFunc("POST /v1/execute", execute)
+	}
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+var goodDescriptor = protocol.Capabilities{
+	Contract: protocol.ContractVersion, Harness: "fake", Version: "1",
+	Protocols: []string{protocol.OpenAIChat}, MaxConcurrency: 8,
+}
+
+func output(v string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		protocol.WriteJSON(w, http.StatusOK, map[string]json.RawMessage{"output": json.RawMessage(v)})
+	}
+}
+
 func TestCallReachesTheModelThroughTheGate(t *testing.T) {
-	e := newEnv(t, "", time.Minute, fakemodel.Reply{Text: "Paris"})
+	e := newEnv(t, options{}, fakemodel.Reply{Text: "Paris"})
 	resp, body := call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"Capital of France?"}`)
 
 	if resp.StatusCode != http.StatusOK || body != `{"text":"Paris"}` {
@@ -159,7 +220,7 @@ func TestCallReachesTheModelThroughTheGate(t *testing.T) {
 }
 
 func TestRefusedCalls(t *testing.T) {
-	e := newEnv(t, "", time.Minute)
+	e := newEnv(t, options{})
 	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	valid := token(t, e.key, nil)
 	ask := e.public.URL + "/v1/interfaces/ask/v1"
@@ -175,6 +236,7 @@ func TestRefusedCalls(t *testing.T) {
 		{"wrong issuer", ask, token(t, e.key, func(c *jwt.Claims) { c.Issuer = "https://elsewhere" }), `{"prompt":"x"}`, 401, protocol.Unauthenticated},
 		{"expired", ask, token(t, e.key, func(c *jwt.Claims) { c.Expiry = jwt.NewNumericDate(time.Now().Add(-time.Minute)) }), `{"prompt":"x"}`, 401, protocol.Unauthenticated},
 		{"caller not allowed", ask, token(t, e.key, func(c *jwt.Claims) { c.Subject = "system:serviceaccount:shop:stranger" }), `{"prompt":"x"}`, 403, protocol.Forbidden},
+		{"unknown interface hidden without a token", e.public.URL + "/v1/interfaces/other/v1", "", `{"prompt":"x"}`, 401, protocol.Unauthenticated},
 		{"unknown interface", e.public.URL + "/v1/interfaces/other/v1", valid, `{"prompt":"x"}`, 404, protocol.NotFound},
 		{"unknown version", e.public.URL + "/v1/interfaces/ask/v2", valid, `{"prompt":"x"}`, 404, protocol.NotFound},
 		{"not JSON", ask, valid, `prompt`, 400, protocol.InvalidInput},
@@ -200,11 +262,45 @@ func TestRefusedCalls(t *testing.T) {
 	}
 }
 
+func TestInvalidInputSaysWhatIsWrong(t *testing.T) {
+	e := newEnv(t, options{})
+	_, body := call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":1}`)
+	var p protocol.Problem
+	_ = json.Unmarshal([]byte(body), &p)
+	if !strings.Contains(p.Detail, "/prompt") || !strings.Contains(p.Detail, "string") {
+		t.Errorf("detail %q should name the field and the expected type", p.Detail)
+	}
+}
+
+func TestOutputIsCheckedAgainstTheInterface(t *testing.T) {
+	tests := []struct {
+		name, iface, out string
+		status           int
+	}{
+		{"valid", "classify", `{"label":"billing"}`, 200},
+		{"value not in the enum", "classify", `{"label":"weather"}`, 502},
+		{"missing field", "ask", `{"answer":"no text field"}`, 502},
+		{"extra field", "ask", `{"text":"x","extra":1}`, 502},
+		{"not an object", "ask", `"just text"`, 502},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, options{runnerURL: fakeRunner(t, goodDescriptor, output(tt.out))})
+			resp, body := call(t, e.public.URL+"/v1/interfaces/"+tt.iface+"/v1", token(t, e.key, nil), `{"prompt":"x"}`)
+			if resp.StatusCode != tt.status {
+				t.Fatalf("got %d %s", resp.StatusCode, body)
+			}
+			if tt.status == 502 && code(t, body) != protocol.InvalidOutput {
+				t.Errorf("code: %s", body)
+			}
+			if tt.status == 200 && body != tt.out {
+				t.Errorf("body: %s", body)
+			}
+		})
+	}
+}
+
 func TestFailures(t *testing.T) {
-	badOutput := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		protocol.WriteJSON(w, http.StatusOK, map[string]any{"output": map[string]any{"answer": "no text field"}})
-	}))
-	defer badOutput.Close()
 	down := httptest.NewServer(http.NotFoundHandler())
 	down.Close()
 
@@ -218,12 +314,11 @@ func TestFailures(t *testing.T) {
 	}{
 		{"model rate-limits", "", time.Minute, fakemodel.Reply{Status: 429, RetryAfter: "1"}, 503, protocol.ModelUnavailable},
 		{"model slower than the deadline", "", 100 * time.Millisecond, fakemodel.Reply{Text: "late", Delay: 2 * time.Second}, 504, protocol.DeadlineExceeded},
-		{"runner output breaks the schema", badOutput.URL, time.Minute, fakemodel.Reply{}, 502, protocol.InvalidOutput},
 		{"runner down", down.URL, time.Minute, fakemodel.Reply{}, 500, protocol.Internal},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := newEnv(t, tt.runner, tt.timeout, tt.reply)
+			e := newEnv(t, options{runnerURL: tt.runner, timeout: tt.timeout}, tt.reply)
 			resp, body := call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"x"}`)
 			if resp.StatusCode != tt.status || code(t, body) != tt.code {
 				t.Fatalf("got %d %s, want %d %s", resp.StatusCode, body, tt.status, tt.code)
@@ -232,11 +327,114 @@ func TestFailures(t *testing.T) {
 	}
 }
 
-func TestInternalPortNeedsALiveExecutionToken(t *testing.T) {
-	e := newEnv(t, "", time.Minute, fakemodel.Reply{Text: "ok"})
+// Every runner code of 0002 §3.2 reaches the caller with its fixed status; anything else is Internal.
+func TestRunnerProblems(t *testing.T) {
+	tests := []struct {
+		name         string
+		runnerStatus int
+		runnerCode   string
+		status       int
+		code         string
+	}{
+		{"InvalidOutput", 502, protocol.InvalidOutput, 502, protocol.InvalidOutput},
+		{"ToolFailed", 502, protocol.ToolFailed, 502, protocol.ToolFailed},
+		{"ModelUnavailable", 503, protocol.ModelUnavailable, 503, protocol.ModelUnavailable},
+		{"BudgetExceeded", 422, protocol.BudgetExceeded, 422, protocol.BudgetExceeded},
+		{"DeadlineExceeded", 504, protocol.DeadlineExceeded, 504, protocol.DeadlineExceeded},
+		{"status follows the code", 500, protocol.ModelUnavailable, 503, protocol.ModelUnavailable},
+		{"not a runner code", 403, protocol.Forbidden, 500, protocol.Internal},
+		{"gate bug", 400, protocol.InvalidInput, 500, protocol.Internal},
+		{"no problem body", 500, "", 500, protocol.Internal},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := fakeRunner(t, goodDescriptor, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Retry-After", "7")
+				protocol.WriteProblem(w, tt.runnerStatus, tt.runnerCode, "detail")
+			})
+			e := newEnv(t, options{runnerURL: r})
+			resp, body := call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"x"}`)
+			if resp.StatusCode != tt.status || code(t, body) != tt.code {
+				t.Fatalf("got %d %s, want %d %s", resp.StatusCode, body, tt.status, tt.code)
+			}
+			wantRetry := ""
+			if tt.code == protocol.ModelUnavailable {
+				wantRetry = "7"
+			}
+			if got := resp.Header.Get("Retry-After"); got != wantRetry {
+				t.Errorf("Retry-After %q, want %q", got, wantRetry)
+			}
+		})
+	}
+}
+
+// blockingRunner holds every execution until release is closed and reports each start.
+func blockingRunner(t *testing.T, d protocol.Capabilities) (runnerURL string, started, release chan struct{}) {
+	started, release = make(chan struct{}, 8), make(chan struct{})
+	runnerURL = fakeRunner(t, d, func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		<-release
+		output(`{"text":"ok"}`)(w, r)
+	})
+	return runnerURL, started, release
+}
+
+func TestConcurrencyLimit(t *testing.T) {
+	r, started, release := blockingRunner(t, goodDescriptor)
+	e := newEnv(t, options{runnerURL: r, concurrency: 2})
+	tok := token(t, e.key, nil)
+	ask := e.public.URL + "/v1/interfaces/ask/v1"
+
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			if resp, body := call(t, ask, tok, `{"prompt":"x"}`); resp.StatusCode != 200 {
+				t.Errorf("admitted call: %d %s", resp.StatusCode, body)
+			}
+		})
+	}
+	<-started
+	<-started
+	resp, body := call(t, ask, tok, `{"prompt":"x"}`)
+	if resp.StatusCode != 503 || code(t, body) != protocol.Overloaded || resp.Header.Get("Retry-After") != "1" {
+		t.Errorf("third call: %d %s, Retry-After %q", resp.StatusCode, body, resp.Header.Get("Retry-After"))
+	}
+	close(release)
+	wg.Wait()
+	if resp, body := call(t, ask, tok, `{"prompt":"x"}`); resp.StatusCode != 200 {
+		t.Errorf("after the others finished: %d %s", resp.StatusCode, body)
+	}
+}
+
+// The runner's maxConcurrency lowers the gate's limit once readiness has read the descriptor (0002 §3.4).
+func TestRunnerMaxConcurrency(t *testing.T) {
+	d := goodDescriptor
+	d.MaxConcurrency = 1
+	r, started, release := blockingRunner(t, d)
+	e := newEnv(t, options{runnerURL: r, concurrency: 4})
+	if resp, _ := http.Get(e.public.URL + "/health/ready"); resp.StatusCode != 200 {
+		t.Fatalf("ready: %d", resp.StatusCode)
+	}
+	tok := token(t, e.key, nil)
+	ask := e.public.URL + "/v1/interfaces/ask/v1"
+	done := make(chan struct{})
+	go func() {
+		call(t, ask, tok, `{"prompt":"x"}`)
+		close(done)
+	}()
+	<-started
+	if resp, body := call(t, ask, tok, `{"prompt":"x"}`); resp.StatusCode != 503 {
+		t.Errorf("second call: %d %s", resp.StatusCode, body)
+	}
+	close(release)
+	<-done
+}
+
+func TestInternalPort(t *testing.T) {
+	e := newEnv(t, options{}, fakemodel.Reply{Text: "ok"})
 	internal := httptest.NewServer(e.gate.Internal())
 	defer internal.Close()
-	models := internal.URL + "/internal/models/default/chat/completions"
+	models := internal.URL + "/internal/models/local/chat/completions"
 	body := `{"model":"small","messages":[]}`
 
 	// The token of a finished run no longer works.
@@ -252,15 +450,26 @@ func TestInternalPortNeedsALiveExecutionToken(t *testing.T) {
 	e.gate.mu.Lock()
 	e.gate.runs["live"] = "run-1"
 	e.gate.mu.Unlock()
-	if resp, b := call(t, internal.URL+"/internal/models/unknown/chat/completions", "live", body); resp.StatusCode != 404 {
-		t.Errorf("unknown provider: got %d %s", resp.StatusCode, b)
+
+	// Only the agent's provider and its protocol's route are forwarded (0002 §5).
+	for _, path := range []string{"/internal/models/other/chat/completions", "/internal/models/local/files",
+		"/internal/models/local/v1/messages", "/internal/models/local/chat/completions/x"} {
+		if resp, b := call(t, internal.URL+path, "live", body); resp.StatusCode != 404 {
+			t.Errorf("%s: got %d %s", path, resp.StatusCode, b)
+		}
 	}
+	req, _ := http.NewRequest(http.MethodGet, models, nil)
+	req.Header.Set("Authorization", "Bearer live")
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 404 {
+		t.Errorf("GET: %v %v", resp, err)
+	}
+
 	if resp, b := call(t, models, "live", body); resp.StatusCode != 200 {
 		t.Errorf("live token: got %d %s", resp.StatusCode, b)
 	}
 
 	// Anthropic's SDK sends the token as x-api-key (0002 §4.1); it is accepted and removed too.
-	req, _ := http.NewRequest(http.MethodPost, models, strings.NewReader(body))
+	req, _ = http.NewRequest(http.MethodPost, models, strings.NewReader(body))
 	req.Header.Set("X-Api-Key", "live")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil || resp.StatusCode != 200 {
@@ -275,36 +484,126 @@ func TestInternalPortNeedsALiveExecutionToken(t *testing.T) {
 	}
 }
 
+func getStatus(t *testing.T, target string) int {
+	t.Helper()
+	resp, err := http.Get(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
 func TestHealth(t *testing.T) {
-	e := newEnv(t, "", time.Minute)
+	e := newEnv(t, options{})
 	for _, path := range []string{"/health/live", "/health/ready", "/health/runner/live"} {
-		resp, err := http.Get(e.public.URL + path)
-		if err != nil || resp.StatusCode != 200 {
-			t.Errorf("%s: %v %v", path, resp, err)
+		if s := getStatus(t, e.public.URL+path); s != 200 {
+			t.Errorf("%s: %d", path, s)
 		}
+	}
+	e.gate.Drain()
+	if s := getStatus(t, e.public.URL+"/health/ready"); s != 503 {
+		t.Errorf("ready while draining: %d", s)
+	}
+	if s := getStatus(t, e.public.URL+"/health/live"); s != 200 {
+		t.Errorf("live while draining: %d", s)
 	}
 
 	down := httptest.NewServer(http.NotFoundHandler())
 	down.Close()
-	e = newEnv(t, down.URL, time.Minute)
+	e = newEnv(t, options{runnerURL: down.URL})
 	for _, path := range []string{"/health/ready", "/health/runner/live"} {
-		resp, err := http.Get(e.public.URL + path)
-		if err != nil || resp.StatusCode != 503 {
-			t.Errorf("%s with the runner down: %v %v", path, resp, err)
+		if s := getStatus(t, e.public.URL+path); s != 503 {
+			t.Errorf("%s with the runner down: %d", path, s)
 		}
 	}
-	if resp, _ := http.Get(e.public.URL + "/health/live"); resp.StatusCode != 200 {
-		t.Errorf("the gate's own liveness must not depend on the runner: %d", resp.StatusCode)
+	if s := getStatus(t, e.public.URL+"/health/live"); s != 200 {
+		t.Errorf("the gate's own liveness must not depend on the runner: %d", s)
+	}
+}
+
+// Readiness needs a descriptor that fits the agent (0002 §6).
+func TestReadinessChecksTheDescriptor(t *testing.T) {
+	edit := func(f func(*protocol.Capabilities)) protocol.Capabilities {
+		d := goodDescriptor
+		f(&d)
+		return d
+	}
+	for name, d := range map[string]any{
+		"other contract":   edit(func(d *protocol.Capabilities) { d.Contract = "9.9" }),
+		"other protocol":   edit(func(d *protocol.Capabilities) { d.Protocols = []string{protocol.AnthropicMessages} }),
+		"no concurrency":   edit(func(d *protocol.Capabilities) { d.MaxConcurrency = 0 }),
+		"not a descriptor": "no",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, options{runnerURL: fakeRunner(t, d, nil)})
+			if s := getStatus(t, e.public.URL+"/health/ready"); s != 503 {
+				t.Errorf("ready %d", s)
+			}
+		})
+	}
+}
+
+func TestMetrics(t *testing.T) {
+	e := newEnv(t, options{}, fakemodel.Reply{Text: "ok"})
+	call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"x"}`)
+	call(t, e.public.URL+"/v1/interfaces/ask/v1", "", `{"prompt":"x"}`)
+	call(t, e.public.URL+"/v1/interfaces/attacker-chosen-name/v9", token(t, e.key, nil), `{}`)
+
+	srv := httptest.NewServer(e.gate.Metrics())
+	defer srv.Close()
+	resp, err := http.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	for _, want := range []string{
+		`crewkube_gate_calls_total{code="OK",interface="ask",version="v1"} 1`,
+		`crewkube_gate_calls_total{code="Unauthenticated",interface="ask",version="v1"} 1`,
+		`crewkube_gate_calls_total{code="NotFound",interface="unknown",version="unknown"} 1`,
+		`crewkube_gate_calls_in_flight 0`,
+		`crewkube_gate_call_duration_seconds_count{interface="ask",version="v1"} 2`,
+	} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("metrics lack %s", want)
+		}
+	}
+	if strings.Contains(string(b), "attacker-chosen-name") {
+		t.Error("an unknown interface name became a label value")
+	}
+}
+
+func TestNewRefusesBadConfiguration(t *testing.T) {
+	u, _ := url.Parse("http://model")
+	tests := map[string]func(*Config){
+		"invalid schema": func(c *Config) {
+			c.Agent.Interfaces[0].InputSchema = json.RawMessage(`{"type":"no-such-type"}`)
+		},
+		"schema not JSON": func(c *Config) { c.Agent.Interfaces[0].OutputSchema = json.RawMessage(`{`) },
+		"duplicate interface": func(c *Config) {
+			c.Agent.Interfaces = append(c.Agent.Interfaces, c.Agent.Interfaces[0])
+		},
+		"no concurrency": func(c *Config) { c.Concurrency = 0 },
+		"no model URL":   func(c *Config) { c.ModelURL = nil },
+	}
+	for name, edit := range tests {
+		t.Run(name, func(t *testing.T) {
+			c := Config{Agent: agentConfig(), ModelURL: u, Concurrency: 1, Timeout: time.Second, MaxBody: 1}
+			edit(&c)
+			if _, err := New(c, nil); err == nil {
+				t.Error("accepted")
+			}
+		})
 	}
 }
 
 // BenchmarkGateOverhead compares a call to nano directly with the same call through the gate.
-// The difference is what the gate adds: token verification, input and output checks, run bookkeeping,
+// The difference is what the gate adds: token verification, schema validation, run bookkeeping,
 // and two extra loopback hops (caller to gate, and nano's model call through the gate).
 func BenchmarkGateOverhead(b *testing.B) {
-	e := newEnv(b, "", time.Minute, fakemodel.Reply{Text: "ok"})
-	modelURL := e.gate.cfg.Models["default"]
-	direct := httptest.NewServer(runner.New(runner.Config{ModelsURL: modelURL.String(), Model: "small"}).Handler())
+	e := newEnv(b, options{}, fakemodel.Reply{Text: "ok"})
+	direct := httptest.NewServer(runner.New(runner.Config{ModelsURL: e.gate.cfg.ModelURL.String(), Model: "small"}).Handler())
 	defer direct.Close()
 	execute := `{"runId":"r","executionToken":"t","interface":{"name":"ask","version":"v1"},"input":{"prompt":"x"}}`
 	bearer := token(b, e.key, nil)
