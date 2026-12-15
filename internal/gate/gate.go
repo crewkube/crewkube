@@ -38,9 +38,9 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/crewkube/crewkube/internal/protocol"
+	"github.com/crewkube/crewkube/internal/schema"
 )
 
 // Verifier checks a caller's bearer token. *oidc.IDTokenVerifier implements it.
@@ -71,7 +71,7 @@ var modelRoutes = map[string]string{
 }
 
 type schemas struct {
-	input, output *jsonschema.Schema
+	input, output *schema.Schema
 }
 
 // Gate serves the agent's public port and its loopback-only internal port.
@@ -100,40 +100,23 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 		cfg: cfg, verifier: verifier, client: &http.Client{},
 		interfaces: map[protocol.Interface]schemas{}, metrics: newMetrics(), runs: map[string]string{},
 	}
-	compiler := jsonschema.NewCompiler()
-	compiler.DefaultDraft(jsonschema.Draft2020)
+	compiler := schema.NewCompiler()
 	for _, ic := range cfg.Agent.Interfaces {
 		key := protocol.Interface{Name: ic.Name, Version: ic.Version}
 		if _, dup := g.interfaces[key]; dup {
 			return nil, fmt.Errorf("gate: interface %s/%s is configured twice", ic.Name, ic.Version)
 		}
-		in, err := compile(compiler, ic.Name+"/"+ic.Version+"/input", ic.InputSchema)
+		in, err := compiler.Compile(ic.Name+"/"+ic.Version+"/input", ic.InputSchema)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("gate: %w", err)
 		}
-		out, err := compile(compiler, ic.Name+"/"+ic.Version+"/output", ic.OutputSchema)
+		out, err := compiler.Compile(ic.Name+"/"+ic.Version+"/output", ic.OutputSchema)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("gate: %w", err)
 		}
 		g.interfaces[key] = schemas{input: in, output: out}
 	}
 	return g, nil
-}
-
-func compile(c *jsonschema.Compiler, name string, raw json.RawMessage) (*jsonschema.Schema, error) {
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
-	if err != nil {
-		return nil, fmt.Errorf("gate: schema %s is not JSON: %w", name, err)
-	}
-	loc := "urn:crewkube:" + name
-	if err := c.AddResource(loc, doc); err != nil {
-		return nil, fmt.Errorf("gate: schema %s: %w", name, err)
-	}
-	s, err := c.Compile(loc)
-	if err != nil {
-		return nil, fmt.Errorf("gate: schema %s: %w", name, err)
-	}
-	return s, nil
 }
 
 // Drain makes readiness fail, for shutdown (0002 §8). Calls in progress continue.
@@ -212,7 +195,7 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(status, c, detail)
 		return
 	}
-	if detail := validate(sc.input, body); detail != "" {
+	if detail := schema.Validate(sc.input, body); detail != "" {
 		fail(http.StatusBadRequest, protocol.InvalidInput, detail)
 		return
 	}
@@ -256,7 +239,7 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadGateway, protocol.InvalidOutput, "the runner returned no output")
 		return
 	}
-	if detail := validate(sc.output, res.Output); detail != "" {
+	if detail := schema.Validate(sc.output, res.Output); detail != "" {
 		fail(http.StatusBadGateway, protocol.InvalidOutput, "the output does not match the interface: "+detail)
 		return
 	}
@@ -414,43 +397,6 @@ func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, int,
 		return nil, http.StatusBadRequest, protocol.InvalidInput, "the request body could not be read"
 	}
 	return buf.Bytes(), 0, "", ""
-}
-
-// validate checks one JSON document against a schema and returns what is wrong, or "".
-func validate(s *jsonschema.Schema, data []byte) string {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return "not JSON"
-	}
-	if dec.More() {
-		return "more than one JSON value"
-	}
-	err := s.Validate(v)
-	if err == nil {
-		return ""
-	}
-	var ve *jsonschema.ValidationError
-	if !errors.As(err, &ve) {
-		return err.Error()
-	}
-	var problems []string
-	for _, u := range leaves(ve.BasicOutput()) {
-		problems = append(problems, fmt.Sprintf("at '%s': %s", u.InstanceLocation, u.Error))
-	}
-	return strings.Join(problems, "; ")
-}
-
-// leaves returns the output units that carry an error and have no more specific causes.
-func leaves(u *jsonschema.OutputUnit) []jsonschema.OutputUnit {
-	var out []jsonschema.OutputUnit
-	for _, e := range u.Errors {
-		if e.Error != nil && !strings.HasPrefix(e.Error.String(), "validation failed") {
-			out = append(out, e)
-		}
-	}
-	return out
 }
 
 func randomHex(n int) string {

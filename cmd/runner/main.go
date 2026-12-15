@@ -27,18 +27,26 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/runner"
 )
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8081", "loopback address of the runner protocol")
-	modelsURL := flag.String("models-url", "http://127.0.0.1:8082/internal/models/default", "the gate's model passthrough")
-	model := flag.String("model", "", "model name sent to the provider")
-	instructions := flag.String("instructions", "You are a helpful assistant.", "system instructions")
+	config := flag.String("config", protocol.AgentConfigPath, "agent configuration (0002 §2)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	n := runner.New(runner.Config{ModelsURL: *modelsURL, Model: *model, Instructions: *instructions})
+	cfg, err := protocol.ReadAgentConfig(*config)
+	if err != nil {
+		log.Error("invalid agent configuration", "error", err)
+		os.Exit(1)
+	}
+	n, err := runner.New(cfg)
+	if err != nil {
+		log.Error("invalid agent configuration", "error", err)
+		os.Exit(1)
+	}
 	s := &http.Server{Addr: *listen, Handler: n.Handler(), ReadHeaderTimeout: 10 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
@@ -49,10 +57,13 @@ func main() {
 			os.Exit(1)
 		}
 	}()
-	log.Info("nano started", "listen", *listen)
+	log.Info("nano started", "agent", cfg.Agent.Namespace+"/"+cfg.Agent.Name, "listen", *listen)
 	<-ctx.Done()
 
-	shutdown, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	// 0002 §8: fail readiness, then let running executions finish; each ends at its deadline.
+	n.Drain()
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	_ = s.Shutdown(shutdown)
+	log.Info("nano stopped")
 }

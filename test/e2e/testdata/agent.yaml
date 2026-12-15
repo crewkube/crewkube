@@ -80,7 +80,7 @@ data:
       "model": {
         "provider": "local",
         "protocol": "openai-chat",
-        "name": "fake",
+        "name": "qwen3:0.6b",
         "baseURL": "http://127.0.0.1:8082/internal/models/local"
       },
       "interfaces": [
@@ -168,10 +168,6 @@ spec:
               readOnly: true
         - name: runner
           image: ghcr.io/crewkube/runner:e2e
-          args:
-            - --models-url=http://127.0.0.1:8082/internal/models/local
-            - --model=fake
-            - --instructions=Answer in one sentence.
           # The kubelet cannot reach the runner's loopback port; its liveness check goes through the gate (0002 §7),
           # tolerant enough that a gate restart does not restart the runner.
           livenessProbe:

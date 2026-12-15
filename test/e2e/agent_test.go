@@ -143,8 +143,7 @@ var _ = Describe("Agent call with a real model", Ordered, Label("smoke"), func()
 		By("pointing the agent at Ollama")
 		kubectl("patch", "configmap", "agent-gate", "--type=merge", "-p", `{"data":{"config.json":
 			"{\"audience\":\"crewkube.com/e2e-agent\",\"allowedCallers\":[\"system:serviceaccount:e2e-agent:caller\"],\"modelURL\":\"http://ollama:11434/v1\"}"}}`)
-		kubectl("patch", "deployment", "agent", "--type=json", "-p",
-			`[{"op":"replace","path":"/spec/template/spec/containers/1/args/1","value":"--model=qwen3:0.6b"}]`)
+		kubectl("rollout", "restart", "deployment/agent")
 		kubectl("rollout", "status", "deployment/agent", "--timeout=3m")
 	})
 	AfterAll(removeAgent)

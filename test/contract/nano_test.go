@@ -17,16 +17,28 @@ limitations under the License.
 package contract
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/runner"
 )
 
 // Nano is the reference implementation of the runtime contract.
 func TestNano(t *testing.T) {
 	Run(t, func(t *testing.T, modelsURL string) string {
-		srv := httptest.NewServer(runner.New(runner.Config{ModelsURL: modelsURL, Model: "m"}).Handler())
+		n, err := runner.New(&protocol.AgentConfig{
+			Contract: protocol.ContractVersion,
+			Model:    protocol.ModelConfig{Provider: "default", Protocol: protocol.OpenAIChat, Name: "m", BaseURL: modelsURL},
+			Interfaces: []protocol.InterfaceConfig{{Name: "ask", Version: "v1",
+				InputSchema:  json.RawMessage(`{"type":"object"}`),
+				OutputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}}}`)}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv := httptest.NewServer(n.Handler())
 		t.Cleanup(srv.Close)
 		return srv.URL
 	})

@@ -15,112 +15,148 @@ limitations under the License.
 */
 
 // Package runner is nano, CrewKube's built-in runner. It serves the runner
-// protocol on loopback and calls its model only through the gate.
+// protocol on loopback and calls its model only through the gate (proposal 0002).
 package runner
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"sync/atomic"
 
 	"github.com/crewkube/crewkube/internal/protocol"
+	"github.com/crewkube/crewkube/internal/schema"
 )
 
 // Version is nano's own version, reported in its capability descriptor.
 var Version = "0.0.0-dev"
 
-// Config is nano's configuration for one agent.
-type Config struct {
-	// ModelsURL is the gate's model passthrough for the agent's provider,
-	// e.g. http://127.0.0.1:8082/internal/models/default.
-	ModelsURL    string
-	Model        string
-	Instructions string
-}
+// maxConcurrency is what nano declares: executions share nothing but configuration and connections.
+const maxConcurrency = 64
 
-// Nano serves the runner protocol.
+// Nano serves the runner protocol for one agent.
 type Nano struct {
-	cfg    Config
-	client *http.Client
+	cfg        *protocol.AgentConfig
+	interfaces map[protocol.Interface]*iface
+	client     *http.Client
+	draining   atomic.Bool
 }
 
-// New returns a nano runner.
-func New(cfg Config) *Nano {
-	return &Nano{cfg: cfg, client: &http.Client{}}
+// iface is one configured interface, prepared for executions.
+type iface struct {
+	name         string
+	instructions string
+	output       *schema.Schema
+	outputRaw    json.RawMessage
+	text         bool // the output is {text: string}: the model answers in plain text
 }
+
+// New prepares nano for an agent configuration and refuses one it cannot serve.
+func New(cfg *protocol.AgentConfig) (*Nano, error) {
+	if cfg.Model.Protocol != protocol.OpenAIChat {
+		// shortcut: the Anthropic Messages API arrives in step 10 (decision 16).
+		return nil, fmt.Errorf("nano: model protocol %q is not supported yet", cfg.Model.Protocol)
+	}
+	if cfg.Model.BaseURL == "" {
+		return nil, errors.New("nano: model.baseURL is required")
+	}
+	n := &Nano{cfg: cfg, interfaces: map[protocol.Interface]*iface{}, client: &http.Client{}}
+	compiler := schema.NewCompiler()
+	for _, ic := range cfg.Interfaces {
+		key := protocol.Interface{Name: ic.Name, Version: ic.Version}
+		out, err := compiler.Compile(ic.Name+"/"+ic.Version+"/output", ic.OutputSchema)
+		if err != nil {
+			return nil, fmt.Errorf("nano: %w", err)
+		}
+		n.interfaces[key] = &iface{
+			name: ic.Name + "_" + ic.Version, instructions: ic.Instructions,
+			output: out, outputRaw: ic.OutputSchema, text: isTextOutput(ic.OutputSchema),
+		}
+	}
+	return n, nil
+}
+
+// Drain makes readiness fail, for shutdown (0002 §8). Executions in progress continue.
+func (n *Nano) Drain() { n.draining.Store(true) }
 
 // Handler returns the runner protocol's four mandatory routes.
 func (n *Nano) Handler() http.Handler {
 	mux := http.NewServeMux()
-	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
-	mux.HandleFunc("GET /health/live", ok)
-	mux.HandleFunc("GET /health/ready", ok)
+	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /health/ready", func(w http.ResponseWriter, _ *http.Request) {
+		if n.draining.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, _ *http.Request) {
 		protocol.WriteJSON(w, http.StatusOK, protocol.Capabilities{
 			Contract: protocol.ContractVersion, Harness: "nano", Version: Version,
-			Protocols: []string{protocol.OpenAIChat}, Capabilities: []string{}, MaxConcurrency: 4,
+			Protocols: []string{protocol.OpenAIChat}, Capabilities: []string{}, MaxConcurrency: maxConcurrency,
 		})
 	})
 	mux.HandleFunc("POST /v1/execute", n.execute)
 	return mux
 }
 
+// failure is a runner problem (0002 §3.2).
+type failure struct {
+	status             int
+	code, detail       string
+	retryAfter         string
+	cancelledByTheGate bool
+}
+
+func (f *failure) Error() string { return f.code + ": " + f.detail }
+
 func (n *Nano) execute(w http.ResponseWriter, r *http.Request) {
 	var req protocol.ExecuteRequest
-	var input struct {
-		Prompt string `json:"prompt"`
-	}
-	if json.NewDecoder(r.Body).Decode(&req) != nil || json.Unmarshal(req.Input, &input) != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		protocol.WriteProblem(w, http.StatusBadRequest, protocol.InvalidInput, "not an execute request")
 		return
 	}
-
-	// shortcut: one model call with a plain text answer; structured output, repair, and limits come in step 4.
-	body, _ := json.Marshal(map[string]any{
-		"model": n.cfg.Model,
-		"messages": []map[string]string{
-			{"role": "system", "content": n.cfg.Instructions},
-			{"role": "user", "content": input.Prompt},
-		},
-	})
-	text, err := n.chat(r, req.ExecutionToken, body)
-	if err != nil {
-		if r.Context().Err() != nil {
-			return // the gate closed the connection: the call is cancelled
-		}
-		protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.ModelUnavailable, err.Error())
+	ic, ok := n.interfaces[req.Interface]
+	if !ok {
+		protocol.WriteProblem(w, http.StatusBadRequest, protocol.InvalidInput, "unknown interface")
 		return
 	}
-	out, _ := json.Marshal(map[string]string{"text": text})
+	ctx := r.Context()
+	if !req.Deadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, req.Deadline)
+		defer cancel()
+	}
+
+	e := &execution{nano: n, iface: ic, token: req.ExecutionToken, limits: req.Limits}
+	out, err := e.run(ctx, req.Input)
+	if err != nil {
+		var f *failure
+		if !errors.As(err, &f) || f.cancelledByTheGate {
+			return // the gate closed the connection: nobody waits for an answer (0002 §3.3)
+		}
+		if f.retryAfter != "" {
+			w.Header().Set("Retry-After", f.retryAfter)
+		}
+		protocol.WriteProblem(w, f.status, f.code, f.detail)
+		return
+	}
 	protocol.WriteJSON(w, http.StatusOK, protocol.ExecuteResponse{Output: out})
 }
 
-// chat sends one OpenAI-compatible chat completion through the gate and returns the answer's text.
-func (n *Nano) chat(r *http.Request, execToken string, body []byte) (string, error) {
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, n.cfg.ModelsURL+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return "", err
+// isTextOutput reports whether an output schema is the plain-text shape {text: string}.
+func isTextOutput(raw json.RawMessage) bool {
+	var s struct {
+		Type       string                     `json:"type"`
+		Properties map[string]json.RawMessage `json:"properties"`
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+execToken)
-	resp, err := n.client.Do(req)
-	if err != nil {
-		return "", err
+	if json.Unmarshal(raw, &s) != nil || s.Type != "object" || len(s.Properties) != 1 {
+		return false
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", errors.New("the model answered " + resp.Status)
+	var text struct {
+		Type string `json:"type"`
 	}
-	var completion struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&completion); err != nil || len(completion.Choices) == 0 {
-		return "", errors.New("the model's answer has no choices")
-	}
-	return completion.Choices[0].Message.Content, nil
+	return json.Unmarshal(s.Properties["text"], &text) == nil && text.Type == "string"
 }

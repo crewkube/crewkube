@@ -62,6 +62,19 @@ func agentConfig() *protocol.AgentConfig {
 	}
 }
 
+// newNano returns nano for agentConfig, calling its model at baseURL.
+func newNano(t testing.TB, baseURL string) *runner.Nano {
+	t.Helper()
+	cfg := agentConfig()
+	cfg.Instructions = "Be brief."
+	cfg.Model.BaseURL = baseURL
+	n, err := runner.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // env is a gate with a runner behind it (nano by default) and the fake model behind the runner.
 type env struct {
 	gate   *Gate
@@ -90,9 +103,7 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.gate.Internal().ServeHTTP(w, r) }))
 	t.Cleanup(internal.Close)
 	if o.runnerURL == "" {
-		nano := httptest.NewServer(runner.New(runner.Config{
-			ModelsURL: internal.URL + "/internal/models/local", Model: "small", Instructions: "Be brief.",
-		}).Handler())
+		nano := httptest.NewServer(newNano(t, internal.URL+"/internal/models/local").Handler())
 		t.Cleanup(nano.Close)
 		o.runnerURL = nano.URL
 	}
@@ -603,7 +614,7 @@ func TestNewRefusesBadConfiguration(t *testing.T) {
 // and two extra loopback hops (caller to gate, and nano's model call through the gate).
 func BenchmarkGateOverhead(b *testing.B) {
 	e := newEnv(b, options{}, fakemodel.Reply{Text: "ok"})
-	direct := httptest.NewServer(runner.New(runner.Config{ModelsURL: e.gate.cfg.ModelURL.String(), Model: "small"}).Handler())
+	direct := httptest.NewServer(newNano(b, e.gate.cfg.ModelURL.String()).Handler())
 	defer direct.Close()
 	execute := `{"runId":"r","executionToken":"t","interface":{"name":"ask","version":"v1"},"input":{"prompt":"x"}}`
 	bearer := token(b, e.key, nil)
