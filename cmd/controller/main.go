@@ -20,6 +20,7 @@ import (
 	"crypto/tls"
 	"flag"
 	"os"
+	"strings"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -34,6 +35,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
+
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/controller"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -45,6 +49,7 @@ var (
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
+	utilruntime.Must(crewkubev1alpha1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -81,6 +86,12 @@ func main() {
 	opts := zap.Options{
 		Development: true,
 	}
+	var gateImage, runnerImage, metricsNamespaces string
+	flag.StringVar(&gateImage, "gate-image", "ghcr.io/crewkube/gate:dev",
+		"The image of the CrewKube gate in every agent Pod.")
+	flag.StringVar(&runnerImage, "runner-image", "ghcr.io/crewkube/runner:dev", "The image of the built-in runner nano.")
+	flag.StringVar(&metricsNamespaces, "metrics-namespaces", "monitoring",
+		"Comma-separated namespaces that may scrape the agents' metrics port 9090.")
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
@@ -178,6 +189,27 @@ func main() {
 		os.Exit(1)
 	}
 
+	var scrapers []string
+	if metricsNamespaces != "" {
+		scrapers = strings.Split(metricsNamespaces, ",")
+	}
+	if err := (&controller.AgentReconciler{
+		Client:            mgr.GetClient(),
+		Scheme:            mgr.GetScheme(),
+		GateImage:         gateImage,
+		RunnerImage:       runnerImage,
+		MetricsNamespaces: scrapers,
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "agent")
+		os.Exit(1)
+	}
+	if err := (&controller.ModelProviderReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "modelprovider")
+		os.Exit(1)
+	}
 	// +kubebuilder:scaffold:builder
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {

@@ -1,0 +1,11 @@
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: helper
+spec:
+  instructions: Answer briefly and politely.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - serviceAccount: frontend

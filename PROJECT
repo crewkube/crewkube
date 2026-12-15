@@ -8,4 +8,23 @@ layout:
 - go.kubebuilder.io/v4
 projectName: crewkube
 repo: github.com/crewkube/crewkube
+resources:
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: com
+  group: crewkube
+  kind: Agent
+  path: github.com/crewkube/crewkube/api/v1alpha1
+  version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: com
+  group: crewkube
+  kind: ModelProvider
+  path: github.com/crewkube/crewkube/api/v1alpha1
+  version: v1alpha1
 version: "3"

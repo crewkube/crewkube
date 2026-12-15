@@ -52,8 +52,10 @@ type Verifier interface {
 type Config struct {
 	// Agent is the effective agent configuration shared with the runner (0002 §2).
 	Agent *protocol.AgentConfig
-	// AllowedCallers are the token subjects that may call, e.g. system:serviceaccount:<ns>:<name>.
-	AllowedCallers []string
+	// Callers are the token subjects that may call each interface, e.g. system:serviceaccount:<ns>:<name>.
+	Callers map[protocol.Interface][]string
+	// Limits are sent to the runner with every execution.
+	Limits *protocol.Limits
 	// RunnerURL is the runner's base URL on loopback, e.g. http://127.0.0.1:8081.
 	RunnerURL string
 	// ModelURL is where calls to the agent's model provider are forwarded.
@@ -166,13 +168,13 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusUnauthorized, protocol.Unauthenticated, "the token is not valid for this agent")
 		return
 	}
-	if !slices.Contains(g.cfg.AllowedCallers, token.Subject) {
-		fail(http.StatusForbidden, protocol.Forbidden, "the caller is not allowed")
-		return
-	}
 	sc, ok := g.interfaces[iface]
 	if !ok {
 		fail(http.StatusNotFound, protocol.NotFound, "unknown interface or version")
+		return
+	}
+	if !slices.Contains(g.cfg.Callers[iface], token.Subject) {
+		fail(http.StatusForbidden, protocol.Forbidden, "the caller is not allowed")
 		return
 	}
 
@@ -215,7 +217,7 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 
 	deadline, _ := ctx.Deadline()
 	req, _ := json.Marshal(protocol.ExecuteRequest{
-		RunID: runID, ExecutionToken: execToken, Interface: iface, Input: body, Deadline: deadline,
+		RunID: runID, ExecutionToken: execToken, Interface: iface, Input: body, Deadline: deadline, Limits: g.cfg.Limits,
 	})
 	resp, out, err := g.execute(ctx, req)
 	switch {

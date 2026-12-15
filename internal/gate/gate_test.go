@@ -84,6 +84,7 @@ type env struct {
 }
 
 type options struct {
+	limits      *protocol.Limits
 	runnerURL   string
 	timeout     time.Duration
 	concurrency int
@@ -117,13 +118,16 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		&oidc.Config{ClientID: audience, SupportedSigningAlgs: []string{oidc.ES256}})
 	modelURL, _ := url.Parse(modelSrv.URL + "/v1")
 	e.gate, err = New(Config{
-		Agent:          agentConfig(),
-		AllowedCallers: []string{caller},
-		RunnerURL:      o.runnerURL,
-		ModelURL:       modelURL,
-		Timeout:        o.timeout,
-		MaxBody:        64,
-		Concurrency:    o.concurrency,
+		Agent: agentConfig(),
+		Callers: map[protocol.Interface][]string{
+			{Name: "ask", Version: "v1"}: {caller}, {Name: "classify", Version: "v1"}: {caller},
+		},
+		Limits:      o.limits,
+		RunnerURL:   o.runnerURL,
+		ModelURL:    modelURL,
+		Timeout:     o.timeout,
+		MaxBody:     64,
+		Concurrency: o.concurrency,
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)
@@ -633,4 +637,26 @@ func BenchmarkGateOverhead(b *testing.B) {
 			}
 		}
 	})
+}
+
+func TestCallersPerInterfaceAndLimits(t *testing.T) {
+	var got protocol.ExecuteRequest
+	r := fakeRunner(t, goodDescriptor, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		output(`{"text":"ok"}`)(w, r)
+	})
+	e := newEnv(t, options{runnerURL: r, limits: &protocol.Limits{ModelCalls: 2, Tokens: 900}})
+	delete(e.gate.cfg.Callers, protocol.Interface{Name: "classify", Version: "v1"})
+	tok := token(t, e.key, nil)
+
+	if resp, body := call(t, e.public.URL+"/v1/interfaces/ask/v1", tok, `{"prompt":"x"}`); resp.StatusCode != 200 {
+		t.Fatalf("ask: %d %s", resp.StatusCode, body)
+	}
+	if got.Limits == nil || got.Limits.ModelCalls != 2 || got.Limits.Tokens != 900 {
+		t.Errorf("limits sent to the runner: %+v", got.Limits)
+	}
+	resp, body := call(t, e.public.URL+"/v1/interfaces/classify/v1", tok, `{"prompt":"x"}`)
+	if resp.StatusCode != 403 || code(t, body) != protocol.Forbidden {
+		t.Errorf("classify without callers: %d %s", resp.StatusCode, body)
+	}
 }

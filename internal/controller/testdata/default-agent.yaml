@@ -1,0 +1,310 @@
+---
+apiVersion: v1
+data:
+  agent.json: |-
+    {
+      "contract": "0.1",
+      "agent": {
+        "namespace": "shop",
+        "name": "helper"
+      },
+      "instructions": "Answer briefly.",
+      "model": {
+        "provider": "local",
+        "protocol": "openai-chat",
+        "name": "qwen3:0.6b",
+        "baseURL": "http://127.0.0.1:8082/internal/models/local"
+      },
+      "interfaces": [
+        {
+          "name": "ask",
+          "version": "v1",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "additionalProperties": false
+          },
+          "outputSchema": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  gate.json: |-
+    {
+      "audience": "crewkube.com/shop",
+      "callers": {
+        "ask/v1": [
+          "system:serviceaccount:shop:frontend",
+          "system:serviceaccount:shop:planner"
+        ]
+      },
+      "modelURL": "http://ollama:11434/v1",
+      "timeoutSeconds": 60,
+      "maxBodyBytes": 1048576,
+      "concurrency": 4
+    }
+immutable: true
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/instance: helper
+    app.kubernetes.io/managed-by: crewkube
+    app.kubernetes.io/name: crewkube-agent
+    crewkube.com/agent: helper
+    crewkube.com/config: "true"
+  name: helper-27059474b2
+  namespace: shop
+---
+apiVersion: v1
+automountServiceAccountToken: false
+kind: ServiceAccount
+metadata:
+  labels:
+    app.kubernetes.io/instance: helper
+    app.kubernetes.io/managed-by: crewkube
+    app.kubernetes.io/name: crewkube-agent
+    crewkube.com/agent: helper
+  name: helper
+  namespace: shop
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/instance: helper
+    app.kubernetes.io/managed-by: crewkube
+    app.kubernetes.io/name: crewkube-agent
+    crewkube.com/agent: helper
+  name: helper
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      crewkube.com/agent: helper
+  strategy: {}
+  template:
+    metadata:
+      annotations:
+        crewkube.com/config-digest: 27059474b2
+      labels:
+        app.kubernetes.io/instance: helper
+        app.kubernetes.io/managed-by: crewkube
+        app.kubernetes.io/name: crewkube-agent
+        crewkube.com/agent: helper
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - image: ghcr.io/crewkube/gate:test
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /health/live
+            port: http
+          periodSeconds: 10
+        name: crewkube-gate
+        ports:
+        - containerPort: 8080
+          name: http
+        - containerPort: 9090
+          name: metrics
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /health/ready
+            port: http
+          periodSeconds: 10
+        resources:
+          limits:
+            memory: 64Mi
+          requests:
+            cpu: 50m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+          name: gate-token
+          readOnly: true
+        - mountPath: /etc/crewkube/agent
+          name: agent-config
+          readOnly: true
+        - mountPath: /etc/crewkube/gate
+          name: gate-config
+          readOnly: true
+      - image: ghcr.io/crewkube/runner:test
+        livenessProbe:
+          failureThreshold: 6
+          httpGet:
+            path: /health/runner/live
+            port: http
+          periodSeconds: 10
+        name: runner
+        resources:
+          limits:
+            memory: 128Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /etc/crewkube/agent
+          name: agent-config
+          readOnly: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: helper
+      terminationGracePeriodSeconds: 75
+      volumes:
+      - name: gate-token
+        projected:
+          sources:
+          - serviceAccountToken:
+              expirationSeconds: 3600
+              path: token
+          - configMap:
+              items:
+              - key: ca.crt
+                path: ca.crt
+              name: kube-root-ca.crt
+      - configMap:
+          items:
+          - key: agent.json
+            path: config.json
+          name: helper-27059474b2
+        name: agent-config
+      - configMap:
+          items:
+          - key: gate.json
+            path: config.json
+          name: helper-27059474b2
+        name: gate-config
+status: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/instance: helper
+    app.kubernetes.io/managed-by: crewkube
+    app.kubernetes.io/name: crewkube-agent
+    crewkube.com/agent: helper
+  name: helper
+  namespace: shop
+spec:
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+  - name: metrics
+    port: 9090
+    targetPort: metrics
+  selector:
+    crewkube.com/agent: helper
+status:
+  loadBalancer: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/instance: helper
+    app.kubernetes.io/managed-by: crewkube
+    app.kubernetes.io/name: crewkube-agent
+    crewkube.com/agent: helper
+  name: helper-ingress
+  namespace: shop
+spec:
+  ingress:
+  - from:
+    - namespaceSelector: {}
+    ports:
+    - port: 8080
+      protocol: TCP
+  - from:
+    - namespaceSelector:
+        matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+          - monitoring
+    ports:
+    - port: 9090
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      crewkube.com/agent: helper
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    app.kubernetes.io/instance: helper
+    app.kubernetes.io/managed-by: crewkube
+    app.kubernetes.io/name: crewkube-agent
+    crewkube.com/agent: helper
+  name: helper-egress
+  namespace: shop
+spec:
+  egress:
+  - ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+  - to:
+    - namespaceSelector: {}
+  - ports:
+    - port: 443
+      protocol: TCP
+    to:
+    - ipBlock:
+        cidr: 10.96.0.1/32
+  - ports:
+    - port: 6443
+      protocol: TCP
+    to:
+    - ipBlock:
+        cidr: 172.18.0.2/32
+  podSelector:
+    matchLabels:
+      crewkube.com/agent: helper
+  policyTypes:
+  - Egress

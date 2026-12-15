@@ -1,0 +1,189 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/yaml"
+
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+func testProvider() *crewkubev1alpha1.ModelProvider {
+	return &crewkubev1alpha1.ModelProvider{
+		Name: "local", Namespace: "shop",
+		Spec: crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderOpenAICompatible, URL: "http://ollama:11434/v1"},
+	}
+}
+
+func testAgent() *crewkubev1alpha1.Agent {
+	return &crewkubev1alpha1.Agent{
+		Name: "helper", Namespace: "shop",
+		Spec: crewkubev1alpha1.AgentSpec{
+			Instructions: "Answer briefly.",
+			Model:        crewkubev1alpha1.ModelRef{Provider: "local", Name: "qwen3:0.6b"},
+			Callers:      []crewkubev1alpha1.Caller{{ServiceAccount: "frontend"}, {Agent: "planner"}},
+		},
+	}
+}
+
+var testCluster = cluster{
+	gateImage:         "ghcr.io/crewkube/gate:test",
+	apiServer:         []apiAddress{{ip: "10.96.0.1", port: 443}, {ip: "172.18.0.2", port: 6443}},
+	metricsNamespaces: []string{"monitoring"},
+}
+
+// TestRenderDefaultAgent pins everything generated for a minimal Agent; run with -update after intended changes.
+func TestRenderDefaultAgent(t *testing.T) {
+	e, err := effectiveConfig(testAgent(), testProvider(), "ghcr.io/crewkube/runner:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs, err := render(e, testCluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got bytes.Buffer
+	for _, o := range objs {
+		b, err := yaml.Marshal(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got.WriteString("---\n")
+		got.Write(b)
+	}
+	golden := filepath.Join("testdata", "default-agent.yaml")
+	if *update {
+		if err := os.WriteFile(golden, got.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n")), got.Bytes()) {
+		t.Errorf("rendering differs from %s; run go test ./internal/controller -run TestRenderDefaultAgent -update and review the diff", golden)
+	}
+}
+
+func TestEffectiveDefaultsAndOverrides(t *testing.T) {
+	e, err := effectiveConfig(testAgent(), testProvider(), "runner:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(e.agent.Interfaces) != 1 || e.agent.Interfaces[0].Name != "ask" || e.agent.Interfaces[0].Version != "v1" {
+		t.Errorf("default interface: %+v", e.agent.Interfaces)
+	}
+	if got := e.gate.Callers["ask/v1"]; strings.Join(got, ",") != "system:serviceaccount:shop:frontend,system:serviceaccount:shop:planner" {
+		t.Errorf("callers: %v", got)
+	}
+	if e.gate.TimeoutSeconds != 60 || e.gate.Concurrency != 4 || e.replicas != 1 || e.gate.Limits != nil {
+		t.Errorf("defaults: %+v replicas %d", e.gate, e.replicas)
+	}
+	if e.agent.Model.BaseURL != "http://127.0.0.1:8082/internal/models/local" || e.gate.ModelURL != "http://ollama:11434/v1" {
+		t.Errorf("model: %+v %s", e.agent.Model, e.gate.ModelURL)
+	}
+
+	a := testAgent()
+	a.Spec.Limits = &crewkubev1alpha1.Limits{Concurrency: new(int32(9)), Budget: &crewkubev1alpha1.Budget{
+		MaxDuration: &metav1.Duration{Duration: 90 * time.Second}, MaxModelCalls: new(int32(3)), MaxTokens: new(int64(5000)),
+	}}
+	a.Spec.Workload = &crewkubev1alpha1.Workload{Replicas: new(int32(3))}
+	a.Spec.Runner = &crewkubev1alpha1.Runner{Harness: "nano", Image: "my/runner:2"}
+	o, err := effectiveConfig(a, testProvider(), "runner:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.gate.TimeoutSeconds != 90 || o.gate.Concurrency != 9 || o.replicas != 3 || o.runnerImage != "my/runner:2" ||
+		o.gate.Limits == nil || o.gate.Limits.ModelCalls != 3 || o.gate.Limits.Tokens != 5000 {
+		t.Errorf("overrides: %+v replicas %d image %s", o.gate, o.replicas, o.runnerImage)
+	}
+	if o.digest == e.digest {
+		t.Error("a different configuration kept the digest")
+	}
+	if again, _ := effectiveConfig(testAgent(), testProvider(), "runner:1"); again.digest != e.digest {
+		t.Error("the digest is not stable")
+	}
+}
+
+func TestEffectiveInterfacesAndSchemaFormatting(t *testing.T) {
+	a := testAgent()
+	a.Spec.Callers = nil
+	a.Spec.Interfaces = []crewkubev1alpha1.Interface{{
+		Name: "classify", Version: "v2", Instructions: "Pick one.",
+		InputSchema:    apiextensionsv1.JSON{Raw: []byte(`{"type": "object"}`)},
+		OutputSchema:   apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)},
+		AllowedCallers: []crewkubev1alpha1.Caller{{ServiceAccount: "x"}},
+	}}
+	e, err := effectiveConfig(a, testProvider(), "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := e.agent.Interfaces[0]
+	if in.Name != "classify" || string(in.InputSchema) != `{"type":"object"}` || in.Instructions != "Pick one." {
+		t.Errorf("interface: %+v", in)
+	}
+	if len(e.gate.Callers["classify/v2"]) != 1 || e.callerCount != 1 {
+		t.Errorf("callers: %v", e.gate.Callers)
+	}
+}
+
+func TestEffectiveRefuses(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*crewkubev1alpha1.Agent, *crewkubev1alpha1.ModelProvider)
+		reason string
+	}{
+		"other runner": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
+			a.Spec.Runner = &crewkubev1alpha1.Runner{Harness: "claude"}
+		}, "UnsupportedRunner"},
+		"provider needing the gateway": {func(_ *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider) {
+			p.Spec.Type = crewkubev1alpha1.ProviderAnthropic
+		}, "ModelProviderNotSupported"},
+		"invalid schema": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
+			a.Spec.Callers = nil
+			a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "x", Version: "v1",
+				InputSchema:  apiextensionsv1.JSON{Raw: []byte(`{"type":"nope"}`)},
+				OutputSchema: apiextensionsv1.JSON{Raw: []byte(`{}`)}}}
+		}, "InvalidSchema"},
+		"tiny deadline": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
+			a.Spec.Limits = &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxDuration: &metav1.Duration{Duration: time.Millisecond}}}
+		}, "InvalidLimits"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, p := testAgent(), testProvider()
+			tc.change(a, p)
+			_, err := effectiveConfig(a, p, "r")
+			var invalid *invalidSpec
+			if !errors.As(err, &invalid) || invalid.reason != tc.reason {
+				t.Errorf("got %v, want reason %s", err, tc.reason)
+			}
+		})
+	}
+}

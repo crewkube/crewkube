@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/crewkube/crewkube/internal/protocol"
@@ -31,12 +32,15 @@ const FilePath = "/etc/crewkube/gate/config.json"
 
 // File is the gate-only configuration file. Missing values get the defaults of 0001 §14.1 decision 13.
 type File struct {
-	Audience       string   `json:"audience"`
-	AllowedCallers []string `json:"allowedCallers"`
-	ModelURL       string   `json:"modelURL"`
-	TimeoutSeconds int      `json:"timeoutSeconds"`
-	MaxBodyBytes   int64    `json:"maxBodyBytes"`
-	Concurrency    int      `json:"concurrency"`
+	Audience string `json:"audience"`
+	// Callers maps "name/version" of each interface to the token subjects allowed to call it.
+	Callers        map[string][]string `json:"callers"`
+	ModelURL       string              `json:"modelURL"`
+	TimeoutSeconds int                 `json:"timeoutSeconds"`
+	MaxBodyBytes   int64               `json:"maxBodyBytes"`
+	Concurrency    int                 `json:"concurrency"`
+	// Limits are sent to the runner with every execution (0002 §3.1).
+	Limits *protocol.Limits `json:"limits,omitempty"`
 
 	modelURL *url.URL
 }
@@ -66,13 +70,19 @@ func ReadFile(path string) (*File, error) {
 
 // Config combines the file with the agent configuration into the gate's Config.
 func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
+	callers := map[protocol.Interface][]string{}
+	for key, subjects := range f.Callers {
+		name, version, _ := strings.Cut(key, "/")
+		callers[protocol.Interface{Name: name, Version: version}] = subjects
+	}
 	return Config{
-		Agent:          agent,
-		AllowedCallers: f.AllowedCallers,
-		RunnerURL:      runnerURL,
-		ModelURL:       f.modelURL,
-		Timeout:        time.Duration(f.TimeoutSeconds) * time.Second,
-		MaxBody:        f.MaxBodyBytes,
-		Concurrency:    f.Concurrency,
+		Agent:       agent,
+		Callers:     callers,
+		Limits:      f.Limits,
+		RunnerURL:   runnerURL,
+		ModelURL:    f.modelURL,
+		Timeout:     time.Duration(f.TimeoutSeconds) * time.Second,
+		MaxBody:     f.MaxBodyBytes,
+		Concurrency: f.Concurrency,
 	}
 }

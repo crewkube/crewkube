@@ -1,0 +1,297 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+)
+
+// Condition types and the field manager (0001 §8).
+const (
+	condResolvedRefs  = "ResolvedRefs"
+	condWorkloadReady = "WorkloadReady"
+	condReady         = "Ready"
+	fieldManager      = "crewkube-operator"
+)
+
+// AgentReconciler turns an Agent into its workload: ConfigMap, ServiceAccount, Deployment, Service, NetworkPolicies.
+type AgentReconciler struct {
+	client.Client
+	Scheme            *runtime.Scheme
+	GateImage         string
+	RunnerImage       string
+	MetricsNamespaces []string
+}
+
+// +kubebuilder:rbac:groups=crewkube.com,resources=agents,verbs=get;list;watch
+// +kubebuilder:rbac:groups=crewkube.com,resources=agents/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=crewkube.com,resources=agents/finalizers,verbs=update
+// +kubebuilder:rbac:groups=crewkube.com,resources=modelproviders,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=configmaps;serviceaccounts;services,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=apps,resources=replicasets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;watch
+
+// Reconcile resolves, renders, and applies one Agent and reports its conditions.
+func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	var a crewkubev1alpha1.Agent
+	if err := r.Get(ctx, req.NamespacedName, &a); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	status := a.Status.DeepCopy()
+	status.ObservedGeneration = a.Generation
+	status.Endpoint = fmt.Sprintf("http://%s.%s.svc", a.Name, a.Namespace)
+	set := func(t string, ok bool, reason, msg string) {
+		s := metav1.ConditionFalse
+		if ok {
+			s = metav1.ConditionTrue
+		}
+		meta.SetStatusCondition(&status.Conditions, metav1.Condition{
+			Type: t, Status: s, Reason: reason, Message: msg, ObservedGeneration: a.Generation,
+		})
+	}
+
+	e, err := r.resolve(ctx, &a)
+	if invalid, ok := errors.AsType[*invalidSpec](err); ok {
+		// Not applied: a new agent waits, a running one keeps its last configuration (0001 §8, step 5).
+		set(condResolvedRefs, false, invalid.reason, invalid.message)
+		ready, reason, msg := r.workloadReady(ctx, &a)
+		set(condWorkloadReady, ready, reason, msg)
+		if ready {
+			set(condReady, true, "LastConfiguration", "serving the last valid configuration; the current spec is not applied: "+invalid.message)
+		} else {
+			set(condReady, false, invalid.reason, invalid.message)
+		}
+		return ctrl.Result{}, r.writeStatus(ctx, &a, status)
+	}
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	set(condResolvedRefs, true, "Resolved", "the spec and its references are valid")
+
+	c, err := r.cluster(ctx)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	objs, err := render(e, c)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	for _, o := range objs {
+		if err := r.apply(ctx, &a, o); err != nil {
+			if conflict, ok := errors.AsType[*ownershipConflict](err); ok {
+				set(condReady, false, "OwnershipConflict", conflict.Error())
+				return ctrl.Result{}, r.writeStatus(ctx, &a, status)
+			}
+			return ctrl.Result{}, err
+		}
+	}
+	if err := r.removeOldConfigMaps(ctx, &a, e.digest); err != nil {
+		return ctrl.Result{}, err
+	}
+	status.ConfigDigest = e.digest
+
+	ready, reason, msg := r.workloadReady(ctx, &a)
+	set(condWorkloadReady, ready, reason, msg)
+	switch {
+	case e.callerCount == 0:
+		set(condReady, false, "NoAllowedCallers", "deployed, but no interface has an allowed caller")
+	case !ready:
+		set(condReady, false, reason, msg)
+	default:
+		set(condReady, true, "Ready", "the agent accepts calls")
+	}
+	return ctrl.Result{}, r.writeStatus(ctx, &a, status)
+}
+
+func (r *AgentReconciler) writeStatus(ctx context.Context, a *crewkubev1alpha1.Agent, status *crewkubev1alpha1.AgentStatus) error {
+	a.Status = *status
+	return r.Status().Update(ctx, a)
+}
+
+// resolve finds the agent's ModelProvider and builds the effective configuration.
+func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent) (*effective, error) {
+	var p crewkubev1alpha1.ModelProvider
+	err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Spec.Model.Provider}, &p)
+	if apierrors.IsNotFound(err) {
+		return nil, &invalidSpec{"ModelProviderNotFound", fmt.Sprintf("ModelProvider %s does not exist in namespace %s", a.Spec.Model.Provider, a.Namespace)}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return effectiveConfig(a, &p, r.RunnerImage)
+}
+
+// cluster finds the API server's addresses for the egress policy.
+func (r *AgentReconciler) cluster(ctx context.Context) (cluster, error) {
+	c := cluster{gateImage: r.GateImage, metricsNamespaces: r.MetricsNamespaces}
+	var svc corev1.Service
+	if err := r.Get(ctx, types.NamespacedName{Namespace: "default", Name: "kubernetes"}, &svc); err != nil {
+		return c, err
+	}
+	for _, p := range svc.Spec.Ports {
+		c.apiServer = append(c.apiServer, apiAddress{ip: svc.Spec.ClusterIP, port: p.Port})
+	}
+	var slices discoveryv1.EndpointSliceList
+	if err := r.List(ctx, &slices, client.InNamespace("default"),
+		client.MatchingLabels{discoveryv1.LabelServiceName: "kubernetes"}); err != nil {
+		return c, err
+	}
+	for _, s := range slices.Items {
+		for _, ep := range s.Endpoints {
+			for _, ip := range ep.Addresses {
+				for _, p := range s.Ports {
+					if p.Port != nil {
+						c.apiServer = append(c.apiServer, apiAddress{ip: ip, port: *p.Port})
+					}
+				}
+			}
+		}
+	}
+	return c, nil
+}
+
+type ownershipConflict struct{ kind, name string }
+
+func (e *ownershipConflict) Error() string {
+	return fmt.Sprintf("%s %s exists and is not owned by this Agent; remove or rename it", e.kind, e.name)
+}
+
+// apply server-side applies one generated object, owned by the Agent. It never adopts an object it does not own.
+func (r *AgentReconciler) apply(ctx context.Context, a *crewkubev1alpha1.Agent, o client.Object) error {
+	gvk := o.GetObjectKind().GroupVersionKind()
+	existing := &unstructured.Unstructured{}
+	existing.SetGroupVersionKind(gvk)
+	err := r.Get(ctx, client.ObjectKeyFromObject(o), existing)
+	switch {
+	case err == nil && !metav1.IsControlledBy(existing, a):
+		return &ownershipConflict{kind: gvk.Kind, name: o.GetName()}
+	case err != nil && !apierrors.IsNotFound(err):
+		return err
+	}
+	if err := controllerutil.SetControllerReference(a, o, r.Scheme); err != nil {
+		return err
+	}
+	u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o)
+	if err != nil {
+		return err
+	}
+	obj := &unstructured.Unstructured{Object: u}
+	obj.SetGroupVersionKind(gvk)
+	unstructured.RemoveNestedField(obj.Object, "status")
+	unstructured.RemoveNestedField(obj.Object, "metadata", "creationTimestamp")
+	return r.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.FieldOwner(fieldManager), client.ForceOwnership)
+}
+
+// removeOldConfigMaps deletes configuration ConfigMaps that neither the current configuration
+// nor any ReplicaSet with Pods still uses (0001 §8: retained while a workload revision references it).
+func (r *AgentReconciler) removeOldConfigMaps(ctx context.Context, a *crewkubev1alpha1.Agent, current string) error {
+	inUse := map[string]bool{current: true}
+	var rsList appsv1.ReplicaSetList
+	if err := r.List(ctx, &rsList, client.InNamespace(a.Namespace), client.MatchingLabels{labelAgent: a.Name}); err != nil {
+		return err
+	}
+	for _, rs := range rsList.Items {
+		if (rs.Spec.Replicas != nil && *rs.Spec.Replicas > 0) || rs.Status.Replicas > 0 {
+			inUse[rs.Spec.Template.Annotations[annotationDigest]] = true
+		}
+	}
+	var cms corev1.ConfigMapList
+	if err := r.List(ctx, &cms, client.InNamespace(a.Namespace),
+		client.MatchingLabels{labelAgent: a.Name, labelConfig: "true"}); err != nil {
+		return err
+	}
+	for i := range cms.Items {
+		cm := &cms.Items[i]
+		digest := cm.Name[len(a.Name)+1:]
+		if !inUse[digest] && metav1.IsControlledBy(cm, a) {
+			if err := r.Delete(ctx, cm); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// workloadReady reports whether the Deployment has rolled out and all replicas are available.
+func (r *AgentReconciler) workloadReady(ctx context.Context, a *crewkubev1alpha1.Agent) (bool, string, string) {
+	var d appsv1.Deployment
+	if err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Name}, &d); err != nil {
+		return false, "NoWorkload", "the Deployment does not exist yet"
+	}
+	want := int32(1)
+	if d.Spec.Replicas != nil {
+		want = *d.Spec.Replicas
+	}
+	s := d.Status
+	if s.ObservedGeneration < d.Generation || s.UpdatedReplicas < want || s.AvailableReplicas < want || s.Replicas > want {
+		return false, "RollingOut", fmt.Sprintf("%d of %d replicas updated and available", min(s.UpdatedReplicas, s.AvailableReplicas), want)
+	}
+	return true, "Available", fmt.Sprintf("%d replicas available", want)
+}
+
+// SetupWithManager watches Agents, the objects they own, and the ModelProviders they name.
+func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&crewkubev1alpha1.Agent{}).
+		Owns(&appsv1.Deployment{}).
+		Owns(&corev1.Service{}).
+		Owns(&corev1.ServiceAccount{}).
+		Owns(&corev1.ConfigMap{}).
+		Owns(&networkingv1.NetworkPolicy{}).
+		Watches(&crewkubev1alpha1.ModelProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsing)).
+		Named("agent").
+		Complete(r)
+}
+
+// agentsUsing maps a ModelProvider to the Agents of its namespace that name it, so files apply in any order.
+func (r *AgentReconciler) agentsUsing(ctx context.Context, o client.Object) []reconcile.Request {
+	var agents crewkubev1alpha1.AgentList
+	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
+		logf.FromContext(ctx).Error(err, "listing agents for a ModelProvider")
+		return nil
+	}
+	var reqs []reconcile.Request
+	for _, a := range agents.Items {
+		if a.Spec.Model.Provider == o.GetName() {
+			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&a)})
+		}
+	}
+	return reqs
+}

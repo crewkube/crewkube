@@ -21,6 +21,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/crewkube/crewkube/internal/protocol"
 )
 
 func writeFile(t *testing.T, content string) string {
@@ -33,7 +35,8 @@ func writeFile(t *testing.T, content string) string {
 }
 
 func TestReadFileDefaults(t *testing.T) {
-	f, err := ReadFile(writeFile(t, `{"audience":"crewkube.com/shop","modelURL":"http://ollama:11434/v1"}`))
+	f, err := ReadFile(writeFile(t, `{"audience":"crewkube.com/shop","modelURL":"http://ollama:11434/v1",
+		"callers":{"ask/v1":["system:serviceaccount:shop:a"]},"limits":{"modelCalls":3}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +46,12 @@ func TestReadFileDefaults(t *testing.T) {
 	}
 	if c.ModelURL.String() != "http://ollama:11434/v1" || c.RunnerURL != "http://127.0.0.1:8081" {
 		t.Errorf("urls: %v %s", c.ModelURL, c.RunnerURL)
+	}
+	if got := c.Callers[protocol.Interface{Name: "ask", Version: "v1"}]; len(got) != 1 || got[0] != "system:serviceaccount:shop:a" {
+		t.Errorf("callers: %v", c.Callers)
+	}
+	if c.Limits == nil || c.Limits.ModelCalls != 3 {
+		t.Errorf("limits: %+v", c.Limits)
 	}
 }
 

@@ -1,0 +1,7 @@
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: local
+spec:
+  type: openai-compatible
+  url: http://ollama.models:11434/v1

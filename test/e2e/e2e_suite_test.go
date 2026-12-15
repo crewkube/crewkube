@@ -64,9 +64,31 @@ var _ = BeforeSuite(func() {
 
 	configureKubectlKubeRC()
 	setupCertManager()
+
+	By("building and loading the gate, runner, and fake model images")
+	_, err = utils.Run(exec.Command("make", "docker-build-agent"))
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	for _, name := range []string{"gate", "runner", "fakemodel"} {
+		// The operator's default images (:dev), so the deployment needs no image flags.
+		ExpectWithOffset(1, utils.LoadImageToKindClusterWithName("ghcr.io/crewkube/"+name+":dev")).To(Succeed())
+	}
+
+	By("deploying the operator in a namespace with the restricted security policy")
+	_, err = utils.Run(exec.Command("kubectl", "create", "ns", namespace))
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	_, err = utils.Run(exec.Command("kubectl", "label", "--overwrite", "ns", namespace,
+		"pod-security.kubernetes.io/enforce=restricted"))
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	_, err = utils.Run(exec.Command("make", "install"))
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	_, err = utils.Run(exec.Command("make", "deploy", fmt.Sprintf("IMG=%s", managerImage)))
+	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 })
 
 var _ = AfterSuite(func() {
+	_, _ = utils.Run(exec.Command("make", "undeploy"))
+	_, _ = utils.Run(exec.Command("make", "uninstall"))
+	_, _ = utils.Run(exec.Command("kubectl", "delete", "ns", namespace))
 	teardownCertManager()
 })
 

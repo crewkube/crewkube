@@ -1,0 +1,5 @@
+## Append samples of your project ##
+resources:
+- crewkube_v1alpha1_agent.yaml
+- crewkube_v1alpha1_modelprovider.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples

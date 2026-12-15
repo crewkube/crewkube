@@ -1,0 +1,245 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1
+
+import (
+	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+)
+
+// AgentSpec declares one agent. Defaults are applied in the operator's effective
+// configuration, never written back into the spec, so GitOps tools see no drift.
+// +kubebuilder:validation:XValidation:rule="!has(self.interfaces) || !has(self.callers)",message="callers is the shorthand for the default interface; with interfaces, set allowedCallers on each interface"
+type AgentSpec struct {
+	// Instructions is the system prompt handed to the runner.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=65536
+	Instructions string `json:"instructions"`
+
+	// Model names a ModelProvider of the agent's namespace and the model to use.
+	Model ModelRef `json:"model"`
+
+	// Runner selects the harness. Default: the built-in runner nano.
+	// +optional
+	Runner *Runner `json:"runner,omitempty"`
+
+	// Interfaces are the agent's inbound operations. Without interfaces, the agent has the
+	// default interface ask/v1: input {prompt: string}, output {text: string}.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +listMapKey=version
+	// +kubebuilder:validation:MaxItems=32
+	Interfaces []Interface `json:"interfaces,omitempty"`
+
+	// Callers are the allowed callers of the default interface. Refused together with interfaces.
+	// +optional
+	// +kubebuilder:validation:MaxItems=64
+	Callers []Caller `json:"callers,omitempty"`
+
+	// Limits are the agent's own limits. Default: 60 s per call, 4 calls at once per replica.
+	// +optional
+	Limits *Limits `json:"limits,omitempty"`
+
+	// Workload sets replicas and compute resources.
+	// +optional
+	Workload *Workload `json:"workload,omitempty"`
+}
+
+// ModelRef names the agent's model.
+type ModelRef struct {
+	// Provider is the name of a ModelProvider in the agent's namespace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Provider string `json:"provider"`
+
+	// Name is the model's name at the provider, for example qwen3:0.6b or gpt-5.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
+	Name string `json:"name"`
+}
+
+// Runner selects the harness that runs the agent.
+type Runner struct {
+	// Harness is the runner's name. Only nano, the built-in runner, is supported in v0.1.
+	// +optional
+	// +kubebuilder:validation:MaxLength=63
+	Harness string `json:"harness,omitempty"`
+
+	// Image overrides the runner image.
+	// +optional
+	// +kubebuilder:validation:MaxLength=512
+	Image string `json:"image,omitempty"`
+}
+
+// Interface is one version of an inbound operation.
+type Interface struct {
+	// Name of the interface, part of its route /v1/interfaces/{name}/{version}.
+	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9-]{0,62}$`
+	Name string `json:"name"`
+
+	// Version of the interface, such as v1.
+	// +kubebuilder:validation:Pattern=`^v[0-9]{1,4}$`
+	Version string `json:"version"`
+
+	// Instructions are added to the agent's instructions for this interface.
+	// +optional
+	// +kubebuilder:validation:MaxLength=16384
+	Instructions string `json:"instructions,omitempty"`
+
+	// InputSchema is the JSON Schema 2020-12 of the request body.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	InputSchema apiextensionsv1.JSON `json:"inputSchema"`
+
+	// OutputSchema is the JSON Schema 2020-12 of the response body.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	OutputSchema apiextensionsv1.JSON `json:"outputSchema"`
+
+	// AllowedCallers may call this interface. Without callers, nobody can.
+	// +optional
+	// +kubebuilder:validation:MaxItems=64
+	AllowedCallers []Caller `json:"allowedCallers,omitempty"`
+}
+
+// Caller is one identity allowed to call: a ServiceAccount, or another Agent, of the same namespace.
+// +kubebuilder:validation:XValidation:rule="has(self.serviceAccount) != has(self.agent)",message="a caller names exactly one of serviceAccount or agent"
+type Caller struct {
+	// ServiceAccount of the agent's namespace.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	ServiceAccount string `json:"serviceAccount,omitempty"`
+
+	// Agent of the agent's namespace; it calls with its own ServiceAccount.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	Agent string `json:"agent,omitempty"`
+}
+
+// Limits are the agent's own limits, enforced by the gate.
+type Limits struct {
+	// Concurrency is the number of calls one replica serves at once. Default 4.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=1024
+	Concurrency *int32 `json:"concurrency,omitempty"`
+
+	// Budget bounds one call.
+	// +optional
+	Budget *Budget `json:"budget,omitempty"`
+}
+
+// Budget bounds one call.
+type Budget struct {
+	// MaxDuration is the call's deadline. Default 60s.
+	// +optional
+	MaxDuration *metav1.Duration `json:"maxDuration,omitempty"`
+
+	// MaxModelCalls is the most model calls one call may make.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxModelCalls *int32 `json:"maxModelCalls,omitempty"`
+
+	// MaxTokens is the most tokens one call may use.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxTokens *int64 `json:"maxTokens,omitempty"`
+}
+
+// Workload sets replicas and compute resources.
+type Workload struct {
+	// Replicas of the agent. Default 1.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	Replicas *int32 `json:"replicas,omitempty"`
+
+	// Resources of the gate and the runner containers.
+	// +optional
+	Resources *WorkloadResources `json:"resources,omitempty"`
+}
+
+// WorkloadResources are the compute resources of the two containers.
+type WorkloadResources struct {
+	// +optional
+	Gate *corev1.ResourceRequirements `json:"gate,omitempty"`
+	// +optional
+	Runner *corev1.ResourceRequirements `json:"runner,omitempty"`
+}
+
+// AgentStatus is the observed state of an Agent.
+type AgentStatus struct {
+	// ObservedGeneration is the generation the status describes.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// Endpoint is the agent's in-cluster address.
+	// +optional
+	Endpoint string `json:"endpoint,omitempty"`
+
+	// ConfigDigest identifies the effective configuration the agent runs.
+	// +optional
+	ConfigDigest string `json:"configDigest,omitempty"`
+
+	// Conditions: ResolvedRefs, WorkloadReady, and Ready.
+	// +optional
+	// +listType=map
+	// +listMapKey=type
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
+// +kubebuilder:printcolumn:name="Reason",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].reason`
+// +kubebuilder:printcolumn:name="Endpoint",type=string,JSONPath=`.status.endpoint`
+// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+
+// Agent is one task-focused AI agent, deployed as its own workload.
+type Agent struct {
+	metav1.TypeMeta `json:",inline"`
+
+	// +optional
+	metav1.ObjectMeta `json:"metadata,omitzero"`
+
+	// +required
+	Spec AgentSpec `json:"spec"`
+
+	// +optional
+	Status AgentStatus `json:"status,omitzero"`
+}
+
+// +kubebuilder:object:root=true
+
+// AgentList contains a list of Agent.
+type AgentList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitzero"`
+	Items           []Agent `json:"items"`
+}
+
+func init() {
+	SchemeBuilder.Register(func(s *runtime.Scheme) error {
+		s.AddKnownTypes(SchemeGroupVersion, &Agent{}, &AgentList{})
+		return nil
+	})
+}
