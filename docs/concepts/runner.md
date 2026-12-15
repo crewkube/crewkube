@@ -18,15 +18,17 @@ CrewKube sits one level above agent frameworks. Which framework runs an agent is
 
 ### Built-in runner
 
-By default, every agent uses the built-in CrewKube runner, built on [Pydantic AI](https://ai.pydantic.dev/). You don't configure it: leave out the `runner` section and name a model.
+By default, every agent uses the built-in CrewKube runner, **nano**. You don't configure it: leave out the `runner` section and name a model. Nano is written in Go without an agent framework: the CrewKube gate already handles identity, schemas, budgets, tool calls, sessions, memory, and guardrails, so the agent loop left to the runner is small, and nano does only that.
 
-- **LLM-agnostic.** Anthropic, OpenAI, Gemini, and OpenAI-compatible servers such as local models or gateways, connected through [model providers](models.md). Switching models changes the `model` field, not your callers; re-run your evaluation, because quality changes with the model.
-- **Typed.** Output is validated against the interface's output schema before it is returned. The schema guarantees structure, not correctness.
+- **LLM-agnostic.** It speaks the OpenAI-compatible API, which OpenAI, Azure OpenAI, Gemini, Anthropic, vLLM, Ollama, and model gateways offer, connected through [model providers](models.md). Switching models changes the `model` field, not your callers; re-run your evaluation, because quality changes with the model.
+- **Typed.** Output must match the interface's output schema, with one repair attempt; the gate validates it against full JSON Schema 2020-12 before it is returned. The schema guarantees structure, not correctness.
+- **Tools through the gate.** It calls tools until the model answers or a limit is reached.
+- **Decisions.** It runs [decision interfaces](interfaces.md#decisions) with confidence from token probabilities.
+- **Sessions and skills.** It gets the conversation from the gate and loads skills on demand.
 - **Stateless.** Each request runs independently, so replicas scale freely behind one Service.
-- **No code needed.** The built-in runner is generic: it builds the agent from your YAML, with one tool per declared tool and the output type from your schema.
-- **Local tools** are Python functions in an image built on the CrewKube runner image.
+- **No code needed.** It builds the agent from your YAML, with one tool per declared tool and the output type from your schema.
 
-It is a Python service (Pydantic AI, FastAPI, Uvicorn, HTTPX, OpenTelemetry) with one asynchronous worker per container. It supports a documented subset of JSON Schema for output types; the gate validates full JSON Schema 2020-12.
+It is one small binary that starts fast, which suits agents that scale to zero. Nano deliberately has no planning, sub-agents, local tools, code execution, or checkpoints; agents that need those use a custom runner.
 
 <figure markdown="span" id="figure-8-3">
   ![Generic and custom runners: the built-in runner needs only YAML; a custom runner adds an adapter and its own code](../assets/diagrams/generic-custom-runner.svg)
@@ -43,7 +45,7 @@ It is a Python service (Pydantic AI, FastAPI, Uvicorn, HTTPX, OpenTelemetry) wit
   <figcaption>Figure 8.4 · Runner ecosystem</figcaption>
 </figure>
 
-**Bring your own agent.** CrewKube is harness-agnostic by design: **another harness needs only an adapter.** A runner image is a harness (the agent loop) plus a thin adapter that implements the runtime contract. The built-in runner is built the same way: Pydantic AI plus the CrewKube adapter. With a custom runner you can deploy an agent built with another library, or a coding agent with skills and file tools, and callers see the same API.
+**Bring your own agent.** CrewKube is harness-agnostic by design: **another harness needs only an adapter.** A runner image is a harness (the agent loop) plus a thin adapter that implements the runtime contract. The built-in runner implements the same contract. With a custom runner you can deploy an agent built with another library, or a coding agent with skills and file tools, and callers see the same API.
 
 ```yaml
 spec:
@@ -53,27 +55,6 @@ spec:
     contractVersion: v1alpha1
 ```
 
-### Nano runner
-
-!!! info "Planned for v0.2"
-
-The **nano runner** is a second built-in runner, written without any agent framework. Because the CrewKube gate already handles identity, schemas, budgets, tool calls, sessions, memory, and guardrails, the agent loop left to the runner is small, and nano does only that:
-
-- It talks to any OpenAI-compatible model provider: OpenAI, vLLM, Ollama, or a model gateway.
-- It returns output that matches the interface's schema, with one repair attempt.
-- It calls tools through the gate until the model answers or a limit is reached.
-- It runs [decision interfaces](interfaces.md#decisions) with confidence from token probabilities.
-- It supports sessions and loads skills on demand.
-
-It is a small binary that starts fast, which suits agents that scale to zero. Choose it with:
-
-```yaml
-runner:
-  harness: nano
-```
-
-Nano deliberately has no planning, sub-agents, local Python tools, code execution, or checkpoints. Agents that need those use the Pydantic AI runner or a custom runner. Once nano matches the Pydantic AI runner on CrewKube's evaluation and contract tests, it becomes the default for new agents; the Pydantic AI runner stays available.
-
 ### Mix runners per agent
 
 Each agent chooses its own runner, so one application can combine them:
@@ -81,8 +62,9 @@ Each agent chooses its own runner, so one application can combine them:
 | Agent | Runner | Task |
 |---|---|---|
 | `incident-check` | Built-in, with a small local model | Decide quickly whether an incident needs attention |
-| `triage` | Built-in (`pydantic-ai`) | Classify with tools and skills |
-| `extract` | Nano (`nano`) | Pull fields from a ticket, scaling to zero when idle |
+| `triage` | Built-in | Classify with tools and skills |
+| `extract` | Built-in, scaling to zero when idle | Pull fields from a ticket |
+| `research` | A custom runner on an agent framework | Plan and search across sources |
 | `fixer` | A coding-agent runner | Change code with file tools |
 
 ## Runtime contract

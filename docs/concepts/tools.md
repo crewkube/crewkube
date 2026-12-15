@@ -52,7 +52,7 @@ tools:
 | `service` | One HTTP operation of an ordinary Kubernetes Service: `serviceRef` (name, port), `method`, `path`, an `inputSchema` for the arguments (sent as the JSON body), and an optional `outputSchema`. |
 | `mcp` | One named tool on an existing MCP server. |
 | `a2a` | One skill of an A2A agent that CrewKube does not run, with an `inputSchema` and an optional credential (v0.4). Agents outside the cluster are reached only through the egress gateway. |
-| `local` | A trusted handler packaged in the runner image (Python functions for the built-in runner). |
+| `local` | A trusted handler packaged in a custom runner's image. The built-in runner has none. |
 
 - **One MCP tool per tool.** Each `mcp` target maps one agent tool to one MCP tool. The agent sees only the tools it was granted, not everything a server offers.
 - **Your description, not the server's.** The model sees the description from the Agent, so an MCP server cannot inject instructions through its tool descriptions. A tool may also declare its `inputSchema`; calls are then refused while the server's schema differs.

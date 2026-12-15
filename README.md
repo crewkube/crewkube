@@ -93,7 +93,7 @@ curl -X POST http://triage/v1/interfaces/classify/v1 \
 | **Application** | Optional grouping of agents with aggregate status. |
 | **Interface** | A named, versioned operation an agent offers to callers. |
 | **Tool** | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
-| **Runner** | The container that runs the agent loop. Built in by default (Pydantic AI); custom runner images are an advanced option. |
+| **Runner** | The container that runs the agent loop. Built in by default (nano, written in Go); custom runner images are an advanced option. |
 | **Runtime contract** | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
 | **CrewKube gate** | A sidecar in every agent Pod that authenticates callers, validates schemas, enforces budgets, records runs, and holds the credentials, whichever runner is used. |
 | **Run** | One execution of an interface, with an ID and a revision. Synchronous, or asynchronous with status and cancellation. |
@@ -114,8 +114,8 @@ curl -X POST http://triage/v1/interfaces/classify/v1 \
 | Milestone | Goal |
 |---|---|
 | **Design** *(now)* | Accept the [architecture](proposals/0001-architecture.md) and runtime contract proposals. |
-| **v0.1** | Foundation: operator, `Agent` and `Skill`, model providers with a built-in model gateway, built-in runner (Pydantic AI), CrewKube gate, versioned typed interfaces with OpenAPI, decision interfaces, a `kubectl` plugin to call agents, local tools, graceful shutdown, OpenTelemetry, Helm chart. Target: first agent in five minutes on a prepared cluster. |
-| **v0.2** | Distributed agents: the nano runner, support for existing model gateways, peer calls, MCP tools, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, decision confidence and metrics, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
+| **v0.1** | Foundation: operator, `Agent` and `Skill`, model providers with a built-in model gateway, built-in runner (nano, written in Go), CrewKube gate, versioned typed interfaces with OpenAPI, decision interfaces, a `kubectl` plugin to call agents, graceful shutdown, OpenTelemetry, Helm chart. Target: first agent in five minutes on a prepared cluster. |
+| **v0.2** | Distributed agents: support for existing model gateways, peer calls, MCP tools, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, decision confidence and metrics, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
 | **v0.3** | Interoperability and conversation: a runner outside CrewKube passing the contract tests (custom runners supported), sessions and streaming, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, guard agents, agent policies, scale to zero, a read-only dashboard. |
 | **v0.4** | Governance: durable run store and checkpoints, long-term memory (`AgentMemory`), shared knowledge (`AgentKnowledge`), artifacts by reference, egress gateway, shared profiles, tool approval and egress rules in agent policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
 | **v1beta1** | Stable API with conversion and a compatibility guarantee. |
