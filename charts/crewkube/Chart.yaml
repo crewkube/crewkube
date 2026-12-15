@@ -1,0 +1,11 @@
+apiVersion: v2
+name: crewkube
+description: CrewKube operator, CRDs, and RBAC. Agents are created with Agent resources.
+type: application
+version: 0.0.0-dev
+appVersion: dev
+home: https://crewkube.com
+sources:
+  - https://github.com/crewkube/crewkube
+annotations:
+  artifacthub.io/license: Apache-2.0

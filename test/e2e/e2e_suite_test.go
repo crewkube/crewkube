@@ -31,13 +31,6 @@ import (
 	"github.com/crewkube/crewkube/test/utils"
 )
 
-var (
-	// managerImage is the manager image to be built and loaded for testing.
-	managerImage = "example.com/crewkube:v0.0.1"
-	// shouldCleanupCertManager tracks whether CertManager was installed by this suite.
-	shouldCleanupCertManager = false
-)
-
 // TestE2E runs the e2e test suite to validate the solution in an isolated environment.
 // The default setup requires Kind and CertManager.
 //
@@ -51,45 +44,29 @@ func TestE2E(t *testing.T) {
 }
 
 var _ = BeforeSuite(func() {
-	By("building the manager image")
-	cmd := exec.Command("make", "docker-build", fmt.Sprintf("IMG=%s", managerImage))
-	_, err := utils.Run(cmd)
-	ExpectWithOffset(1, err).NotTo(HaveOccurred(), "Failed to build the manager image")
-
-	// TODO(user): If you want to change the e2e test vendor from Kind,
-	// ensure the image is built and available, then remove the following block.
-	By("loading the manager image on Kind")
-	err = utils.LoadImageToKindClusterWithName(managerImage)
-	ExpectWithOffset(1, err).NotTo(HaveOccurred(), "Failed to load the manager image into Kind")
-
 	configureKubectlKubeRC()
-	setupCertManager()
 
-	By("building and loading the gate, runner, and fake model images")
-	_, err = utils.Run(exec.Command("make", "docker-build-agent"))
+	By("building the operator, gate, runner, and fake model images and loading them into kind")
+	_, err := utils.Run(exec.Command("make", "docker-build"))
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
-	for _, name := range []string{"gate", "runner", "fakemodel"} {
-		// The operator's default images (:dev), so the deployment needs no image flags.
+	for _, name := range []string{"operator", "gate", "runner", "fakemodel"} {
 		ExpectWithOffset(1, utils.LoadImageToKindClusterWithName("ghcr.io/crewkube/"+name+":dev")).To(Succeed())
 	}
 
-	By("deploying the operator in a namespace with the restricted security policy")
+	By("installing the Helm chart into a namespace with the restricted security policy")
 	_, err = utils.Run(exec.Command("kubectl", "create", "ns", namespace))
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 	_, err = utils.Run(exec.Command("kubectl", "label", "--overwrite", "ns", namespace,
 		"pod-security.kubernetes.io/enforce=restricted"))
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
-	_, err = utils.Run(exec.Command("make", "install"))
-	ExpectWithOffset(1, err).NotTo(HaveOccurred())
-	_, err = utils.Run(exec.Command("make", "deploy", fmt.Sprintf("IMG=%s", managerImage)))
+	_, err = utils.Run(exec.Command("make", "deploy"))
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 })
 
 var _ = AfterSuite(func() {
 	_, _ = utils.Run(exec.Command("make", "undeploy"))
-	_, _ = utils.Run(exec.Command("make", "uninstall"))
+	_, _ = utils.Run(exec.Command("make", "uninstall", "ignore-not-found=true"))
 	_, _ = utils.Run(exec.Command("kubectl", "delete", "ns", namespace))
-	teardownCertManager()
 })
 
 // Disable kubectl kuberc by default for test isolation.
@@ -105,37 +82,4 @@ func configureKubectlKubeRC() {
 	} else {
 		_, _ = fmt.Fprintf(GinkgoWriter, "kubectl kuberc enabled (KUBECTL_KUBERC=true)\n")
 	}
-}
-
-// setupCertManager installs CertManager if needed for webhook tests.
-// Skips installation if CERT_MANAGER_INSTALL_SKIP=true or if already present.
-func setupCertManager() {
-	if os.Getenv("CERT_MANAGER_INSTALL_SKIP") == "true" {
-		_, _ = fmt.Fprintf(GinkgoWriter, "Skipping CertManager installation (CERT_MANAGER_INSTALL_SKIP=true)\n")
-		return
-	}
-
-	By("checking if CertManager is already installed")
-	if utils.IsCertManagerCRDsInstalled() {
-		_, _ = fmt.Fprintf(GinkgoWriter, "CertManager is already installed. Skipping installation.\n")
-		return
-	}
-
-	// Mark for cleanup before installation to handle interruptions and partial installs.
-	shouldCleanupCertManager = true
-
-	By("installing CertManager")
-	Expect(utils.InstallCertManager()).To(Succeed(), "Failed to install CertManager")
-}
-
-// teardownCertManager uninstalls CertManager if it was installed by setupCertManager.
-// This ensures we only remove what we installed.
-func teardownCertManager() {
-	if !shouldCleanupCertManager {
-		_, _ = fmt.Fprintf(GinkgoWriter, "Skipping CertManager cleanup (not installed by this suite)\n")
-		return
-	}
-
-	By("uninstalling CertManager")
-	utils.UninstallCertManager()
 }

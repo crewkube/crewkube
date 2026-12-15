@@ -1,26 +1,21 @@
-# An Agent and its in-cluster model provider (the fake model); the operator generates the rest.
+# The demo: a sample Agent, the in-cluster model it uses (the fake model; MODEL=ollama switches
+# the ModelProvider to Ollama), and the ServiceAccount allowed to call it. The e2e tests use it too.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: e2e-agent
+  name: crewkube-demo
 ---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: caller
-  namespace: e2e-agent
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: stranger
-  namespace: e2e-agent
+  namespace: crewkube-demo
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: fakemodel
-  namespace: e2e-agent
+  namespace: crewkube-demo
 spec:
   selector:
     matchLabels:
@@ -49,7 +44,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: fakemodel
-  namespace: e2e-agent
+  namespace: crewkube-demo
 spec:
   selector:
     app: fakemodel
@@ -61,7 +56,7 @@ apiVersion: crewkube.com/v1alpha1
 kind: ModelProvider
 metadata:
   name: local
-  namespace: e2e-agent
+  namespace: crewkube-demo
 spec:
   type: openai-compatible
   url: http://fakemodel/v1
@@ -69,8 +64,8 @@ spec:
 apiVersion: crewkube.com/v1alpha1
 kind: Agent
 metadata:
-  name: agent
-  namespace: e2e-agent
+  name: hello
+  namespace: crewkube-demo
 spec:
   instructions: Answer in one sentence.
   model:

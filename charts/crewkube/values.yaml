@@ -1,0 +1,22 @@
+# Images: <registry>/<name>:<tag>; tag defaults to the chart's appVersion.
+images:
+  registry: ghcr.io/crewkube
+  tag: ""
+  pullPolicy: IfNotPresent
+
+operator:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+  # Secure metrics endpoint of the operator (authenticated and authorized), port 8443.
+  metrics:
+    enabled: true
+
+agents:
+  # Namespaces that may scrape the agents' metrics port 9090 (0001 §7.1).
+  metricsNamespaces:
+    - monitoring

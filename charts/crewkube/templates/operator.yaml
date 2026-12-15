@@ -1,0 +1,93 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: crewkube-controller-manager
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crewkube-controller-manager
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+    control-plane: controller-manager
+spec:
+  replicas: {{ .Values.operator.replicas }}
+  selector:
+    matchLabels:
+      {{- include "crewkube.selector" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: manager
+      labels:
+        {{- include "crewkube.selector" . | nindent 8 }}
+    spec:
+      serviceAccountName: crewkube-controller-manager
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: manager
+          image: {{ include "crewkube.image" (dict "root" . "name" "operator") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command:
+            - /app
+          args:
+            - --leader-elect
+            - --health-probe-bind-address=:8081
+            {{- if .Values.operator.metrics.enabled }}
+            - --metrics-bind-address=:8443
+            {{- end }}
+            - --gate-image={{ include "crewkube.image" (dict "root" . "name" "gate") }}
+            - --runner-image={{ include "crewkube.image" (dict "root" . "name" "runner") }}
+            - --metrics-namespaces={{ join "," .Values.agents.metricsNamespaces }}
+          ports:
+            - name: health
+              containerPort: 8081
+            {{- if .Values.operator.metrics.enabled }}
+            - name: https
+              containerPort: 8443
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.operator.resources | nindent 12 }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+{{- if .Values.operator.metrics.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crewkube-controller-manager-metrics-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "crewkube.selector" . | nindent 4 }}
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https
+{{- end }}

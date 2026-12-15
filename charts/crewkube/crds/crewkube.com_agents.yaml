@@ -1,0 +1,436 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agents.crewkube.com
+spec:
+  group: crewkube.com
+  names:
+    kind: Agent
+    listKind: AgentList
+    plural: agents
+    singular: agent
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].reason
+      name: Reason
+      type: string
+    - jsonPath: .status.endpoint
+      name: Endpoint
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Agent is one task-focused AI agent, deployed as its own workload.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              AgentSpec declares one agent. Defaults are applied in the operator's effective
+              configuration, never written back into the spec, so GitOps tools see no drift.
+            properties:
+              callers:
+                description: Callers are the allowed callers of the default interface.
+                  Refused together with interfaces.
+                items:
+                  description: 'Caller is one identity allowed to call: a ServiceAccount,
+                    or another Agent, of the same namespace.'
+                  properties:
+                    agent:
+                      description: Agent of the agent's namespace; it calls with its
+                        own ServiceAccount.
+                      maxLength: 253
+                      type: string
+                    serviceAccount:
+                      description: ServiceAccount of the agent's namespace.
+                      maxLength: 253
+                      type: string
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a caller names exactly one of serviceAccount or agent
+                    rule: has(self.serviceAccount) != has(self.agent)
+                maxItems: 64
+                type: array
+              instructions:
+                description: Instructions is the system prompt handed to the runner.
+                maxLength: 65536
+                minLength: 1
+                type: string
+              interfaces:
+                description: |-
+                  Interfaces are the agent's inbound operations. Without interfaces, the agent has the
+                  default interface ask/v1: input {prompt: string}, output {text: string}.
+                items:
+                  description: Interface is one version of an inbound operation.
+                  properties:
+                    allowedCallers:
+                      description: AllowedCallers may call this interface. Without
+                        callers, nobody can.
+                      items:
+                        description: 'Caller is one identity allowed to call: a ServiceAccount,
+                          or another Agent, of the same namespace.'
+                        properties:
+                          agent:
+                            description: Agent of the agent's namespace; it calls
+                              with its own ServiceAccount.
+                            maxLength: 253
+                            type: string
+                          serviceAccount:
+                            description: ServiceAccount of the agent's namespace.
+                            maxLength: 253
+                            type: string
+                        type: object
+                        x-kubernetes-validations:
+                        - message: a caller names exactly one of serviceAccount or
+                            agent
+                          rule: has(self.serviceAccount) != has(self.agent)
+                      maxItems: 64
+                      type: array
+                    inputSchema:
+                      description: InputSchema is the JSON Schema 2020-12 of the request
+                        body.
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    instructions:
+                      description: Instructions are added to the agent's instructions
+                        for this interface.
+                      maxLength: 16384
+                      type: string
+                    name:
+                      description: Name of the interface, part of its route /v1/interfaces/{name}/{version}.
+                      pattern: ^[a-z][a-z0-9-]{0,62}$
+                      type: string
+                    outputSchema:
+                      description: OutputSchema is the JSON Schema 2020-12 of the
+                        response body.
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    version:
+                      description: Version of the interface, such as v1.
+                      pattern: ^v[0-9]{1,4}$
+                      type: string
+                  required:
+                  - inputSchema
+                  - name
+                  - outputSchema
+                  - version
+                  type: object
+                maxItems: 32
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                - version
+                x-kubernetes-list-type: map
+              limits:
+                description: 'Limits are the agent''s own limits. Default: 60 s per
+                  call, 4 calls at once per replica.'
+                properties:
+                  budget:
+                    description: Budget bounds one call.
+                    properties:
+                      maxDuration:
+                        description: MaxDuration is the call's deadline. Default 60s.
+                        type: string
+                      maxModelCalls:
+                        description: MaxModelCalls is the most model calls one call
+                          may make.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      maxTokens:
+                        description: MaxTokens is the most tokens one call may use.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                    type: object
+                  concurrency:
+                    description: Concurrency is the number of calls one replica serves
+                      at once. Default 4.
+                    format: int32
+                    maximum: 1024
+                    minimum: 1
+                    type: integer
+                type: object
+              model:
+                description: Model names a ModelProvider of the agent's namespace
+                  and the model to use.
+                properties:
+                  name:
+                    description: Name is the model's name at the provider, for example
+                      qwen3:0.6b or gpt-5.
+                    maxLength: 256
+                    minLength: 1
+                    type: string
+                  provider:
+                    description: Provider is the name of a ModelProvider in the agent's
+                      namespace.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                - provider
+                type: object
+              runner:
+                description: 'Runner selects the harness. Default: the built-in runner
+                  nano.'
+                properties:
+                  harness:
+                    description: Harness is the runner's name. Only nano, the built-in
+                      runner, is supported in v0.1.
+                    maxLength: 63
+                    type: string
+                  image:
+                    description: Image overrides the runner image.
+                    maxLength: 512
+                    type: string
+                type: object
+              workload:
+                description: Workload sets replicas and compute resources.
+                properties:
+                  replicas:
+                    description: Replicas of the agent. Default 1.
+                    format: int32
+                    maximum: 100
+                    minimum: 0
+                    type: integer
+                  resources:
+                    description: Resources of the gate and the runner containers.
+                    properties:
+                      gate:
+                        description: ResourceRequirements describes the compute resource
+                          requirements.
+                        properties:
+                          claims:
+                            description: |-
+                              Claims lists the names of resources, defined in spec.resourceClaims,
+                              that are used by this container.
+
+                              This field depends on the
+                              DynamicResourceAllocation feature gate.
+
+                              This field is immutable. It can only be set for containers.
+                            items:
+                              description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name must match the name of one entry in pod.spec.resourceClaims of
+                                    the Pod where this field is used. It makes that resource available
+                                    inside a container.
+                                  type: string
+                                request:
+                                  description: |-
+                                    Request is the name chosen for a request in the referenced claim.
+                                    If empty, everything from the claim is made available, otherwise
+                                    only the result of this request.
+                                  type: string
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Limits describes the maximum amount of compute resources allowed.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Requests describes the minimum amount of compute resources required.
+                              If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                              otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                        type: object
+                      runner:
+                        description: ResourceRequirements describes the compute resource
+                          requirements.
+                        properties:
+                          claims:
+                            description: |-
+                              Claims lists the names of resources, defined in spec.resourceClaims,
+                              that are used by this container.
+
+                              This field depends on the
+                              DynamicResourceAllocation feature gate.
+
+                              This field is immutable. It can only be set for containers.
+                            items:
+                              description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name must match the name of one entry in pod.spec.resourceClaims of
+                                    the Pod where this field is used. It makes that resource available
+                                    inside a container.
+                                  type: string
+                                request:
+                                  description: |-
+                                    Request is the name chosen for a request in the referenced claim.
+                                    If empty, everything from the claim is made available, otherwise
+                                    only the result of this request.
+                                  type: string
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Limits describes the maximum amount of compute resources allowed.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Requests describes the minimum amount of compute resources required.
+                              If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                              otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                        type: object
+                    type: object
+                type: object
+            required:
+            - instructions
+            - model
+            type: object
+            x-kubernetes-validations:
+            - message: callers is the shorthand for the default interface; with interfaces,
+                set allowedCallers on each interface
+              rule: '!has(self.interfaces) || !has(self.callers)'
+          status:
+            description: AgentStatus is the observed state of an Agent.
+            properties:
+              conditions:
+                description: 'Conditions: ResolvedRefs, WorkloadReady, and Ready.'
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              configDigest:
+                description: ConfigDigest identifies the effective configuration the
+                  agent runs.
+                type: string
+              endpoint:
+                description: Endpoint is the agent's in-cluster address.
+                type: string
+              observedGeneration:
+                description: ObservedGeneration is the generation the status describes.
+                format: int64
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

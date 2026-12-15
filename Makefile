@@ -1,5 +1,4 @@
 # Image URL to use all building/pushing image targets
-IMG ?= controller:latest
 # YEAR defines the year value used for substituting the YEAR placeholder in the boilerplate header.
 YEAR ?= $(shell date +%Y)
 
@@ -46,6 +45,8 @@ help: ## Display this help.
 .PHONY: manifests
 manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
 	"$(CONTROLLER_GEN)" rbac:roleName=manager-role crd webhook paths="./..." output:crd:artifacts:config=config/crd/bases
+	"$(CONTROLLER_GEN)" crd paths="./..." output:crd:artifacts:config=charts/crewkube/crds
+	cp config/rbac/role.yaml charts/crewkube/files/role.yaml
 
 .PHONY: generate
 generate: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
@@ -108,6 +109,11 @@ cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests
 lint: golangci-lint ## Run golangci-lint linter
 	"$(GOLANGCI_LINT)" run
 
+.PHONY: lint-chart
+lint-chart: manifests ## Lint the Helm chart and check that it renders.
+	$(HELM) lint --strict charts/crewkube
+	$(HELM) template crewkube charts/crewkube --namespace crewkube-system > /dev/null
+
 .PHONY: lint-fix
 lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes
 	"$(GOLANGCI_LINT)" run --fix
@@ -119,7 +125,7 @@ lint-config: golangci-lint ## Verify golangci-lint linter configuration
 ##@ Checks
 
 .PHONY: check
-check: lint test ## Everything that needs no cluster: format, vet, lint, unit and envtest tests. Run before every commit.
+check: lint lint-chart test ## Everything that needs no cluster: format, vet, lint, unit and envtest tests. Run before every commit.
 
 .PHONY: verify
 verify: check vulncheck ## CI: check, known vulnerabilities, and generated files committed.
@@ -151,74 +157,75 @@ build: manifests generate fmt vet ## Build manager binary.
 run: manifests generate fmt vet ## Run a controller from your host.
 	go run ./cmd/controller
 
-# If you wish to build the manager image targeting other platforms you can use the --platform flag.
-# (i.e. docker build --platform linux/arm64). However, you must enable docker buildKit for it.
-# More info: https://docs.docker.com/develop/develop-images/build_enhancements/
-# Override BASE_IMAGE to build from another registry, e.g.
-# make docker-build IMG=<img> BASE_IMAGE=docker.io/library/golang:1.26
-.PHONY: docker-build
-docker-build: ## Build docker image with the manager.
-	$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) -t ${IMG} .
-
 REGISTRY ?= ghcr.io/crewkube
 TAG ?= dev
+# name=package of every image CrewKube builds; one Dockerfile, the package as build argument.
+IMAGES := operator=./cmd/controller gate=./cmd/gate runner=./cmd/runner fakemodel=./test/fakemodel/cmd/fakemodel
 
-.PHONY: docker-build-agent
-docker-build-agent: ## Build the gate, runner (nano), and fake model images as $(REGISTRY)/<name>:$(TAG).
-	$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) --build-arg PKG=./cmd/gate -t $(REGISTRY)/gate:$(TAG) .
-	$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) --build-arg PKG=./cmd/runner -t $(REGISTRY)/runner:$(TAG) .
-	$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) --build-arg PKG=./test/fakemodel/cmd/fakemodel -t $(REGISTRY)/fakemodel:$(TAG) .
+# Override BASE_IMAGE to build from another registry, e.g. make docker-build BASE_IMAGE=docker.io/library/golang:1.27
+.PHONY: docker-build
+docker-build: ## Build the operator, gate, runner (nano), and fake model images as $(REGISTRY)/<name>:$(TAG).
+	@set -e; for i in $(IMAGES); do \
+		$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) \
+			--build-arg PKG=$${i#*=} -t $(REGISTRY)/$${i%%=*}:$(TAG) . ; \
+	done
 
-.PHONY: docker-push
-docker-push: ## Push docker image with the manager.
-	$(CONTAINER_TOOL) push ${IMG}
-
-# PLATFORMS defines the target platforms for the manager image be built to provide support to multiple
-# architectures. (i.e. make docker-buildx IMG=myregistry/mypoperator:0.0.1). To use this option you need to:
-# - be able to use docker buildx. More info: https://docs.docker.com/build/buildx/
-# - have enabled BuildKit. More info: https://docs.docker.com/develop/develop-images/build_enhancements/
-# - be able to push the image to your registry (i.e. if you do not set a valid value via IMG=<myregistry/image:<tag>> then the export will fail)
-# To adequately provide solutions that are compatible with multiple platforms, you should consider using this option.
-PLATFORMS ?= linux/arm64,linux/amd64,linux/s390x,linux/ppc64le
-.PHONY: docker-buildx
-docker-buildx: ## Build and push docker image for the manager for cross-platform support
-	# copy existing Dockerfile and insert --platform=${BUILDPLATFORM} into Dockerfile.cross, and preserve the original Dockerfile
-	sed -e '1 s/\(^FROM\)/FROM --platform=\$$\{BUILDPLATFORM\}/; t' -e ' 1,// s//FROM --platform=\$$\{BUILDPLATFORM\}/' Dockerfile > Dockerfile.cross
-	- $(CONTAINER_TOOL) buildx create --name crewkube-builder
-	$(CONTAINER_TOOL) buildx use crewkube-builder
-	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) --tag ${IMG} -f Dockerfile.cross .
-	- $(CONTAINER_TOOL) buildx rm crewkube-builder
-	rm Dockerfile.cross
-
-.PHONY: build-installer
-build-installer: manifests generate kustomize ## Generate a consolidated YAML with CRDs and deployment.
-	mkdir -p dist
-	"$(KUSTOMIZE)" build config/default | sed 's#image: controller:latest#image: $(IMG)#' > dist/install.yaml
+.PHONY: kind-load
+kind-load: docker-build ## Build the images and load them into the kind cluster $(KIND_DEV_CLUSTER).
+	@set -e; for i in $(IMAGES); do $(KIND) load docker-image --name $(KIND_DEV_CLUSTER) $(REGISTRY)/$${i%%=*}:$(TAG); done
 
 ##@ Deployment
+
+HELM ?= helm
+RELEASE_NAMESPACE ?= crewkube-system
 
 ifndef ignore-not-found
   ignore-not-found = false
 endif
 
 .PHONY: install
-install: manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
-	@out="$$( "$(KUSTOMIZE)" build config/crd 2>/dev/null || true )"; \
-	if [ -n "$$out" ]; then echo "$$out" | "$(KUBECTL)" apply -f -; else echo "No CRDs to install; skipping."; fi
+install: manifests kustomize ## Install only the CRDs (for make run).
+	"$(KUSTOMIZE)" build config/crd | "$(KUBECTL)" apply --server-side -f -
 
 .PHONY: uninstall
-uninstall: manifests kustomize ## Uninstall CRDs from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
-	@out="$$( "$(KUSTOMIZE)" build config/crd 2>/dev/null || true )"; \
-	if [ -n "$$out" ]; then echo "$$out" | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -; else echo "No CRDs to delete; skipping."; fi
+uninstall: manifests kustomize ## Uninstall the CRDs. Call with ignore-not-found=true to ignore missing objects.
+	"$(KUSTOMIZE)" build config/crd | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
 
-# The image is set in the rendered output, so deploying never edits a tracked file.
 .PHONY: deploy
-deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.
-	"$(KUSTOMIZE)" build config/default | sed 's#image: controller:latest#image: $(IMG)#' | "$(KUBECTL)" apply -f -
+deploy: manifests ## Install or upgrade the Helm chart (operator, CRDs, RBAC) with the images tagged $(TAG).
+	$(HELM) upgrade --install crewkube charts/crewkube --namespace $(RELEASE_NAMESPACE) --create-namespace \
+		--set images.registry=$(REGISTRY) --set images.tag=$(TAG) --wait --timeout 3m
 
 .PHONY: undeploy
-undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
-	"$(KUSTOMIZE)" build config/default | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
+undeploy: ## Uninstall the Helm chart; CRDs stay (Helm never deletes them), make uninstall removes them.
+	$(HELM) uninstall crewkube --namespace $(RELEASE_NAMESPACE) --ignore-not-found --wait
+
+DEMO_NS ?= crewkube-demo
+MODEL ?= fake
+
+.PHONY: demo
+demo: kind-up ## Demo on kind: the chart, a model (MODEL=fake or ollama), and the sample Agent in hack/demo.
+	"$(KUBECTL)" config use-context kind-$(KIND_DEV_CLUSTER)
+	$(MAKE) kind-load deploy
+	"$(KUBECTL)" apply -f hack/demo/agent.yaml
+	@if [ "$(MODEL)" = ollama ]; then \
+		set -e; "$(KUBECTL)" apply -n $(DEMO_NS) -f hack/demo/ollama.yaml; \
+		"$(KUBECTL)" -n $(DEMO_NS) rollout status deployment/ollama --timeout=15m; \
+		"$(KUBECTL)" -n $(DEMO_NS) exec deployment/ollama -- ollama pull qwen3:0.6b; \
+		"$(KUBECTL)" -n $(DEMO_NS) patch modelprovider local --type=merge -p '{"spec":{"url":"http://ollama:11434/v1"}}'; \
+	fi
+	"$(KUBECTL)" -n $(DEMO_NS) wait agent/hello --for=condition=Ready --timeout=4m
+	@echo; echo "The agent is ready. Call it with: make demo-call PROMPT='Say hello'"
+
+PROMPT ?= Say hello
+
+.PHONY: demo-call
+demo-call: ## Call the demo agent as its allowed caller through a port-forward and print the answer.
+	@set -e; token=$$("$(KUBECTL)" -n $(DEMO_NS) create token caller --audience crewkube.com/$(DEMO_NS)); \
+	"$(KUBECTL)" -n $(DEMO_NS) port-forward service/hello 18080:80 >/dev/null & pf=$$!; \
+	trap 'kill $$pf' EXIT; sleep 2; \
+	curl -sS -X POST http://127.0.0.1:18080/v1/interfaces/ask/v1 -H "Authorization: Bearer $$token" \
+		-H 'Content-Type: application/json' -d '{"prompt":"$(PROMPT)"}'; echo
 
 ##@ Dependencies
 

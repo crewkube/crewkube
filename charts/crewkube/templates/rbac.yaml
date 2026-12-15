@@ -1,0 +1,119 @@
+# The operator's rules are generated from the code's RBAC markers (make manifests copies them into files/).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crewkube-manager-role
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+rules:
+  {{- (.Files.Get "files/role.yaml" | fromYaml).rules | toYaml | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: crewkube-manager-rolebinding
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: crewkube-manager-role
+subjects:
+  - kind: ServiceAccount
+    name: crewkube-controller-manager
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: crewkube-leader-election-role
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - coordination.k8s.io
+    resources:
+      - leases
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - events
+    verbs:
+      - create
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: crewkube-leader-election-rolebinding
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: crewkube-leader-election-role
+subjects:
+  - kind: ServiceAccount
+    name: crewkube-controller-manager
+    namespace: {{ .Release.Namespace }}
+{{- if .Values.operator.metrics.enabled }}
+---
+# The metrics endpoint authenticates and authorizes each scrape.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crewkube-metrics-auth-role
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - authentication.k8s.io
+    resources:
+      - tokenreviews
+    verbs:
+      - create
+  - apiGroups:
+      - authorization.k8s.io
+    resources:
+      - subjectaccessreviews
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: crewkube-metrics-auth-rolebinding
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: crewkube-metrics-auth-role
+subjects:
+  - kind: ServiceAccount
+    name: crewkube-controller-manager
+    namespace: {{ .Release.Namespace }}
+---
+# Bind this role to a scraper's ServiceAccount to let it read the operator's metrics.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crewkube-metrics-reader
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+rules:
+  - nonResourceURLs:
+      - /metrics
+    verbs:
+      - get
+{{- end }}
