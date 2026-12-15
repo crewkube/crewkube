@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -64,6 +65,7 @@ type AgentReconciler struct {
 // +kubebuilder:rbac:groups=crewkube.com,resources=agents/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=crewkube.com,resources=agents/finalizers,verbs=update
 // +kubebuilder:rbac:groups=crewkube.com,resources=modelproviders,verbs=get;list;watch
+// +kubebuilder:rbac:groups=crewkube.com,resources=skills,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=configmaps;serviceaccounts;services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps,resources=replicasets,verbs=get;list;watch
@@ -157,7 +159,19 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 	if err != nil {
 		return nil, err
 	}
-	e, err := effectiveConfig(a, &p, r.RunnerImage)
+	skills := map[string]*crewkubev1alpha1.Skill{}
+	for _, ref := range a.Spec.Skills {
+		var sk crewkubev1alpha1.Skill
+		err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: ref.Name}, &sk)
+		if apierrors.IsNotFound(err) {
+			continue // effectiveConfig reports it
+		}
+		if err != nil {
+			return nil, err
+		}
+		skills[ref.Name] = &sk
+	}
+	e, err := effectiveConfig(a, &p, skills, r.RunnerImage)
 	if err != nil {
 		return nil, err
 	}
@@ -203,12 +217,12 @@ func (r *AgentReconciler) cluster(ctx context.Context) (cluster, error) {
 	for _, p := range svc.Spec.Ports {
 		c.apiServer = append(c.apiServer, apiAddress{ip: svc.Spec.ClusterIP, port: p.Port})
 	}
-	var slices discoveryv1.EndpointSliceList
-	if err := r.List(ctx, &slices, client.InNamespace("default"),
+	var endpointSlices discoveryv1.EndpointSliceList
+	if err := r.List(ctx, &endpointSlices, client.InNamespace("default"),
 		client.MatchingLabels{discoveryv1.LabelServiceName: "kubernetes"}); err != nil {
 		return c, err
 	}
-	for _, s := range slices.Items {
+	for _, s := range endpointSlices.Items {
 		for _, ep := range s.Endpoints {
 			for _, ip := range ep.Addresses {
 				for _, p := range s.Ports {
@@ -311,8 +325,25 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.ConfigMap{}).
 		Owns(&networkingv1.NetworkPolicy{}).
 		Watches(&crewkubev1alpha1.ModelProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsing)).
+		Watches(&crewkubev1alpha1.Skill{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingSkill)).
 		Named("agent").
 		Complete(r)
+}
+
+// agentsUsingSkill maps a Skill to the Agents of its namespace that name it.
+func (r *AgentReconciler) agentsUsingSkill(ctx context.Context, o client.Object) []reconcile.Request {
+	var agents crewkubev1alpha1.AgentList
+	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
+		logf.FromContext(ctx).Error(err, "listing agents for a Skill")
+		return nil
+	}
+	var reqs []reconcile.Request
+	for _, a := range agents.Items {
+		if slices.ContainsFunc(a.Spec.Skills, func(ref crewkubev1alpha1.SkillRef) bool { return ref.Name == o.GetName() }) {
+			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&a)})
+		}
+	}
+	return reqs
 }
 
 // agentsUsing maps a ModelProvider to the Agents of its namespace that name it, so files apply in any order.

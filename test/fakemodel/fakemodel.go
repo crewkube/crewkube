@@ -47,6 +47,10 @@ type Reply struct {
 	// json_schema) with a minimal instance of its schema instead of Text: the first enum value,
 	// every required property, empty or zero values otherwise.
 	FromSchema bool
+	// CallTools makes a request that offers tools but has no tool result yet get a call of the
+	// first tool, with a minimal instance of its parameters; once a tool result is there, the
+	// answer is Text followed by a new line and the last tool result.
+	CallTools bool
 }
 
 // ToolCall is one tool call requested by the model. Arguments is JSON.
@@ -122,7 +126,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, anthropic, reply.Status, http.StatusText(reply.Status))
 		return
 	}
-	if reply.FromSchema {
+	if reply.CallTools {
+		reply = withTools(reply, body)
+	}
+	if reply.FromSchema && len(reply.ToolCalls) == 0 {
 		if sch, ok := requestedSchema(body); ok {
 			b, _ := json.Marshal(instanceOf(sch))
 			reply.Text = string(b)
@@ -336,4 +343,32 @@ func instanceOf(sch map[string]any) any {
 		return nil
 	}
 	return "fake"
+}
+
+// withTools applies CallTools to one request.
+func withTools(reply Reply, body map[string]any) Reply {
+	messages, _ := body["messages"].([]any)
+	lastResult, haveResult := "", false
+	for _, m := range messages {
+		msg, _ := m.(map[string]any)
+		if msg["role"] == "tool" {
+			lastResult, _ = msg["content"].(string)
+			haveResult = true
+		}
+	}
+	if haveResult {
+		reply.Text += "\n" + lastResult
+		return reply
+	}
+	tools, _ := body["tools"].([]any)
+	if len(tools) == 0 {
+		return reply
+	}
+	tool, _ := tools[0].(map[string]any)
+	fn, _ := tool["function"].(map[string]any)
+	name, _ := fn["name"].(string)
+	params, _ := fn["parameters"].(map[string]any)
+	args, _ := json.Marshal(instanceOf(params))
+	reply.ToolCalls = []ToolCall{{ID: "call_1", Name: name, Arguments: string(args)}}
+	return reply
 }

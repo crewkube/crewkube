@@ -17,12 +17,16 @@ limitations under the License.
 package controller
 
 import (
+	"maps"
+
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/crewkube/crewkube/internal/protocol"
 )
 
 // Labels and annotations on generated objects.
@@ -74,6 +78,7 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 		Immutable:  new(true),
 		Data:       map[string]string{"agent.json": string(agentJSON), "gate.json": string(gateJSON)},
 	}
+	maps.Copy(cm.Data, e.skillData)
 	cm.Labels[labelConfig] = "true"
 
 	sa := &corev1.ServiceAccount{
@@ -149,10 +154,10 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 							LivenessProbe:   httpProbe("/health/runner/live", 6),
 							Resources:       e.runnerResources,
 							SecurityContext: hardened,
-							VolumeMounts:    []corev1.VolumeMount{configMount},
+							VolumeMounts:    runnerMounts(e, configMount),
 						},
 					},
-					Volumes: []corev1.Volume{
+					Volumes: append([]corev1.Volume{
 						{Name: "gate-token", Projected: &corev1.ProjectedVolumeSource{
 							Sources: []corev1.VolumeProjection{
 								{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token", ExpirationSeconds: new(int64(3600))}},
@@ -164,11 +169,28 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 						}},
 						configVolume("agent-config", configMapName(e), "agent.json"),
 						configVolume("gate-config", configMapName(e), "gate.json"),
-					},
+					}, skillsVolume(e)...),
 				},
 			},
 		},
 	}
+}
+
+// runnerMounts gives the runner its configuration and, read-only, its skills; the gate needs neither skills nor tokens of the runner.
+func runnerMounts(e *effective, config corev1.VolumeMount) []corev1.VolumeMount {
+	if len(e.skillItems) == 0 {
+		return []corev1.VolumeMount{config}
+	}
+	return []corev1.VolumeMount{config, {Name: "skills", MountPath: protocol.SkillsPath, ReadOnly: true}}
+}
+
+func skillsVolume(e *effective) []corev1.Volume {
+	if len(e.skillItems) == 0 {
+		return nil
+	}
+	return []corev1.Volume{{Name: "skills", ConfigMap: &corev1.ConfigMapVolumeSource{
+		Name: configMapName(e), Items: e.skillItems,
+	}}}
 }
 
 func httpProbe(path string, failureThreshold int32) *corev1.Probe {

@@ -16,7 +16,8 @@ limitations under the License.
 
 // Command fakemodel serves the fake model in a cluster for end-to-end tests.
 // Every call gets the same text answer; a request for structured output gets a minimal
-// instance of its schema, so any typed or decision interface can be called.
+// instance of its schema, so any typed or decision interface can be called; offered tools are
+// called once and their result is appended to the answer.
 package main
 
 import (
@@ -33,7 +34,7 @@ func main() {
 	text := flag.String("text", "Hello from the fake model", "the answer to every call")
 	flag.Parse()
 
-	handler := fakemodel.New(fakemodel.Reply{Text: *text, FromSchema: true})
+	handler := fakemodel.New(fakemodel.Reply{Text: *text, FromSchema: true, CallTools: true})
 	s := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(s.ListenAndServe())
 }

@@ -37,22 +37,48 @@ type execution struct {
 	limits *protocol.Limits
 
 	modelCalls, tokens int
+	loaded             map[string]bool // skills loaded in this execution
 }
+
+const roleAssistant = "assistant"
 
 // message is one OpenAI chat message.
 type message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string     `json:"role"`
+	Content    string     `json:"content"`
+	ToolCalls  []toolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+}
+
+type toolCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+type tool struct {
+	Type     string       `json:"type"`
+	Function toolFunction `json:"function"`
+}
+
+type toolFunction struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
 }
 
 // run asks the model and returns the output, repairing a structured answer once (decision 6).
 func (e *execution) run(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	messages := []message{{Role: "system", Content: e.systemPrompt()}, {Role: "user", Content: userPrompt(input)}}
 	for attempt := 0; ; attempt++ {
-		answer, err := e.chat(ctx, messages)
+		answer, history, err := e.converse(ctx, messages)
 		if err != nil {
 			return nil, err
 		}
+		messages = history
 		if e.iface.text {
 			return json.Marshal(map[string]string{"text": answer})
 		}
@@ -75,7 +101,7 @@ func (e *execution) run(ctx context.Context, input json.RawMessage) (json.RawMes
 				detail: "the model's answer did not match the output schema after one repair: " + problem}
 		}
 		messages = append(messages,
-			message{Role: "assistant", Content: answer},
+			message{Role: roleAssistant, Content: answer},
 			message{Role: "user", Content: repairPrompt(problem)})
 	}
 }
@@ -86,6 +112,9 @@ func (e *execution) systemPrompt() string {
 	parts := []string{e.nano.cfg.Instructions}
 	if e.iface.instructions != "" {
 		parts = append(parts, e.iface.instructions)
+	}
+	if len(e.nano.skills) > 0 {
+		parts = append(parts, e.nano.skillsPrompt)
 	}
 	if d := e.iface.decision; d != nil {
 		parts = append(parts, decisionPrompt(d))
@@ -147,6 +176,7 @@ type chatRequest struct {
 	Model          string          `json:"model"`
 	Messages       []message       `json:"messages"`
 	ResponseFormat *responseFormat `json:"response_format,omitempty"`
+	Tools          []tool          `json:"tools,omitempty"`
 }
 
 type responseFormat struct {
@@ -162,7 +192,8 @@ type jsonSchema struct {
 type chatResponse struct {
 	Choices []struct {
 		Message struct {
-			Content *string `json:"content"`
+			Content   *string    `json:"content"`
+			ToolCalls []toolCall `json:"tool_calls"`
 		} `json:"message"`
 	} `json:"choices"`
 	Usage struct {
@@ -170,13 +201,54 @@ type chatResponse struct {
 	} `json:"usage"`
 }
 
+// converse asks the model until it answers, serving its load_skill calls. The tool is offered only
+// while a skill is still unloaded, and each skill loads once, so the exchange ends.
+func (e *execution) converse(ctx context.Context, messages []message) (string, []message, error) {
+	for {
+		var tools []tool
+		if len(e.loaded) < len(e.nano.skills) {
+			tools = []tool{e.nano.loadSkill}
+		}
+		reply, err := e.chat(ctx, messages, tools)
+		if err != nil {
+			return "", messages, err
+		}
+		if len(reply.ToolCalls) == 0 || tools == nil {
+			return reply.Content, messages, nil
+		}
+		messages = append(messages, message{Role: roleAssistant, Content: reply.Content, ToolCalls: reply.ToolCalls})
+		for _, call := range reply.ToolCalls {
+			messages = append(messages, message{Role: "tool", ToolCallID: call.ID, Content: e.serveTool(call)})
+		}
+	}
+}
+
+// serveTool answers a tool call; nano's only tool is load_skill.
+func (e *execution) serveTool(call toolCall) string {
+	var args struct {
+		Name string `json:"name"`
+	}
+	if call.Function.Name != loadSkillTool || json.Unmarshal([]byte(call.Function.Arguments), &args) != nil {
+		return "Unknown tool or arguments. The only tool is load_skill with {\"name\": \"<skill>\"}."
+	}
+	content, ok := e.nano.skills[args.Name]
+	if !ok {
+		return fmt.Sprintf("There is no skill %q.", args.Name)
+	}
+	if e.loaded[args.Name] {
+		return fmt.Sprintf("The skill %q is already loaded above.", args.Name)
+	}
+	e.loaded[args.Name] = true
+	return content
+}
+
 // chat makes one model call through the gate, within the execution's limits.
-func (e *execution) chat(ctx context.Context, messages []message) (string, error) {
+func (e *execution) chat(ctx context.Context, messages []message, tools []tool) (message, error) {
 	if l := e.limits; l != nil && (l.ModelCalls > 0 && e.modelCalls >= l.ModelCalls || l.Tokens > 0 && e.tokens >= l.Tokens) {
-		return "", &failure{status: http.StatusUnprocessableEntity, code: protocol.BudgetExceeded,
+		return message{}, &failure{status: http.StatusUnprocessableEntity, code: protocol.BudgetExceeded,
 			detail: fmt.Sprintf("limit reached after %d model calls and %d tokens", e.modelCalls, e.tokens)}
 	}
-	body := chatRequest{Model: e.nano.cfg.Model.Name, Messages: messages}
+	body := chatRequest{Model: e.nano.cfg.Model.Name, Messages: messages, Tools: tools}
 	if !e.iface.text {
 		body.ResponseFormat = &responseFormat{Type: "json_schema",
 			JSONSchema: jsonSchema{Name: e.iface.name, Schema: e.iface.outputRaw}}
@@ -184,30 +256,39 @@ func (e *execution) chat(ctx context.Context, messages []message) (string, error
 	data, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.nano.cfg.Model.BaseURL+"/chat/completions", bytes.NewReader(data))
 	if err != nil {
-		return "", err
+		return message{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+e.token) // where the SDK sends its key (0002 §4.1)
 	e.modelCalls++
 	resp, err := e.nano.client.Do(req)
 	if err != nil {
-		return "", contextFailure(ctx, "the model did not answer")
+		return message{}, contextFailure(ctx, "the model did not answer")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
+		return message{}, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
 			detail: "the model answered " + resp.Status, retryAfter: resp.Header.Get("Retry-After")}
 	}
 	var completion chatResponse
 	if err := json.NewDecoder(resp.Body).Decode(&completion); err != nil {
-		return "", contextFailure(ctx, "the model's answer could not be read")
+		return message{}, contextFailure(ctx, "the model's answer could not be read")
 	}
 	e.tokens += completion.Usage.TotalTokens
-	if len(completion.Choices) == 0 || completion.Choices[0].Message.Content == nil {
-		return "", &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
+	if len(completion.Choices) == 0 {
+		return message{}, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
+			detail: "the model's answer has no choices"}
+	}
+	m := completion.Choices[0].Message
+	if m.Content == nil && len(m.ToolCalls) == 0 {
+		return message{}, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
 			detail: "the model's answer has no content"}
 	}
-	return *completion.Choices[0].Message.Content, nil
+	reply := message{Role: roleAssistant, ToolCalls: m.ToolCalls}
+	if m.Content != nil {
+		reply.Content = *m.Content
+	}
+	return reply, nil
 }
 
 // contextFailure explains a failed model call: the deadline, the gate closing the connection, or the model.

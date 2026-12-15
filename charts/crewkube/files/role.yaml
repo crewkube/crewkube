@@ -43,6 +43,7 @@ rules:
   resources:
   - agents
   - modelproviders
+  - skills
   verbs:
   - get
   - list
@@ -58,6 +59,7 @@ rules:
   resources:
   - agents/status
   - modelproviders/status
+  - skills/status
   verbs:
   - get
   - patch

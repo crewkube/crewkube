@@ -254,6 +254,30 @@ spec:
                     maxLength: 512
                     type: string
                 type: object
+              skills:
+                description: Skills the agent may load, by Skill name in the agent's
+                  namespace.
+                items:
+                  description: SkillRef names a Skill the agent may load.
+                  properties:
+                    ignoreScripts:
+                      description: |-
+                        IgnoreScripts loads only the instructions and files of a skill with scripts, for runners
+                        that cannot execute code, such as the built-in runner.
+                      type: boolean
+                    name:
+                      description: Name of a Skill in the agent's namespace.
+                      maxLength: 64
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 32
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               workload:
                 description: Workload sets replicas and compute resources.
                 properties:

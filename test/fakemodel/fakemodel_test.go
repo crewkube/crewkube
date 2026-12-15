@@ -279,3 +279,24 @@ func TestFromSchema(t *testing.T) {
 		t.Errorf("without a schema: %v", got)
 	}
 }
+
+func TestCallTools(t *testing.T) {
+	srv := httptest.NewServer(New(Reply{Text: "Done.", CallTools: true}))
+	defer srv.Close()
+	tools := `"tools":[{"type":"function","function":{"name":"load_skill",` +
+		`"parameters":{"type":"object","required":["name"],"properties":{"name":{"enum":["triage"]}}}}}]`
+
+	_, _, out := post(t, srv, "/v1/chat/completions", `{"model":"m","messages":[{"role":"user","content":"x"}],`+tools+`}`)
+	if got := get(t, out, "choices", 0, "message", "tool_calls", 0, "function", "arguments"); got != `{"name":"triage"}` {
+		t.Errorf("arguments = %v", got)
+	}
+	_, _, out = post(t, srv, "/v1/chat/completions", `{"model":"m","messages":[{"role":"user","content":"x"},`+
+		`{"role":"tool","tool_call_id":"call_1","content":"Rate the severity."}],`+tools+`}`)
+	if got := get(t, out, "choices", 0, "message", "content"); got != "Done.\nRate the severity." {
+		t.Errorf("content = %q", got)
+	}
+	_, _, out = post(t, srv, "/v1/chat/completions", `{"model":"m","messages":[]}`)
+	if got := get(t, out, "choices", 0, "message", "content"); got != "Done." {
+		t.Errorf("without tools: %v", got)
+	}
+}

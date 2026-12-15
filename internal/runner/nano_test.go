@@ -22,6 +22,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -109,7 +111,7 @@ func TestTextInterface(t *testing.T) {
 		t.Error("a text interface must not ask for structured output")
 	}
 	m := messages(t, req)
-	if len(m) != 2 || m[0] != (message{"system", "You help with orders."}) || m[1] != (message{"user", "Where is 4711?"}) {
+	if len(m) != 2 || m[0].Role != "system" || m[0].Content != "You help with orders." || m[1].Role != "user" || m[1].Content != "Where is 4711?" {
 		t.Errorf("messages: %+v", m)
 	}
 }
@@ -327,5 +329,96 @@ func TestDecisionInterface(t *testing.T) {
 	format, _ := json.Marshal(reqs[0].Body["response_format"])
 	if !strings.Contains(string(format), `"enum":["billing","shipping"]`) || strings.Contains(string(format), "unsure") {
 		t.Errorf("the model is asked for the option and reason only: %s", format)
+	}
+}
+
+// withSkill writes a skill as the operator mounts it and adds it to the configuration.
+func withSkill(t *testing.T, cfg *protocol.AgentConfig) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "incident-triage")
+	if err := os.MkdirAll(filepath.Join(dir, "references"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"SKILL.md":            "---\nname: incident-triage\n---\n\nRate the severity with references/scale.md.",
+		"references/scale.md": "critical: outage",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg.Skills = []protocol.SkillConfig{{Name: "incident-triage", Description: "Triage an incident.", Path: dir,
+		Files: []string{"SKILL.md", "references/scale.md"}, Digest: "d"}}
+}
+
+func TestLoadSkill(t *testing.T) {
+	model := fakemodel.New(
+		fakemodel.Reply{ToolCalls: []fakemodel.ToolCall{{ID: "c1", Name: "load_skill", Arguments: `{"name":"incident-triage"}`}}},
+		fakemodel.Reply{Text: "Severity: critical."})
+	modelSrv := httptest.NewServer(model)
+	t.Cleanup(modelSrv.Close)
+	cfg := config(modelSrv.URL + "/v1")
+	withSkill(t, cfg)
+	n, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(n.Handler())
+	t.Cleanup(srv.Close)
+
+	status, _, body := execute(t, srv.URL, "ask/v1", `{"prompt":"DB down"}`, "")
+	if status != 200 || body != `{"output":{"text":"Severity: critical."}}` {
+		t.Fatalf("got %d %s", status, body)
+	}
+	reqs := model.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("model calls: %d", len(reqs))
+	}
+	first := messages(t, reqs[0])
+	if !strings.Contains(first[0].Content, "- incident-triage: Triage an incident.") {
+		t.Errorf("the system prompt lists the skill: %s", first[0].Content)
+	}
+	if tools, _ := json.Marshal(reqs[0].Body["tools"]); !strings.Contains(string(tools), `"enum":["incident-triage"]`) {
+		t.Errorf("load_skill offered with the skill names: %s", tools)
+	}
+	second := messages(t, reqs[1])
+	last := second[len(second)-1]
+	if last.Role != "tool" || last.ToolCallID != "c1" || !strings.Contains(last.Content, "Rate the severity") ||
+		!strings.Contains(last.Content, "--- file references/scale.md ---\ncritical: outage") {
+		t.Errorf("tool result: %+v", last)
+	}
+	if _, offered := reqs[1].Body["tools"]; offered {
+		t.Error("once every skill is loaded, load_skill is no longer offered")
+	}
+}
+
+func TestSkillMissingOnDisk(t *testing.T) {
+	cfg := config("http://model/v1")
+	withSkill(t, cfg)
+	cfg.Skills[0].Files = append(cfg.Skills[0].Files, "missing.md")
+	if _, err := New(cfg); err == nil || !strings.Contains(err.Error(), "missing.md") {
+		t.Errorf("a missing skill file keeps nano from starting: %v", err)
+	}
+}
+
+func TestUnknownToolCalls(t *testing.T) {
+	model := fakemodel.New(
+		fakemodel.Reply{ToolCalls: []fakemodel.ToolCall{
+			{ID: "a", Name: "shell", Arguments: `{}`},
+			{ID: "b", Name: "load_skill", Arguments: `{"name":"nope"}`}}},
+		fakemodel.Reply{Text: "done"})
+	modelSrv := httptest.NewServer(model)
+	t.Cleanup(modelSrv.Close)
+	cfg := config(modelSrv.URL + "/v1")
+	withSkill(t, cfg)
+	n, _ := New(cfg)
+	srv := httptest.NewServer(n.Handler())
+	t.Cleanup(srv.Close)
+	if status, _, body := execute(t, srv.URL, "ask/v1", `{"prompt":"x"}`, ""); status != 200 {
+		t.Fatalf("%d %s", status, body)
+	}
+	m := messages(t, model.Requests()[1])
+	if !strings.Contains(m[len(m)-2].Content, "Unknown tool") || !strings.Contains(m[len(m)-1].Content, `no skill "nope"`) {
+		t.Errorf("tool results: %+v", m[len(m)-2:])
 	}
 }

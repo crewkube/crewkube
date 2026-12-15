@@ -39,6 +39,13 @@ type AgentSpec struct {
 	// +optional
 	Runner *Runner `json:"runner,omitempty"`
 
+	// Skills the agent may load, by Skill name in the agent's namespace.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=32
+	Skills []SkillRef `json:"skills,omitempty"`
+
 	// Interfaces are the agent's inbound operations. Without interfaces, the agent has the
 	// default interface ask/v1: input {prompt: string}, output {text: string}.
 	// +optional
@@ -73,6 +80,19 @@ type ModelRef struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=256
 	Name string `json:"name"`
+}
+
+// SkillRef names a Skill the agent may load.
+type SkillRef struct {
+	// Name of a Skill in the agent's namespace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=64
+	Name string `json:"name"`
+
+	// IgnoreScripts loads only the instructions and files of a skill with scripts, for runners
+	// that cannot execute code, such as the built-in runner.
+	// +optional
+	IgnoreScripts bool `json:"ignoreScripts,omitempty"`
 }
 
 // Runner selects the harness that runs the agent.

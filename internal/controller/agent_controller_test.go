@@ -255,6 +255,82 @@ var _ = Describe("Agent reconciler", func() {
 	})
 })
 
+var _ = Describe("Skills", func() {
+	skillState := func(ns, name string) func() string {
+		return func() string {
+			var s crewkubev1alpha1.Skill
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &s); err != nil {
+				return ""
+			}
+			c := meta.FindStatusCondition(s.Status.Conditions, condReady)
+			if c == nil || c.ObservedGeneration != s.Generation {
+				return ""
+			}
+			return fmt.Sprintf("%s/%s/used:%d", c.Status, c.Reason, s.Status.UsedBy)
+		}
+	}
+
+	It("reports an invalid skill, and the Agent that uses it says why", func() {
+		ns := newNamespace()
+		s := testSkill()
+		s.Namespace, s.Spec.Files = ns, map[string]string{"../escape.md": "x"}
+		Expect(k8sClient.Create(ctx, s)).To(Succeed())
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		a := agent(ns)
+		a.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: s.Name}}
+		Expect(k8sClient.Create(ctx, a)).To(Succeed())
+
+		Eventually(skillState(ns, s.Name)).Should(Equal("False/InvalidSkill/used:1"))
+		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "SkillNotReady"))
+		Consistently(deploymentOf(ns), "300ms").Should(BeNil())
+
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(s), s); err != nil {
+				return err
+			}
+			s.Spec.Files = map[string]string{"severity-scale.md": "critical: outage"}
+			return k8sClient.Update(ctx, s)
+		}).Should(Succeed())
+		Eventually(skillState(ns, s.Name)).Should(Equal("True/Ready/used:1"))
+		Eventually(deploymentOf(ns)).ShouldNot(BeNil())
+	})
+
+	It("rolls out only the agents that use a changed skill", func() {
+		ns := newNamespace()
+		s := testSkill()
+		s.Namespace = ns
+		Expect(k8sClient.Create(ctx, s)).To(Succeed())
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		user := agent(ns)
+		user.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: s.Name}}
+		Expect(k8sClient.Create(ctx, user)).To(Succeed())
+		other := agent(ns)
+		other.Name = "other"
+		Expect(k8sClient.Create(ctx, other)).To(Succeed())
+
+		digest := func(name string) func() string {
+			return func() string {
+				var a crewkubev1alpha1.Agent
+				_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &a)
+				return a.Status.ConfigDigest
+			}
+		}
+		Eventually(digest("helper")).ShouldNot(BeEmpty())
+		Eventually(digest("other")).ShouldNot(BeEmpty())
+		userBefore, otherBefore := digest("helper")(), digest("other")()
+
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(s), s); err != nil {
+				return err
+			}
+			s.Spec.Instructions = "New steps."
+			return k8sClient.Update(ctx, s)
+		}).Should(Succeed())
+		Eventually(digest("helper")).ShouldNot(Equal(userBefore))
+		Consistently(digest("other"), "500ms").Should(Equal(otherBefore))
+	})
+})
+
 var _ = Describe("ModelProvider reconciler", func() {
 	It("is Ready for openai-compatible and not for types that need the model gateway", func() {
 		ns := newNamespace()

@@ -43,19 +43,10 @@ func get(name, url, bearer string) (string, string) {
 	return out[m[2]:m[3]], strings.TrimSpace(out[:m[0]])
 }
 
-// resolved returns the reason of triage's ResolvedRefs condition once it describes the current generation.
+// resolved returns triage's ResolvedRefs reason once it describes the current generation.
 func resolved() string {
-	out, err := utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "agent", "triage", "-o",
-		`jsonpath={.metadata.generation}/{.status.conditions[?(@.type=="ResolvedRefs")].observedGeneration}/`+
-			`{.status.conditions[?(@.type=="ResolvedRefs")].reason}`))
-	if err != nil {
-		return ""
-	}
-	parts := strings.SplitN(out, "/", 3)
-	if len(parts) != 3 || parts[0] != parts[1] {
-		return ""
-	}
-	return parts[2]
+	_, r, _ := strings.Cut(reason("agent", "triage", "ResolvedRefs")(), "/")
+	return r
 }
 
 func patchTriage(ops string) {

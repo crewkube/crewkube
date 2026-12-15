@@ -122,6 +122,19 @@ type AgentConfig struct {
 	Instructions string            `json:"instructions"`
 	Model        ModelConfig       `json:"model"`
 	Interfaces   []InterfaceConfig `json:"interfaces"`
+	Skills       []SkillConfig     `json:"skills,omitempty"`
+}
+
+// SkillsPath is where the operator mounts the skills, read-only, into the runner container only.
+const SkillsPath = "/etc/crewkube/skills"
+
+// SkillConfig is one skill the agent may load: SKILL.md and its files are under Path.
+type SkillConfig struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Path        string   `json:"path"`
+	Files       []string `json:"files"` // relative to Path, SKILL.md first
+	Digest      string   `json:"digest"`
 }
 
 // AgentRef names the agent.

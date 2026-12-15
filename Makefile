@@ -89,8 +89,8 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 
 .PHONY: test-e2e
 test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
-	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 30m ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='!smoke'
-	$(MAKE) cleanup-test-e2e
+	@# The cluster goes away even when a test fails, so the next run never reuses a dirty one.
+	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 30m ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='!smoke'; 		rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
 .PHONY: contract
 contract: ## Run the runtime contract tests (0002 §11) against nano. Also part of make test.
@@ -98,8 +98,7 @@ contract: ## Run the runtime contract tests (0002 §11) against nano. Also part 
 
 .PHONY: smoke
 smoke: setup-test-e2e ## Opt-in: the agent against a real small model (Ollama, Qwen3 0.6B); downloads about 4 GB.
-	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter=smoke -timeout 40m
-	$(MAKE) cleanup-test-e2e
+	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter=smoke -timeout 40m; 		rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests

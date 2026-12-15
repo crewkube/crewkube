@@ -1,0 +1,108 @@
+# Skills and the agents that use them, next to the demo's fake model.
+apiVersion: crewkube.com/v1alpha1
+kind: Skill
+metadata:
+  name: incident-triage
+  namespace: crewkube-demo
+spec:
+  description: Triage an incident. Use when an alert or incident is given.
+  instructions: |
+    Rate the severity with the scale in severity-scale.md.
+  files:
+    severity-scale.md: |
+      critical: customer-facing outage or data loss
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Skill
+metadata:
+  name: release-checklist
+  namespace: crewkube-demo
+spec:
+  description: Check a release.
+  instructions: Run scripts/check.sh, then report.
+  files:
+    scripts/check.sh: |
+      echo ok
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Skill
+metadata:
+  name: log-review
+  namespace: crewkube-demo
+spec:
+  description: Review logs.
+  instructions: Summarize the logs with summarizeLogs.
+  requires:
+    tools:
+      - summarizeLogs
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Skill
+metadata:
+  name: broken
+  namespace: crewkube-demo
+spec:
+  description: A skill with an invalid file path.
+  instructions: Never valid.
+  files:
+    ../outside.md: x
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: skilled
+  namespace: crewkube-demo
+spec:
+  instructions: Triage incidents.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  skills:
+    - name: incident-triage
+  callers:
+    - serviceAccount: caller
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: scripted
+  namespace: crewkube-demo
+spec:
+  instructions: Check releases.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  skills:
+    - name: release-checklist
+  callers:
+    - serviceAccount: caller
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: needs-tool
+  namespace: crewkube-demo
+spec:
+  instructions: Review logs.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  skills:
+    - name: log-review
+  callers:
+    - serviceAccount: caller
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: uses-broken
+  namespace: crewkube-demo
+spec:
+  instructions: Never runs.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  skills:
+    - name: broken
+  callers:
+    - serviceAccount: caller

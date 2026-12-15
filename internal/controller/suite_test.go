@@ -93,6 +93,7 @@ var _ = BeforeSuite(func() {
 		GateImage: "gate:test", RunnerImage: "runner:test", MetricsNamespaces: []string{"monitoring"},
 	}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&ModelProviderReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager(mgr)).To(Succeed())
+	Expect((&SkillReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager(mgr)).To(Succeed())
 	go func() {
 		defer GinkgoRecover()
 		Expect(mgr.Start(ctx)).To(Succeed())

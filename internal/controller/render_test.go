@@ -61,7 +61,7 @@ var testCluster = cluster{
 
 // TestRenderDefaultAgent pins everything generated for a minimal Agent; run with -update after intended changes.
 func TestRenderDefaultAgent(t *testing.T) {
-	e, err := effectiveConfig(testAgent(), testProvider(), "ghcr.io/crewkube/runner:test")
+	e, err := effectiveConfig(testAgent(), testProvider(), nil, "ghcr.io/crewkube/runner:test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestRenderDefaultAgent(t *testing.T) {
 }
 
 func TestEffectiveDefaultsAndOverrides(t *testing.T) {
-	e, err := effectiveConfig(testAgent(), testProvider(), "runner:1")
+	e, err := effectiveConfig(testAgent(), testProvider(), nil, "runner:1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestEffectiveDefaultsAndOverrides(t *testing.T) {
 	}}
 	a.Spec.Workload = &crewkubev1alpha1.Workload{Replicas: new(int32(3))}
 	a.Spec.Runner = &crewkubev1alpha1.Runner{Harness: "nano", Image: "my/runner:2"}
-	o, err := effectiveConfig(a, testProvider(), "runner:1")
+	o, err := effectiveConfig(a, testProvider(), nil, "runner:1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestEffectiveDefaultsAndOverrides(t *testing.T) {
 	if o.digest == e.digest {
 		t.Error("a different configuration kept the digest")
 	}
-	if again, _ := effectiveConfig(testAgent(), testProvider(), "runner:1"); again.digest != e.digest {
+	if again, _ := effectiveConfig(testAgent(), testProvider(), nil, "runner:1"); again.digest != e.digest {
 		t.Error("the digest is not stable")
 	}
 }
@@ -142,7 +142,7 @@ func TestEffectiveInterfacesAndSchemaFormatting(t *testing.T) {
 		OutputSchema:   &apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)},
 		AllowedCallers: []crewkubev1alpha1.Caller{{ServiceAccount: "x"}},
 	}}
-	e, err := effectiveConfig(a, testProvider(), "r")
+	e, err := effectiveConfig(a, testProvider(), nil, "r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestEffectiveRefuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, p := testAgent(), testProvider()
 			tc.change(a, p)
-			_, err := effectiveConfig(a, p, "r")
+			_, err := effectiveConfig(a, p, nil, "r")
 			var invalid *invalidSpec
 			if !errors.As(err, &invalid) || invalid.reason != tc.reason {
 				t.Errorf("got %v, want reason %s", err, tc.reason)
@@ -205,7 +205,7 @@ func decisionAgent() *crewkubev1alpha1.Agent {
 }
 
 func TestEffectiveDecision(t *testing.T) {
-	e, err := effectiveConfig(decisionAgent(), testProvider(), "r")
+	e, err := effectiveConfig(decisionAgent(), testProvider(), nil, "r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestEffectiveDecision(t *testing.T) {
 		a := decisionAgent()
 		change(a.Spec.Interfaces[0].Decision)
 		var invalid *invalidSpec
-		if _, err := effectiveConfig(a, testProvider(), "r"); !errors.As(err, &invalid) || invalid.reason != "InvalidSchema" {
+		if _, err := effectiveConfig(a, testProvider(), nil, "r"); !errors.As(err, &invalid) || invalid.reason != "InvalidSchema" {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

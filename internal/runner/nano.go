@@ -24,6 +24,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 
 	"github.com/crewkube/crewkube/internal/protocol"
@@ -42,6 +45,49 @@ type Nano struct {
 	interfaces map[protocol.Interface]*iface
 	client     *http.Client
 	draining   atomic.Bool
+
+	skills       map[string]string // skill name -> SKILL.md and its files, as load_skill returns them
+	skillsPrompt string
+	loadSkill    tool
+}
+
+const loadSkillTool = "load_skill"
+
+// readSkills reads the mounted skills once, at startup: a missing file keeps the runner from starting.
+func (n *Nano) readSkills() error {
+	n.skills = map[string]string{}
+	if len(n.cfg.Skills) == 0 {
+		return nil
+	}
+	var prompt strings.Builder
+	prompt.WriteString("You have skills: know-how for some tasks. Before a task a skill is for, load it with the " +
+		loadSkillTool + " tool and follow its instructions.")
+	names := make([]string, 0, len(n.cfg.Skills))
+	for _, sk := range n.cfg.Skills {
+		var content strings.Builder
+		for i, f := range sk.Files {
+			data, err := os.ReadFile(filepath.Join(sk.Path, filepath.FromSlash(f)))
+			if err != nil {
+				return fmt.Errorf("nano: skill %s: %w", sk.Name, err)
+			}
+			if i > 0 {
+				fmt.Fprintf(&content, "\n\n--- file %s ---\n", f)
+			}
+			content.Write(data)
+		}
+		n.skills[sk.Name] = content.String()
+		names = append(names, sk.Name)
+		fmt.Fprintf(&prompt, "\n- %s: %s", sk.Name, sk.Description)
+	}
+	n.skillsPrompt = prompt.String()
+	params, _ := json.Marshal(map[string]any{
+		"type": "object", "required": []string{"name"}, "additionalProperties": false,
+		"properties": map[string]any{"name": map[string]any{"type": "string", "enum": names}},
+	})
+	n.loadSkill = tool{Type: "function", Function: toolFunction{
+		Name: loadSkillTool, Description: "Load a skill: its instructions and reference files.", Parameters: params,
+	}}
+	return nil
 }
 
 // iface is one configured interface, prepared for executions.
@@ -80,6 +126,9 @@ func New(cfg *protocol.AgentConfig) (*Nano, error) {
 		return nil, errors.New("nano: model.baseURL is required")
 	}
 	n := &Nano{cfg: cfg, interfaces: map[protocol.Interface]*iface{}, client: &http.Client{}}
+	if err := n.readSkills(); err != nil {
+		return nil, err
+	}
 	compiler := schema.NewCompiler()
 	for _, ic := range cfg.Interfaces {
 		key := protocol.Interface{Name: ic.Name, Version: ic.Version}
@@ -152,7 +201,7 @@ func (n *Nano) execute(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 	}
 
-	e := &execution{nano: n, iface: ic, token: req.ExecutionToken, limits: req.Limits}
+	e := &execution{nano: n, iface: ic, token: req.ExecutionToken, limits: req.Limits, loaded: map[string]bool{}}
 	out, err := e.run(ctx, req.Input)
 	if err != nil {
 		var f *failure

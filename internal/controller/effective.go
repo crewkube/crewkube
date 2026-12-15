@@ -63,6 +63,9 @@ type effective struct {
 	runnerResources corev1.ResourceRequirements
 	callerCount     int
 	digest          string
+	// skillData holds the skills' files by ConfigMap key; skillItems mount them under SkillsPath.
+	skillData  map[string]string
+	skillItems []corev1.KeyToPath
 }
 
 // invalidSpec is an Agent the operator cannot apply; its message is the condition's message.
@@ -81,7 +84,9 @@ var protocols = map[crewkubev1alpha1.ModelProviderType]string{
 
 // effectiveConfig applies the defaults to an Agent and checks what the API server cannot:
 // the schemas, the runner, and the provider. defaultRunnerImage is the operator's nano image.
-func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider, defaultRunnerImage string) (*effective, error) {
+// skills holds the Skills the Agent names that exist, by name.
+func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider,
+	skills map[string]*crewkubev1alpha1.Skill, defaultRunnerImage string) (*effective, error) {
 	spec := a.Spec
 	e := &effective{
 		namespace: a.Namespace, name: a.Name,
@@ -184,9 +189,20 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 		}
 	}
 
+	if err := e.addSkills(a, skills); err != nil {
+		return nil, err
+	}
 	agentJSON, gateJSON, err := e.files()
 	if err != nil {
 		return nil, err
+	}
+	size := len(agentJSON) + len(gateJSON)
+	for _, v := range e.skillData {
+		size += len(v)
+	}
+	if size > maxConfigMap {
+		return nil, &invalidSpec{"SkillsTooLarge", fmt.Sprintf(
+			"the agent's configuration and skills have %d bytes; at most %d fit into its ConfigMap", size, maxConfigMap)}
 	}
 	sum := sha256.New()
 	sum.Write(agentJSON)
@@ -194,6 +210,46 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	sum.Write([]byte(e.runnerImage)) // a new runner image is a new configuration too
 	e.digest = hex.EncodeToString(sum.Sum(nil))[:10]
 	return e, nil
+}
+
+// maxConfigMap leaves room below Kubernetes' 1 MiB object limit for keys and metadata.
+const maxConfigMap = 900 << 10
+
+// addSkills checks the Agent's skills (0001 §5): each exists and is valid, the Agent declares the
+// tools it requires, and a skill with scripts is used with ignoreScripts, because nano cannot run code.
+func (e *effective) addSkills(a *crewkubev1alpha1.Agent, skills map[string]*crewkubev1alpha1.Skill) error {
+	e.skillData = map[string]string{}
+	for i, ref := range a.Spec.Skills {
+		s, ok := skills[ref.Name]
+		if !ok {
+			return &invalidSpec{"SkillNotFound", fmt.Sprintf("Skill %s does not exist in namespace %s", ref.Name, a.Namespace)}
+		}
+		if problem := checkSkill(s.Name, &s.Spec); problem != "" {
+			return &invalidSpec{"SkillNotReady", fmt.Sprintf("Skill %s is invalid: %s", s.Name, problem)}
+		}
+		if s.Spec.Requires != nil {
+			for _, tool := range s.Spec.Requires.Tools {
+				// shortcut: Agents declare no tools until peer and MCP tools (v0.2), so every required tool is missing.
+				return &invalidSpec{"SkillToolMissing", fmt.Sprintf(
+					"Skill %s requires the tool %s, which the agent does not declare", s.Name, tool)}
+			}
+		}
+		if hasScripts(&s.Spec) && !ref.IgnoreScripts {
+			return &invalidSpec{"SkillScriptsUnsupported", fmt.Sprintf(
+				"Skill %s has scripts, which the built-in runner cannot run; set ignoreScripts: true on the reference to load only its instructions and files", s.Name)}
+		}
+		paths, files := skillFiles(s.Name, &s.Spec, ref.IgnoreScripts)
+		for j, p := range paths {
+			key := fmt.Sprintf("skill-%d-%d", i, j) // ConfigMap keys cannot hold the paths' slashes
+			e.skillData[key] = files[p]
+			e.skillItems = append(e.skillItems, corev1.KeyToPath{Key: key, Path: s.Name + "/" + p})
+		}
+		e.agent.Skills = append(e.agent.Skills, protocol.SkillConfig{
+			Name: s.Name, Description: s.Spec.Description, Path: protocol.SkillsPath + "/" + s.Name,
+			Files: paths, Digest: skillDigest(s.Name, &s.Spec),
+		})
+	}
+	return nil
 }
 
 // files renders the two configuration files: the agent's (both containers) and the gate's (gate only).
