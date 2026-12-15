@@ -88,7 +88,12 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 
 .PHONY: test-e2e
 test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
-	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v
+	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='!smoke'
+	$(MAKE) cleanup-test-e2e
+
+.PHONY: smoke
+smoke: setup-test-e2e ## Opt-in: the agent against a real small model (Ollama, Qwen3 0.6B); downloads about 4 GB.
+	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter=smoke -timeout 40m
 	$(MAKE) cleanup-test-e2e
 
 .PHONY: cleanup-test-e2e
@@ -150,6 +155,15 @@ run: manifests generate fmt vet ## Run a controller from your host.
 .PHONY: docker-build
 docker-build: ## Build docker image with the manager.
 	$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) -t ${IMG} .
+
+REGISTRY ?= ghcr.io/crewkube
+TAG ?= dev
+
+.PHONY: docker-build-agent
+docker-build-agent: ## Build the gate, runner (nano), and fake model images as $(REGISTRY)/<name>:$(TAG).
+	$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) --build-arg PKG=./cmd/gate -t $(REGISTRY)/gate:$(TAG) .
+	$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) --build-arg PKG=./cmd/runner -t $(REGISTRY)/runner:$(TAG) .
+	$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) --build-arg PKG=./test/fakemodel/cmd/fakemodel -t $(REGISTRY)/fakemodel:$(TAG) .
 
 .PHONY: docker-push
 docker-push: ## Push docker image with the manager.

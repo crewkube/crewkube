@@ -1,0 +1,170 @@
+# A hand-written agent: what the operator will generate in step 5.
+# Gate and nano in one Pod, the fake model as the in-cluster provider.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: e2e-agent
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent
+  namespace: e2e-agent
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: caller
+  namespace: e2e-agent
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: stranger
+  namespace: e2e-agent
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fakemodel
+  namespace: e2e-agent
+spec:
+  selector:
+    matchLabels:
+      app: fakemodel
+  template:
+    metadata:
+      labels:
+        app: fakemodel
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: fakemodel
+          image: ghcr.io/crewkube/fakemodel:e2e
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fakemodel
+  namespace: e2e-agent
+spec:
+  selector:
+    app: fakemodel
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent
+  namespace: e2e-agent
+spec:
+  selector:
+    matchLabels:
+      app: agent
+  template:
+    metadata:
+      labels:
+        app: agent
+    spec:
+      serviceAccountName: agent
+      # Only the gate gets a token (below); the runner has no Kubernetes credentials.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: crewkube-gate
+          image: ghcr.io/crewkube/gate:e2e
+          args:
+            - --audience=crewkube.com/e2e-agent
+            - --allowed-callers=system:serviceaccount:e2e-agent:caller
+            - --model-provider=default
+            - --model-url=http://fakemodel/v1
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: gate-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+        - name: runner
+          image: ghcr.io/crewkube/runner:e2e
+          args:
+            - --model=fake
+            - --instructions=Answer in one sentence.
+          # The kubelet cannot reach the runner's loopback port; its liveness check goes through the gate (decision 5).
+          livenessProbe:
+            httpGet:
+              path: /health/runner/live
+              port: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: gate-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent
+  namespace: e2e-agent
+spec:
+  selector:
+    app: agent
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

@@ -1,0 +1,42 @@
+# A real small model for the opt-in smoke test: Ollama with its OpenAI-compatible API.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  namespace: e2e-agent
+spec:
+  selector:
+    matchLabels:
+      app: ollama
+  template:
+    metadata:
+      labels:
+        app: ollama
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.40.22
+          ports:
+            - containerPort: 11434
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 11434
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              memory: 3Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: e2e-agent
+spec:
+  selector:
+    app: ollama
+  ports:
+    - port: 11434
