@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
@@ -40,6 +41,11 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/schema"
@@ -69,7 +75,16 @@ type Config struct {
 	Timeout     time.Duration
 	MaxBody     int64
 	Concurrency int
+	// Revision is the digest of the agent's effective configuration, recorded in every audit line.
+	Revision string
+	// Audit receives one line per call (0001 §7.2, Audit); nil means slog.Default().
+	Audit *slog.Logger
+	// TracesURL is the collector's OTLP/HTTP traces URL that runner spans are forwarded to; "" drops them.
+	TracesURL string
 }
+
+// tracer follows the global tracer provider, which cmd/gate sets up (internal/telemetry).
+var tracer = otel.Tracer("crewkube.com/gate")
 
 // authorization is the header that carries bearer tokens.
 const authorization = "Authorization"
@@ -100,7 +115,13 @@ type Gate struct {
 	draining  atomic.Bool
 
 	mu   sync.Mutex
-	runs map[string]string // live execution token -> run ID
+	runs map[string]*run // live execution token -> its run
+}
+
+// run is what the gate counts for one live run.
+type run struct {
+	id         string
+	modelCalls atomic.Int64
 }
 
 // New returns a gate. It compiles every interface's schemas and fails on an invalid one.
@@ -111,7 +132,10 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 	}
 	g := &Gate{
 		cfg: cfg, verifier: verifier, client: &http.Client{},
-		interfaces: map[protocol.Interface]schemas{}, metrics: newMetrics(), runs: map[string]string{},
+		interfaces: map[protocol.Interface]schemas{}, metrics: newMetrics(), runs: map[string]*run{},
+	}
+	if g.cfg.Audit == nil {
+		g.cfg.Audit = slog.Default()
 	}
 	compiler := schema.NewCompiler()
 	for _, ic := range cfg.Agent.Interfaces {
@@ -153,6 +177,7 @@ func (g *Gate) Public() http.Handler {
 func (g *Gate) Internal() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/internal/models/{provider}/{path...}", g.model)
+	mux.HandleFunc("POST /internal/otlp/v1/traces", g.otlp)
 	return mux
 }
 
@@ -162,12 +187,32 @@ func (g *Gate) Metrics() http.Handler { return g.metrics.handler() }
 func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	iface := protocol.Interface{Name: r.PathValue("name"), Version: r.PathValue("version")}
-	code := "OK"
-	fail := func(status int, c, detail string) {
-		code = c
-		protocol.WriteProblem(w, status, c, detail)
+	code, answered := "OK", http.StatusOK
+	fail := func(s int, c, detail string) {
+		code, answered = c, s
+		protocol.WriteProblem(w, s, c, detail)
 	}
-	defer func() { g.metrics.observe(iface, g.known(iface), code, time.Since(start)) }()
+	var subject string
+	current := &run{}
+	// The invoke_agent span of the OpenTelemetry GenAI conventions; the runner's spans continue its trace.
+	traced, span := tracer.Start(otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header)),
+		"invoke_agent "+g.cfg.Agent.Agent.Name, trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(
+			attribute.String("gen_ai.operation.name", "invoke_agent"),
+			attribute.String("gen_ai.agent.name", g.cfg.Agent.Agent.Name),
+			attribute.String("crewkube.agent.namespace", g.cfg.Agent.Agent.Namespace),
+			attribute.String("crewkube.interface", iface.Name+"/"+iface.Version),
+			attribute.String("crewkube.revision", g.cfg.Revision)))
+	defer func() {
+		took := time.Since(start)
+		g.metrics.observe(iface, g.known(iface), code, took)
+		g.audit(iface, subject, current, answered, code, took)
+		span.SetAttributes(attribute.String("crewkube.run_id", current.id), attribute.Int("http.response.status_code", answered))
+		if answered >= http.StatusBadRequest {
+			span.SetStatus(codes.Error, code)
+			span.SetAttributes(attribute.String("error.type", code))
+		}
+		span.End()
+	}()
 
 	// Every route but /health/* needs an authenticated caller, before anything about the agent is revealed.
 	subject, refused := g.authenticate(r)
@@ -209,11 +254,13 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), g.cfg.Timeout)
+	ctx, cancel := context.WithTimeout(traced, g.cfg.Timeout)
 	defer cancel()
-	runID, execToken := randomHex(16), randomHex(32)
+	execToken := randomHex(32)
+	current.id = randomHex(16)
+	runID := current.id
 	g.mu.Lock()
-	g.runs[execToken] = runID
+	g.runs[execToken] = current
 	g.mu.Unlock()
 	defer func() {
 		g.mu.Lock()
@@ -256,6 +303,15 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(res.Output)
 }
 
+// audit writes the call's audit line: who called what, when, with which result, never the input or output.
+// It is not sampled, unlike telemetry. A refused call has no run ID.
+func (g *Gate) audit(iface protocol.Interface, subject string, r *run, status int, code string, took time.Duration) {
+	g.cfg.Audit.Info("audit",
+		"agent", g.cfg.Agent.Agent.Namespace+"/"+g.cfg.Agent.Agent.Name, "revision", g.cfg.Revision,
+		"interface", iface.Name, "version", iface.Version, "caller", subject, "runId", r.id,
+		"status", status, "code", code, "durationMs", took.Milliseconds(), "modelCalls", r.modelCalls.Load())
+}
+
 // known reports whether iface is configured; metrics label only known interfaces.
 func (g *Gate) known(iface protocol.Interface) bool {
 	_, ok := g.interfaces[iface]
@@ -269,6 +325,7 @@ func (g *Gate) execute(ctx context.Context, body []byte) (*http.Response, []byte
 		return nil, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header)) // 0002 §3.1: traceparent
 	resp, err := g.client.Do(req)
 	if err != nil {
 		return nil, nil, err
@@ -367,12 +424,13 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 		raw = r.Header.Get("X-Api-Key")
 	}
 	g.mu.Lock()
-	_, live := g.runs[raw]
+	current, live := g.runs[raw]
 	g.mu.Unlock()
 	if raw == "" || !live {
 		protocol.WriteProblem(w, http.StatusUnauthorized, protocol.Unauthenticated, "a live execution token is required")
 		return
 	}
+	current.modelCalls.Add(1)
 	path := r.PathValue("path")
 	if r.PathValue("provider") != g.cfg.Agent.Model.Provider || r.Method != http.MethodPost ||
 		path != modelRoutes[g.cfg.Agent.Model.Protocol] {
@@ -400,6 +458,9 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 			if gatewayToken != "" {
 				pr.Out.Header.Set(authorization, "Bearer "+gatewayToken)
 			}
+			// Agent identity for a gateway's logs and quotas (0001 §5); the runner's traceparent passes on.
+			pr.Out.Header.Set("Crewkube-Agent", g.cfg.Agent.Agent.Namespace+"/"+g.cfg.Agent.Agent.Name)
+			pr.Out.Header.Set("Crewkube-Run-Id", current.id)
 		},
 		FlushInterval: -1, // pass streamed answers on as they arrive
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -408,6 +469,43 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	proxy.ServeHTTP(w, r)
+}
+
+// maxSpanBatch bounds one forwarded OTLP request.
+const maxSpanBatch = 4 << 20
+
+// otlp forwards the runner's OTLP/HTTP spans to the collector unchanged (0002 §9). The route is on the
+// loopback-only port; it needs no execution token, because an exporter batches spans of many runs.
+func (g *Gate) otlp(w http.ResponseWriter, r *http.Request) {
+	body, status, c, detail := readBody(w, r, maxSpanBatch)
+	if c != "" {
+		protocol.WriteProblem(w, status, c, detail)
+		return
+	}
+	if g.cfg.TracesURL == "" {
+		w.WriteHeader(http.StatusOK) // no collector: the spans are dropped, as an unconfigured exporter would
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, g.cfg.TracesURL, bytes.NewReader(body))
+	if err != nil {
+		protocol.WriteProblem(w, http.StatusInternalServerError, protocol.Internal, "invalid collector URL")
+		return
+	}
+	for _, h := range []string{"Content-Type", "Content-Encoding"} {
+		if v := r.Header.Get(h); v != "" {
+			req.Header.Set(h, v)
+		}
+	}
+	resp, err := g.client.Do(req)
+	if err != nil {
+		slog.Warn("cannot forward spans", "error", err)
+		protocol.WriteProblem(w, http.StatusBadGateway, protocol.Internal, "the collector did not answer")
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
 }
 
 // readBody reads at most limit bytes; on failure it returns the problem to answer.

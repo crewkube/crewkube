@@ -133,7 +133,7 @@ func TestEffectiveSkills(t *testing.T) {
 		"scripts": {func(_ *crewkubev1alpha1.Agent, s *crewkubev1alpha1.Skill) map[string]*crewkubev1alpha1.Skill {
 			s.Spec.Files["scripts/run.sh"] = "echo"
 			return map[string]*crewkubev1alpha1.Skill{s.Name: s}
-		}, "SkillScriptsUnsupported"},
+		}, "UnsupportedCapability"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			agent := testAgent()

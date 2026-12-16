@@ -23,7 +23,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/schema"
@@ -202,7 +209,9 @@ type chatResponse struct {
 		} `json:"message"`
 	} `json:"choices"`
 	Usage struct {
-		TotalTokens int `json:"total_tokens"`
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+		TotalTokens      int `json:"total_tokens"`
 	} `json:"usage"`
 }
 
@@ -223,7 +232,12 @@ func (e *execution) converse(ctx context.Context, messages []message) (string, [
 		}
 		messages = append(messages, message{Role: roleAssistant, Content: reply.Content, ToolCalls: reply.ToolCalls})
 		for _, call := range reply.ToolCalls {
+			_, span := tracer.Start(ctx, "execute_tool "+call.Function.Name, trace.WithAttributes(
+				attribute.String("gen_ai.operation.name", "execute_tool"),
+				attribute.String("gen_ai.tool.name", call.Function.Name),
+				attribute.String("gen_ai.tool.call.id", call.ID)))
 			messages = append(messages, message{Role: roleTool, ToolCallID: call.ID, Content: e.serveTool(call)})
+			span.End()
 		}
 	}
 }
@@ -265,8 +279,54 @@ func (e *execution) chat(ctx context.Context, messages []message, tools []tool) 
 	return reply, err
 }
 
-// call sends one request in the agent's protocol and returns the reply, or the model's HTTP status with a failure.
+// usage is a model answer's token count.
+type usage struct{ input, output, total int }
+
+// providerNames are the gen_ai.provider.name values of the OpenTelemetry GenAI conventions.
+var providerNames = map[string]string{
+	"anthropic": "anthropic", "openai": "openai", "gemini": "gcp.gemini", "azure-openai": "azure.ai.openai",
+}
+
+// tracer follows the global tracer provider, which cmd/runner sets up (internal/telemetry).
+var tracer = otel.Tracer("crewkube.com/nano")
+
+// call sends one request in the agent's protocol and returns the reply, or the model's HTTP status with a
+// failure. It is one GenAI inference span, "chat <model>", whose trace the gate passes on to the model.
 func (e *execution) call(ctx context.Context, messages []message, tools []tool, structured bool) (message, int, error) {
+	model := e.nano.cfg.Model
+	provider := providerNames[model.Type]
+	if provider == "" {
+		provider = model.Type
+	}
+	ctx, span := tracer.Start(ctx, "chat "+model.Name, trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(
+		attribute.String("gen_ai.operation.name", "chat"),
+		attribute.String("gen_ai.provider.name", provider),
+		attribute.String("gen_ai.request.model", model.Name)))
+	defer span.End()
+	reply, status, u, err := e.send(ctx, messages, tools, structured)
+	if err != nil {
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", errorType(status, err)))
+		return reply, status, err
+	}
+	span.SetAttributes(attribute.Int("gen_ai.usage.input_tokens", u.input), attribute.Int("gen_ai.usage.output_tokens", u.output))
+	return reply, status, nil
+}
+
+// errorType names a failed model call for error.type: the model's HTTP status, or the failure's code.
+func errorType(status int, err error) string {
+	if status != 0 {
+		return strconv.Itoa(status)
+	}
+	if f, ok := errors.AsType[*failure](err); ok && f.code != "" {
+		return f.code
+	}
+	return "_OTHER"
+}
+
+// send makes the HTTP request of one model call.
+func (e *execution) send(ctx context.Context, messages []message, tools []tool, structured bool) (
+	message, int, usage, error) {
 	model := e.nano.cfg.Model
 	anthropic := model.Protocol == protocol.AnthropicMessages
 	var body any
@@ -284,9 +344,10 @@ func (e *execution) call(ctx context.Context, messages []message, tools []tool, 
 	data, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, model.BaseURL+path, bytes.NewReader(data))
 	if err != nil {
-		return message{}, 0, err
+		return message{}, 0, usage{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 	// The execution token goes where the provider's SDK sends its key (0002 §4.1).
 	if anthropic {
 		req.Header.Set("X-Api-Key", e.token)
@@ -297,48 +358,49 @@ func (e *execution) call(ctx context.Context, messages []message, tools []tool, 
 	e.modelCalls++
 	resp, err := e.nano.client.Do(req)
 	if err != nil {
-		return message{}, 0, contextFailure(ctx, "the model did not answer")
+		return message{}, 0, usage{}, contextFailure(ctx, "the model did not answer")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return message{}, resp.StatusCode, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
+		return message{}, resp.StatusCode, usage{}, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
 			detail: "the model answered " + resp.Status, retryAfter: resp.Header.Get("Retry-After")}
 	}
 	var reply message
-	var tokens int
+	var u usage
 	var ok bool
 	if anthropic {
 		var answer anthropicResponse
 		if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
-			return message{}, 0, contextFailure(ctx, "the model's answer could not be read")
+			return message{}, 0, usage{}, contextFailure(ctx, "the model's answer could not be read")
 		}
-		reply, tokens, ok = answer.reply()
+		reply, u, ok = answer.reply()
 	} else {
 		var completion chatResponse
 		if err := json.NewDecoder(resp.Body).Decode(&completion); err != nil {
-			return message{}, 0, contextFailure(ctx, "the model's answer could not be read")
+			return message{}, 0, usage{}, contextFailure(ctx, "the model's answer could not be read")
 		}
-		reply, tokens, ok = completion.reply()
+		reply, u, ok = completion.reply()
 	}
-	e.tokens += tokens
+	e.tokens += u.total
 	if !ok {
-		return message{}, 0, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
+		return message{}, 0, u, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
 			detail: "the model's answer has no content"}
 	}
-	return reply, http.StatusOK, nil
+	return reply, http.StatusOK, u, nil
 }
 
 // reply turns a completion into its first choice's message; ok is false without content and tool calls.
-func (c *chatResponse) reply() (message, int, bool) {
+func (c *chatResponse) reply() (message, usage, bool) {
+	u := usage{input: c.Usage.PromptTokens, output: c.Usage.CompletionTokens, total: c.Usage.TotalTokens}
 	if len(c.Choices) == 0 {
-		return message{}, c.Usage.TotalTokens, false
+		return message{}, u, false
 	}
 	m := c.Choices[0].Message
 	reply := message{Role: roleAssistant, ToolCalls: m.ToolCalls}
 	if m.Content != nil {
 		reply.Content = *m.Content
 	}
-	return reply, c.Usage.TotalTokens, m.Content != nil || len(m.ToolCalls) > 0
+	return reply, u, m.Content != nil || len(m.ToolCalls) > 0
 }
 
 // contextFailure explains a failed model call: the deadline, the gate closing the connection, or the model.

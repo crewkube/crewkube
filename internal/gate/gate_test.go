@@ -17,12 +17,14 @@ limitations under the License.
 package gate
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -36,6 +38,11 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/runner"
@@ -92,6 +99,7 @@ type options struct {
 	concurrency int
 	modelToken  string // file with the gate's model gateway token
 	modelKey    string // the key the fake model requires
+	audit       io.Writer
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -134,6 +142,8 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		Timeout:     o.timeout,
 		MaxBody:     64,
 		Concurrency: o.concurrency,
+		Revision:    "abc1234567",
+		Audit:       auditLogger(o.audit),
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)
@@ -469,7 +479,7 @@ func TestInternalPort(t *testing.T) {
 	}
 
 	e.gate.mu.Lock()
-	e.gate.runs["live"] = "run-1"
+	e.gate.runs["live"] = &run{id: "run-1"}
 	e.gate.mu.Unlock()
 
 	// Only the agent's provider and its protocol's route are forwarded (0002 §5).
@@ -682,5 +692,160 @@ func TestModelCallsCarryTheGatewayToken(t *testing.T) {
 	resp, body = call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"x"}`)
 	if resp.StatusCode != 503 || !strings.Contains(body, protocol.ModelUnavailable) {
 		t.Errorf("without its token the model call fails: %d %s", resp.StatusCode, body)
+	}
+}
+
+func auditLogger(w io.Writer) *slog.Logger {
+	if w == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return slog.New(slog.NewJSONHandler(w, nil))
+}
+
+// lockedBuffer collects log lines written by the gate's handlers.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) lines(t *testing.T) []map[string]any {
+	t.Helper()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []map[string]any
+	for line := range strings.SplitSeq(strings.TrimSpace(b.buf.String()), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("not a JSON line: %q", line)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// TestAuditLine: one line per call, with caller, result, revision, and the gate's own model call
+// count, and never the input or the output (0001 §7.2, Audit).
+func TestAuditLine(t *testing.T) {
+	audit := &lockedBuffer{}
+	e := newEnv(t, options{audit: audit}, fakemodel.Reply{Text: "secret answer"})
+	resp, _ := call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"secret question"}`)
+	call(t, e.public.URL+"/v1/interfaces/ask/v1", "", `{"prompt":"secret question"}`)
+
+	lines := audit.lines(t)
+	if len(lines) != 2 {
+		t.Fatalf("lines: %v", lines)
+	}
+	ok, refused := lines[0], lines[1]
+	for k, want := range map[string]any{
+		"msg": "audit", "agent": "shop/support", "revision": "abc1234567", "interface": "ask", "version": "v1",
+		"caller": caller, "runId": resp.Header.Get("Crewkube-Run-Id"), "status": 200.0, "code": "OK", "modelCalls": 1.0,
+	} {
+		if ok[k] != want {
+			t.Errorf("%s = %v, want %v", k, ok[k], want)
+		}
+	}
+	if refused["status"] != 401.0 || refused["runId"] != "" || refused["caller"] != "" {
+		t.Errorf("refused call: %v", refused)
+	}
+	all, _ := json.Marshal(lines)
+	if strings.Contains(string(all), "secret") {
+		t.Errorf("the audit line holds a payload: %s", all)
+	}
+}
+
+// recordSpans installs a span recorder as the global tracer provider for one test.
+func recordSpans(t *testing.T) *tracetest.SpanRecorder {
+	t.Helper()
+	rec := tracetest.NewSpanRecorder()
+	prevTP, prevProp := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)))
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() { otel.SetTracerProvider(prevTP); otel.SetTextMapPropagator(prevProp) })
+	return rec
+}
+
+func TestTracing(t *testing.T) {
+	rec := recordSpans(t)
+	e := newEnv(t, options{}, fakemodel.Reply{Text: "Paris"})
+	const parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	req, _ := http.NewRequest(http.MethodPost, e.public.URL+"/v1/interfaces/ask/v1", strings.NewReader(`{"prompt":"x"}`))
+	req.Header.Set("Authorization", "Bearer "+token(t, e.key, nil))
+	req.Header.Set("Traceparent", parent)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	var invoke sdktrace.ReadOnlySpan
+	for _, s := range rec.Ended() {
+		if s.Name() == "invoke_agent support" {
+			invoke = s
+		}
+	}
+	if invoke == nil {
+		t.Fatalf("no invoke_agent span among %d", len(rec.Ended()))
+	}
+	if invoke.SpanContext().TraceID().String() != "4bf92f3577b34da6a3ce929d0e0e4736" || invoke.SpanKind() != trace.SpanKindServer {
+		t.Errorf("continues the caller's trace as a server span: %v %v", invoke.SpanContext().TraceID(), invoke.SpanKind())
+	}
+	attrs := map[string]string{}
+	for _, a := range invoke.Attributes() {
+		attrs[string(a.Key)] = a.Value.String()
+	}
+	for k, want := range map[string]string{"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "support",
+		"crewkube.interface": "ask/v1", "crewkube.revision": "abc1234567", "http.response.status_code": "200",
+		"crewkube.run_id": resp.Header.Get("Crewkube-Run-Id")} {
+		if attrs[k] != want {
+			t.Errorf("%s = %q, want %q", k, attrs[k], want)
+		}
+	}
+	model := e.model.Requests()[0].Header
+	if model.Get("Crewkube-Agent") != "shop/support" || model.Get("Crewkube-Run-Id") != resp.Header.Get("Crewkube-Run-Id") {
+		t.Errorf("agent identity on the model call: %v", model)
+	}
+	if !strings.Contains(model.Get("Traceparent"), "4bf92f3577b34da6a3ce929d0e0e4736") {
+		t.Errorf("the model call continues the trace: %q", model.Get("Traceparent"))
+	}
+}
+
+func TestOTLPForwarding(t *testing.T) {
+	var got struct {
+		path, contentType, body string
+	}
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got.path, got.contentType, got.body = r.URL.Path, r.Header.Get("Content-Type"), string(b)
+		w.Header().Set("Content-Type", "application/x-protobuf")
+	}))
+	defer collector.Close()
+	for _, tracesURL := range []string{"", collector.URL + "/v1/traces"} {
+		e := newEnv(t, options{})
+		e.gate.cfg.TracesURL = tracesURL
+		internal := httptest.NewServer(e.gate.Internal())
+		resp, err := http.Post(internal.URL+"/internal/otlp/v1/traces", "application/x-protobuf", strings.NewReader("spans"))
+		internal.Close()
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("collector %q: %v %v", tracesURL, resp, err)
+		}
+		_ = resp.Body.Close()
+	}
+	if got.path != "/v1/traces" || got.contentType != "application/x-protobuf" || got.body != "spans" {
+		t.Errorf("forwarded unchanged: %+v", got)
+	}
+
+	e := newEnv(t, options{})
+	e.gate.cfg.TracesURL = "http://127.0.0.1:1/v1/traces"
+	internal := httptest.NewServer(e.gate.Internal())
+	defer internal.Close()
+	if resp, _ := http.Post(internal.URL+"/internal/otlp/v1/traces", "application/x-protobuf",
+		strings.NewReader("spans")); resp.StatusCode != http.StatusBadGateway {
+		t.Errorf("collector down: %d", resp.StatusCode)
 	}
 }

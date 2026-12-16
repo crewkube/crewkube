@@ -29,6 +29,7 @@ import (
 
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/runner"
+	"github.com/crewkube/crewkube/internal/telemetry"
 )
 
 func main() {
@@ -51,6 +52,13 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
+	// Spans go to the gate's OTLP route, which the operator names in OTEL_EXPORTER_OTLP_TRACES_ENDPOINT.
+	attrs := telemetry.AgentAttributes(cfg.Agent.Namespace, cfg.Agent.Name)
+	flush, err := telemetry.Setup(ctx, "crewkube-runner", attrs...)
+	if err != nil {
+		log.Error("telemetry unavailable", "error", err)
+		os.Exit(1)
+	}
 	go func() {
 		if err := s.ListenAndServe(); err != http.ErrServerClosed {
 			log.Error("server stopped", "error", err)
@@ -65,5 +73,6 @@ func main() {
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	_ = s.Shutdown(shutdown)
+	_ = flush(shutdown)
 	log.Info("nano stopped")
 }

@@ -17,14 +17,19 @@ limitations under the License.
 package gate
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -99,4 +104,84 @@ func (t *tokenTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 	return t.base.RoundTrip(r)
+}
+
+// TokenReviewVerifier verifies caller tokens with the API server's TokenReview, the fallback for
+// clusters whose issuer keys Pods cannot read (0001 §14.1 decision 8). It needs one permission: create
+// tokenreviews. A valid result is reused for ten seconds, so not every call costs a request.
+type TokenReviewVerifier struct {
+	apiURL, audience string
+	client           *http.Client
+
+	mu    sync.Mutex
+	valid map[[32]byte]reviewed
+}
+
+type reviewed struct {
+	subject string
+	until   time.Time
+}
+
+// reviewTTL is how long a reviewed token counts as valid without asking again.
+const reviewTTL = 10 * time.Second
+
+// NewTokenReviewVerifier returns a verifier that asks the API server at apiURL, as the gate.
+func NewTokenReviewVerifier(apiURL, caFile, tokenFile, audience string) (*TokenReviewVerifier, error) {
+	client, err := apiClient(caFile, tokenFile)
+	if err != nil {
+		return nil, err
+	}
+	return &TokenReviewVerifier{apiURL: apiURL, audience: audience, client: client, valid: map[[32]byte]reviewed{}}, nil
+}
+
+// Verify returns the token's subject if the API server authenticates it for the audience.
+func (v *TokenReviewVerifier) Verify(ctx context.Context, raw string) (*oidc.IDToken, error) {
+	key, now := sha256.Sum256([]byte(raw)), time.Now()
+	v.mu.Lock()
+	r, ok := v.valid[key]
+	v.mu.Unlock()
+	if ok && now.Before(r.until) {
+		return &oidc.IDToken{Subject: r.subject, Audience: []string{v.audience}}, nil
+	}
+
+	body, _ := json.Marshal(map[string]any{
+		"apiVersion": "authentication.k8s.io/v1", "kind": "TokenReview",
+		"spec": map[string]any{"token": raw, "audiences": []string{v.audience}},
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		v.apiURL+"/apis/authentication.k8s.io/v1/tokenreviews", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := v.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("token review: %s", resp.Status)
+	}
+	var review struct {
+		Status struct {
+			Authenticated bool     `json:"authenticated"`
+			Audiences     []string `json:"audiences"`
+			User          struct {
+				Username string `json:"username"`
+			} `json:"user"`
+		} `json:"status"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&review); err != nil {
+		return nil, err
+	}
+	if !review.Status.Authenticated || !slices.Contains(review.Status.Audiences, v.audience) {
+		return nil, errors.New("token review: not authenticated for this audience")
+	}
+	v.mu.Lock()
+	if len(v.valid) > 10000 { // bounded: forget everything rather than grow without limit
+		clear(v.valid)
+	}
+	v.valid[key] = reviewed{subject: review.Status.User.Username, until: now.Add(reviewTTL)}
+	v.mu.Unlock()
+	return &oidc.IDToken{Subject: review.Status.User.Username, Audience: []string{v.audience}}, nil
 }

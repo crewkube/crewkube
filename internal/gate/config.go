@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/crewkube/crewkube/internal/protocol"
+	"github.com/crewkube/crewkube/internal/telemetry"
 )
 
 // FilePath is where the operator mounts the gate-only configuration; the runner never sees it.
@@ -44,6 +45,8 @@ type File struct {
 	Concurrency    int    `json:"concurrency"`
 	// Limits are sent to the runner with every execution (0002 §3.1).
 	Limits *protocol.Limits `json:"limits,omitempty"`
+	// Revision is the digest of the agent's effective configuration, for the audit line.
+	Revision string `json:"revision,omitempty"`
 
 	modelURL *url.URL
 }
@@ -88,5 +91,7 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		Timeout:     time.Duration(f.TimeoutSeconds) * time.Second,
 		MaxBody:     f.MaxBodyBytes,
 		Concurrency: f.Concurrency,
+		Revision:    f.Revision,
+		TracesURL:   telemetry.TracesURL(),
 	}
 }

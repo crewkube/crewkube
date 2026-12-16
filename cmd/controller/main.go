@@ -92,7 +92,10 @@ func main() {
 	opts := zap.Options{
 		Development: true,
 	}
-	var gateImage, runnerImage, metricsNamespaces string
+	var gateImage, runnerImage, metricsNamespaces, otlpEndpoint string
+	flag.StringVar(&otlpEndpoint, "otlp-endpoint", "",
+		"The OTLP/HTTP collector URL every agent's gate sends traces to, "+
+			"e.g. http://collector.monitoring:4318; empty sends none.")
 	flag.StringVar(&gateImage, "gate-image", "ghcr.io/crewkube/gate:dev",
 		"The image of the CrewKube gate in every agent Pod.")
 	flag.StringVar(&runnerImage, "runner-image", "ghcr.io/crewkube/runner:dev", "The image of the built-in runner nano.")
@@ -206,6 +209,7 @@ func main() {
 		GateImage:         gateImage,
 		RunnerImage:       runnerImage,
 		MetricsNamespaces: scrapers,
+		OTLPEndpoint:      otlpEndpoint,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "agent")
 		os.Exit(1)

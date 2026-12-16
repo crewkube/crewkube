@@ -19,6 +19,7 @@ package controller
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -255,6 +256,22 @@ var _ = Describe("Agent reconciler", func() {
 		b := agent(ns)
 		b.Spec.Callers = []crewkubev1alpha1.Caller{{ServiceAccount: "a", Agent: "b"}}
 		Expect(k8sClient.Create(ctx, b)).To(MatchError(ContainSubstring("exactly one of")))
+	})
+
+	It("grants the TokenReview fallback to the ServiceAccounts of Agents only", func() {
+		ns := newNamespace()
+		hasSubject := func() bool {
+			var crb rbacv1.ClusterRoleBinding
+			if k8sClient.Get(ctx, types.NamespacedName{Name: tokenReviewBinding}, &crb) != nil {
+				return false
+			}
+			return slices.Contains(crb.Subjects, rbacv1.Subject{Kind: "ServiceAccount", Namespace: ns, Name: "helper"})
+		}
+		a := agent(ns)
+		Expect(k8sClient.Create(ctx, a)).To(Succeed())
+		Eventually(hasSubject).Should(BeTrue())
+		Expect(k8sClient.Delete(ctx, a)).To(Succeed())
+		Eventually(hasSubject).Should(BeFalse())
 	})
 })
 

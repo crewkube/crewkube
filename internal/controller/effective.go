@@ -141,7 +141,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	e.agent.Agent = protocol.AgentRef{Namespace: a.Namespace, Name: a.Name}
 	e.agent.Instructions = spec.Instructions
 	e.agent.Model = protocol.ModelConfig{
-		Provider: p.Name, Protocol: protocols[p.Spec.Type], Name: spec.Model.Name,
+		Provider: p.Name, Type: string(p.Spec.Type), Protocol: protocols[p.Spec.Type], Name: spec.Model.Name,
 		BaseURL: "http://127.0.0.1:8082/internal/models/" + p.Name,
 	}
 
@@ -213,6 +213,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	sum.Write(gateJSON)
 	sum.Write([]byte(e.runnerImage)) // a new runner image is a new configuration too
 	e.digest = hex.EncodeToString(sum.Sum(nil))[:10]
+	e.gate.Revision = e.digest // after the digest, which it cannot be part of
 	return e, nil
 }
 
@@ -251,7 +252,7 @@ func (e *effective) addSkills(a *crewkubev1alpha1.Agent, skills map[string]*crew
 			}
 		}
 		if hasScripts(&s.Spec) && !ref.IgnoreScripts {
-			return &invalidSpec{"SkillScriptsUnsupported", fmt.Sprintf(
+			return &invalidSpec{"UnsupportedCapability", fmt.Sprintf(
 				"Skill %s has scripts, which the built-in runner cannot run; set ignoreScripts: true on the reference to load only its instructions and files", s.Name)}
 		}
 		paths, files := skillFiles(s.Name, &s.Spec, ref.IgnoreScripts)

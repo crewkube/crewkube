@@ -147,6 +147,8 @@ type AgentRef struct {
 // base URL the runner gives its provider SDK (the gate's passthrough).
 type ModelConfig struct {
 	Provider string `json:"provider"`
+	// Type is the ModelProvider's type (anthropic, openai, ...), for telemetry; runners must not branch on it.
+	Type     string `json:"type,omitempty"`
 	Protocol string `json:"protocol"`
 	Name     string `json:"name"`
 	BaseURL  string `json:"baseURL"`

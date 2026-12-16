@@ -1,0 +1,67 @@
+# A model that takes 20 s per answer, so a call is still running when its agent Pod is stopped.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: slow-model
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: slow-model
+  template:
+    metadata:
+      labels:
+        app: slow-model
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: fakemodel
+          image: ghcr.io/crewkube/fakemodel:dev
+          args:
+            - -delay=20s
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: slow-model
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: slow-model
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: slow
+  namespace: crewkube-demo
+spec:
+  type: openai-compatible
+  url: http://slow-model/v1
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: slow
+  namespace: crewkube-demo
+spec:
+  instructions: Answer in one sentence.
+  model:
+    provider: slow
+    name: qwen3:0.6b
+  callers:
+    - serviceAccount: caller
+  limits:
+    concurrency: 10

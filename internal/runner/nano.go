@@ -29,6 +29,9 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/schema"
 )
@@ -195,7 +198,7 @@ func (n *Nano) execute(w http.ResponseWriter, r *http.Request) {
 		protocol.WriteProblem(w, http.StatusBadRequest, protocol.InvalidInput, "unknown interface")
 		return
 	}
-	ctx := r.Context()
+	ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header)) // the gate's trace
 	if !req.Deadline.IsZero() {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, req.Deadline)

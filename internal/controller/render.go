@@ -52,6 +52,8 @@ type cluster struct {
 	apiServer []apiAddress
 	// metricsNamespaces may scrape port 9090 (0001 §7.1).
 	metricsNamespaces []string
+	// otlpEndpoint is the collector the gate sends traces to; the runner sends its spans through the gate.
+	otlpEndpoint string
 }
 
 type apiAddress struct {
@@ -152,6 +154,7 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 								{Name: portHTTP, ContainerPort: 8080},
 								{Name: portMetrics, ContainerPort: 9090},
 							},
+							Env:             telemetryEnv("OTEL_EXPORTER_OTLP_ENDPOINT", c.otlpEndpoint, c),
 							LivenessProbe:   httpProbe("/health/live", 3),
 							ReadinessProbe:  httpProbe("/health/ready", 3),
 							Resources:       e.gateResources,
@@ -166,7 +169,9 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 							Name:  "runner",
 							Image: e.runnerImage,
 							// The kubelet cannot reach loopback; the probe goes through the gate and tolerates its restart (0002 §7).
-							LivenessProbe:   httpProbe("/health/runner/live", 6),
+							LivenessProbe: httpProbe("/health/runner/live", 6),
+							Env: telemetryEnv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+								"http://127.0.0.1:8082/internal/otlp/v1/traces", c),
 							Resources:       e.runnerResources,
 							SecurityContext: hardened(),
 							VolumeMounts:    runnerMounts(e, configMount),
@@ -312,4 +317,12 @@ func hostCIDR(ip string) string {
 		}
 	}
 	return ip + "/32"
+}
+
+// telemetryEnv sets one OTLP endpoint variable when the cluster has a collector (0002 §9).
+func telemetryEnv(name, value string, c cluster) []corev1.EnvVar {
+	if c.otlpEndpoint == "" {
+		return nil
+	}
+	return []corev1.EnvVar{{Name: name, Value: value}}
 }

@@ -20,3 +20,6 @@ agents:
   # Namespaces that may scrape the agents' metrics port 9090 (0001 §7.1).
   metricsNamespaces:
     - monitoring
+  # OTLP/HTTP collector URL for every agent's traces, e.g. http://otel-collector.monitoring:4318.
+  # Empty: no traces are exported (the audit log line is written either way).
+  otlpEndpoint: ""

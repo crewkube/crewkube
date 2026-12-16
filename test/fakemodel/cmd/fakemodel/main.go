@@ -33,9 +33,10 @@ import (
 func main() {
 	listen := flag.String("listen", ":8080", "address to listen on")
 	text := flag.String("text", "Hello from the fake model", "the answer to every call")
+	delay := flag.Duration("delay", 0, "how long every answer takes, for tests of long calls")
 	flag.Parse()
 
-	handler := fakemodel.New(fakemodel.Reply{Text: *text, FromSchema: true, CallTools: true})
+	handler := fakemodel.New(fakemodel.Reply{Text: *text, FromSchema: true, CallTools: true, Delay: *delay})
 	// A key, like a hosted provider's, so tests can tell that only the model gateway holds it.
 	handler.APIKey = os.Getenv("FAKEMODEL_API_KEY")
 	s := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}

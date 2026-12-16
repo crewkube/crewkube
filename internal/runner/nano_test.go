@@ -18,15 +18,22 @@ package runner
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/test/fakemodel"
@@ -523,5 +530,78 @@ func TestRefusedResponseFormat(t *testing.T) {
 	}
 	if len(model.Requests()) != 2 {
 		t.Errorf("answered calls: %d", len(model.Requests()))
+	}
+}
+
+func TestSpans(t *testing.T) {
+	rec := tracetest.NewSpanRecorder()
+	prevTP, prevProp := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)))
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() { otel.SetTracerProvider(prevTP); otel.SetTextMapPropagator(prevProp) })
+
+	model := fakemodel.New(
+		fakemodel.Reply{ToolCalls: []fakemodel.ToolCall{{ID: "c1", Name: "load_skill", Arguments: `{"name":"incident-triage"}`}}},
+		fakemodel.Reply{Text: "done"},
+		fakemodel.Reply{Status: 429})
+	modelSrv := httptest.NewServer(model)
+	t.Cleanup(modelSrv.Close)
+	cfg := config(modelSrv.URL + "/v1")
+	cfg.Model.Type = "anthropic-like"
+	withSkill(t, cfg)
+	n, _ := New(cfg)
+	srv := httptest.NewServer(n.Handler())
+	t.Cleanup(srv.Close)
+
+	const parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	exec := func() int {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/execute", strings.NewReader(
+			`{"runId":"r","executionToken":"tok","interface":{"name":"ask","version":"v1"},"input":{"prompt":"x"}}`))
+		req.Header.Set("Traceparent", parent)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if status := exec(); status != 200 {
+		t.Fatalf("status %d", status)
+	}
+	if status := exec(); status != 503 {
+		t.Fatalf("the failing call: %d", status)
+	}
+
+	names := make([]string, 0, len(rec.Ended()))
+	attrs := map[string]map[string]string{}
+	for _, s := range rec.Ended() {
+		if s.SpanContext().TraceID().String() != "4bf92f3577b34da6a3ce929d0e0e4736" {
+			t.Errorf("%s does not continue the gate's trace", s.Name())
+		}
+		names = append(names, s.Name())
+		a := map[string]string{}
+		for _, kv := range s.Attributes() {
+			a[string(kv.Key)] = kv.Value.String()
+		}
+		attrs[s.Name()+"#"+strconv.Itoa(len(names))] = a
+	}
+	if strings.Join(names, ",") != "chat m,execute_tool load_skill,chat m,chat m" {
+		t.Fatalf("spans: %v", names)
+	}
+	if a := attrs["chat m#3"]; a["gen_ai.operation.name"] != "chat" || a["gen_ai.provider.name"] != "anthropic-like" ||
+		a["gen_ai.request.model"] != "m" || a["gen_ai.usage.input_tokens"] != "10" || a["gen_ai.usage.output_tokens"] != "5" {
+		t.Errorf("inference span: %v", a)
+	}
+	if a := attrs["execute_tool load_skill#2"]; a["gen_ai.tool.name"] != "load_skill" || a["gen_ai.tool.call.id"] != "c1" {
+		t.Errorf("tool span: %v", a)
+	}
+	if a := attrs["chat m#4"]; a["error.type"] != "429" {
+		t.Errorf("failed call: %v", a)
+	}
+	if got := model.Requests()[0].Header.Get("Traceparent"); !strings.Contains(got, "4bf92f3577b34da6a3ce929d0e0e4736") {
+		t.Errorf("the model call carries the trace: %q", got)
+	}
+	if errorType(0, errors.New("x")) != "_OTHER" || providerNames["gemini"] != "gcp.gemini" {
+		t.Error("helpers")
 	}
 }

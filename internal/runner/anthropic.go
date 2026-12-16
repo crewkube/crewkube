@@ -111,7 +111,7 @@ func anthropicBody(model string, messages []message, tools []tool) anthropicRequ
 }
 
 // reply turns an answer into a Chat Completions message; ok is false when it has no content at all.
-func (a *anthropicResponse) reply() (message, int, bool) {
+func (a *anthropicResponse) reply() (message, usage, bool) {
 	var text strings.Builder
 	m := message{Role: roleAssistant}
 	for _, b := range a.Content {
@@ -125,5 +125,7 @@ func (a *anthropicResponse) reply() (message, int, bool) {
 		}
 	}
 	m.Content = text.String()
-	return m, a.Usage.InputTokens + a.Usage.OutputTokens, len(a.Content) > 0
+	u := usage{input: a.Usage.InputTokens, output: a.Usage.OutputTokens}
+	u.total = u.input + u.output
+	return m, u, len(a.Content) > 0
 }

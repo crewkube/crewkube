@@ -117,3 +117,31 @@ rules:
     verbs:
       - get
 {{- end }}
+---
+# The TokenReview fallback of every agent's gate (0001 §14.1 decision 8): verifying caller tokens with
+# the API server where Pods cannot read the issuer keys. The operator keeps the binding's subjects equal
+# to the Agents' ServiceAccounts; the chart leaves them out, so upgrades do not reset them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crewkube-gate-token-review
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - authentication.k8s.io
+    resources:
+      - tokenreviews
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: crewkube-gate-token-review
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: crewkube-gate-token-review

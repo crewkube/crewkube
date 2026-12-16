@@ -26,6 +26,8 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
@@ -232,5 +234,39 @@ func TestEffectiveDecision(t *testing.T) {
 		if _, err := effectiveConfig(a, testProvider(), nil, "r"); !errors.As(err, &invalid) || invalid.reason != "InvalidSchema" {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestRenderTelemetry(t *testing.T) {
+	e, err := effectiveConfig(testAgent(), testProvider(), nil, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := func(c cluster) map[string][]corev1.EnvVar {
+		objs, err := render(e, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string][]corev1.EnvVar{}
+		for _, o := range objs {
+			if d, ok := o.(*appsv1.Deployment); ok {
+				for _, ctr := range d.Spec.Template.Spec.Containers {
+					out[ctr.Name] = ctr.Env
+				}
+			}
+		}
+		return out
+	}
+	if got := env(testCluster); got["crewkube-gate"] != nil || got["runner"] != nil {
+		t.Errorf("no collector, no variables: %v", got)
+	}
+	c := testCluster
+	c.otlpEndpoint = "http://collector.monitoring:4318"
+	got := env(c)
+	if g := got["crewkube-gate"]; len(g) != 1 || g[0].Name != "OTEL_EXPORTER_OTLP_ENDPOINT" || g[0].Value != c.otlpEndpoint {
+		t.Errorf("gate: %v", g)
+	}
+	if r := got["runner"]; len(r) != 1 || r[0].Value != "http://127.0.0.1:8082/internal/otlp/v1/traces" {
+		t.Errorf("the runner sends its spans through the gate: %v", r)
 	}
 }

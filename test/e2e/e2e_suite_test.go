@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -59,9 +60,14 @@ var _ = BeforeSuite(func() {
 	_, err = utils.Run(exec.Command("kubectl", "label", "--overwrite", "ns", namespace,
 		"pod-security.kubernetes.io/enforce=restricted"))
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	started := time.Now()
 	_, err = utils.Run(exec.Command("make", "deploy"))
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
+	chartInstall = time.Since(started)
 })
+
+// chartInstall is how long the Helm install took, until the operator was ready (acceptance row First agent).
+var chartInstall time.Duration
 
 var _ = AfterSuite(func() {
 	_, _ = utils.Run(exec.Command("make", "undeploy"))

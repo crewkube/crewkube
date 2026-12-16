@@ -87,7 +87,7 @@ var _ = Describe("Skills", Ordered, func() {
 	})
 
 	It("refuses a skill with scripts for the built-in runner unless the Agent sets ignoreScripts", func() {
-		Eventually(reason("agent", "scripted", "ResolvedRefs"), "1m", "2s").Should(Equal("False/SkillScriptsUnsupported"))
+		Eventually(reason("agent", "scripted", "ResolvedRefs"), "1m", "2s").Should(Equal("False/UnsupportedCapability"))
 		kubectl("patch", "agent", "scripted", "--type=json", "-p",
 			`[{"op":"add","path":"/spec/skills/0/ignoreScripts","value":true}]`)
 		waitAgentReady("scripted")

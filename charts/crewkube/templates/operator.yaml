@@ -47,6 +47,9 @@ spec:
             - --gate-image={{ include "crewkube.image" (dict "root" . "name" "gate") }}
             - --runner-image={{ include "crewkube.image" (dict "root" . "name" "runner") }}
             - --metrics-namespaces={{ join "," .Values.agents.metricsNamespaces }}
+            {{- with .Values.agents.otlpEndpoint }}
+            - --otlp-endpoint={{ . }}
+            {{- end }}
           env:
             # The operator keeps the webhook's certificate in a Secret of its own namespace.
             - name: POD_NAMESPACE

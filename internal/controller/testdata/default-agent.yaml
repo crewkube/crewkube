@@ -11,6 +11,7 @@ data:
       "instructions": "Answer briefly.",
       "model": {
         "provider": "local",
+        "type": "openai-compatible",
         "protocol": "openai-chat",
         "name": "qwen3:0.6b",
         "baseURL": "http://127.0.0.1:8082/internal/models/local"
@@ -59,7 +60,8 @@ data:
       "modelURL": "http://ollama:11434/v1",
       "timeoutSeconds": 60,
       "maxBodyBytes": 1048576,
-      "concurrency": 4
+      "concurrency": 4,
+      "revision": "38b97b8ac9"
     }
 immutable: true
 kind: ConfigMap
@@ -70,7 +72,7 @@ metadata:
     app.kubernetes.io/name: crewkube-agent
     crewkube.com/agent: helper
     crewkube.com/config: "true"
-  name: helper-b8ce8d1e60
+  name: helper-38b97b8ac9
   namespace: shop
 ---
 apiVersion: v1
@@ -104,7 +106,7 @@ spec:
   template:
     metadata:
       annotations:
-        crewkube.com/config-digest: b8ce8d1e60
+        crewkube.com/config-digest: 38b97b8ac9
       labels:
         app.kubernetes.io/instance: helper
         app.kubernetes.io/managed-by: crewkube
@@ -200,13 +202,13 @@ spec:
           items:
           - key: agent.json
             path: config.json
-          name: helper-b8ce8d1e60
+          name: helper-38b97b8ac9
         name: agent-config
       - configMap:
           items:
           - key: gate.json
             path: config.json
-          name: helper-b8ce8d1e60
+          name: helper-38b97b8ac9
         name: gate-config
 status: {}
 ---

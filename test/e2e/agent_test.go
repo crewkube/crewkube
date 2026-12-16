@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -102,6 +103,13 @@ func removeAgent() {
 		out, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "logs", "-l",
 			"app.kubernetes.io/name=crewkube-model-gateway", "--prefix", "--tail=50"))
 		_, _ = fmt.Fprintf(GinkgoWriter, "model gateway logs:\n%s", out)
+		out, _ = utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "get", "pods", "-o",
+			"custom-columns=NAME:.metadata.name,RESTARTS:.status.containerStatuses[0].restartCount,"+
+				"LAST:.status.containerStatuses[0].lastState.terminated.reason"))
+		_, _ = fmt.Fprintf(GinkgoWriter, "operator pods:\n%s", out)
+		out, _ = utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "logs", "deploy/crewkube-controller-manager",
+			"--previous", "--tail=30"))
+		_, _ = fmt.Fprintf(GinkgoWriter, "previous operator logs:\n%s", out)
 		out, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "agents", "-o", "yaml"))
 		_, _ = fmt.Fprintf(GinkgoWriter, "agents:\n%s", out)
 	}
@@ -111,13 +119,22 @@ func removeAgent() {
 
 // The internal demo (0001 §13): the Helm chart and one Agent YAML give a callable agent.
 var _ = Describe("Internal demo", Ordered, func() {
-	BeforeAll(deployAgent)
+	var applied time.Time
+	BeforeAll(func() {
+		applied = time.Now()
+		deployAgent()
+	})
 	AfterAll(removeAgent)
 
 	It("answers an allowed caller with the model's text", func() {
 		status, body := post("call-allowed", askURL, token("caller", "crewkube.com/"+agentNS))
 		Expect(status).To(Equal("200"), body)
 		Expect(body).To(ContainSubstring(`{"text":"Hello from the fake model"}`))
+
+		// First agent (0001 §13): chart install through the first successful call, cluster and images excluded.
+		firstAgent := chartInstall + time.Since(applied)
+		AddReportEntry("first agent", firstAgent.Round(time.Second).String())
+		Expect(firstAgent).To(BeNumerically("<", 5*time.Minute))
 	})
 
 	It("answers through the kubectl plugin", func() {
@@ -149,6 +166,14 @@ var _ = Describe("Internal demo", Ordered, func() {
 
 		status, body = post("call-wrong-audience", askURL, token("caller", "crewkube.com/other"))
 		Expect(status).To(Equal("401"), body)
+	})
+
+	It("grants the agent's gate the TokenReview fallback", func() {
+		Eventually(func() string {
+			out, _ := utils.Run(exec.Command("kubectl", "get", "clusterrolebinding", "crewkube-gate-token-review",
+				"-o", "jsonpath={range .subjects[*]}{.namespace}/{.name} {end}"))
+			return out
+		}, "1m", "2s").Should(ContainSubstring(agentNS + "/hello"))
 	})
 
 	It("refuses input that does not match the interface's schema", func() {

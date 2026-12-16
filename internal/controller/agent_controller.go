@@ -60,6 +60,10 @@ type AgentReconciler struct {
 	GateImage         string
 	RunnerImage       string
 	MetricsNamespaces []string
+	// OTLPEndpoint is the collector's OTLP/HTTP base URL for every agent's traces; empty exports none.
+	OTLPEndpoint string
+
+	tokenReview tokenReviewSubjects
 }
 
 // +kubebuilder:rbac:groups=crewkube.com,resources=agents,verbs=get;list;watch
@@ -75,6 +79,10 @@ type AgentReconciler struct {
 
 // Reconcile resolves, renders, and applies one Agent and reports its conditions.
 func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	// Before the Agent is read: a deleted Agent's reconcile removes its ServiceAccount from the binding.
+	if err := r.tokenReview.sync(ctx, r.Client); err != nil {
+		logf.FromContext(ctx).Error(err, "Cannot update the TokenReview binding", "binding", tokenReviewBinding)
+	}
 	var a crewkubev1alpha1.Agent
 	if err := r.Get(ctx, req.NamespacedName, &a); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -219,7 +227,9 @@ func (r *AgentReconciler) appliedConfig(ctx context.Context, a *crewkubev1alpha1
 
 // cluster finds the API server's addresses for the egress policy.
 func (r *AgentReconciler) cluster(ctx context.Context) (cluster, error) {
-	return discoverCluster(ctx, r.Client, r.GateImage, r.MetricsNamespaces)
+	c, err := discoverCluster(ctx, r.Client, r.GateImage, r.MetricsNamespaces)
+	c.otlpEndpoint = r.OTLPEndpoint
+	return c, err
 }
 
 func discoverCluster(ctx context.Context, r client.Reader, gateImage string, metricsNamespaces []string) (cluster, error) {

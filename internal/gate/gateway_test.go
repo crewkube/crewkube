@@ -328,3 +328,55 @@ func TestKubernetesAdmitter(t *testing.T) {
 		t.Error("a missing CA file is an error")
 	}
 }
+
+func TestTokenReviewVerifier(t *testing.T) {
+	var reviews atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/apis/authentication.k8s.io/v1/tokenreviews" || r.Header.Get("Authorization") != "Bearer gate-token" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		reviews.Add(1)
+		var review struct {
+			Spec struct {
+				Token     string   `json:"token"`
+				Audiences []string `json:"audiences"`
+			} `json:"spec"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&review)
+		status := map[string]any{"authenticated": false}
+		switch review.Spec.Token {
+		case "good":
+			status = map[string]any{"authenticated": true, "audiences": review.Spec.Audiences,
+				"user": map[string]any{"username": "system:serviceaccount:shop:web"}}
+		case "other-audience":
+			status = map[string]any{"authenticated": true, "audiences": []string{"elsewhere"}}
+		case "broken":
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": status})
+	}))
+	defer api.Close()
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "token"), []byte("gate-token"), 0o600)
+	v := &TokenReviewVerifier{apiURL: api.URL, audience: "crewkube.com/shop", valid: map[[32]byte]reviewed{},
+		client: &http.Client{Transport: &tokenTransport{file: filepath.Join(dir, "token"), base: http.DefaultTransport}}}
+
+	tok, err := v.Verify(context.Background(), "good")
+	if err != nil || tok.Subject != "system:serviceaccount:shop:web" {
+		t.Fatalf("%v %v", tok, err)
+	}
+	if _, err := v.Verify(context.Background(), "good"); err != nil || reviews.Load() != 1 {
+		t.Errorf("a recent result is reused: %v, %d reviews", err, reviews.Load())
+	}
+	for _, bad := range []string{"forged", "other-audience", "broken"} {
+		if _, err := v.Verify(context.Background(), bad); err == nil {
+			t.Errorf("%s: accepted", bad)
+		}
+	}
+	if _, err := NewTokenReviewVerifier(api.URL, filepath.Join(dir, "missing-ca"), "token", "a"); err == nil {
+		t.Error("a missing CA file is an error")
+	}
+}

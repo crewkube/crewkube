@@ -29,6 +29,7 @@ import (
 
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/protocol"
+	"github.com/crewkube/crewkube/internal/telemetry"
 )
 
 const saDir = "/var/run/secrets/kubernetes.io/serviceaccount/"
@@ -68,9 +69,19 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
-	verifier, err := gate.KubernetesVerifier(ctx, *apiURL, saDir+"ca.crt", saDir+"token", f.Audience)
+	var verifier gate.Verifier
+	verifier, err = gate.KubernetesVerifier(ctx, *apiURL, saDir+"ca.crt", saDir+"token", f.Audience)
 	if err != nil {
-		fail("caller token verification unavailable", err)
+		// shortcut: the fallback is chosen once at startup; a cluster that loses issuer key access later needs a restart.
+		log.Warn("issuer keys unavailable, verifying caller tokens with TokenReview", "error", err)
+		if verifier, err = gate.NewTokenReviewVerifier(*apiURL, saDir+"ca.crt", saDir+"token", f.Audience); err != nil {
+			fail("caller token verification unavailable", err)
+		}
+	}
+	attrs := telemetry.AgentAttributes(agent.Agent.Namespace, agent.Agent.Name)
+	flush, err := telemetry.Setup(ctx, "crewkube-gate", attrs...)
+	if err != nil {
+		fail("telemetry unavailable", err)
 	}
 	cfg := f.Config(agent, *runnerURL)
 	g, err := gate.New(cfg, verifier)
@@ -100,6 +111,7 @@ func main() {
 	_ = public.Shutdown(shutdown)
 	_ = internalSrv.Shutdown(shutdown)
 	_ = metricsSrv.Shutdown(shutdown)
+	_ = flush(shutdown)
 	log.Info("gate stopped")
 }
 
