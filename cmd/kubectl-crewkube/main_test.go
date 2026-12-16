@@ -1,0 +1,126 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+func TestParse(t *testing.T) {
+	o, err := parse(strings.Fields("call support ask/v1 --caller web -f in.json -n shop"), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.agent != "support" || o.iface != "ask" || o.version != "v1" || o.caller != "web" || o.input != "in.json" ||
+		o.namespace != "shop" {
+		t.Errorf("%+v", o)
+	}
+	o, err = parse(strings.Fields("--caller web call support ask/v1"), io.Discard)
+	if err != nil || o.input != "-" {
+		t.Errorf("flags first, standard input by default: %+v %v", o, err)
+	}
+	for _, bad := range []string{"", "call support", "get support ask/v1 --caller web", "call support ask --caller web",
+		"call support ask/v1", "call support ask/v1 --nope"} {
+		if _, err := parse(strings.Fields(bad), io.Discard); err == nil {
+			t.Errorf("%q: accepted", bad)
+		}
+	}
+}
+
+func TestRunUsage(t *testing.T) {
+	var stderr bytes.Buffer
+	if code := run([]string{"-h"}, nil, io.Discard, &stderr); code != 0 || !strings.Contains(stderr.String(), "--caller") {
+		t.Errorf("help: %d %s", code, stderr.String())
+	}
+	if code := run([]string{"call"}, nil, io.Discard, io.Discard); code != 2 {
+		t.Errorf("bad arguments: %d", code)
+	}
+	missing := filepath.Join(t.TempDir(), "missing.json")
+	if code := run(strings.Fields("call a ask/v1 --caller web -f "+missing), nil, io.Discard, io.Discard); code != 1 {
+		t.Errorf("unreadable input: %d", code)
+	}
+}
+
+func TestReadInput(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "in.json")
+	if err := os.WriteFile(f, []byte(`{"a":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := readInput(f, nil); err != nil || string(b) != `{"a":1}` {
+		t.Errorf("file: %s %v", b, err)
+	}
+	if b, err := readInput("-", strings.NewReader(`{"b":2}`)); err != nil || string(b) != `{"b":2}` {
+		t.Errorf("stdin: %s %v", b, err)
+	}
+}
+
+func TestReadyPod(t *testing.T) {
+	pod := func(name string, phase corev1.PodPhase, ready corev1.ConditionStatus, deleting bool) corev1.Pod {
+		p := corev1.Pod{Name: name, Status: corev1.PodStatus{Phase: phase,
+			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: ready}}}}
+		if deleting {
+			p.DeletionTimestamp = &metav1.Time{}
+		}
+		return p
+	}
+	pods := []corev1.Pod{
+		pod("pending", corev1.PodPending, corev1.ConditionFalse, false),
+		pod("unready", corev1.PodRunning, corev1.ConditionFalse, false),
+		pod("leaving", corev1.PodRunning, corev1.ConditionTrue, true),
+		pod("good", corev1.PodRunning, corev1.ConditionTrue, false),
+	}
+	if got := readyPod(pods); got != "good" {
+		t.Errorf("got %q", got)
+	}
+	if got := readyPod(pods[:3]); got != "" {
+		t.Errorf("none ready: %q", got)
+	}
+}
+
+func TestInvoke(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.URL.Path != "/v1/interfaces/ask/v1" || r.Header.Get("Authorization") != "Bearer tok" ||
+			string(body) != `{"prompt":"hi"}` {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"code":"Forbidden"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"text":"hello"}`))
+	}))
+	defer srv.Close()
+	var out bytes.Buffer
+	if err := invoke(context.Background(), srv.URL, "tok", "ask", "v1", []byte(`{"prompt":"hi"}`), &out); err != nil ||
+		out.String() != "{\"text\":\"hello\"}\n" {
+		t.Errorf("%q %v", out.String(), err)
+	}
+	err := invoke(context.Background(), srv.URL, "other", "ask", "v1", nil, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "403") || !strings.Contains(err.Error(), "Forbidden") {
+		t.Errorf("an error status with its problem: %v", err)
+	}
+}

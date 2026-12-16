@@ -83,6 +83,13 @@ curl -X POST http://triage/v1/interfaces/classify/v1 \
   -d '{"title": "Checkout latency above 2s"}'
 ```
 
+From your machine, the `kubectl crewkube` plugin calls as an allowed caller: it requests a short-lived token for the ServiceAccount (you need permission to create tokens for it), port-forwards to one of the agent's Pods, and prints the output. Build it with `make build-plugin` and put `bin/` on your `PATH`:
+
+```sh
+echo '{"title": "Checkout latency above 2s"}' | \
+  kubectl crewkube call triage classify/v1 --caller incident-api -f -
+```
+
 ## Core concepts
 
 ![CrewKube architecture inside the cluster: each Agent Pod has a CrewKube gate and a runner; the gate calls peer agents, services, MCP servers, optional state stores, and the model gateway, the only way out to model providers; the operator turns CrewKube resources into Kubernetes objects outside the request path](docs/assets/diagrams/architecture.svg)

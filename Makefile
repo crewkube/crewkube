@@ -155,6 +155,10 @@ kind-down: ## Delete the local kind cluster.
 build: manifests generate fmt vet ## Build manager binary.
 	go build -o bin/manager cmd/controller/main.go
 
+.PHONY: build-plugin
+build-plugin: ## Build the kubectl plugin as bin/kubectl-crewkube; put bin on your PATH to use kubectl crewkube.
+	go build -o bin/kubectl-crewkube ./cmd/kubectl-crewkube
+
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
 	go run ./cmd/controller

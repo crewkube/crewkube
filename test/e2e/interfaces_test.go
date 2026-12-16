@@ -33,14 +33,7 @@ import (
 
 // get calls url with GET from a Pod in the cluster and returns the status and body.
 func get(name, url, bearer string) (string, string) {
-	out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "run", name, "--rm", "-i", "--restart=Never",
-		"--image="+curlImage, "--", "-s", "--connect-timeout", "5", "--max-time", "60", "-w", "\nSTATUS=%{http_code}\n",
-		"-H", "Authorization: Bearer "+bearer, url))
-	m := statusLine.FindStringSubmatchIndex(out)
-	if m == nil {
-		return "", out
-	}
-	return out[m[2]:m[3]], strings.TrimSpace(out[:m[0]])
+	return curlAs(name, "", "-H", "Authorization: Bearer "+bearer, url)
 }
 
 // resolved returns triage's ResolvedRefs reason once it describes the current generation.

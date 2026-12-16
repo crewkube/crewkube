@@ -34,18 +34,24 @@ const gatewayURL = "http://crewkube-model-gateway/providers/keyed/chat/completio
 
 // curlAs runs curl in a Pod with the given labels and returns the HTTP status and body; status 000
 // means no connection. Pods labeled as an agent get that agent's NetworkPolicies.
+//
+// kubectl run -i can attach after a short-lived container has exited and then shows none of its output.
+// A missing status line means the result was not seen, so the call is made again, by a new Pod.
 func curlAs(name, podLabels string, args ...string) (string, string) {
-	run := []string{"-n", agentNS, "run", name, "--rm", "-i", "--restart=Never", "--image=" + curlImage}
-	if podLabels != "" {
-		run = append(run, "--labels="+podLabels)
+	var out string
+	for attempt := range 3 {
+		run := []string{"-n", agentNS, "run", fmt.Sprintf("%s-%d", name, attempt), "--rm", "-i", "--restart=Never",
+			"--image=" + curlImage}
+		if podLabels != "" {
+			run = append(run, "--labels="+podLabels)
+		}
+		run = append(run, "--", "-s", "--connect-timeout", "5", "--max-time", "120", "-w", "\nSTATUS=%{http_code}\n")
+		out, _ = utils.Run(exec.Command("kubectl", append(run, args...)...))
+		if m := statusLine.FindStringSubmatchIndex(out); m != nil {
+			return out[m[2]:m[3]], strings.TrimSpace(out[:m[0]])
+		}
 	}
-	run = append(run, "--", "-s", "--connect-timeout", "5", "--max-time", "60", "-w", "\nSTATUS=%{http_code}\n")
-	out, _ := utils.Run(exec.Command("kubectl", append(run, args...)...))
-	m := statusLine.FindStringSubmatchIndex(out)
-	if m == nil {
-		return "", out
-	}
-	return out[m[2]:m[3]], strings.TrimSpace(out[:m[0]])
+	return "", out
 }
 
 const chatBody = `{"model":"qwen3:0.6b","messages":[{"role":"user","content":"hi"}]}`

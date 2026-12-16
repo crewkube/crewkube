@@ -22,7 +22,9 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -52,18 +54,11 @@ func post(name, url, bearer string) (string, string) {
 }
 
 func postBody(name, url, bearer, body string) (string, string) {
-	args := []string{"-n", agentNS, "run", name, "--rm", "-i", "--restart=Never", "--image=" + curlImage, "--",
-		"-s", "--connect-timeout", "5", "--max-time", "120", "-w", "\nSTATUS=%{http_code}\n",
-		"-H", "Content-Type: application/json", "-d", body}
+	args := []string{"-H", "Content-Type: application/json", "-d", body}
 	if bearer != "" {
 		args = append(args, "-H", "Authorization: Bearer "+bearer)
 	}
-	out, _ := utils.Run(exec.Command("kubectl", append(args, url)...))
-	m := statusLine.FindStringSubmatchIndex(out)
-	if m == nil {
-		return "", out
-	}
-	return out[m[2]:m[3]], strings.TrimSpace(out[:m[0]])
+	return curlAs(name, "", append(args, url)...)
 }
 
 func token(sa, audience string) string {
@@ -123,6 +118,25 @@ var _ = Describe("Internal demo", Ordered, func() {
 		status, body := post("call-allowed", askURL, token("caller", "crewkube.com/"+agentNS))
 		Expect(status).To(Equal("200"), body)
 		Expect(body).To(ContainSubstring(`{"text":"Hello from the fake model"}`))
+	})
+
+	It("answers through the kubectl plugin", func() {
+		_, err := utils.Run(exec.Command("make", "build-plugin"))
+		Expect(err).NotTo(HaveOccurred())
+		dir, _ := utils.GetProjectDir()
+		cmd := exec.Command("kubectl", "crewkube", "call", "hello", "ask/v1", "--caller", "caller", "-n", agentNS, "-f", "-")
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
+		cmd.Stdin = strings.NewReader(`{"prompt":"Say hello"}`)
+		out, err := cmd.CombinedOutput()
+		Expect(err).NotTo(HaveOccurred(), string(out))
+		Expect(string(out)).To(Equal(`{"text":"Hello from the fake model"}` + "\n"))
+
+		cmd = exec.Command("kubectl", "crewkube", "call", "hello", "ask/v1", "--caller", "stranger", "-n", agentNS)
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
+		cmd.Stdin = strings.NewReader(`{"prompt":"Say hello"}`)
+		out, err = cmd.CombinedOutput()
+		Expect(err).To(HaveOccurred())
+		Expect(string(out)).To(ContainSubstring("403"))
 	})
 
 	It("refuses callers that are not allowed", func() {

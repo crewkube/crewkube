@@ -1,0 +1,263 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Command kubectl-crewkube is the kubectl plugin: kubectl crewkube call <agent> <interface>/<version>
+// --caller <serviceaccount> -f <input> calls an agent as one of its allowed callers (0001 §7.2).
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	authenticationv1 "k8s.io/api/authentication/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/client-go/tools/portforward"
+	"k8s.io/client-go/transport/spdy"
+	"k8s.io/streaming/pkg/httpstream"
+)
+
+const usage = `Call a CrewKube agent as one of its allowed callers.
+
+Usage:
+  kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-f <file>|-] [flags]
+
+The plugin requests a short-lived token for the ServiceAccount (you need permission to create
+tokens for it), port-forwards to one of the agent's Pods, sends the input, and prints the output.
+
+Flags:
+`
+
+// gatePort is the gate's port in every agent Pod.
+const gatePort = "8080"
+
+type options struct {
+	agent, iface, version  string
+	caller, input          string
+	namespace, kubeContext string
+	kubeconfig             string
+	timeout                time.Duration
+}
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	o, err := parse(args, stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "error:", err)
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), o.timeout)
+	defer cancel()
+	if err := call(ctx, o, stdin, stdout); err != nil {
+		_, _ = fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	return 0
+}
+
+// parse reads the command line; flags may come before, between, or after the arguments, as in kubectl.
+func parse(args []string, stderr io.Writer) (*options, error) {
+	o := &options{}
+	fs := flag.NewFlagSet("kubectl crewkube", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { _, _ = fmt.Fprint(stderr, usage); fs.PrintDefaults() }
+	fs.StringVar(&o.caller, "caller", "", "the ServiceAccount to call as; it must be one of the agent's callers")
+	fs.StringVar(&o.input, "f", "-", "the input as a JSON file, or - for standard input")
+	fs.StringVar(&o.namespace, "n", "", "the namespace (default: the current context's)")
+	fs.StringVar(&o.namespace, "namespace", "", "the namespace (default: the current context's)")
+	fs.StringVar(&o.kubeContext, "context", "", "the kubeconfig context")
+	fs.StringVar(&o.kubeconfig, "kubeconfig", "", "the kubeconfig file")
+	fs.DurationVar(&o.timeout, "timeout", 2*time.Minute, "how long to wait for the answer")
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		positional, args = append(positional, fs.Arg(0)), fs.Args()[1:]
+	}
+	if len(positional) != 3 || positional[0] != "call" {
+		fs.Usage()
+		return nil, errors.New("expected: call <agent> <interface>/<version>")
+	}
+	o.agent = positional[1]
+	var ok bool
+	if o.iface, o.version, ok = strings.Cut(positional[2], "/"); !ok || o.iface == "" || o.version == "" {
+		return nil, fmt.Errorf("%q is not <interface>/<version>, for example ask/v1", positional[2])
+	}
+	if o.caller == "" {
+		return nil, errors.New("--caller is required: an allowed caller's ServiceAccount")
+	}
+	return o, nil
+}
+
+func call(ctx context.Context, o *options, stdin io.Reader, stdout io.Writer) error {
+	input, err := readInput(o.input, stdin)
+	if err != nil {
+		return err
+	}
+	rules := clientcmd.NewDefaultClientConfigLoadingRules()
+	rules.ExplicitPath = o.kubeconfig
+	overrides := &clientcmd.ConfigOverrides{CurrentContext: o.kubeContext}
+	loader := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, overrides)
+	cfg, err := loader.ClientConfig()
+	if err != nil {
+		return err
+	}
+	if o.namespace == "" {
+		if o.namespace, _, err = loader.Namespace(); err != nil {
+			return err
+		}
+	}
+	clients, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+
+	// The audience every caller token of the namespace carries (0001 §7.2); 600 s is the shortest allowed.
+	request := &authenticationv1.TokenRequest{Spec: authenticationv1.TokenRequestSpec{
+		Audiences: []string{"crewkube.com/" + o.namespace}, ExpirationSeconds: new(int64(600))}}
+	tr, err := clients.CoreV1().ServiceAccounts(o.namespace).CreateToken(ctx, o.caller, request, metav1.CreateOptions{})
+	if err != nil {
+		return fmt.Errorf("a token for ServiceAccount %s: %w", o.caller, err)
+	}
+
+	pods, err := clients.CoreV1().Pods(o.namespace).List(ctx,
+		metav1.ListOptions{LabelSelector: "crewkube.com/agent=" + o.agent})
+	if err != nil {
+		return err
+	}
+	pod := readyPod(pods.Items)
+	if pod == "" {
+		return fmt.Errorf("agent %s has no ready Pod in namespace %s", o.agent, o.namespace)
+	}
+	port, stop, err := forward(ctx, cfg, clients, o.namespace, pod)
+	if err != nil {
+		return fmt.Errorf("port-forward to Pod %s: %w", pod, err)
+	}
+	defer stop()
+	return invoke(ctx, fmt.Sprintf("http://127.0.0.1:%d", port), tr.Status.Token, o.iface, o.version, input, stdout)
+}
+
+func readInput(name string, stdin io.Reader) ([]byte, error) {
+	if name == "-" {
+		return io.ReadAll(stdin)
+	}
+	return os.ReadFile(name)
+}
+
+// readyPod picks a running, ready Pod.
+func readyPod(pods []corev1.Pod) string {
+	for _, p := range pods {
+		if p.Status.Phase != corev1.PodRunning || p.DeletionTimestamp != nil {
+			continue
+		}
+		for _, c := range p.Status.Conditions {
+			if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
+				return p.Name
+			}
+		}
+	}
+	return ""
+}
+
+// forward opens a port-forward to the gate of the Pod on a free local port, over WebSockets with SPDY
+// as the fallback, as kubectl port-forward does.
+func forward(ctx context.Context, cfg *rest.Config, clients *kubernetes.Clientset, namespace, pod string) (
+	uint16, func(), error) {
+	target := clients.CoreV1().RESTClient().Post().
+		Resource("pods").Namespace(namespace).Name(pod).SubResource("portforward").URL()
+	transport, upgrader, err := spdy.RoundTripperFor(cfg)
+	if err != nil {
+		return 0, nil, err
+	}
+	dialer := spdy.NewDialerForStreaming(upgrader, &http.Client{Transport: transport}, http.MethodPost, target)
+	if tunneling, err := portforward.NewSPDYOverWebsocketDialerForStreaming(target, cfg); err == nil {
+		dialer = portforward.NewFallbackDialerForStreaming(tunneling, dialer, func(err error) bool {
+			return httpstream.IsUpgradeFailure(err) || httpstream.IsHTTPSProxyError(err)
+		})
+	}
+	fctx, cancel := context.WithCancel(ctx)
+	ready := make(chan struct{})
+	fw, err := portforward.NewOnAddressesForStreamingWithContext(fctx, dialer,
+		[]string{"127.0.0.1"}, []string{"0:" + gatePort}, ready, io.Discard, io.Discard)
+	if err != nil {
+		cancel()
+		return 0, nil, err
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- fw.ForwardPorts() }()
+	select {
+	case <-ready:
+	case err := <-failed:
+		cancel()
+		return 0, nil, err
+	case <-ctx.Done():
+		cancel()
+		return 0, nil, ctx.Err()
+	}
+	ports, err := fw.GetPorts()
+	if err != nil || len(ports) == 0 {
+		cancel()
+		return 0, nil, errors.New("no local port")
+	}
+	return ports[0].Local, cancel, nil
+}
+
+// invoke calls the interface and prints the output; an error status is returned with its problem details.
+func invoke(ctx context.Context, base, token, iface, version string, input []byte, stdout io.Writer) error {
+	u := base + "/v1/interfaces/" + url.PathEscape(iface) + "/" + url.PathEscape(version)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(input))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("the agent answered %s: %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+	_, err = fmt.Fprintln(stdout, strings.TrimSpace(string(body)))
+	return err
+}
