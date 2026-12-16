@@ -18,3 +18,7 @@ cover.out
 *.test
 *.kubeconfig
 go.work
+
+# Local review ledgers and stray local builds; never committed.
+/proposals/reviews/
+/gate
