@@ -1,0 +1,24 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Please report vulnerabilities privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**. Do not open a public issue.
+
+Include what you found, how to reproduce it, and the affected version or commit. We confirm receipt within three working days and keep you informed until a fix is released. We credit reporters in the release notes unless you ask us not to.
+
+## Supported versions
+
+CrewKube is pre-1.0. Security fixes go into the latest minor release only.
+
+| Version | Supported |
+|---|---|
+| Latest 0.x minor | Yes |
+| Older releases | No |
+
+## Scope
+
+In scope: the operator, the CrewKube gate (including the model gateway), the built-in runner, the Helm chart, the kubectl plugin, and the release images and chart published under `ghcr.io/crewkube`.
+
+Release images are signed with Sigstore cosign (keyless) and come with an SBOM; verify them before you run them in production.
+
+Out of scope: vulnerabilities in model providers, in custom runner images, and in workloads that CrewKube does not ship.

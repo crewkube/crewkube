@@ -1,0 +1,152 @@
+//go:build e2e
+
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package e2e
+
+import (
+	"os/exec"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"github.com/crewkube/crewkube/test/utils"
+)
+
+const orderedYAML = `apiVersion: crewkube.com/v1alpha1
+kind: Skill
+metadata:
+  name: greeting
+  namespace: crewkube-demo
+spec:
+  description: Greet the user. Use for every answer.
+  instructions: Start every answer with a greeting.
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: ordered
+  namespace: crewkube-demo
+spec:
+  instructions: Answer in one sentence.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  skills:
+    - name: greeting
+  callers:
+    - serviceAccount: caller
+`
+
+// applyYAML applies one document of orderedYAML: index 0 is the Skill, 1 the Agent.
+func applyYAML(doc int) {
+	cmd := exec.Command("kubectl", "apply", "-f", "-")
+	cmd.Stdin = strings.NewReader(strings.Split(orderedYAML, "---\n")[doc])
+	_, err := utils.Run(cmd)
+	Expect(err).NotTo(HaveOccurred())
+}
+
+func callerToken() string { return token("caller", "crewkube.com/"+agentNS) }
+
+// Acceptance rows of 0001 §13 that check the lifecycle of one Agent.
+var _ = Describe("Lifecycle", Ordered, func() {
+	BeforeAll(deployAgent)
+	AfterAll(removeAgent)
+
+	It("Rollout and recovery: an invalid target reports why and leaves the running agent unchanged", func() {
+		before := configDigest("hello")()
+		kubectl("patch", "agent", "hello", "--type=merge", "-p", `{"spec":{"model":{"provider":"missing"}}}`)
+		Eventually(reason("agent", "hello", "ResolvedRefs"), "1m", "2s").Should(Equal("False/ModelProviderNotFound"))
+		Expect(message("agent", "hello", "ResolvedRefs")).To(ContainSubstring("ModelProvider missing does not exist"))
+		Expect(configDigest("hello")()).To(Equal(before))
+		status, body := post("call-recovery", askURL, callerToken())
+		Expect(status).To(Equal("200"), body)
+
+		kubectl("patch", "agent", "hello", "--type=merge", "-p", `{"spec":{"model":{"provider":"local"}}}`)
+		Eventually(reason("agent", "hello", "ResolvedRefs"), "1m", "2s").Should(Equal("True/Resolved"))
+	})
+
+	It("Authorization: removing a caller revokes its access, with no change to the caller", func() {
+		before := configDigest("hello")()
+		kubectl("patch", "agent", "hello", "--type=merge", "-p", `{"spec":{"callers":[{"serviceAccount":"stranger"}]}}`)
+		Eventually(configDigest("hello"), "1m", "2s").ShouldNot(Equal(before))
+		kubectl("rollout", "status", "deployment/hello", "--timeout=3m")
+		Eventually(func() string {
+			status, _ := post("call-revoked", askURL, callerToken())
+			return status
+		}, "2m", "5s").Should(Equal("403"))
+		status, body := post("call-new-caller", askURL, token("stranger", "crewkube.com/"+agentNS))
+		Expect(status).To(Equal("200"), body)
+
+		kubectl("patch", "agent", "hello", "--type=merge", "-p", `{"spec":{"callers":[{"serviceAccount":"caller"}]}}`)
+		kubectl("rollout", "status", "deployment/hello", "--timeout=3m")
+		waitReady()
+	})
+
+	It("Operator stopped: deployed agents keep serving synchronous calls", func() {
+		run := func(args ...string) {
+			_, err := utils.Run(exec.Command("kubectl", append([]string{"-n", namespace}, args...)...))
+			Expect(err).NotTo(HaveOccurred())
+		}
+		run("scale", "deployment/crewkube-controller-manager", "--replicas=0")
+		DeferCleanup(func() {
+			run("scale", "deployment/crewkube-controller-manager", "--replicas=1")
+			run("rollout", "status", "deployment/crewkube-controller-manager", "--timeout=3m")
+		})
+		Eventually(func() string {
+			out, _ := utils.Run(exec.Command("kubectl", "-n", namespace, "get", "pods", "-l",
+				"control-plane=controller-manager", "-o", "name"))
+			return out
+		}, "2m", "2s").Should(BeEmpty())
+		status, body := post("call-no-operator", askURL, callerToken())
+		Expect(status).To(Equal("200"), body)
+	})
+
+	It("Any order: an Agent and its Skill applied in either order converge to the same state", func() {
+		By("the Agent first, then its Skill")
+		Eventually(func() error { // the webhook may need a moment after the operator came back
+			cmd := exec.Command("kubectl", "apply", "-f", "-")
+			cmd.Stdin = strings.NewReader(strings.Split(orderedYAML, "---\n")[1])
+			_, err := utils.Run(cmd)
+			return err
+		}, "1m", "3s").Should(Succeed())
+		Eventually(reason("agent", "ordered", "ResolvedRefs"), "1m", "2s").Should(Equal("False/SkillNotFound"))
+		applyYAML(0)
+		waitAgentReady("ordered")
+		agentFirst := configDigest("ordered")()
+
+		By("the Skill first, then the Agent")
+		kubectl("delete", "agent", "ordered", "--wait")
+		kubectl("delete", "skill", "greeting", "--wait")
+		applyYAML(0)
+		applyYAML(1)
+		waitAgentReady("ordered")
+		Expect(configDigest("ordered")()).To(Equal(agentFirst))
+	})
+
+	It("Ownership: deleting an Agent removes what the operator generated and nothing else", func() {
+		kubectl("create", "service", "clusterip", "orders", "--tcp=80:8080")
+		kubectl("delete", "agent", "hello", "--wait")
+		Eventually(func() string {
+			out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "deployment,service,configmap,serviceaccount",
+				"-l", "crewkube.com/agent=hello", "-o", "name"))
+			return out
+		}, "2m", "2s").Should(BeEmpty())
+		Expect(strings.TrimSpace(kubectl("get", "service", "orders", "-o", "name"))).To(Equal("service/orders"))
+	})
+})

@@ -3,11 +3,11 @@
 **The Kubernetes-native platform for agentic microservices.**
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-![Status](https://img.shields.io/badge/status-design%20phase-orange.svg)
+![Status](https://img.shields.io/badge/status-alpha-orange.svg)
 
 CrewKube is an open-source, Kubernetes-native platform for defining, deploying, connecting, and governing task-focused AI agents as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface, next to the deterministic microservices you already run. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. A built-in runner works with any major model provider, and teams that need a different agent library can bring their own runner image without changing their application-facing interfaces. CrewKube is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
 
-> **Status: design phase.** There is no runnable code yet. The architecture is in draft. Public issue tracking opens with the first release.
+> **Status: alpha (v0.1).** The `v1alpha1` API can still change between minor versions. See the [roadmap](#roadmap) for what v0.1 contains and what comes next.
 
 ## Why CrewKube
 
@@ -19,6 +19,49 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 - **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and the CrewKube gate checks declared remote tools and peers and holds their credentials. Network reachability depends on Pod-level controls and destination authentication.
 - **LLM-agnostic.** Use Anthropic, OpenAI, Gemini, Bedrock, or a local model; the caller contract can stay stable when supported models change. Check credentials, structured output, tool use, and quality for the new model. Advanced teams can bring their own runner image through the open runtime contract.
 - **GitOps-ready.** An agent is a YAML resource. Review it in a pull request, deploy it with GitOps, and roll it back like any Deployment.
+
+## Quickstart
+
+You need a Kubernetes cluster whose network plugin enforces NetworkPolicies (on kind, the default kindnet does), `kubectl`, and Helm.
+
+```sh
+helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.1.0   --namespace crewkube-system --create-namespace --wait
+```
+
+Connect a model and deploy an agent. This example uses an OpenAI-compatible model already running in the cluster, such as Ollama or vLLM; for a hosted provider, see [model providers](docs/concepts/models.md).
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: local
+spec:
+  type: openai-compatible
+  url: http://ollama.models:11434/v1
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: hello
+spec:
+  instructions: Answer in one sentence.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - serviceAccount: demo-caller
+```
+
+```sh
+kubectl create serviceaccount demo-caller
+kubectl apply -f hello.yaml
+kubectl wait agent/hello --for=condition=Ready --timeout=2m
+echo '{"prompt":"Say hello"}' | kubectl crewkube call hello ask/v1 --caller demo-caller -f -
+```
+
+The `kubectl crewkube` plugin is attached to each [release](https://github.com/crewkube/crewkube/releases); put it on your `PATH`. It requests a short-lived token for the caller ServiceAccount, port-forwards to the agent, and prints the answer. Without it, any Pod running as `demo-caller` can `POST http://hello/v1/interfaces/ask/v1` with a token of audience `crewkube.com/<namespace>`.
+
+To try CrewKube from a clone instead, `make demo` creates a kind cluster with the chart, a model, and this agent (`MODEL=ollama` for a real small model), and `make demo-call` calls it.
 
 ## A quick look
 
@@ -122,16 +165,15 @@ echo '{"title": "Checkout latency above 2s"}' | \
 
 | Milestone | Goal |
 |---|---|
-| **Design** *(now)* | Accept the [architecture](proposals/0001-architecture.md) and runtime contract proposals. |
-| **v0.1** | Foundation: operator, `Agent` and `Skill`, model providers with a built-in model gateway, built-in runner (nano, written in Go), CrewKube gate, versioned typed interfaces with OpenAPI, decision interfaces, a `kubectl` plugin to call agents, graceful shutdown, OpenTelemetry, Helm chart. Target: first agent in five minutes on a prepared cluster. |
+| **v0.1** *(now)* | Foundation: operator, `Agent` and `Skill`, model providers with a built-in model gateway, built-in runner (nano, written in Go), CrewKube gate, versioned typed interfaces with OpenAPI, decision interfaces, a `kubectl` plugin to call agents, graceful shutdown, OpenTelemetry, Helm chart. Target: first agent in five minutes on a prepared cluster. |
 | **v0.2** | Distributed agents: support for existing model gateways, peer calls, MCP tools, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, decision confidence and metrics, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
 | **v0.3** | Interoperability and conversation: a runner outside CrewKube passing the contract tests (custom runners supported), sessions and streaming, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, guard agents, agent policies, scale to zero, a read-only dashboard. |
 | **v0.4** | Governance: durable run store and checkpoints, long-term memory (`AgentMemory`), shared knowledge (`AgentKnowledge`), artifacts by reference, egress gateway, shared profiles, tool approval and egress rules in agent policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
 | **v1beta1** | Stable API with conversion and a compatibility guarantee. |
 
-Later candidates: a `Trigger` resource for events, a shared skill catalog, and reusable agent packages. See the [extension candidates](proposals/0001-architecture.md#10-extension-candidates).
+Later candidates: a `Trigger` resource for events, a shared skill catalog, and reusable agent packages.
 
-## Planned implementation layout
+## Layout
 
 | Path | Contents |
 |---|---|
@@ -146,13 +188,7 @@ Later candidates: a `Trigger` resource for events, a shared skill catalog, and r
 
 ## Contributing
 
-CrewKube is in its design phase, and design feedback is the most valuable contribution right now:
-
-- **Review a proposal.** Send design feedback to the project contact listed in the [community page](docs/community/index.md). Public issue tracking opens with the first release.
-- **Share your use case.** Tell us how you would use agents on Kubernetes — it shapes the API.
-- **Bring a runner.** If you maintain an agent library or runtime, help shape the runtime contract so it fits.
-
-Larger changes start as a numbered proposal in `proposals/`.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building, testing, and proposing changes, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. Feedback on the API and your use cases is especially welcome while the API is `v1alpha1`.
 
 ## License
 

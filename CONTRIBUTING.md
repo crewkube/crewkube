@@ -1,0 +1,47 @@
+# Contributing to CrewKube
+
+Thank you for helping. This page explains how to build, test, and propose changes.
+
+## Before you start
+
+- **Bugs and small fixes:** open an issue or a pull request directly.
+- **New features and API changes:** open an issue first. Larger changes, and every change to the public API in `api/`, start as a design proposal that maintainers agree on before code is written.
+- **Security problems:** do not open an issue; follow [SECURITY.md](SECURITY.md).
+
+## Development setup
+
+You need Go (the version in `go.mod`), Docker, [kind](https://kind.sigs.k8s.io/), `kubectl`, and Helm. The Makefile downloads every other tool into `bin/`.
+
+| Command | What it does |
+|---|---|
+| `make check` | Format, vet, lint, chart lint, unit and envtest tests. Needs no cluster. Run it before every commit. |
+| `make e2e` | Builds the images, creates its own kind cluster, runs the end-to-end tests, and deletes the cluster. |
+| `make smoke` | One end-to-end call against a real small model (Ollama in the cluster). Run it when you change how agents call models. |
+| `make demo` | A kind cluster with the chart, a model, and a sample Agent, for trying things by hand. |
+| `make build-plugin` | Builds the `kubectl crewkube` plugin into `bin/`. |
+
+## Rules for changes
+
+- **Tests come with the change.** New behavior gets a test that stays and is repeatable. A bug fix starts with a test that fails without the fix. Tests never call a real model; they use the scripted fake model in `test/fakemodel`.
+- **Generated files stay in sync.** After changing `api/` or RBAC markers, run `make generate manifests` and commit the result; CI fails on a difference.
+- **Small, focused commits** with a message that says what changed and why.
+- **Public API changes** (`api/`, HTTP routes, headers, the runtime contract) are documented in `docs/` in the same pull request.
+- **Known limits** in code are marked `shortcut: <the limit>, <when to upgrade>`.
+- **No secrets, internal URLs, or personal data** in code, tests, commits, or docs.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `api/v1alpha1/` | CRD types, the public API |
+| `cmd/` | Operator, gate, built-in runner (nano), kubectl plugin |
+| `internal/` | Implementation, not importable |
+| `charts/crewkube/` | Helm chart |
+| `test/fakemodel/` | Scripted model server used by all tests |
+| `test/contract/` | Runtime contract tests for runners |
+| `test/e2e/` | End-to-end tests on kind, one per acceptance scenario |
+| `docs/` | The crewkube.com site |
+
+## License
+
+By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).

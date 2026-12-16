@@ -1,7 +1,8 @@
 # Build one CrewKube binary: PKG names its main package (operator, gate, runner, or the test fake model).
 # Override BASE_IMAGE to build from another registry, e.g. docker.io/library/golang:1.27
 ARG BASE_IMAGE=golang:1.27
-FROM ${BASE_IMAGE} AS builder
+# The builder runs on the build machine and cross-compiles, so multi-platform release builds need no emulation.
+FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS builder
 ARG TARGETOS
 ARG TARGETARCH
 ARG PKG=./cmd/controller

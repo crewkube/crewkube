@@ -1,0 +1,95 @@
+name: Release
+
+# Runs when a version tag (v0.1.0, v0.2.0-rc.1, ...) is pushed: publishes the operator, gate, and
+# runner images for amd64 and arm64 with an SBOM and provenance, signs them with cosign (keyless,
+# through GitHub's OIDC token), pushes the Helm chart as an OCI artifact and signs it, and creates
+# a draft GitHub release with the kubectl plugin for each platform. A maintainer publishes the draft.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the draft release
+      packages: write # images and chart on ghcr.io
+      id-token: write # keyless signing
+    env:
+      REGISTRY: ghcr.io/crewkube
+      COSIGN_VERSION: v3.1.6
+      HELM_VERSION: v4.3.3
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: go.mod
+
+      - name: Read the version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Install cosign and Helm
+        run: |
+          go install "github.com/sigstore/cosign/v3/cmd/cosign@${COSIGN_VERSION}"
+          curl -sSfL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz linux-amd64/helm
+          sudo mv linux-amd64/helm /usr/local/bin/helm
+
+      - name: Log in to ghcr.io
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build, push, and sign the images
+        run: |
+          docker buildx create --use
+          for image in operator=./cmd/controller gate=./cmd/gate runner=./cmd/runner; do
+            name="${image%%=*}"
+            docker buildx build --platform linux/amd64,linux/arm64 --build-arg "PKG=${image#*=}" \
+              --sbom=true --provenance=mode=max --push --metadata-file "/tmp/${name}.json" \
+              -t "${REGISTRY}/${name}:${VERSION}" .
+            digest="$(jq -r '."containerimage.digest"' "/tmp/${name}.json")"
+            cosign sign --yes "${REGISTRY}/${name}@${digest}"
+          done
+
+      - name: Push and sign the chart
+        run: |
+          helm package charts/crewkube --version "${VERSION}" --app-version "${VERSION}" --destination /tmp/chart
+          helm push "/tmp/chart/crewkube-${VERSION}.tgz" "oci://${REGISTRY}/charts" 2>&1 | tee /tmp/chart/push.log
+          digest="$(grep -o 'sha256:[0-9a-f]*' /tmp/chart/push.log | head -1)"
+          cosign sign --yes "${REGISTRY}/charts/crewkube@${digest}"
+
+      - name: Build the kubectl plugin
+        run: |
+          mkdir -p dist
+          for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            os="${platform%/*}"; arch="${platform#*/}"; ext=""
+            [ "$os" = windows ] && ext=".exe"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "-s -w" \
+              -o "dist/kubectl-crewkube${ext}" ./cmd/kubectl-crewkube
+            tar -czf "dist/kubectl-crewkube_${VERSION}_${os}_${arch}.tar.gz" -C dist "kubectl-crewkube${ext}" \
+              -C .. LICENSE
+            rm "dist/kubectl-crewkube${ext}"
+          done
+          (cd dist && sha256sum ./*.tar.gz > checksums.txt)
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
+            $([[ "$VERSION" == *-* ]] && echo --prerelease) dist/*
