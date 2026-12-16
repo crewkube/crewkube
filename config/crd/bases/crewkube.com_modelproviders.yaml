@@ -21,6 +21,12 @@ spec:
     - jsonPath: .spec.url
       name: URL
       type: string
+    - jsonPath: .status.gateway
+      name: Gateway
+      type: boolean
+    - jsonPath: .status.usedBy
+      name: Used By
+      type: integer
     - jsonPath: .status.conditions[?(@.type=="Ready")].status
       name: Ready
       type: string
@@ -53,6 +59,84 @@ spec:
           spec:
             description: ModelProviderSpec is one connection to a model service.
             properties:
+              access:
+                description: |-
+                  Access limits which Agents of the namespace may use the provider; an Agent matching any entry may.
+                  Default: every Agent in the namespace.
+                items:
+                  description: ProviderAccess admits the Agents its selector matches.
+                  properties:
+                    agentSelector:
+                      description: |-
+                        A label selector is a label query over a set of resources. The result of matchLabels and
+                        matchExpressions are ANDed. An empty label selector matches all objects. A null
+                        label selector matches no objects.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                  required:
+                  - agentSelector
+                  type: object
+                maxItems: 16
+                type: array
+              credentialRef:
+                description: |-
+                  CredentialRef names the Secret key that holds the provider's API key. The Secret must allow
+                  this provider in its crewkube.com/usable-by annotation. Only the namespace's model gateway reads it.
+                properties:
+                  key:
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - key
+                - name
+                type: object
               type:
                 description: Type of the model service.
                 enum:
@@ -74,6 +158,9 @@ spec:
             x-kubernetes-validations:
             - message: an openai-compatible provider needs a url
               rule: self.type != 'openai-compatible' || has(self.url)
+            - message: an azure-openai provider needs its resource's url, such as
+                https://<resource>.openai.azure.com/openai/v1
+              rule: self.type != 'azure-openai' || has(self.url)
           status:
             description: ModelProviderStatus is the observed state of a ModelProvider.
             properties:
@@ -137,8 +224,17 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              gateway:
+                description: Gateway is true when Agents reach the provider through
+                  the namespace's model gateway.
+                type: boolean
               observedGeneration:
                 format: int64
+                type: integer
+              usedBy:
+                description: UsedBy is the number of Agents in the namespace that
+                  use the provider.
+                format: int32
                 type: integer
             type: object
         required:

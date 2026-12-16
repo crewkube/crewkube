@@ -28,7 +28,7 @@ linters:
     goconst:
       # JSON Schema and OpenAPI keywords in document literals are not magic values.
       ignore-string-values:
-        - "^(type|string|object|code|content|schema|description|version|properties|required|title)$"
+        - "^(type|string|object|code|content|schema|description|version|properties|required|title|status)$"
     custom:
       logcheck:
         type: "module"

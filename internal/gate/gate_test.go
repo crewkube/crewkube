@@ -26,6 +26,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -88,6 +90,8 @@ type options struct {
 	runnerURL   string
 	timeout     time.Duration
 	concurrency int
+	modelToken  string // file with the gate's model gateway token
+	modelKey    string // the key the fake model requires
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -99,6 +103,7 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		o.concurrency = 4
 	}
 	e := &env{model: fakemodel.New(replies...)}
+	e.model.APIKey = o.modelKey
 	modelSrv := httptest.NewServer(e.model)
 	t.Cleanup(modelSrv.Close)
 	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.gate.Internal().ServeHTTP(w, r) }))
@@ -125,6 +130,7 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		Limits:      o.limits,
 		RunnerURL:   o.runnerURL,
 		ModelURL:    modelURL,
+		ModelToken:  o.modelToken,
 		Timeout:     o.timeout,
 		MaxBody:     64,
 		Concurrency: o.concurrency,
@@ -658,5 +664,23 @@ func TestCallersPerInterfaceAndLimits(t *testing.T) {
 	resp, body := call(t, e.public.URL+"/v1/interfaces/classify/v1", tok, `{"prompt":"x"}`)
 	if resp.StatusCode != 403 || code(t, body) != protocol.Forbidden {
 		t.Errorf("classify without callers: %d %s", resp.StatusCode, body)
+	}
+}
+
+func TestModelCallsCarryTheGatewayToken(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "model-gateway-token")
+	if err := os.WriteFile(file, []byte("gate-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t, options{modelToken: file, modelKey: "gate-token"}, fakemodel.Reply{Text: "hi"})
+	resp, body := call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"x"}`)
+	if resp.StatusCode != 200 {
+		t.Fatalf("the model gateway sees the gate's token: %d %s", resp.StatusCode, body)
+	}
+
+	_ = os.Remove(file)
+	resp, body = call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"x"}`)
+	if resp.StatusCode != 503 || !strings.Contains(body, protocol.ModelUnavailable) {
+		t.Errorf("without its token the model call fails: %d %s", resp.StatusCode, body)
 	}
 }

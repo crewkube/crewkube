@@ -19,44 +19,185 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
+	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 )
 
-// ModelProviderReconciler reports whether a ModelProvider can be used.
+// ModelProviderReconciler checks each ModelProvider of a namespace, keeps the namespace's model
+// gateway in line with the providers that need it, and reports readiness and users (0001 §8).
+// It reconciles a namespace at a time: the gateway is shared by its providers.
 type ModelProviderReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+	// APIReader reads Secrets uncached: the operator caches only their metadata.
+	APIReader         client.Reader
+	GateImage         string
+	MetricsNamespaces []string
 }
 
 // +kubebuilder:rbac:groups=crewkube.com,resources=modelproviders,verbs=get;list;watch
 // +kubebuilder:rbac:groups=crewkube.com,resources=modelproviders/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles;rolebindings,verbs=get;list;watch;create;update;patch;delete
 
-// Reconcile sets the Ready condition.
-// shortcut: in-cluster openai-compatible providers only; the model gateway for the other types comes in step 9.
+// Reconcile handles the namespace of the request.
 func (r *ModelProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var p crewkubev1alpha1.ModelProvider
-	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+	ns := req.Namespace
+	var providers crewkubev1alpha1.ModelProviderList
+	if err := r.List(ctx, &providers, client.InNamespace(ns)); err != nil {
+		return ctrl.Result{}, err
 	}
-	cond := metav1.Condition{Type: condReady, Status: metav1.ConditionTrue, Reason: "Ready",
-		Message: "agents call this provider directly", ObservedGeneration: p.Generation}
-	if p.Spec.Type != crewkubev1alpha1.ProviderOpenAICompatible {
-		cond.Status, cond.Reason = metav1.ConditionFalse, "NotSupported"
-		cond.Message = fmt.Sprintf("type %s needs the model gateway, which this version does not have yet", p.Spec.Type)
+	var agents crewkubev1alpha1.AgentList
+	if err := r.List(ctx, &agents, client.InNamespace(ns)); err != nil {
+		return ctrl.Result{}, err
 	}
-	p.Status.ObservedGeneration = p.Generation
-	meta.SetStatusCondition(&p.Status.Conditions, cond)
-	return ctrl.Result{}, r.Status().Update(ctx, &p)
+
+	conds := map[string]metav1.Condition{}
+	var gatewayed []*crewkubev1alpha1.ModelProvider
+	for i := range providers.Items {
+		p := &providers.Items[i]
+		reason, msg, err := r.check(ctx, p)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		conds[p.Name] = metav1.Condition{Type: condReady, Status: metav1.ConditionFalse, Reason: reason, Message: msg}
+		if reason == "" && viaGateway(p) {
+			gatewayed = append(gatewayed, p)
+		}
+	}
+	slices.SortFunc(gatewayed, func(a, b *crewkubev1alpha1.ModelProvider) int { return strings.Compare(a.Name, b.Name) })
+	longestRun := defaultTimeout
+	for _, a := range agents.Items {
+		if l := a.Spec.Limits; l != nil && l.Budget != nil && l.Budget.MaxDuration != nil &&
+			l.Budget.MaxDuration.Duration > longestRun {
+			longestRun = l.Budget.MaxDuration.Duration
+		}
+	}
+	gatewayReady, err := r.syncGateway(ctx, ns, gatewayed, longestRun)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	for i := range providers.Items {
+		p := &providers.Items[i]
+		cond := conds[p.Name]
+		switch {
+		case cond.Reason != "":
+		case viaGateway(p) && !gatewayReady:
+			cond.Reason, cond.Message = "GatewayUnavailable", "the namespace's model gateway has no available replica yet"
+		case viaGateway(p):
+			cond.Status, cond.Reason, cond.Message = metav1.ConditionTrue, condReady, "agents reach this provider through the namespace's model gateway"
+		default:
+			cond.Status, cond.Reason, cond.Message = metav1.ConditionTrue, condReady, "agents call this provider directly"
+		}
+		cond.ObservedGeneration = p.Generation
+		var users int32
+		for _, a := range agents.Items {
+			if a.Spec.Model.Provider == p.Name {
+				users++
+			}
+		}
+		status := p.Status.DeepCopy()
+		status.ObservedGeneration, status.Gateway, status.UsedBy = p.Generation, viaGateway(p), users
+		meta.SetStatusCondition(&status.Conditions, cond)
+		if equality.Semantic.DeepEqual(status, &p.Status) {
+			continue
+		}
+		p.Status = *status
+		if err := r.Status().Update(ctx, p); err != nil {
+			return ctrl.Result{}, client.IgnoreNotFound(err)
+		}
+	}
+	return ctrl.Result{}, nil
 }
 
-// SetupWithManager watches ModelProviders.
+// check returns why a provider cannot be used ("" when it can): its credential must name a key of a
+// Secret that allows the provider in its usable-by annotation (0001 §7.2).
+func (r *ModelProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1.ModelProvider) (string, string, error) {
+	ref := p.Spec.CredentialRef
+	if ref == nil {
+		return "", "", nil
+	}
+	var secret corev1.Secret
+	err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: ref.Name}, &secret)
+	if apierrors.IsNotFound(err) {
+		return "SecretNotFound", fmt.Sprintf("Secret %s does not exist", ref.Name), nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if !usableBy(&metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta}, p.Name) {
+		return "SecretNotUsable", fmt.Sprintf("Secret %s does not allow this provider: its %s annotation must list modelprovider/%s",
+			ref.Name, annotationUsableBy, p.Name), nil
+	}
+	if _, ok := secret.Data[ref.Key]; !ok {
+		return "SecretKeyMissing", fmt.Sprintf("Secret %s has no key %s", ref.Name, ref.Key), nil
+	}
+	return "", "", nil
+}
+
+// syncGateway applies the namespace's model gateway for the providers that need it, or removes it
+// when none does, and says whether it has an available replica.
+func (r *ModelProviderReconciler) syncGateway(ctx context.Context, ns string, providers []*crewkubev1alpha1.ModelProvider,
+	longestRun time.Duration) (bool, error) {
+	if len(providers) == 0 {
+		for _, o := range gatewayObjects(ns) {
+			if err := r.Delete(ctx, o); err != nil && !apierrors.IsNotFound(err) {
+				return false, err
+			}
+		}
+		return false, nil
+	}
+	c, err := discoverCluster(ctx, r.Client, r.GateImage, r.MetricsNamespaces)
+	if err != nil {
+		return false, err
+	}
+	objs, err := renderGateway(ns, providers, longestRun, c)
+	if err != nil {
+		return false, err
+	}
+	for _, o := range objs {
+		if err := applyObject(ctx, r.Client, o); err != nil {
+			return false, err
+		}
+	}
+	var d appsv1.Deployment
+	if err := r.Get(ctx, types.NamespacedName{Namespace: ns, Name: gatewayName}, &d); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	return d.Status.AvailableReplicas > 0, nil
+}
+
+// SetupWithManager reconciles a namespace whenever one of its providers, Agents, gateway
+// Deployments, or Secrets changes. Secrets are watched by metadata only.
 func (r *ModelProviderReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).For(&crewkubev1alpha1.ModelProvider{}).Named("modelprovider").Complete(r)
+	toNamespace := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, o client.Object) []reconcile.Request {
+		return []reconcile.Request{{Namespace: o.GetNamespace()}}
+	})
+	isGateway := predicate.NewPredicateFuncs(func(o client.Object) bool { return o.GetName() == gatewayName })
+	return ctrl.NewControllerManagedBy(mgr).
+		Named("modelprovider").
+		Watches(&crewkubev1alpha1.ModelProvider{}, toNamespace).
+		Watches(&crewkubev1alpha1.Agent{}, toNamespace).
+		Watches(&appsv1.Deployment{}, toNamespace, builder.WithPredicates(isGateway)).
+		Watches(&corev1.Secret{}, toNamespace, builder.OnlyMetadata).
+		Complete(r)
 }

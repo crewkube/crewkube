@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -298,5 +299,44 @@ func TestCallTools(t *testing.T) {
 	_, _, out = post(t, srv, "/v1/chat/completions", `{"model":"m","messages":[]}`)
 	if got := get(t, out, "choices", 0, "message", "content"); got != "Done." {
 		t.Errorf("without tools: %v", got)
+	}
+}
+
+func TestAPIKey(t *testing.T) {
+	s := New(Reply{Text: "ok"})
+	s.APIKey = "k1"
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	for header, want := range map[string]int{"": 401, "Authorization: Bearer k1": 200, "Authorization: Bearer k2": 401,
+		"X-Api-Key: k1": 200, "Api-Key: k1": 200} {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/chat/completions",
+			strings.NewReader(`{"model":"m","messages":[]}`))
+		if name, value, ok := strings.Cut(header, ": "); ok {
+			req.Header.Set(name, value)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%q: %d, want %d", header, resp.StatusCode, want)
+		}
+	}
+}
+
+func TestStream(t *testing.T) {
+	srv := httptest.NewServer(New(Reply{Text: "Hello"}))
+	defer srv.Close()
+	resp, err := http.Post(srv.URL+"/v1/chat/completions", "application/json",
+		strings.NewReader(`{"model":"m","stream":true,"messages":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.Header.Get("Content-Type") != "text/event-stream" || strings.Count(string(body), "data: ") != 3 ||
+		!strings.Contains(string(body), `"delta":{"content":"He"}`) || !strings.HasSuffix(string(body), "data: [DONE]\n\n") {
+		t.Errorf("stream: %s", body)
 	}
 }

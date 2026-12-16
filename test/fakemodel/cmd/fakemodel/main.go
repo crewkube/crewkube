@@ -24,6 +24,7 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/crewkube/crewkube/test/fakemodel"
@@ -35,6 +36,8 @@ func main() {
 	flag.Parse()
 
 	handler := fakemodel.New(fakemodel.Reply{Text: *text, FromSchema: true, CallTools: true})
+	// A key, like a hosted provider's, so tests can tell that only the model gateway holds it.
+	handler.APIKey = os.Getenv("FAKEMODEL_API_KEY")
 	s := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(s.ListenAndServe())
 }

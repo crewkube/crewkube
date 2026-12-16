@@ -1,0 +1,130 @@
+# A model that needs a key, like a hosted provider, reached through the namespace's model gateway.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: keyed-model-key
+  namespace: crewkube-demo
+  annotations:
+    crewkube.com/usable-by: modelprovider/keyed
+stringData:
+  api-key: sk-e2e-only
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keyed-model
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: keyed-model
+  template:
+    metadata:
+      labels:
+        app: keyed-model
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: fakemodel
+          image: ghcr.io/crewkube/fakemodel:dev
+          env:
+            - name: FAKEMODEL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: keyed-model-key
+                  key: api-key
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keyed-model
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: keyed-model
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: keyed
+  namespace: crewkube-demo
+spec:
+  type: openai-compatible
+  url: http://keyed-model/v1
+  credentialRef:
+    name: keyed-model-key
+    key: api-key
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: gated
+  namespace: crewkube-demo
+spec:
+  instructions: Answer in one sentence.
+  model:
+    provider: keyed
+    name: qwen3:0.6b
+  callers:
+    - serviceAccount: caller
+---
+# A Secret that does not allow the provider that references it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: unannotated-key
+  namespace: crewkube-demo
+stringData:
+  api-key: sk-never-used
+---
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: unusable
+  namespace: crewkube-demo
+spec:
+  type: openai
+  credentialRef:
+    name: unannotated-key
+    key: api-key
+---
+# The ServiceAccount stranger may create ModelProviders but not read Secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: provider-author
+  namespace: crewkube-demo
+rules:
+  - apiGroups:
+      - crewkube.com
+    resources:
+      - modelproviders
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: provider-author
+  namespace: crewkube-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: provider-author
+subjects:
+  - kind: ServiceAccount
+    name: stranger
+    namespace: crewkube-demo

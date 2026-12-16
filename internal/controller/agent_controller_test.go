@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -25,6 +26,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -32,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/gate"
 )
 
 var nsCount int
@@ -332,32 +335,93 @@ var _ = Describe("Skills", func() {
 })
 
 var _ = Describe("ModelProvider reconciler", func() {
-	It("is Ready for openai-compatible and not for types that need the model gateway", func() {
-		ns := newNamespace()
-		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
-		p := provider(ns)
-		p.Name = "hosted"
-		p.Spec = crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderAnthropic}
-		Expect(k8sClient.Create(ctx, p)).To(Succeed())
-
-		ready := func(name string) func() string {
-			return func() string {
-				var got crewkubev1alpha1.ModelProvider
-				if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &got); err != nil {
-					return ""
-				}
-				if c := meta.FindStatusCondition(got.Status.Conditions, condReady); c != nil {
-					return string(c.Status) + "/" + c.Reason
-				}
+	ready := func(ns, name string) func() string {
+		return func() string {
+			var got crewkubev1alpha1.ModelProvider
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &got); err != nil {
 				return ""
 			}
+			if c := meta.FindStatusCondition(got.Status.Conditions, condReady); c != nil && c.ObservedGeneration == got.Generation {
+				return fmt.Sprintf("%s/%s/gateway:%t/used:%d", c.Status, c.Reason, got.Status.Gateway, got.Status.UsedBy)
+			}
+			return ""
 		}
-		Eventually(ready("local")).Should(Equal("True/Ready"))
-		Eventually(ready("hosted")).Should(Equal("False/NotSupported"))
+	}
+	gatewayOf := func(ns string) func() *appsv1.Deployment {
+		return func() *appsv1.Deployment {
+			var d appsv1.Deployment
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: gatewayName}, &d); err != nil {
+				return nil
+			}
+			return &d
+		}
+	}
+
+	It("calls an in-cluster provider without a key directly", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		Eventually(ready(ns, "local")).Should(Equal("True/Ready/gateway:false/used:0"))
+		Consistently(gatewayOf(ns), "300ms").Should(BeNil())
 
 		q := provider(ns)
-		q.Name = "nourl"
-		q.Spec.URL = ""
+		q.Name, q.Spec.URL = "nourl", ""
 		Expect(k8sClient.Create(ctx, q)).To(MatchError(ContainSubstring("needs a url")))
+		q.Spec.Type = crewkubev1alpha1.ProviderAzureOpenAI
+		Expect(k8sClient.Create(ctx, q)).To(MatchError(ContainSubstring("resource's url")))
+	})
+
+	It("uses a Secret only if it allows the provider, and generates the model gateway", func() {
+		ns := newNamespace()
+		p := provider(ns)
+		p.Name = "hosted"
+		p.Spec = crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderOpenAI,
+			CredentialRef: &crewkubev1alpha1.SecretKeyRef{Name: "openai-key", Key: "api-key"}}
+		Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		a := agent(ns)
+		a.Spec.Model.Provider = "hosted"
+		Expect(k8sClient.Create(ctx, a)).To(Succeed())
+
+		By("a missing Secret")
+		Eventually(ready(ns, "hosted")).Should(Equal("False/SecretNotFound/gateway:true/used:1"))
+		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "ModelProviderNotReady"))
+
+		By("a Secret that does not allow the provider")
+		secret := &corev1.Secret{Name: "openai-key", Namespace: ns,
+			Data: map[string][]byte{"api-key": []byte("sk-test")}}
+		Expect(k8sClient.Create(ctx, secret)).To(Succeed())
+		Eventually(ready(ns, "hosted")).Should(Equal("False/SecretNotUsable/gateway:true/used:1"))
+		Consistently(deploymentOf(ns), "300ms").Should(BeNil())
+		Expect(gatewayOf(ns)()).To(BeNil())
+
+		By("allowing it: the gateway is generated, then the provider and the agent become ready")
+		secret.Annotations = map[string]string{annotationUsableBy: "modelprovider/other, modelprovider/hosted"}
+		Expect(k8sClient.Update(ctx, secret)).To(Succeed())
+		Eventually(gatewayOf(ns)).ShouldNot(BeNil())
+		Eventually(ready(ns, "hosted")).Should(Equal("False/GatewayUnavailable/gateway:true/used:1"))
+		gw := gatewayOf(ns)()
+		Expect(*gw.Spec.Replicas).To(Equal(int32(2)))
+		Expect(*gw.Spec.Template.Spec.TerminationGracePeriodSeconds).To(Equal(int64(75)))
+		Expect(gw.Spec.Template.Spec.Volumes[1].Projected.Sources[0].Secret.Name).To(Equal("openai-key"))
+		gw.Status = appsv1.DeploymentStatus{ObservedGeneration: gw.Generation, Replicas: 2, ReadyReplicas: 1, AvailableReplicas: 1}
+		Expect(k8sClient.Status().Update(ctx, gw)).To(Succeed())
+		Eventually(ready(ns, "hosted")).Should(Equal("True/Ready/gateway:true/used:1"))
+
+		Eventually(deploymentOf(ns)).ShouldNot(BeNil())
+		var cfg corev1.ConfigMap
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: configMapRef(deploymentOf(ns)())}, &cfg)).To(Succeed())
+		var gateFile gate.File
+		Expect(json.Unmarshal([]byte(cfg.Data["gate.json"]), &gateFile)).To(Succeed())
+		Expect(gateFile.ModelURL).To(Equal("http://crewkube-model-gateway." + ns + ".svc/providers/hosted"))
+		sources := deploymentOf(ns)().Spec.Template.Spec.Volumes[0].Projected.Sources
+		Expect(sources).To(HaveLen(3))
+		Expect(sources[2].ServiceAccountToken.Audience).To(Equal("crewkube.com/" + ns + "/model-gateway"))
+		var roles rbacv1.RoleList
+		Expect(k8sClient.List(ctx, &roles, client.InNamespace(ns))).To(Succeed())
+		Expect(roles.Items).To(HaveLen(1))
+		Expect(roles.Items[0].Rules[0].Resources).To(Equal([]string{"agents", "modelproviders"}))
+
+		By("removing the last provider that needs it")
+		Expect(k8sClient.Delete(ctx, p)).To(Succeed())
+		Eventually(gatewayOf(ns)).Should(BeNil())
 	})
 })

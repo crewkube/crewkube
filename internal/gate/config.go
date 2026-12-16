@@ -34,11 +34,14 @@ const FilePath = "/etc/crewkube/gate/config.json"
 type File struct {
 	Audience string `json:"audience"`
 	// Callers maps "name/version" of each interface to the token subjects allowed to call it.
-	Callers        map[string][]string `json:"callers"`
-	ModelURL       string              `json:"modelURL"`
-	TimeoutSeconds int                 `json:"timeoutSeconds"`
-	MaxBodyBytes   int64               `json:"maxBodyBytes"`
-	Concurrency    int                 `json:"concurrency"`
+	Callers  map[string][]string `json:"callers"`
+	ModelURL string              `json:"modelURL"`
+	// ModelTokenFile holds the gate's token for the namespace's model gateway; empty when the
+	// provider is called directly.
+	ModelTokenFile string `json:"modelTokenFile,omitempty"`
+	TimeoutSeconds int    `json:"timeoutSeconds"`
+	MaxBodyBytes   int64  `json:"maxBodyBytes"`
+	Concurrency    int    `json:"concurrency"`
 	// Limits are sent to the runner with every execution (0002 §3.1).
 	Limits *protocol.Limits `json:"limits,omitempty"`
 
@@ -81,6 +84,7 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		Limits:      f.Limits,
 		RunnerURL:   runnerURL,
 		ModelURL:    f.modelURL,
+		ModelToken:  f.ModelTokenFile,
 		Timeout:     time.Duration(f.TimeoutSeconds) * time.Second,
 		MaxBody:     f.MaxBodyBytes,
 		Concurrency: f.Concurrency,

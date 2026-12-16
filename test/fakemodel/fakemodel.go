@@ -23,6 +23,7 @@ package fakemodel
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -75,6 +76,10 @@ type Request struct {
 
 // Server is an http.Handler. Use it with httptest.NewServer.
 type Server struct {
+	// APIKey, when set, is required in the Authorization (bearer), x-api-key, or api-key header,
+	// as a provider requires its key; without it the answer is 401.
+	APIKey string
+
 	mu       sync.Mutex
 	replies  []Reply
 	next     int
@@ -103,6 +108,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.APIKey != "" && r.Header.Get("Authorization") != "Bearer "+s.APIKey &&
+		r.Header.Get("X-Api-Key") != s.APIKey && r.Header.Get("Api-Key") != s.APIKey {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"message":"invalid api key","type":"authentication_error"}}`))
 		return
 	}
 	var body map[string]any
@@ -136,6 +148,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	model, _ := body["model"].(string)
+	if stream, _ := body["stream"].(bool); stream && !anthropic {
+		writeStream(w, reply.Text, model, n)
+		return
+	}
 	if anthropic {
 		writeJSON(w, http.StatusOK, messagesResponse(reply, model, n))
 	} else {
@@ -371,4 +387,21 @@ func withTools(reply Reply, body map[string]any) Reply {
 	args, _ := json.Marshal(instanceOf(params))
 	reply.ToolCalls = []ToolCall{{ID: "call_1", Name: name, Arguments: string(args)}}
 	return reply
+}
+
+// writeStream answers a streaming Chat Completions request: the text in two deltas, flushed one by one, then [DONE].
+func writeStream(w http.ResponseWriter, text, model string, n int) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	half := len(text) / 2
+	for _, part := range []string{text[:half], text[half:]} {
+		chunk, _ := json.Marshal(map[string]any{
+			"id": fmt.Sprintf("chatcmpl-fake-%d", n), "object": "chat.completion.chunk", "model": model,
+			"choices": []map[string]any{{"index": 0, "delta": map[string]string{"content": part}}},
+		})
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}
+	_, _ = io.WriteString(w, "data: [DONE]\n\n")
 }

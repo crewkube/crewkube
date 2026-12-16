@@ -63,6 +63,7 @@ type effective struct {
 	runnerResources corev1.ResourceRequirements
 	callerCount     int
 	digest          string
+	viaGateway      bool // the provider is reached through the namespace's model gateway
 	// skillData holds the skills' files by ConfigMap key; skillItems mount them under SkillsPath.
 	skillData  map[string]string
 	skillItems []corev1.KeyToPath
@@ -104,9 +105,8 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 		}
 	}
 	// shortcut: only in-cluster openai-compatible providers without a key until the model gateway (step 9).
-	if p.Spec.Type != crewkubev1alpha1.ProviderOpenAICompatible {
-		return nil, &invalidSpec{"ModelProviderNotSupported",
-			fmt.Sprintf("ModelProvider %s has type %s; this version supports openai-compatible only", p.Name, p.Spec.Type)}
+	if err := checkProvider(a, p); err != nil {
+		return nil, err
 	}
 
 	interfaces := spec.Interfaces
@@ -147,8 +147,12 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 
 	concurrency := defaultConcurrency
 	e.gate = gate.File{
-		Audience: "crewkube.com/" + a.Namespace, Callers: callers, ModelURL: p.Spec.URL,
+		Audience: "crewkube.com/" + a.Namespace, Callers: callers, ModelURL: providerURL(p),
 		MaxBodyBytes: defaultMaxBody,
+	}
+	if e.viaGateway = viaGateway(p); e.viaGateway {
+		e.gate.ModelURL = gatewayURL(a.Namespace, p.Name)
+		e.gate.ModelTokenFile = serviceAccountDir + gatewayTokenFile
 	}
 	if l := spec.Limits; l != nil {
 		if l.Concurrency != nil {
@@ -211,6 +215,23 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	e.digest = hex.EncodeToString(sum.Sum(nil))[:10]
 	return e, nil
 }
+
+// checkProvider refuses a provider the Agent cannot use.
+func checkProvider(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider) error {
+	// shortcut: nano speaks the Anthropic Messages API from step 10 on; until then anthropic providers are refused.
+	if p.Spec.Type == crewkubev1alpha1.ProviderAnthropic {
+		return &invalidSpec{"ModelProviderNotSupported",
+			fmt.Sprintf("ModelProvider %s has type anthropic; the built-in runner does not speak the Anthropic Messages API yet", p.Name)}
+	}
+	if admitted, err := gate.ProviderAdmits(p, a.Labels); err != nil || !admitted {
+		return &invalidSpec{"ModelProviderAccessDenied",
+			fmt.Sprintf("ModelProvider %s does not admit this Agent: no entry of its access matches the Agent's labels", p.Name)}
+	}
+	return nil
+}
+
+// serviceAccountDir is where the gate's projected tokens are mounted.
+const serviceAccountDir = "/var/run/secrets/kubernetes.io/serviceaccount/"
 
 // maxConfigMap leaves room below Kubernetes' 1 MiB object limit for keys and metadata.
 const maxConfigMap = 900 << 10

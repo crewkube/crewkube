@@ -35,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -159,6 +160,15 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 	if err != nil {
 		return nil, err
 	}
+	// The provider is ready once its Secret is usable and, for one behind the model gateway, the gateway serves.
+	if c := meta.FindStatusCondition(p.Status.Conditions, condReady); c == nil || c.ObservedGeneration != p.Generation ||
+		c.Status != metav1.ConditionTrue {
+		msg := fmt.Sprintf("ModelProvider %s is not ready yet", p.Name)
+		if c != nil && c.Status == metav1.ConditionFalse {
+			msg = fmt.Sprintf("ModelProvider %s is not ready: %s", p.Name, c.Message)
+		}
+		return nil, &invalidSpec{"ModelProviderNotReady", msg}
+	}
 	skills := map[string]*crewkubev1alpha1.Skill{}
 	for _, ref := range a.Spec.Skills {
 		var sk crewkubev1alpha1.Skill
@@ -209,7 +219,11 @@ func (r *AgentReconciler) appliedConfig(ctx context.Context, a *crewkubev1alpha1
 
 // cluster finds the API server's addresses for the egress policy.
 func (r *AgentReconciler) cluster(ctx context.Context) (cluster, error) {
-	c := cluster{gateImage: r.GateImage, metricsNamespaces: r.MetricsNamespaces}
+	return discoverCluster(ctx, r.Client, r.GateImage, r.MetricsNamespaces)
+}
+
+func discoverCluster(ctx context.Context, r client.Reader, gateImage string, metricsNamespaces []string) (cluster, error) {
+	c := cluster{gateImage: gateImage, metricsNamespaces: metricsNamespaces}
 	var svc corev1.Service
 	if err := r.Get(ctx, types.NamespacedName{Namespace: "default", Name: "kubernetes"}, &svc); err != nil {
 		return c, err
@@ -257,6 +271,15 @@ func (r *AgentReconciler) apply(ctx context.Context, a *crewkubev1alpha1.Agent, 
 	if err := controllerutil.SetControllerReference(a, o, r.Scheme); err != nil {
 		return err
 	}
+	return applyObject(ctx, r.Client, o)
+}
+
+// applyObject server-side applies a generated object as the operator.
+func applyObject(ctx context.Context, c client.Client, o client.Object) error {
+	gvk, err := apiutil.GVKForObject(o, c.Scheme())
+	if err != nil {
+		return err
+	}
 	u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o)
 	if err != nil {
 		return err
@@ -265,7 +288,7 @@ func (r *AgentReconciler) apply(ctx context.Context, a *crewkubev1alpha1.Agent, 
 	obj.SetGroupVersionKind(gvk)
 	unstructured.RemoveNestedField(obj.Object, "status")
 	unstructured.RemoveNestedField(obj.Object, "metadata", "creationTimestamp")
-	return r.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.FieldOwner(fieldManager), client.ForceOwnership)
+	return c.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.FieldOwner(fieldManager), client.ForceOwnership)
 }
 
 // removeOldConfigMaps deletes configuration ConfigMaps that neither the current configuration

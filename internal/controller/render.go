@@ -18,6 +18,7 @@ package controller
 
 import (
 	"maps"
+	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -34,6 +35,13 @@ const (
 	labelAgent       = "crewkube.com/agent"
 	labelConfig      = "crewkube.com/config"
 	annotationDigest = "crewkube.com/config-digest"
+	labelName        = "app.kubernetes.io/name"
+
+	portHTTP           = "http"
+	portMetrics        = "metrics"
+	kindServiceAccount = "ServiceAccount"
+	kindNetworkPolicy  = "NetworkPolicy"
+	networkingAPI      = "networking.k8s.io/v1"
 )
 
 // cluster is what rendering needs to know about the cluster and the operator.
@@ -56,7 +64,7 @@ func configMapName(e *effective) string { return e.name + "-" + e.digest }
 func labels(e *effective) map[string]string {
 	return map[string]string{
 		labelAgent:                     e.name,
-		"app.kubernetes.io/name":       "crewkube-agent",
+		labelName:                      "crewkube-agent",
 		"app.kubernetes.io/instance":   e.name,
 		"app.kubernetes.io/managed-by": "crewkube",
 	}
@@ -82,7 +90,7 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 	cm.Labels[labelConfig] = "true"
 
 	sa := &corev1.ServiceAccount{
-		APIVersion: "v1", Kind: "ServiceAccount",
+		APIVersion: "v1", Kind: kindServiceAccount,
 		ObjectMeta:                   objectMeta(e, e.name),
 		AutomountServiceAccountToken: new(false),
 	}
@@ -93,8 +101,8 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 		Spec: corev1.ServiceSpec{
 			Selector: map[string]string{labelAgent: e.name},
 			Ports: []corev1.ServicePort{
-				{Name: "http", Port: 80, TargetPort: intstr.FromString("http")},
-				{Name: "metrics", Port: 9090, TargetPort: intstr.FromString("metrics")},
+				{Name: portHTTP, Port: 80, TargetPort: intstr.FromString(portHTTP)},
+				{Name: portMetrics, Port: 9090, TargetPort: intstr.FromString(portMetrics)},
 			},
 		},
 	}
@@ -102,12 +110,22 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 	return []client.Object{cm, sa, deployment(e, c), svc, ingressPolicy(e, c), egressPolicy(e, c)}, nil
 }
 
-func deployment(e *effective, c cluster) *appsv1.Deployment {
-	hardened := &corev1.SecurityContext{
+func hardened() *corev1.SecurityContext {
+	return &corev1.SecurityContext{
 		AllowPrivilegeEscalation: new(false),
 		ReadOnlyRootFilesystem:   new(true),
 		Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
 	}
+}
+
+func restrictedPod() *corev1.PodSecurityContext {
+	return &corev1.PodSecurityContext{
+		RunAsNonRoot:   new(true),
+		SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+	}
+}
+
+func deployment(e *effective, c cluster) *appsv1.Deployment {
 	configMount := corev1.VolumeMount{Name: "agent-config", MountPath: "/etc/crewkube/agent", ReadOnly: true}
 	podLabels := labels(e)
 
@@ -125,24 +143,21 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 					AutomountServiceAccountToken: new(false),
 					// Drain delay (5 s) plus the longest call plus a margin (0002 §8).
 					TerminationGracePeriodSeconds: new(int64(e.timeout.Seconds()) + 15),
-					SecurityContext: &corev1.PodSecurityContext{
-						RunAsNonRoot:   new(true),
-						SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
-					},
+					SecurityContext:               restrictedPod(),
 					Containers: []corev1.Container{
 						{
 							Name:  "crewkube-gate",
 							Image: c.gateImage,
 							Ports: []corev1.ContainerPort{
-								{Name: "http", ContainerPort: 8080},
-								{Name: "metrics", ContainerPort: 9090},
+								{Name: portHTTP, ContainerPort: 8080},
+								{Name: portMetrics, ContainerPort: 9090},
 							},
 							LivenessProbe:   httpProbe("/health/live", 3),
 							ReadinessProbe:  httpProbe("/health/ready", 3),
 							Resources:       e.gateResources,
-							SecurityContext: hardened,
+							SecurityContext: hardened(),
 							VolumeMounts: []corev1.VolumeMount{
-								{Name: "gate-token", MountPath: "/var/run/secrets/kubernetes.io/serviceaccount", ReadOnly: true},
+								{Name: "gate-token", MountPath: strings.TrimSuffix(serviceAccountDir, "/"), ReadOnly: true},
 								configMount,
 								{Name: "gate-config", MountPath: "/etc/crewkube/gate", ReadOnly: true},
 							},
@@ -153,20 +168,12 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 							// The kubelet cannot reach loopback; the probe goes through the gate and tolerates its restart (0002 §7).
 							LivenessProbe:   httpProbe("/health/runner/live", 6),
 							Resources:       e.runnerResources,
-							SecurityContext: hardened,
+							SecurityContext: hardened(),
 							VolumeMounts:    runnerMounts(e, configMount),
 						},
 					},
 					Volumes: append([]corev1.Volume{
-						{Name: "gate-token", Projected: &corev1.ProjectedVolumeSource{
-							Sources: []corev1.VolumeProjection{
-								{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token", ExpirationSeconds: new(int64(3600))}},
-								{ConfigMap: &corev1.ConfigMapProjection{
-									Name:  "kube-root-ca.crt",
-									Items: []corev1.KeyToPath{{Key: "ca.crt", Path: "ca.crt"}},
-								}},
-							},
-						}},
+						{Name: "gate-token", Projected: &corev1.ProjectedVolumeSource{Sources: gateCredentials(e)}},
 						configVolume("agent-config", configMapName(e), "agent.json"),
 						configVolume("gate-config", configMapName(e), "gate.json"),
 					}, skillsVolume(e)...),
@@ -174,6 +181,24 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 			},
 		},
 	}
+}
+
+// gateCredentials are the gate's API server token and CA and, when the agent's provider is reached
+// through the model gateway, a token for the gateway's audience.
+func gateCredentials(e *effective) []corev1.VolumeProjection {
+	sources := []corev1.VolumeProjection{
+		{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token", ExpirationSeconds: new(int64(3600))}},
+		{ConfigMap: &corev1.ConfigMapProjection{
+			Name:  "kube-root-ca.crt",
+			Items: []corev1.KeyToPath{{Key: "ca.crt", Path: "ca.crt"}},
+		}},
+	}
+	if e.viaGateway {
+		sources = append(sources, corev1.VolumeProjection{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{
+			Path: gatewayTokenFile, Audience: gatewayAudience(e.namespace), ExpirationSeconds: new(int64(3600)),
+		}})
+	}
+	return sources
 }
 
 // runnerMounts gives the runner its configuration and, read-only, its skills; the gate needs neither skills nor tokens of the runner.
@@ -195,7 +220,7 @@ func skillsVolume(e *effective) []corev1.Volume {
 
 func httpProbe(path string, failureThreshold int32) *corev1.Probe {
 	return &corev1.Probe{
-		HTTPGet:          &corev1.HTTPGetAction{Path: path, Port: intstr.FromString("http")},
+		HTTPGet:          &corev1.HTTPGetAction{Path: path, Port: intstr.FromString(portHTTP)},
 		PeriodSeconds:    10,
 		FailureThreshold: failureThreshold,
 	}
@@ -215,22 +240,12 @@ func port(p int32, proto corev1.Protocol) networkingv1.NetworkPolicyPort {
 
 // ingressPolicy admits only the gate's ports: 8080 from the cluster, 9090 from the metrics namespaces (0001 §7.1).
 func ingressPolicy(e *effective, c cluster) *networkingv1.NetworkPolicy {
-	rules := []networkingv1.NetworkPolicyIngressRule{{
+	rules := withMetricsRule([]networkingv1.NetworkPolicyIngressRule{{
 		From:  []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}},
 		Ports: []networkingv1.NetworkPolicyPort{port(8080, corev1.ProtocolTCP)},
-	}}
-	if len(c.metricsNamespaces) > 0 {
-		rules = append(rules, networkingv1.NetworkPolicyIngressRule{
-			From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{
-				MatchExpressions: []metav1.LabelSelectorRequirement{{
-					Key: "kubernetes.io/metadata.name", Operator: metav1.LabelSelectorOpIn, Values: c.metricsNamespaces,
-				}},
-			}}},
-			Ports: []networkingv1.NetworkPolicyPort{port(9090, corev1.ProtocolTCP)},
-		})
-	}
+	}}, c)
 	return &networkingv1.NetworkPolicy{
-		APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy",
+		APIVersion: networkingAPI, Kind: kindNetworkPolicy,
 		ObjectMeta: objectMeta(e, e.name+"-ingress"),
 		Spec: networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{labelAgent: e.name}},
@@ -240,8 +255,36 @@ func ingressPolicy(e *effective, c cluster) *networkingv1.NetworkPolicy {
 	}
 }
 
+// withMetricsRule admits port 9090 from the metrics namespaces.
+func withMetricsRule(rules []networkingv1.NetworkPolicyIngressRule, c cluster) []networkingv1.NetworkPolicyIngressRule {
+	if len(c.metricsNamespaces) == 0 {
+		return rules
+	}
+	return append(rules, networkingv1.NetworkPolicyIngressRule{
+		From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{
+			MatchExpressions: []metav1.LabelSelectorRequirement{{
+				Key: "kubernetes.io/metadata.name", Operator: metav1.LabelSelectorOpIn, Values: c.metricsNamespaces,
+			}},
+		}}},
+		Ports: []networkingv1.NetworkPolicyPort{port(9090, corev1.ProtocolTCP)},
+	})
+}
+
 // egressPolicy allows the cluster DNS, Pods in the cluster, and the API server; never the internet (0001 §7.1).
 func egressPolicy(e *effective, c cluster) *networkingv1.NetworkPolicy {
+	return &networkingv1.NetworkPolicy{
+		APIVersion: networkingAPI, Kind: kindNetworkPolicy,
+		ObjectMeta: objectMeta(e, e.name+"-egress"),
+		Spec: networkingv1.NetworkPolicySpec{
+			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{labelAgent: e.name}},
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
+			Egress:      clusterEgress(c),
+		},
+	}
+}
+
+// clusterEgress are the egress rules for in-cluster traffic: the cluster DNS, every Pod, and the API server.
+func clusterEgress(c cluster) []networkingv1.NetworkPolicyEgressRule {
 	rules := make([]networkingv1.NetworkPolicyEgressRule, 0, 2+len(c.apiServer))
 	rules = append(rules,
 		networkingv1.NetworkPolicyEgressRule{
@@ -259,15 +302,7 @@ func egressPolicy(e *effective, c cluster) *networkingv1.NetworkPolicy {
 			Ports: []networkingv1.NetworkPolicyPort{port(a.port, corev1.ProtocolTCP)},
 		})
 	}
-	return &networkingv1.NetworkPolicy{
-		APIVersion: "networking.k8s.io/v1", Kind: "NetworkPolicy",
-		ObjectMeta: objectMeta(e, e.name+"-egress"),
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{labelAgent: e.name}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
-			Egress:      rules,
-		},
-	}
+	return rules
 }
 
 func hostCIDR(ip string) string {

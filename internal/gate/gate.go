@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -60,11 +61,20 @@ type Config struct {
 	RunnerURL string
 	// ModelURL is where calls to the agent's model provider are forwarded.
 	ModelURL *url.URL
+	// ModelToken is the file with the gate's token for the model gateway, sent with every model
+	// call and read each time because the kubelet rotates it; empty for a provider called directly.
+	ModelToken string
 	// Timeout bounds one call, MaxBody the request body in bytes, Concurrency the calls served at once.
 	Timeout     time.Duration
 	MaxBody     int64
 	Concurrency int
 }
+
+// authorization is the header that carries bearer tokens.
+const authorization = "Authorization"
+
+// unknown is the label value for anything a caller could vary, so callers cannot create series.
+const unknown = "unknown"
 
 // modelRoutes are the only provider routes the gate forwards, per protocol (0002 §5).
 var modelRoutes = map[string]string{
@@ -351,7 +361,7 @@ func statusOf(ok bool) int {
 // and the route is one the protocol allows (0002 §4.2, §5).
 func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 	// The runner's SDK sends the token where it sends its API key (0002 §4.1).
-	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	raw, _ := strings.CutPrefix(r.Header.Get(authorization), "Bearer ")
 	if raw == "" {
 		raw = r.Header.Get("X-Api-Key")
 	}
@@ -368,13 +378,25 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown model provider or route")
 		return
 	}
+	var gatewayToken string
+	if g.cfg.ModelToken != "" {
+		data, err := os.ReadFile(g.cfg.ModelToken)
+		if err != nil {
+			protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.ModelUnavailable, "the gate's model gateway token is unavailable")
+			return
+		}
+		gatewayToken = strings.TrimSpace(string(data))
+	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Path, pr.Out.URL.RawPath = "/"+path, ""
 			pr.SetURL(g.cfg.ModelURL)
 			// The execution token never leaves the Pod.
-			for _, h := range []string{"Authorization", "X-Api-Key", "Api-Key"} {
+			for _, h := range []string{authorization, "X-Api-Key", "Api-Key"} {
 				pr.Out.Header.Del(h)
+			}
+			if gatewayToken != "" {
+				pr.Out.Header.Set(authorization, "Bearer "+gatewayToken)
 			}
 		},
 		FlushInterval: -1, // pass streamed answers on as they arrive

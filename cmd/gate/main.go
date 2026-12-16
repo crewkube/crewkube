@@ -43,12 +43,18 @@ func main() {
 	apiURL := flag.String("api-server", "https://kubernetes.default.svc", "Kubernetes API server for issuer keys")
 	drainDelay := flag.Duration("drain-delay", 5*time.Second,
 		"time between failing readiness and closing the port on shutdown")
+	gatewayPath := flag.String("gateway-config", "",
+		"run as the namespace's model gateway with this configuration (0001 §5)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	fail := func(msg string, err error) {
 		log.Error(msg, "error", err)
 		os.Exit(1)
+	}
+	if *gatewayPath != "" {
+		runGateway(log, fail, *gatewayPath, *listen, *metricsAddr, *apiURL, *drainDelay)
+		return
 	}
 	agent, err := protocol.ReadAgentConfig(*agentPath)
 	if err != nil {
@@ -94,4 +100,43 @@ func main() {
 	_ = internalSrv.Shutdown(shutdown)
 	_ = metricsSrv.Shutdown(shutdown)
 	log.Info("gate stopped")
+}
+
+// runGateway serves the model gateway until SIGTERM, then drains like the gate.
+func runGateway(log *slog.Logger, fail func(string, error), path, listen, metricsAddr, apiURL string,
+	drainDelay time.Duration) {
+	f, err := gate.ReadGatewayFile(path)
+	if err != nil {
+		fail("invalid gateway configuration", err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	verifier, err := gate.KubernetesVerifier(ctx, apiURL, saDir+"ca.crt", saDir+"token", gate.GatewayAudience(f.Namespace))
+	if err != nil {
+		fail("gate token verification unavailable", err)
+	}
+	admitter, err := gate.NewKubernetesAdmitter(apiURL, saDir+"ca.crt", saDir+"token")
+	if err != nil {
+		fail("agent lookup unavailable", err)
+	}
+	g := gate.NewGateway(f, verifier, admitter)
+	public := &http.Server{Addr: listen, Handler: g.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	metricsSrv := &http.Server{Addr: metricsAddr, Handler: g.Metrics(), ReadHeaderTimeout: 10 * time.Second}
+	for _, s := range []*http.Server{public, metricsSrv} {
+		go func() {
+			if err := s.ListenAndServe(); err != http.ErrServerClosed {
+				fail("server stopped: "+s.Addr, err)
+			}
+		}()
+	}
+	log.Info("model gateway started", "namespace", f.Namespace, "providers", len(f.Providers))
+	<-ctx.Done()
+	g.Drain()
+	time.Sleep(drainDelay)
+	// Model answers can stream for minutes; the Pod's grace period bounds the wait.
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	_ = public.Shutdown(shutdown)
+	_ = metricsSrv.Shutdown(shutdown)
+	log.Info("model gateway stopped")
 }

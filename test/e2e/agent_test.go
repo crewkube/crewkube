@@ -20,6 +20,7 @@ limitations under the License.
 package e2e
 
 import (
+	"encoding/json"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -72,8 +73,11 @@ func token(sa, audience string) string {
 // deployAgent builds and loads the images and deploys the hand-written agent with the fake model.
 func deployAgent() {
 	By("applying an Agent and its ModelProvider")
-	_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "hack/demo/agent.yaml"))
-	Expect(err).NotTo(HaveOccurred())
+	// The admission webhook's Service may need a moment after the operator is ready before it routes.
+	Eventually(func() error {
+		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "hack/demo/agent.yaml"))
+		return err
+	}, "1m", "3s").Should(Succeed())
 	kubectl("create", "serviceaccount", "stranger")
 	kubectl("rollout", "status", "deployment/fakemodel", "--timeout=3m")
 	waitReady()
@@ -181,6 +185,10 @@ var _ = Describe("Agent call with a real model", Ordered, Label("smoke"), func()
 	It("answers with the model's text", func() {
 		status, body := post("call-ollama", askURL, token("caller", "crewkube.com/"+agentNS))
 		Expect(status).To(Equal("200"), body)
-		Expect(body).To(MatchRegexp(`(?m)^\{"text":"[^"]+"\}$`))
+		// kubectl run prints its own notices first; the answer is the last line. A real model may quote its text.
+		lines := strings.Split(strings.TrimSpace(body), "\n")
+		var answer struct{ Text string }
+		Expect(json.Unmarshal([]byte(lines[len(lines)-1]), &answer)).To(Succeed(), body)
+		Expect(answer.Text).NotTo(BeEmpty())
 	})
 })

@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 )
@@ -34,18 +35,10 @@ import (
 // the keys from its JWKS endpoint, again only when a token names an unknown key.
 // The gate authenticates to the API server with its own projected token in tokenFile.
 func KubernetesVerifier(ctx context.Context, apiURL, caFile, tokenFile, audience string) (*oidc.IDTokenVerifier, error) {
-	ca, err := os.ReadFile(caFile)
+	client, err := apiClient(caFile, tokenFile)
 	if err != nil {
 		return nil, err
 	}
-	pool := x509.NewCertPool()
-	if !pool.AppendCertsFromPEM(ca) {
-		return nil, fmt.Errorf("no certificates in %s", caFile)
-	}
-	client := &http.Client{Transport: &tokenTransport{
-		file: tokenFile,
-		base: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}},
-	}}
 	ctx = oidc.ClientContext(ctx, client)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL+"/.well-known/openid-configuration", nil)
@@ -74,6 +67,22 @@ func KubernetesVerifier(ctx context.Context, apiURL, caFile, tokenFile, audience
 		ClientID:             audience,
 		SupportedSigningAlgs: []string{oidc.RS256, oidc.ES256},
 	}), nil
+}
+
+// apiClient talks to the API server with the cluster CA and the token in tokenFile.
+func apiClient(caFile, tokenFile string) (*http.Client, error) {
+	ca, err := os.ReadFile(caFile)
+	if err != nil {
+		return nil, err
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		return nil, fmt.Errorf("no certificates in %s", caFile)
+	}
+	return &http.Client{Timeout: 10 * time.Second, Transport: &tokenTransport{
+		file: tokenFile,
+		base: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}},
+	}}, nil
 }
 
 // tokenTransport adds the token in file to every request, read each time because the kubelet rotates it.

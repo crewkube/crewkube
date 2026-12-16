@@ -89,8 +89,10 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 
 .PHONY: test-e2e
 test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
-	@# The cluster goes away even when a test fails, so the next run never reuses a dirty one.
-	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 30m ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter='!smoke'; 		rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
+	@# The cluster goes away even when a test fails (recipes run with -e, so the failure is caught),
+	@# and the next run never reuses a dirty one.
+	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 30m ./test/e2e/ -v -ginkgo.v \
+		-ginkgo.label-filter='!smoke' || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
 .PHONY: contract
 contract: ## Run the runtime contract tests (0002 §11) against nano. Also part of make test.
@@ -98,7 +100,8 @@ contract: ## Run the runtime contract tests (0002 §11) against nano. Also part 
 
 .PHONY: smoke
 smoke: setup-test-e2e ## Opt-in: the agent against a real small model (Ollama, Qwen3 0.6B); downloads about 4 GB.
-	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v -ginkgo.label-filter=smoke -timeout 40m; 		rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
+	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v \
+		-ginkgo.label-filter=smoke -timeout 40m || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests
@@ -206,7 +209,8 @@ MODEL ?= fake
 demo: kind-up ## Demo on kind: the chart, a model (MODEL=fake or ollama), and the sample Agent in hack/demo.
 	"$(KUBECTL)" config use-context kind-$(KIND_DEV_CLUSTER)
 	$(MAKE) kind-load deploy
-	"$(KUBECTL)" apply -f hack/demo/agent.yaml
+	@# The admission webhook's Service may need a moment after the operator is ready before it routes.
+	@for i in 1 2 3 4 5 6 7 8 9 10; do "$(KUBECTL)" apply -f hack/demo/agent.yaml && exit 0; sleep 3; done; exit 1
 	@if [ "$(MODEL)" = ollama ]; then \
 		set -e; "$(KUBECTL)" apply -n $(DEMO_NS) -f hack/demo/ollama.yaml; \
 		"$(KUBECTL)" -n $(DEMO_NS) rollout status deployment/ollama --timeout=15m; \

@@ -163,9 +163,14 @@ func TestEffectiveRefuses(t *testing.T) {
 		"other runner": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
 			a.Spec.Runner = &crewkubev1alpha1.Runner{Harness: "claude"}
 		}, "UnsupportedRunner"},
-		"provider needing the gateway": {func(_ *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider) {
+		"anthropic until nano speaks it": {func(_ *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider) {
 			p.Spec.Type = crewkubev1alpha1.ProviderAnthropic
 		}, "ModelProviderNotSupported"},
+		"provider access": {func(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider) {
+			a.Labels = map[string]string{"team": "sales"}
+			p.Spec.Access = []crewkubev1alpha1.ProviderAccess{{AgentSelector: metav1.LabelSelector{
+				MatchLabels: map[string]string{"team": "support"}}}}
+		}, "ModelProviderAccessDenied"},
 		"invalid schema": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
 			a.Spec.Callers = nil
 			a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "x", Version: "v1",

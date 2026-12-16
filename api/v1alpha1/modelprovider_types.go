@@ -36,6 +36,7 @@ const (
 
 // ModelProviderSpec is one connection to a model service.
 // +kubebuilder:validation:XValidation:rule="self.type != 'openai-compatible' || has(self.url)",message="an openai-compatible provider needs a url"
+// +kubebuilder:validation:XValidation:rule="self.type != 'azure-openai' || has(self.url)",message="an azure-openai provider needs its resource's url, such as https://<resource>.openai.azure.com/openai/v1"
 type ModelProviderSpec struct {
 	// Type of the model service.
 	Type ModelProviderType `json:"type"`
@@ -45,12 +46,47 @@ type ModelProviderSpec struct {
 	// +kubebuilder:validation:MaxLength=2048
 	// +kubebuilder:validation:Pattern=`^https?://`
 	URL string `json:"url,omitempty"`
+
+	// CredentialRef names the Secret key that holds the provider's API key. The Secret must allow
+	// this provider in its crewkube.com/usable-by annotation. Only the namespace's model gateway reads it.
+	// +optional
+	CredentialRef *SecretKeyRef `json:"credentialRef,omitempty"`
+
+	// Access limits which Agents of the namespace may use the provider; an Agent matching any entry may.
+	// Default: every Agent in the namespace.
+	// +optional
+	// +kubebuilder:validation:MaxItems=16
+	Access []ProviderAccess `json:"access,omitempty"`
+}
+
+// SecretKeyRef names one key of a Secret in the same namespace.
+type SecretKeyRef struct {
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Key string `json:"key"`
+}
+
+// ProviderAccess admits the Agents its selector matches.
+type ProviderAccess struct {
+	AgentSelector metav1.LabelSelector `json:"agentSelector"`
 }
 
 // ModelProviderStatus is the observed state of a ModelProvider.
 type ModelProviderStatus struct {
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// Gateway is true when Agents reach the provider through the namespace's model gateway.
+	// +optional
+	Gateway bool `json:"gateway,omitempty"`
+
+	// UsedBy is the number of Agents in the namespace that use the provider.
+	// +optional
+	UsedBy int32 `json:"usedBy,omitempty"`
 
 	// Conditions: Ready.
 	// +optional
@@ -63,6 +99,8 @@ type ModelProviderStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="Type",type=string,JSONPath=`.spec.type`
 // +kubebuilder:printcolumn:name="URL",type=string,JSONPath=`.spec.url`
+// +kubebuilder:printcolumn:name="Gateway",type=boolean,JSONPath=`.status.gateway`
+// +kubebuilder:printcolumn:name="Used By",type=integer,JSONPath=`.status.usedBy`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 

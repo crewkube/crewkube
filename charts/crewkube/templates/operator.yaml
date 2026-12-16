@@ -47,9 +47,17 @@ spec:
             - --gate-image={{ include "crewkube.image" (dict "root" . "name" "gate") }}
             - --runner-image={{ include "crewkube.image" (dict "root" . "name" "runner") }}
             - --metrics-namespaces={{ join "," .Values.agents.metricsNamespaces }}
+          env:
+            # The operator keeps the webhook's certificate in a Secret of its own namespace.
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
           ports:
             - name: health
               containerPort: 8081
+            - name: webhook-server
+              containerPort: 9443
             {{- if .Values.operator.metrics.enabled }}
             - name: https
               containerPort: 8443
@@ -74,6 +82,15 @@ spec:
             capabilities:
               drop:
                 - ALL
+          volumeMounts:
+            # The operator writes the certificate into the Secret; the kubelet brings it here.
+            - name: webhook-certs
+              mountPath: /tmp/k8s-webhook-server/serving-certs
+              readOnly: true
+      volumes:
+        - name: webhook-certs
+          secret:
+            secretName: crewkube-webhook-cert
 {{- if .Values.operator.metrics.enabled }}
 ---
 apiVersion: v1

@@ -58,7 +58,7 @@ func newMetrics() *metrics {
 // observe records one call. Unknown interfaces share one label value, so callers cannot create series.
 func (m *metrics) observe(iface protocol.Interface, known bool, code string, d time.Duration) {
 	if !known {
-		iface = protocol.Interface{Name: "unknown", Version: "unknown"}
+		iface = protocol.Interface{Name: unknown, Version: unknown}
 	}
 	m.calls.WithLabelValues(iface.Name, iface.Version, code).Inc()
 	m.duration.WithLabelValues(iface.Name, iface.Version).Observe(d.Seconds())

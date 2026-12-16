@@ -18,9 +18,14 @@ package main
 
 import (
 	"crypto/tls"
+	"errors"
 	"flag"
+	"net/http"
 	"os"
 	"strings"
+
+	"github.com/open-policy-agent/cert-controller/pkg/rotator"
+	"k8s.io/apimachinery/pkg/types"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -38,6 +43,7 @@ import (
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/controller"
+	crewkubewebhook "github.com/crewkube/crewkube/internal/webhook"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -117,6 +123,7 @@ func main() {
 	webhookServerOptions := webhook.Options{
 		TLSOpts: webhookTLSOpts,
 		Port:    webhookPort,
+		CertDir: webhookCertDir,
 	}
 
 	if len(webhookCertPath) > 0 {
@@ -204,8 +211,11 @@ func main() {
 		os.Exit(1)
 	}
 	if err := (&controller.ModelProviderReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
+		Client:            mgr.GetClient(),
+		Scheme:            mgr.GetScheme(),
+		APIReader:         mgr.GetAPIReader(),
+		GateImage:         gateImage,
+		MetricsNamespaces: scrapers,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "modelprovider")
 		os.Exit(1)
@@ -225,10 +235,64 @@ func main() {
 		setupLog.Error(err, "Failed to set up ready check")
 		os.Exit(1)
 	}
+	if err := setupWebhook(mgr, webhookPort, webhookCertPath); err != nil {
+		setupLog.Error(err, "Failed to set up the admission webhook")
+		os.Exit(1)
+	}
 
 	setupLog.Info("Starting manager")
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		setupLog.Error(err, "Failed to run manager")
 		os.Exit(1)
 	}
+}
+
+// The admission webhook's objects, created by the Helm chart (0001 §8).
+const (
+	webhookCertDir    = "/tmp/k8s-webhook-server/serving-certs"
+	webhookCertSecret = "crewkube-webhook-cert"
+	webhookService    = "crewkube-webhook-service"
+	webhookConfig     = "crewkube-validating-webhook"
+)
+
+// setupWebhook serves the validating webhook once the operator's own certificate is in place: the
+// operator keeps a self-signed CA and serving certificate in a Secret, rotates them, and writes the
+// CA into the webhook configuration. With a certificate from --webhook-cert-path, it uses that instead.
+func setupWebhook(mgr ctrl.Manager, port int, certPath string) error {
+	ns := os.Getenv("POD_NAMESPACE")
+	if port < 0 || (ns == "" && certPath == "") {
+		setupLog.Info("Admission webhook disabled: no port, or POD_NAMESPACE unset outside the cluster")
+		return nil
+	}
+	ready := make(chan struct{})
+	if certPath == "" {
+		if err := rotator.AddRotator(mgr, &rotator.CertRotator{
+			SecretKey:      types.NamespacedName{Namespace: ns, Name: webhookCertSecret},
+			CertDir:        webhookCertDir,
+			CAName:         "crewkube-webhook-ca",
+			CAOrganization: "crewkube",
+			DNSName:        webhookService + "." + ns + ".svc",
+			IsReady:        ready,
+			Webhooks:       []rotator.WebhookInfo{{Name: webhookConfig, Type: rotator.Validating}},
+		}); err != nil {
+			return err
+		}
+	} else {
+		close(ready)
+	}
+	served := make(chan struct{})
+	go func() {
+		<-ready
+		mgr.GetWebhookServer().Register(crewkubewebhook.ModelProviderPath,
+			&webhook.Admission{Handler: &crewkubewebhook.ModelProviderValidator{Client: mgr.GetClient()}})
+		close(served)
+	}()
+	return mgr.AddReadyzCheck("webhook", func(req *http.Request) error {
+		select {
+		case <-served:
+			return mgr.GetWebhookServer().StartedChecker()(req)
+		default:
+			return errors.New("the webhook certificate is not ready")
+		}
+	})
 }

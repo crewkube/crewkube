@@ -1,0 +1,117 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package webhook
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	authenticationv1 "k8s.io/api/authentication/v1"
+	authorizationv1 "k8s.io/api/authorization/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
+
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+)
+
+// validator answers SubjectAccessReviews: only admin may read Secrets, and only the Secret openai-key.
+func validator(t *testing.T, reviews *[]authorizationv1.SubjectAccessReviewSpec, fail bool) *ModelProviderValidator {
+	t.Helper()
+	c := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(_ context.Context, _ client.WithWatch, obj client.Object, _ ...client.CreateOption) error {
+			if fail {
+				return errors.New("api server down")
+			}
+			sar := obj.(*authorizationv1.SubjectAccessReview)
+			*reviews = append(*reviews, sar.Spec)
+			a := sar.Spec.ResourceAttributes
+			sar.Status.Allowed = sar.Spec.User == "admin" && a.Verb == "get" && a.Resource == "secrets" && a.Name == "openai-key"
+			return nil
+		},
+	}).Build()
+	return &ModelProviderValidator{Client: c}
+}
+
+func request(t *testing.T, user string, p, old *crewkubev1alpha1.ModelProvider) admission.Request {
+	t.Helper()
+	raw := func(o *crewkubev1alpha1.ModelProvider) runtime.RawExtension {
+		if o == nil {
+			return runtime.RawExtension{}
+		}
+		data, _ := json.Marshal(o)
+		return runtime.RawExtension{Raw: data}
+	}
+	return admission.Request{
+		Namespace: "shop", UserInfo: authenticationv1.UserInfo{Username: user, Groups: []string{"devs"},
+			Extra: map[string]authenticationv1.ExtraValue{"scope": {"x"}}},
+		Object: raw(p), OldObject: raw(old),
+	}
+}
+
+func provider(secret string) *crewkubev1alpha1.ModelProvider {
+	p := &crewkubev1alpha1.ModelProvider{Name: "openai", Namespace: "shop",
+		Spec: crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderOpenAI}}
+	if secret != "" {
+		p.Spec.CredentialRef = &crewkubev1alpha1.SecretKeyRef{Name: secret, Key: "api-key"}
+	}
+	return p
+}
+
+func TestModelProviderValidator(t *testing.T) {
+	var reviews []authorizationv1.SubjectAccessReviewSpec
+	v := validator(t, &reviews, false)
+	for name, tc := range map[string]struct {
+		user     string
+		p, old   *crewkubev1alpha1.ModelProvider
+		allowed  bool
+		reviewed bool
+	}{
+		"no credential":               {"dev", provider(""), nil, true, false},
+		"user can read the Secret":    {"admin", provider("openai-key"), nil, true, true},
+		"user cannot read the Secret": {"dev", provider("openai-key"), nil, false, true},
+		"other Secret":                {"admin", provider("billing-key"), nil, false, true},
+		"update keeps the Secret":     {"dev", provider("openai-key"), provider("openai-key"), true, false},
+		"update changes the Secret":   {"dev", provider("billing-key"), provider("openai-key"), false, true},
+		"update adds a Secret":        {"dev", provider("openai-key"), provider(""), false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reviews = nil
+			resp := v.Handle(context.Background(), request(t, tc.user, tc.p, tc.old))
+			if resp.Allowed != tc.allowed || (len(reviews) > 0) != tc.reviewed {
+				t.Errorf("allowed %v (%s), reviews %d", resp.Allowed, resp.Result.Message, len(reviews))
+			}
+			if tc.reviewed {
+				r := reviews[0]
+				if r.User != tc.user || r.Groups[0] != "devs" || r.Extra["scope"][0] != "x" || r.ResourceAttributes.Namespace != "shop" {
+					t.Errorf("the review is for the requesting user: %+v", r)
+				}
+			}
+		})
+	}
+	if resp := validator(t, &reviews, true).Handle(context.Background(), request(t, "admin", provider("openai-key"), nil)); resp.Allowed {
+		t.Error("a failed review refuses")
+	}
+	if resp := v.Handle(context.Background(), admission.Request{
+		Object: runtime.RawExtension{Raw: []byte("{")}}); resp.Allowed {
+		t.Error("an unreadable object is refused")
+	}
+}

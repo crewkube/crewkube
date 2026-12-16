@@ -91,6 +91,8 @@ curl -X POST http://triage/v1/interfaces/classify/v1 \
 |---|---|
 | **Agent** | One deployable agent: instructions, model, runner, interfaces, tools, limits, workload. |
 | **Application** | Optional grouping of agents with aggregate status. |
+| **Skill** | Know-how an agent loads when a task needs it: a description, instructions, and files, checked on apply and shared by the agents that name it. |
+| **ModelProvider** | One connection to a model service: type, URL, the Secret key that holds its API key, and which Agents may use it. Keys stay in a generated model gateway per namespace, the only workload that reaches providers outside the cluster. A Secret is usable only if its `crewkube.com/usable-by` annotation names the provider. |
 | **Interface** | A named, versioned operation an agent offers to callers. |
 | **Tool** | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
 | **Runner** | The container that runs the agent loop. Built in by default (nano, written in Go); custom runner images are an advanced option. |

@@ -29,7 +29,7 @@ import (
 
 // authenticate returns the verified caller's subject, or a reason the token was refused.
 func (g *Gate) authenticate(r *http.Request) (subject, refused string) {
-	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	raw, ok := strings.CutPrefix(r.Header.Get(authorization), "Bearer ")
 	if !ok || raw == "" {
 		return "", "a bearer token is required"
 	}

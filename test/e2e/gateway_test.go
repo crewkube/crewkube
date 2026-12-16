@@ -1,0 +1,143 @@
+//go:build e2e
+// +build e2e
+
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package e2e
+
+import (
+	"fmt"
+	"os/exec"
+	"strings"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"github.com/crewkube/crewkube/test/utils"
+)
+
+const gatewayURL = "http://crewkube-model-gateway/providers/keyed/chat/completions"
+
+// curlAs runs curl in a Pod with the given labels and returns the HTTP status and body; status 000
+// means no connection. Pods labeled as an agent get that agent's NetworkPolicies.
+func curlAs(name, podLabels string, args ...string) (string, string) {
+	run := []string{"-n", agentNS, "run", name, "--rm", "-i", "--restart=Never", "--image=" + curlImage}
+	if podLabels != "" {
+		run = append(run, "--labels="+podLabels)
+	}
+	run = append(run, "--", "-s", "--connect-timeout", "5", "--max-time", "60", "-w", "\nSTATUS=%{http_code}\n")
+	out, _ := utils.Run(exec.Command("kubectl", append(run, args...)...))
+	m := statusLine.FindStringSubmatchIndex(out)
+	if m == nil {
+		return "", out
+	}
+	return out[m[2]:m[3]], strings.TrimSpace(out[:m[0]])
+}
+
+const chatBody = `{"model":"qwen3:0.6b","messages":[{"role":"user","content":"hi"}]}`
+
+// Acceptance rows Model gateway and Enforcement (0001 §13), and Secret reference.
+var _ = Describe("Model gateway", Ordered, func() {
+	agentPod := "app.kubernetes.io/name=crewkube-agent,crewkube.com/agent=gated"
+
+	BeforeAll(func() {
+		deployAgent()
+		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/gateway.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		kubectl("rollout", "status", "deployment/keyed-model", "--timeout=3m")
+		waitAgentReady("gated")
+	})
+	AfterAll(removeAgent)
+
+	It("lets an agent use a provider that needs a key, through the gateway", func() {
+		status, body := post("call-gated", "http://gated/v1/interfaces/ask/v1", token("caller", "crewkube.com/"+agentNS))
+		Expect(status).To(Equal("200"), body)
+		Expect(body).To(ContainSubstring("Hello from the fake model"))
+		Expect(kubectl("get", "modelprovider", "keyed", "-o", "jsonpath={.status.gateway}/{.status.usedBy}")).To(Equal("true/1"))
+	})
+
+	It("refuses a call without a gate token of an Agent its provider admits", func() {
+		audience := "crewkube.com/" + agentNS + "/model-gateway"
+		status, body := curlAs("gw-anonymous", agentPod, "-H", "Content-Type: application/json", "-d", chatBody, gatewayURL)
+		Expect(status).To(Equal("401"), body)
+		status, body = curlAs("gw-stranger", agentPod, "-H", "Content-Type: application/json", "-d", chatBody,
+			"-H", "Authorization: Bearer "+token("stranger", audience), gatewayURL)
+		Expect(status).To(Equal("403"), body)
+		status, body = curlAs("gw-wrong-audience", agentPod, "-H", "Content-Type: application/json", "-d", chatBody,
+			"-H", "Authorization: Bearer "+token("gated", "crewkube.com/"+agentNS), gatewayURL)
+		Expect(status).To(Equal("401"), body)
+	})
+
+	It("passes answers, including streams, through unchanged", func() {
+		bearer := "Authorization: Bearer " + token("gated", "crewkube.com/"+agentNS+"/model-gateway")
+		status, body := curlAs("gw-call", agentPod, "-H", "Content-Type: application/json", "-d", chatBody, "-H", bearer, gatewayURL)
+		Expect(status).To(Equal("200"), body)
+		Expect(body).To(ContainSubstring(`"content":"Hello from the fake model"`))
+
+		stream := strings.Replace(chatBody, `{"model"`, `{"stream":true,"model"`, 1)
+		status, body = curlAs("gw-stream", agentPod, "-N", "-H", "Content-Type: application/json", "-d", stream, "-H", bearer, gatewayURL)
+		Expect(status).To(Equal("200"), body)
+		Expect(strings.Count(body, "data: ")).To(Equal(3), body)
+		// The fake model sends its text in two halves.
+		Expect(body).To(ContainSubstring(`"delta":{"content":"Hello from t"}`))
+		Expect(body).To(ContainSubstring(`"delta":{"content":"he fake model"}`))
+		Expect(body).To(HaveSuffix("data: [DONE]"))
+	})
+
+	It("is reachable only from agent Pods", func() {
+		status, _ := curlAs("gw-outsider", "", "-H", "Content-Type: application/json", "-d", chatBody, gatewayURL)
+		Expect(status).To(Equal("000"))
+	})
+
+	It("keeps keys out of agent Pods: no container holds one, and a direct model call fails", func() {
+		pod := kubectl("get", "pod", "-l", "crewkube.com/agent=gated", "-o", "json")
+		Expect(pod).NotTo(ContainSubstring("keyed-model-key"))
+		Expect(pod).NotTo(ContainSubstring("secretKeyRef"))
+		status, body := curlAs("direct-model", agentPod, "-H", "Content-Type: application/json", "-d", chatBody,
+			"http://keyed-model/v1/chat/completions")
+		Expect(status).To(Equal("401"), body)
+	})
+
+	It("keeps agent Pods off the internet", func() {
+		kubectl("run", "egress-probe", "--labels="+agentPod, "--image="+curlImage, "--restart=Never",
+			"--command", "--", "sleep", "600")
+		DeferCleanup(func() { kubectl("delete", "pod", "egress-probe", "--grace-period=0", "--wait=false") })
+		kubectl("wait", "pod/egress-probe", "--for=condition=Ready", "--timeout=2m")
+		probe := func() string {
+			out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "exec", "egress-probe", "--",
+				"curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--connect-timeout", "5", "https://1.1.1.1"))
+			return out[:min(3, len(out))] // curl's status; kubectl adds its own message on a failed command
+		}
+		// A network plugin applies a policy to a new Pod a moment after it starts; then it must hold.
+		Eventually(probe, "1m", "5s").Should(Equal("000"))
+		Consistently(probe, "20s", "5s").Should(Equal("000"))
+	})
+
+	It("uses a Secret only if its usable-by annotation allows the provider", func() {
+		Eventually(reason("modelprovider", "unusable", "Ready"), "1m", "2s").Should(Equal("False/SecretNotUsable"))
+	})
+
+	It("refuses a direct apply by a user who cannot read the referenced Secret", func() {
+		provider := fmt.Sprintf(`{"apiVersion":"crewkube.com/v1alpha1","kind":"ModelProvider",`+
+			`"metadata":{"name":"sneaky","namespace":"%s"},"spec":{"type":"openai",`+
+			`"credentialRef":{"name":"keyed-model-key","key":"api-key"}}}`, agentNS)
+		cmd := exec.Command("kubectl", "create", "--as=system:serviceaccount:"+agentNS+":stranger", "-f", "-")
+		cmd.Stdin = strings.NewReader(provider)
+		_, err := utils.Run(cmd)
+		Expect(err).To(MatchError(ContainSubstring("you cannot read Secret keyed-model-key")))
+	})
+})

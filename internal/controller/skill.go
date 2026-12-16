@@ -137,7 +137,7 @@ func (r *SkillReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 	st := &s.Status
 	st.ObservedGeneration, st.Source, st.UsedBy = s.Generation, "inline", users
-	cond := metav1.Condition{Type: condReady, Status: metav1.ConditionTrue, Reason: "Ready",
+	cond := metav1.Condition{Type: condReady, Status: metav1.ConditionTrue, Reason: condReady,
 		Message: "the skill is valid", ObservedGeneration: s.Generation}
 	if problem := checkSkill(s.Name, &s.Spec); problem != "" {
 		cond.Status, cond.Reason, cond.Message = metav1.ConditionFalse, "InvalidSkill", problem
