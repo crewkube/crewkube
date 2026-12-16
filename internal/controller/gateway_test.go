@@ -28,6 +28,7 @@ import (
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/gate"
+	"github.com/crewkube/crewkube/internal/protocol"
 )
 
 func TestInCluster(t *testing.T) {
@@ -90,6 +91,48 @@ func TestEffectiveViaGateway(t *testing.T) {
 	direct, _ := effectiveConfig(testAgent(), testProvider(), nil, "r")
 	if direct.digest == e.digest || direct.gate.ModelTokenFile != "" {
 		t.Error("the route to the model is part of the configuration")
+	}
+}
+
+// TestProviderTypes checks each type's protocol, upstream, and key header (0002 §5). The runner appends
+// the protocol's route to the upstream through the gateway: chat/completions, or v1/messages for anthropic.
+func TestProviderTypes(t *testing.T) {
+	azure := "https://shop.openai.azure.com/openai/v1"
+	for typ, want := range map[crewkubev1alpha1.ModelProviderType]struct{ protocol, upstream, keyHeader, url string }{
+		crewkubev1alpha1.ProviderOpenAI:      {protocol.OpenAIChat, "https://api.openai.com/v1", keyAsBearer, ""},
+		crewkubev1alpha1.ProviderAzureOpenAI: {protocol.OpenAIChat, azure, "api-key", azure},
+		crewkubev1alpha1.ProviderGemini: {protocol.OpenAIChat,
+			"https://generativelanguage.googleapis.com/v1beta/openai", keyAsBearer, ""},
+		crewkubev1alpha1.ProviderOpenAICompatible: {protocol.OpenAIChat, "https://llm.example.com/v1", keyAsBearer,
+			"https://llm.example.com/v1"},
+		crewkubev1alpha1.ProviderAnthropic: {protocol.AnthropicMessages, "https://api.anthropic.com", "x-api-key", ""},
+	} {
+		t.Run(string(typ), func(t *testing.T) {
+			p := testProvider()
+			p.Spec.Type, p.Spec.URL = typ, want.url
+			p.Spec.CredentialRef = &crewkubev1alpha1.SecretKeyRef{Name: "k", Key: "k"}
+			e, err := effectiveConfig(testAgent(), p, nil, "r")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if e.agent.Model.Protocol != want.protocol {
+				t.Errorf("protocol %q, want %q", e.agent.Model.Protocol, want.protocol)
+			}
+			objs, err := renderGateway("shop", []*crewkubev1alpha1.ModelProvider{p}, time.Minute, testCluster)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var f gate.GatewayFile
+			for _, o := range objs {
+				if cm, ok := o.(*corev1.ConfigMap); ok {
+					_ = json.Unmarshal([]byte(cm.Data["config.json"]), &f)
+				}
+			}
+			got := f.Providers["local"]
+			if got.Protocol != want.protocol || got.Upstream != want.upstream || got.KeyHeader != want.keyHeader {
+				t.Errorf("gateway provider %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 

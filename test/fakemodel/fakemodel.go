@@ -79,6 +79,9 @@ type Server struct {
 	// APIKey, when set, is required in the Authorization (bearer), x-api-key, or api-key header,
 	// as a provider requires its key; without it the answer is 401.
 	APIKey string
+	// RefuseResponseFormat answers 400 to a request with a response_format, as providers do that
+	// refuse a schema, without using up a reply.
+	RefuseResponseFormat bool
 
 	mu       sync.Mutex
 	replies  []Reply
@@ -120,6 +123,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, anthropic, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if _, ok := body["response_format"]; ok && s.RefuseResponseFormat {
+		writeError(w, anthropic, http.StatusBadRequest, "response_format is not supported")
 		return
 	}
 	reply, n := s.record(Request{Path: r.URL.Path, Header: r.Header.Clone(), Body: body})
@@ -361,7 +368,7 @@ func instanceOf(sch map[string]any) any {
 	return "fake"
 }
 
-// withTools applies CallTools to one request.
+// withTools applies CallTools to one request, in Chat Completions or Messages API shapes.
 func withTools(reply Reply, body map[string]any) Reply {
 	messages, _ := body["messages"].([]any)
 	lastResult, haveResult := "", false
@@ -370,6 +377,13 @@ func withTools(reply Reply, body map[string]any) Reply {
 		if msg["role"] == "tool" {
 			lastResult, _ = msg["content"].(string)
 			haveResult = true
+		}
+		blocks, _ := msg["content"].([]any)
+		for _, b := range blocks {
+			if block, _ := b.(map[string]any); block["type"] == "tool_result" {
+				lastResult, _ = block["content"].(string)
+				haveResult = true
+			}
 		}
 	}
 	if haveResult {
@@ -384,6 +398,10 @@ func withTools(reply Reply, body map[string]any) Reply {
 	fn, _ := tool["function"].(map[string]any)
 	name, _ := fn["name"].(string)
 	params, _ := fn["parameters"].(map[string]any)
+	if fn == nil { // Messages API: the tool itself has name and input_schema
+		name, _ = tool["name"].(string)
+		params, _ = tool["input_schema"].(map[string]any)
+	}
 	args, _ := json.Marshal(instanceOf(params))
 	reply.ToolCalls = []ToolCall{{ID: "call_1", Name: name, Arguments: string(args)}}
 	return reply

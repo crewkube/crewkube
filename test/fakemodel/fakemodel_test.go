@@ -340,3 +340,36 @@ func TestStream(t *testing.T) {
 		t.Errorf("stream: %s", body)
 	}
 }
+
+func TestCallToolsMessagesAPI(t *testing.T) {
+	srv := httptest.NewServer(New(Reply{Text: "Done.", CallTools: true}))
+	defer srv.Close()
+	tools := `"tools":[{"name":"load_skill","input_schema":{"type":"object","required":["name"],` +
+		`"properties":{"name":{"enum":["triage"]}}}}]`
+
+	_, _, out := post(t, srv, messagesPath, `{"model":"m","messages":[{"role":"user","content":"x"}],`+tools+`}`)
+	block := get(t, out, "content", 1)
+	if get(t, block, "name") != "load_skill" || get(t, block, "input", "name") != "triage" {
+		t.Errorf("tool_use block = %v", block)
+	}
+	_, _, out = post(t, srv, messagesPath, `{"model":"m","messages":[{"role":"user","content":"x"},`+
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"Rate it."}]}],`+tools+`}`)
+	if got := get(t, out, "content", 0, "text"); got != "Done.\nRate it." {
+		t.Errorf("text = %q", got)
+	}
+}
+
+func TestRefuseResponseFormat(t *testing.T) {
+	s := New(Reply{Text: "first"})
+	s.RefuseResponseFormat = true
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	status, _, out := post(t, srv, chatPath, `{"model":"m","messages":[],"response_format":{"type":"json_schema"}}`)
+	if status != http.StatusBadRequest || len(s.Requests()) != 0 {
+		t.Errorf("with response_format: %d %v, %d requests recorded", status, out, len(s.Requests()))
+	}
+	_, _, out = post(t, srv, chatPath, `{"model":"m","messages":[]}`)
+	if get(t, out, "choices", 0, "message", "content") != "first" {
+		t.Errorf("without response_format, the first reply is still there: %v", out)
+	}
+}

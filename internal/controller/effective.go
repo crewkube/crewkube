@@ -218,11 +218,6 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 
 // checkProvider refuses a provider the Agent cannot use.
 func checkProvider(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider) error {
-	// shortcut: nano speaks the Anthropic Messages API from step 10 on; until then anthropic providers are refused.
-	if p.Spec.Type == crewkubev1alpha1.ProviderAnthropic {
-		return &invalidSpec{"ModelProviderNotSupported",
-			fmt.Sprintf("ModelProvider %s has type anthropic; the built-in runner does not speak the Anthropic Messages API yet", p.Name)}
-	}
 	if admitted, err := gate.ProviderAdmits(p, a.Labels); err != nil || !admitted {
 		return &invalidSpec{"ModelProviderAccessDenied",
 			fmt.Sprintf("ModelProvider %s does not admit this Agent: no entry of its access matches the Agent's labels", p.Name)}

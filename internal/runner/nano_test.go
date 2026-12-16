@@ -259,7 +259,7 @@ func TestRoutesAndDrain(t *testing.T) {
 
 func TestNewRefuses(t *testing.T) {
 	for name, edit := range map[string]func(*protocol.AgentConfig){
-		"anthropic not yet":  func(c *protocol.AgentConfig) { c.Model.Protocol = protocol.AnthropicMessages },
+		"other protocol":     func(c *protocol.AgentConfig) { c.Model.Protocol = "gemini-native" },
 		"no base URL":        func(c *protocol.AgentConfig) { c.Model.BaseURL = "" },
 		"invalid out schema": func(c *protocol.AgentConfig) { c.Interfaces[1].OutputSchema = json.RawMessage(`{"type":1}`) },
 	} {
@@ -420,5 +420,108 @@ func TestUnknownToolCalls(t *testing.T) {
 	m := messages(t, model.Requests()[1])
 	if !strings.Contains(m[len(m)-2].Content, "Unknown tool") || !strings.Contains(m[len(m)-1].Content, `no skill "nope"`) {
 		t.Errorf("tool results: %+v", m[len(m)-2:])
+	}
+}
+
+// TestAnthropicMessages runs the text, structured, and skill paths over the Messages API.
+func TestAnthropicMessages(t *testing.T) {
+	model := fakemodel.New(
+		fakemodel.Reply{Text: "Hello."},
+		fakemodel.Reply{Text: `{"id": 4711, "state": "open"}`},
+		fakemodel.Reply{Text: "Severity: critical.", CallTools: true})
+	modelSrv := httptest.NewServer(model)
+	t.Cleanup(modelSrv.Close)
+	cfg := config(modelSrv.URL) // the gate's model route; nano appends /v1/messages
+	cfg.Model.Protocol = protocol.AnthropicMessages
+	withSkill(t, cfg)
+	n, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(n.Handler())
+	t.Cleanup(srv.Close)
+
+	if status, _, body := execute(t, srv.URL, "ask/v1", `{"prompt":"hi"}`, ""); status != 200 ||
+		body != `{"output":{"text":"Hello."}}` {
+		t.Fatalf("text: %d %s", status, body)
+	}
+	if status, _, body := execute(t, srv.URL, "lookup/v2", `{"order":4711}`, ""); status != 200 ||
+		body != `{"output":{"id":4711,"state":"open"}}` {
+		t.Fatalf("structured: %d %s", status, body)
+	}
+	if status, _, body := execute(t, srv.URL, "ask/v1", `{"prompt":"DB down"}`, ""); status != 200 ||
+		!strings.Contains(body, "Severity: critical.") {
+		t.Fatalf("skill: %d %s", status, body)
+	}
+
+	reqs := model.Requests()
+	if len(reqs) != 4 { // ask, lookup, ask answered with load_skill, then the answer after the tool result
+		t.Fatalf("model calls: %d", len(reqs))
+	}
+	first := reqs[0]
+	if first.Path != "/v1/messages" || first.Header.Get("X-Api-Key") != "tok" || first.Header.Get("Authorization") != "" ||
+		first.Header.Get("Anthropic-Version") != anthropicVersion {
+		t.Errorf("request: %s %v", first.Path, first.Header)
+	}
+	if first.Body["max_tokens"] == nil || !strings.Contains(first.Body["system"].(string), "You help with orders.") {
+		t.Errorf("body: %v", first.Body)
+	}
+	if _, ok := reqs[1].Body["response_format"]; ok || !strings.Contains(reqs[1].Body["system"].(string), "JSON Schema") {
+		t.Errorf("structured output is asked for in the system prompt: %v", reqs[1].Body)
+	}
+	tools, _ := json.Marshal(reqs[2].Body["tools"])
+	if !strings.Contains(string(tools), `"input_schema"`) || !strings.Contains(string(tools), `"name":"load_skill"`) {
+		t.Errorf("tools in Messages API shape: %s", tools)
+	}
+	msgs, _ := json.Marshal(reqs[3].Body["messages"])
+	// The recorded body was decoded into maps, so its keys come back sorted.
+	if !strings.Contains(string(msgs), `"id":"call_1","input":{"name":"incident-triage"},"name":"load_skill","type":"tool_use"`) ||
+		!strings.Contains(string(msgs), `"tool_use_id":"call_1","type":"tool_result"`) {
+		t.Errorf("tool call and result as content blocks: %s", msgs)
+	}
+}
+
+func TestAnthropicBody(t *testing.T) {
+	var call toolCall
+	call.ID, call.Function.Name, call.Function.Arguments = "a", "x", "not json"
+	req := anthropicBody("m", []message{
+		{Role: roleSystem, Content: "s"},
+		{Role: roleUser, Content: "u"},
+		{Role: roleAssistant, ToolCalls: []toolCall{call, call}},
+		{Role: roleTool, ToolCallID: "a", Content: "r1"},
+		{Role: roleTool, ToolCallID: "a", Content: "r2"},
+	}, nil)
+	if req.System != "s" || len(req.Messages) != 3 {
+		t.Fatalf("%+v", req)
+	}
+	if string(req.Messages[1].Content[0].Input) != "{}" || len(req.Messages[1].Content) != 2 {
+		t.Errorf("tool calls without text, invalid arguments as {}: %+v", req.Messages[1])
+	}
+	if len(req.Messages[2].Content) != 2 || req.Messages[2].Role != roleUser {
+		t.Errorf("both tool results in one user message: %+v", req.Messages[2])
+	}
+	empty := anthropicResponse{}
+	if _, _, ok := empty.reply(); ok {
+		t.Error("an answer without content is not a reply")
+	}
+}
+
+// TestRefusedResponseFormat: a provider that refuses the schema gets JSON asked for in the prompt instead.
+func TestRefusedResponseFormat(t *testing.T) {
+	srv, model, _ := serve(t, fakemodel.Reply{Text: `{"id": 4711, "state": "open"}`})
+	model.RefuseResponseFormat = true
+	for range 2 {
+		if status, _, body := execute(t, srv.URL, "lookup/v2", `{"order":4711}`, ""); status != 200 ||
+			body != `{"output":{"id":4711,"state":"open"}}` {
+			t.Fatalf("%d %s", status, body)
+		}
+	}
+	for _, r := range model.Requests() {
+		if _, ok := r.Body["response_format"]; ok {
+			t.Error("the refused response_format is not sent again")
+		}
+	}
+	if len(model.Requests()) != 2 {
+		t.Errorf("answered calls: %d", len(model.Requests()))
 	}
 }

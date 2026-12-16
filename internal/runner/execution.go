@@ -40,7 +40,12 @@ type execution struct {
 	loaded             map[string]bool // skills loaded in this execution
 }
 
-const roleAssistant = "assistant"
+const (
+	roleAssistant = "assistant"
+	roleSystem    = "system"
+	roleUser      = "user"
+	roleTool      = "tool"
+)
 
 // message is one OpenAI chat message.
 type message struct {
@@ -72,7 +77,7 @@ type toolFunction struct {
 
 // run asks the model and returns the output, repairing a structured answer once (decision 6).
 func (e *execution) run(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
-	messages := []message{{Role: "system", Content: e.systemPrompt()}, {Role: "user", Content: userPrompt(input)}}
+	messages := []message{{Role: roleSystem, Content: e.systemPrompt()}, {Role: roleUser, Content: userPrompt(input)}}
 	for attempt := 0; ; attempt++ {
 		answer, history, err := e.converse(ctx, messages)
 		if err != nil {
@@ -102,7 +107,7 @@ func (e *execution) run(ctx context.Context, input json.RawMessage) (json.RawMes
 		}
 		messages = append(messages,
 			message{Role: roleAssistant, Content: answer},
-			message{Role: "user", Content: repairPrompt(problem)})
+			message{Role: roleUser, Content: repairPrompt(problem)})
 	}
 }
 
@@ -218,7 +223,7 @@ func (e *execution) converse(ctx context.Context, messages []message) (string, [
 		}
 		messages = append(messages, message{Role: roleAssistant, Content: reply.Content, ToolCalls: reply.ToolCalls})
 		for _, call := range reply.ToolCalls {
-			messages = append(messages, message{Role: "tool", ToolCallID: call.ID, Content: e.serveTool(call)})
+			messages = append(messages, message{Role: roleTool, ToolCallID: call.ID, Content: e.serveTool(call)})
 		}
 	}
 }
@@ -242,53 +247,98 @@ func (e *execution) serveTool(call toolCall) string {
 	return content
 }
 
-// chat makes one model call through the gate, within the execution's limits.
+// chat makes one model call through the gate, within the execution's limits. A provider that refuses
+// the output schema as response_format gets the call again without it; the system prompt names the
+// schema and nano validates the answer (0001 §5), and later calls skip response_format.
 func (e *execution) chat(ctx context.Context, messages []message, tools []tool) (message, error) {
 	if l := e.limits; l != nil && (l.ModelCalls > 0 && e.modelCalls >= l.ModelCalls || l.Tokens > 0 && e.tokens >= l.Tokens) {
 		return message{}, &failure{status: http.StatusUnprocessableEntity, code: protocol.BudgetExceeded,
 			detail: fmt.Sprintf("limit reached after %d model calls and %d tokens", e.modelCalls, e.tokens)}
 	}
-	body := chatRequest{Model: e.nano.cfg.Model.Name, Messages: messages, Tools: tools}
-	if !e.iface.text {
-		body.ResponseFormat = &responseFormat{Type: "json_schema",
-			JSONSchema: jsonSchema{Name: e.iface.name, Schema: e.iface.outputRaw}}
+	structured := !e.iface.text && !e.nano.noResponseFormat.Load()
+	reply, status, err := e.call(ctx, messages, tools, structured)
+	if status == http.StatusBadRequest && structured {
+		if reply, _, err = e.call(ctx, messages, tools, false); err == nil {
+			e.nano.noResponseFormat.Store(true)
+		}
+	}
+	return reply, err
+}
+
+// call sends one request in the agent's protocol and returns the reply, or the model's HTTP status with a failure.
+func (e *execution) call(ctx context.Context, messages []message, tools []tool, structured bool) (message, int, error) {
+	model := e.nano.cfg.Model
+	anthropic := model.Protocol == protocol.AnthropicMessages
+	var body any
+	path := "/chat/completions"
+	if anthropic {
+		body, path = anthropicBody(model.Name, messages, tools), "/v1/messages"
+	} else {
+		chat := chatRequest{Model: model.Name, Messages: messages, Tools: tools}
+		if structured {
+			chat.ResponseFormat = &responseFormat{Type: "json_schema",
+				JSONSchema: jsonSchema{Name: e.iface.name, Schema: e.iface.outputRaw}}
+		}
+		body = chat
 	}
 	data, _ := json.Marshal(body)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.nano.cfg.Model.BaseURL+"/chat/completions", bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, model.BaseURL+path, bytes.NewReader(data))
 	if err != nil {
-		return message{}, err
+		return message{}, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+e.token) // where the SDK sends its key (0002 §4.1)
+	// The execution token goes where the provider's SDK sends its key (0002 §4.1).
+	if anthropic {
+		req.Header.Set("X-Api-Key", e.token)
+		req.Header.Set("Anthropic-Version", anthropicVersion)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+e.token)
+	}
 	e.modelCalls++
 	resp, err := e.nano.client.Do(req)
 	if err != nil {
-		return message{}, contextFailure(ctx, "the model did not answer")
+		return message{}, 0, contextFailure(ctx, "the model did not answer")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return message{}, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
+		return message{}, resp.StatusCode, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
 			detail: "the model answered " + resp.Status, retryAfter: resp.Header.Get("Retry-After")}
 	}
-	var completion chatResponse
-	if err := json.NewDecoder(resp.Body).Decode(&completion); err != nil {
-		return message{}, contextFailure(ctx, "the model's answer could not be read")
+	var reply message
+	var tokens int
+	var ok bool
+	if anthropic {
+		var answer anthropicResponse
+		if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
+			return message{}, 0, contextFailure(ctx, "the model's answer could not be read")
+		}
+		reply, tokens, ok = answer.reply()
+	} else {
+		var completion chatResponse
+		if err := json.NewDecoder(resp.Body).Decode(&completion); err != nil {
+			return message{}, 0, contextFailure(ctx, "the model's answer could not be read")
+		}
+		reply, tokens, ok = completion.reply()
 	}
-	e.tokens += completion.Usage.TotalTokens
-	if len(completion.Choices) == 0 {
-		return message{}, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
-			detail: "the model's answer has no choices"}
-	}
-	m := completion.Choices[0].Message
-	if m.Content == nil && len(m.ToolCalls) == 0 {
-		return message{}, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
+	e.tokens += tokens
+	if !ok {
+		return message{}, 0, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
 			detail: "the model's answer has no content"}
 	}
+	return reply, http.StatusOK, nil
+}
+
+// reply turns a completion into its first choice's message; ok is false without content and tool calls.
+func (c *chatResponse) reply() (message, int, bool) {
+	if len(c.Choices) == 0 {
+		return message{}, c.Usage.TotalTokens, false
+	}
+	m := c.Choices[0].Message
 	reply := message{Role: roleAssistant, ToolCalls: m.ToolCalls}
 	if m.Content != nil {
 		reply.Content = *m.Content
 	}
-	return reply, nil
+	return reply, c.Usage.TotalTokens, m.Content != nil || len(m.ToolCalls) > 0
 }
 
 // contextFailure explains a failed model call: the deadline, the gate closing the connection, or the model.

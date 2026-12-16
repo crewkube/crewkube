@@ -45,6 +45,8 @@ type Nano struct {
 	interfaces map[protocol.Interface]*iface
 	client     *http.Client
 	draining   atomic.Bool
+	// noResponseFormat is set once the provider refused an output schema as response_format.
+	noResponseFormat atomic.Bool
 
 	skills       map[string]string // skill name -> SKILL.md and its files, as load_skill returns them
 	skillsPrompt string
@@ -118,9 +120,8 @@ func decisionModelSchema(d *protocol.Decision) json.RawMessage {
 
 // New prepares nano for an agent configuration and refuses one it cannot serve.
 func New(cfg *protocol.AgentConfig) (*Nano, error) {
-	if cfg.Model.Protocol != protocol.OpenAIChat {
-		// shortcut: the Anthropic Messages API arrives in step 10 (decision 16).
-		return nil, fmt.Errorf("nano: model protocol %q is not supported yet", cfg.Model.Protocol)
+	if cfg.Model.Protocol != protocol.OpenAIChat && cfg.Model.Protocol != protocol.AnthropicMessages {
+		return nil, fmt.Errorf("nano: model protocol %q is not supported", cfg.Model.Protocol)
 	}
 	if cfg.Model.BaseURL == "" {
 		return nil, errors.New("nano: model.baseURL is required")
@@ -166,7 +167,7 @@ func (n *Nano) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, _ *http.Request) {
 		protocol.WriteJSON(w, http.StatusOK, protocol.Capabilities{
 			Contract: protocol.ContractVersion, Harness: "nano", Version: Version,
-			Protocols: []string{protocol.OpenAIChat}, Capabilities: []string{}, MaxConcurrency: maxConcurrency,
+			Protocols: []string{protocol.OpenAIChat, protocol.AnthropicMessages}, Capabilities: []string{}, MaxConcurrency: maxConcurrency,
 		})
 	})
 	mux.HandleFunc("POST /v1/execute", n.execute)

@@ -60,6 +60,7 @@ var _ = Describe("Model gateway", Ordered, func() {
 		Expect(err).NotTo(HaveOccurred())
 		kubectl("rollout", "status", "deployment/keyed-model", "--timeout=3m")
 		waitAgentReady("gated")
+		waitAgentReady("messages")
 	})
 	AfterAll(removeAgent)
 
@@ -68,6 +69,12 @@ var _ = Describe("Model gateway", Ordered, func() {
 		Expect(status).To(Equal("200"), body)
 		Expect(body).To(ContainSubstring("Hello from the fake model"))
 		Expect(kubectl("get", "modelprovider", "keyed", "-o", "jsonpath={.status.gateway}/{.status.usedBy}")).To(Equal("true/1"))
+	})
+
+	It("lets an agent speak the Anthropic Messages API, through the gateway", func() {
+		status, body := post("call-messages", "http://messages/v1/interfaces/ask/v1", token("caller", "crewkube.com/"+agentNS))
+		Expect(status).To(Equal("200"), body)
+		Expect(body).To(ContainSubstring("Hello from the fake model"))
 	})
 
 	It("refuses a call without a gate token of an Agent its provider admits", func() {

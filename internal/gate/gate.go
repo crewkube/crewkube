@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -382,6 +383,7 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 	if g.cfg.ModelToken != "" {
 		data, err := os.ReadFile(g.cfg.ModelToken)
 		if err != nil {
+			slog.Warn("model call failed: no model gateway token", "error", err)
 			protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.ModelUnavailable, "the gate's model gateway token is unavailable")
 			return
 		}
@@ -400,7 +402,8 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		FlushInterval: -1, // pass streamed answers on as they arrive
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			slog.Warn("model call failed", "url", g.cfg.ModelURL, "error", err)
 			protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.ModelUnavailable, "the model provider did not answer")
 		},
 	}

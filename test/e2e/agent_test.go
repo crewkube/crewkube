@@ -104,6 +104,9 @@ func removeAgent() {
 		out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "logs", "-l", "app.kubernetes.io/name=crewkube-agent",
 			"--all-containers", "--prefix", "--tail=200"))
 		_, _ = fmt.Fprintf(GinkgoWriter, "agent logs:\n%s", out)
+		out, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "logs", "-l",
+			"app.kubernetes.io/name=crewkube-model-gateway", "--prefix", "--tail=50"))
+		_, _ = fmt.Fprintf(GinkgoWriter, "model gateway logs:\n%s", out)
 		out, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "agents", "-o", "yaml"))
 		_, _ = fmt.Fprintf(GinkgoWriter, "agents:\n%s", out)
 	}

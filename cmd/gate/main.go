@@ -48,6 +48,7 @@ func main() {
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	slog.SetDefault(log) // the gate and the gateway log failed model calls through it
 	fail := func(msg string, err error) {
 		log.Error(msg, "error", err)
 		os.Exit(1)

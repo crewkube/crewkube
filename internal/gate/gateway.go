@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -176,6 +177,7 @@ func (g *Gateway) forward(w http.ResponseWriter, r *http.Request) {
 		admitted, err = g.admitter.Admits(r.Context(), g.file.Namespace, sa, name)
 	}
 	if err != nil {
+		slog.Warn("cannot check an agent's access", "provider", name, "subject", token.Subject, "error", err)
 		protocol.WriteProblem(rec, http.StatusServiceUnavailable, protocol.ModelUnavailable, "the gateway cannot check the agent's access")
 		return
 	}
@@ -189,6 +191,7 @@ func (g *Gateway) forward(w http.ResponseWriter, r *http.Request) {
 	if p.KeyFile != "" {
 		data, err := os.ReadFile(p.KeyFile)
 		if err != nil {
+			slog.Warn("provider key unavailable", "provider", name, "error", err)
 			protocol.WriteProblem(rec, http.StatusServiceUnavailable, protocol.ModelUnavailable, "the provider key is unavailable")
 			return
 		}
@@ -210,7 +213,8 @@ func (g *Gateway) forward(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		FlushInterval: -1, // pass streamed answers on as they arrive
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			slog.Warn("provider did not answer", "provider", name, "error", err)
 			protocol.WriteProblem(w, http.StatusBadGateway, protocol.ModelUnavailable, "the model provider did not answer")
 		},
 	}

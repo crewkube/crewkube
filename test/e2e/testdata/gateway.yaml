@@ -5,7 +5,7 @@ metadata:
   name: keyed-model-key
   namespace: crewkube-demo
   annotations:
-    crewkube.com/usable-by: modelprovider/keyed
+    crewkube.com/usable-by: modelprovider/keyed,modelprovider/messages
 stringData:
   api-key: sk-e2e-only
 ---
@@ -78,6 +78,32 @@ spec:
   model:
     provider: keyed
     name: qwen3:0.6b
+  callers:
+    - serviceAccount: caller
+---
+# The same model over the Anthropic Messages API: the gateway sends the key as x-api-key.
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: messages
+  namespace: crewkube-demo
+spec:
+  type: anthropic
+  url: http://keyed-model
+  credentialRef:
+    name: keyed-model-key
+    key: api-key
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: messages
+  namespace: crewkube-demo
+spec:
+  instructions: Answer in one sentence.
+  model:
+    provider: messages
+    name: claude-sonnet-5-5
   callers:
     - serviceAccount: caller
 ---
