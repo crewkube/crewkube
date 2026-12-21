@@ -65,6 +65,9 @@ jobs:
             digest="$(jq -r '."containerimage.digest"' "/tmp/${name}.json")"
             cosign sign --yes "${REGISTRY}/${name}@${digest}"
           done
+          # The builder's cache fills the runner's disk; the plugin build below needs the space.
+          docker buildx rm
+          docker system prune -af --volumes
 
       - name: Push and sign the chart
         run: |
@@ -84,6 +87,7 @@ jobs:
             tar -czf "dist/kubectl-crewkube_${VERSION}_${os}_${arch}.tar.gz" -C dist "kubectl-crewkube${ext}" \
               -C .. LICENSE
             rm "dist/kubectl-crewkube${ext}"
+            go clean -cache # each platform builds client-go anew; keep the disk free
           done
           (cd dist && sha256sum ./*.tar.gz > checksums.txt)
 
