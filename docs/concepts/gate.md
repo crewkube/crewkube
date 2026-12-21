@@ -1,6 +1,7 @@
 # Gate
 
-!!! info "Planned for v0.1"
+!!! info "In v0.1"
+    The gate checks caller tokens and allowed callers, validates input and output, enforces the deadline, model-call and token limits, and concurrency, mediates model calls, serves discovery and OpenAPI, and writes metrics, traces, and an audit line. Guardrails, sessions, memory, tool calls, and asynchronous runs follow with the versions named below.
 
 Every agent Pod runs two containers: the [runner](runner.md) and the **CrewKube gate**, a sidecar that is the same for every runner. The gate is the agent's only way in and out. It serves the agent's external API and mediates every remote call the runner makes. It enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners.
 

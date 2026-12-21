@@ -8,7 +8,7 @@ hide:
 
 <div class="ck-hero" markdown>
 
-<span class="ck-badge">Design phase · Apache 2.0</span>
+<span class="ck-badge">Alpha · v0.1 · Apache 2.0</span>
 
 # The Kubernetes-Native Framework for Agentic AI Microservices
 

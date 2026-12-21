@@ -1,7 +1,7 @@
 # Ticket triage
 
-!!! info "Planned for v0.1"
-    Confidence and per-option metrics follow in v0.2. The YAML is illustrative.
+!!! info "Runs on v0.1"
+    Without `minConfidence` and `whenUnsure`: confidence and per-option metrics follow in v0.2, and `capabilities` on the ModelProvider with them. In v0.1 the answer has no `confidence`, and `unsure` is always `false`.
 
 A helpdesk receives tickets for billing, technical problems, accounts, and sales. Today someone reads each one and moves it to the right queue. An agent can do the first pass: it picks one team, or says it is unsure so that a person decides.
 

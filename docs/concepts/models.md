@@ -1,6 +1,7 @@
 # Models
 
-!!! info "Planned for v0.1"
+!!! info "In v0.1"
+    ModelProviders of every type, the generated model gateway, and the `usable-by` check are implemented. Token probabilities and the served-model record follow in v0.2.
 
 **Bring your own model.** Agents never hold a model endpoint or key. An agent names a **ModelProvider** in its namespace, and the CrewKube gate calls the model through it. For providers with a key or outside the cluster, CrewKube generates a small **model gateway** that holds the keys, so agent Pods never see a key and never reach the internet.
 

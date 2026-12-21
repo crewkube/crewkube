@@ -1,7 +1,7 @@
 # Examples
 
 !!! info "Planned"
-    These examples describe complete use cases in the target design. Their code follows with the releases named on each page. The YAML is illustrative; the API is a draft.
+    These examples describe complete use cases in the target design. Each page names the release it needs; ticket triage runs on v0.1. For a runnable walkthrough of v0.1, see [Getting started](../getting-started/index.md).
 
 Each example is one use case from start to end: the problem, the setup, the resources, and what happens on a call.
 
