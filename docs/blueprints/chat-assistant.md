@@ -5,9 +5,9 @@
 
 Employees ask IT the same questions every day: how to reset a password, how to connect to the VPN, which laptop they may order. A chat assistant answers them around the clock. It keeps the conversation, remembers each employee's setup across conversations, and answers from the knowledge that IT curates.
 
-<figure markdown="span" id="figure-15-1">
-  ![Chat assistant: employees use a web chat that logs them in and passes the user to the it-helper agent; the agent has a session-enabled chat interface with streaming and guardrails; the gate keeps the conversation in the session store and the user memory and shared IT knowledge in the memory store; a sync job keeps the knowledge up to date; the model is reached through the model gateway](../assets/diagrams/example-chat-assistant.svg)
-  <figcaption>Figure 15.1 · The web chat names the user; the gate keeps the conversation</figcaption>
+<figure markdown="span" id="figure-16-1">
+  ![Chat assistant: employees use a web chat that logs them in and passes the user to the it-helper agent; the agent has a session-enabled chat interface with streaming and guardrails; the gate keeps the conversation in the session store and the user memory and shared IT knowledge in the memory store; a sync job keeps the knowledge up to date; the model is reached through the model gateway](../assets/diagrams/blueprint-chat-assistant.svg)
+  <figcaption>Figure 16.1 · The web chat names the user; the gate keeps the conversation</figcaption>
 </figure>
 
 ## What you build

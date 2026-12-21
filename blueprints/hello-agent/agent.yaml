@@ -1,0 +1,19 @@
+# The caller: your application runs as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: app
+---
+# The smallest agent: instructions, a model, and who may call it. Without interfaces it gets the
+# default interface ask/v1: input {"prompt": string}, output {"text": string}.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: hello
+spec:
+  instructions: Answer in one or two short sentences.
+  model:
+    provider: model
+    name: qwen3:4b
+  callers:
+    - serviceAccount: app

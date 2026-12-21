@@ -1,0 +1,16 @@
+# The ModelProvider every blueprint names: OpenAI, through the model gateway CrewKube runs in the namespace.
+# First store the key in the blueprint's namespace (never commit it):
+#   read -rs OPENAI_API_KEY && kubectl -n <namespace> create secret generic openai-key \
+#     --from-literal=api-key="$OPENAI_API_KEY" && unset OPENAI_API_KEY
+#   kubectl -n <namespace> annotate secret openai-key crewkube.com/usable-by=modelprovider/model
+# Then: kubectl apply -n <namespace> -f blueprints/models/openai-provider.yaml
+# and set the Agent's model.name to an OpenAI model, such as gpt-4.1-mini.
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: model
+spec:
+  type: openai
+  credentialRef:
+    name: openai-key
+    key: api-key

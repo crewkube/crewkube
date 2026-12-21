@@ -1,0 +1,55 @@
+# The helpdesk calls the agent as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: helpdesk
+---
+# Picks the team for a ticket. A decision interface answers with exactly one option; CrewKube
+# generates the output schema {decision, reason, unsure} and the prompt from the options.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: ticket-triage
+spec:
+  instructions: |
+    You route helpdesk tickets to the team that can solve them.
+    Judge by what the customer needs, not by single words.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: route
+      version: v1
+      description: Choose the team for a support ticket.
+      inputSchema:
+        type: object
+        required: [subject, body]
+        properties:
+          subject:
+            type: string
+            maxLength: 200
+          body:
+            type: string
+            maxLength: 10000
+      decision:
+        options:
+          billing: Invoices, payments, refunds, prices
+          technical: Errors, outages, bugs, how the product works
+          account: Login, users, permissions, contract owner
+          sales: New contracts, upgrades, quotes
+          triage: Unclear, or needs several teams
+        reason: true
+        examples:   # help small models most
+          - input: {subject: "Charged twice", body: "My card was charged twice for the May invoice."}
+            decision: billing
+          - input: {subject: "Export fails", body: "The CSV export stops with error 500 since this morning."}
+            decision: technical
+          - input: {subject: "New admin", body: "Please make Maria an administrator of our account."}
+            decision: account
+          - input: {subject: "More seats", body: "We want to upgrade from 20 to 50 users. What does it cost?"}
+            decision: sales
+      allowedCallers:
+        - serviceAccount: helpdesk
+  limits:
+    budget:
+      maxDuration: 30s

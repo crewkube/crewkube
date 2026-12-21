@@ -1,0 +1,45 @@
+# Ticket triage
+
+**Use case.** A helpdesk receives tickets for billing, technical problems, accounts, and sales. The agent does the first pass: it picks one team, or `triage` when a ticket is unclear or needs several teams.
+
+**Shows.** A [decision interface](https://crewkube.com/concepts/interfaces/#decisions): you name the options and describe them, give a few examples, and CrewKube generates the output schema and the prompt. The answer is always one of the options.
+
+**Needs.** CrewKube v0.1 and the `kubectl crewkube` plugin. Works with a small model in the cluster.
+
+## Run it
+
+```sh
+kubectl apply -k blueprints/ticket-triage
+kubectl apply -n helpdesk -f blueprints/models/ollama-provider.yaml   # or OpenAI: see ../models
+kubectl -n helpdesk wait agent/ticket-triage --for=condition=Ready --timeout=2m
+
+sh blueprints/ticket-triage/triage.sh
+```
+
+```text
+{"subject":"Refund for cancelled order","body":"I cancelled order 4711 last week ..."}
+  -> {"decision":"billing","reason":"The customer asks for a refund.","unsure":false}
+{"subject":"Locked out","body":"I entered my password wrong three times ..."}
+  -> {"decision":"account","reason":"The customer cannot log in.","unsure":false}
+...
+```
+
+One ticket by hand:
+
+```sh
+echo '{"subject":"Charged twice","body":"My card was charged twice."}' | \
+  kubectl crewkube call ticket-triage route/v1 --caller helpdesk -n helpdesk -f -
+```
+
+## Connect your helpdesk
+
+The helpdesk runs as the ServiceAccount `helpdesk` and calls `POST http://ticket-triage.helpdesk/v1/interfaces/route/v1` with its token (audience `crewkube.com/helpdesk`), then moves the ticket to the queue named by `decision`. `GET /v1/openapi.json` gives the contract, so a client can be generated. See [hello-agent](../hello-agent/#call-it-from-your-application) for the token mount.
+
+## Adapt it
+
+- **Your teams:** change the `options` and their descriptions. Adding or renaming an option changes the contract, so publish it as `route/v2` next to `v1`.
+- **Better routing:** add `examples` from real tickets; small models profit most.
+- **Coming in v0.2:** `minConfidence` and `whenUnsure: triage` send tickets the model is unsure about to the triage desk, based on token probabilities, and a metric counts the decisions per option.
+- Clean up: `kubectl delete -k blueprints/ticket-triage`.
+
+The full walkthrough is on [crewkube.com](https://crewkube.com/blueprints/ticket-triage/).

@@ -5,9 +5,9 @@
 
 An alert tells you *that* something is wrong, rarely *why*. The on-call engineer opens Grafana, searches the logs in Loki, and pieces together what happened. An agent can do that first pass for every alert: read the logs around it, explain the likely cause, rate the severity, and post a summary to the team channel, before anyone has opened a dashboard.
 
-<figure markdown="span" id="figure-14-1">
-  ![Log monitoring: an application writes logs to Loki; Alertmanager fires an alert, and the event system delivers it as a CloudEvent to the log-monitor agent; the agent queries the logs through a tool, rates the severity, and posts a summary through a notifier service; its model is reached through the model gateway; Grafana shows the logs and the agent metrics](../assets/diagrams/example-log-monitoring.svg)
-  <figcaption>Figure 14.1 · Alerts start the agent; it reads the logs and reports</figcaption>
+<figure markdown="span" id="figure-15-1">
+  ![Log monitoring: an application writes logs to Loki; Alertmanager fires an alert, and the event system delivers it as a CloudEvent to the log-monitor agent; the agent queries the logs through a tool, rates the severity, and posts a summary through a notifier service; its model is reached through the model gateway; Grafana shows the logs and the agent metrics](../assets/diagrams/blueprint-log-monitoring.svg)
+  <figcaption>Figure 15.1 · Alerts start the agent; it reads the logs and reports</figcaption>
 </figure>
 
 ## What you build

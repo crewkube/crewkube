@@ -1,0 +1,70 @@
+# The CI pipeline calls the agent as this ServiceAccount; it is the only allowed caller.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ci
+---
+# Reviews a diff and answers with typed findings, which the pipeline posts or uses to fail the build.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: pr-review
+spec:
+  instructions: |
+    You review pull requests. Be specific and brief. Never invent files or lines that are not in the diff.
+  model:
+    provider: model
+    name: qwen3:4b
+  skills:
+    - name: review-guidelines
+  interfaces:
+    - name: review
+      version: v1
+      description: Review a pull request's diff and return the verdict and findings.
+      inputSchema:
+        type: object
+        required: [title, diff]
+        properties:
+          title:
+            type: string
+            maxLength: 300
+          description:
+            type: string
+            maxLength: 10000
+          diff:
+            type: string
+            description: Unified diff, as git diff prints it.
+            maxLength: 200000
+      outputSchema:
+        type: object
+        required: [verdict, summary, findings]
+        properties:
+          verdict:
+            enum: [approve, comment, request-changes]
+          summary:
+            type: string
+            maxLength: 1000
+          findings:
+            type: array
+            maxItems: 20
+            items:
+              type: object
+              required: [file, severity, message]
+              properties:
+                file:
+                  type: string
+                line:
+                  type: integer
+                  minimum: 1
+                severity:
+                  enum: [blocker, major, minor, nit]
+                message:
+                  type: string
+                  maxLength: 500
+      allowedCallers:
+        - serviceAccount: ci
+  limits:
+    concurrency: 2
+    budget:
+      maxDuration: 120s
+      maxModelCalls: 4

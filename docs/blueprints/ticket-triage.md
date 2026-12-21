@@ -1,12 +1,12 @@
 # Ticket triage
 
 !!! info "Runs on v0.1"
-    Without `minConfidence` and `whenUnsure`: confidence and per-option metrics follow in v0.2, and `capabilities` on the ModelProvider with them. In v0.1 the answer has no `confidence`, and `unsure` is always `false`.
+    Ready to run: the YAML, sample tickets, and a script that routes them are in the repository folder `blueprints/ticket-triage`. The v0.1 version leaves out `minConfidence`, `whenUnsure`, and `capabilities`: confidence and per-option metrics follow in v0.2. In v0.1 the answer has no `confidence`, and `unsure` is always `false`.
 
 A helpdesk receives tickets for billing, technical problems, accounts, and sales. Today someone reads each one and moves it to the right queue. An agent can do the first pass: it picks one team, or says it is unsure so that a person decides.
 
 <figure markdown="span" id="figure-13-1">
-  ![Ticket triage: the helpdesk sends each new ticket to the ticket-triage agent, whose decision interface answers with one team or unsure; the agent uses a small model in the cluster; the helpdesk moves the ticket to the matching queue](../assets/diagrams/example-ticket-triage.svg)
+  ![Ticket triage: the helpdesk sends each new ticket to the ticket-triage agent, whose decision interface answers with one team or unsure; the agent uses a small model in the cluster; the helpdesk moves the ticket to the matching queue](../assets/diagrams/blueprint-ticket-triage.svg)
   <figcaption>Figure 13.1 · The helpdesk asks, the agent decides, the helpdesk routes</figcaption>
 </figure>
 

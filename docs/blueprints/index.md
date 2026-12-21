@@ -1,0 +1,69 @@
+# Blueprints
+
+A blueprint is a complete agent application for one use case, ready to run and to adapt: the problem, the design, the resources, what happens on a call, and how to change it for your needs. The blueprints that run on the current release come with their YAML, scripts, and a README in the repository folder `blueprints/`, and an end-to-end test keeps them working.
+
+For a step-by-step introduction, start with [Getting started](../getting-started/index.md).
+
+<div class="grid cards" markdown>
+
+-   **[Ticket triage](ticket-triage.md)**
+
+    ---
+
+    Route support tickets to the right team with a decision interface and a small local model.
+
+    *Runs on v0.1*
+
+-   **[Pull request review](pr-review.md)**
+
+    ---
+
+    A CI step sends the diff and gets typed findings back; a skill holds the team's review rules.
+
+    *Runs on v0.1*
+
+-   **[Log monitoring](log-monitoring.md)**
+
+    ---
+
+    Explain alerts from Loki and Grafana: events start the agent, which reads the logs and posts a summary.
+
+    *Design, v0.3*
+
+-   **[Chat assistant](chat-assistant.md)**
+
+    ---
+
+    An IT help chat with sessions, streaming, guardrails, and memory per employee.
+
+    *Design, v0.3*
+
+</div>
+
+## Run a blueprint
+
+Each blueprint has its own namespace and names a ModelProvider called `model`, which you add once: Ollama in the cluster or a hosted provider (`blueprints/models/`).
+
+```sh
+kubectl apply -k blueprints/ticket-triage
+kubectl apply -n helpdesk -f blueprints/models/ollama-provider.yaml
+kubectl -n helpdesk wait agent/ticket-triage --for=condition=Ready --timeout=2m
+sh blueprints/ticket-triage/triage.sh
+```
+
+## All blueprints
+
+| Blueprint | Use case | Shows | Needs |
+|---|---|---|---|
+| Hello agent | The smallest agent | One `Agent`, a `ModelProvider`, a call | v0.1, runnable |
+| [Ticket triage](ticket-triage.md) | Route support tickets | A decision interface, a small local model | v0.1, runnable |
+| [Pull request review](pr-review.md) | Review pull requests in CI | Typed findings, a skill, limits | v0.1, runnable |
+| Document extraction | Pull fields from invoices or contracts | Typed output, asynchronous runs | v0.2 |
+| Customer support | Answer questions about orders | Existing services as tools, a peer agent, user context, approval | v0.2 |
+| SOC alert triage | Sort security alerts, send unsure ones to an analyst | A decision interface with confidence, events | v0.2 |
+| Kubernetes troubleshooting | Explain why a workload fails | Read-only tools, a typed diagnosis, a tool budget | v0.2 |
+| Supervisor with specialist agents | One agent asks specialists chosen at run time | Peer agents as tools, a shared budget | v0.2 |
+| [Log monitoring](log-monitoring.md) | Explain alerts from Loki and Grafana | Events, Loki as a tool, decisions | v0.3 |
+| [Chat assistant](chat-assistant.md) | Chat with an IT assistant | Sessions, streaming, guardrails, memory | v0.3 |
+| Incident flow | Investigate an incident in fixed steps | A `Flow` with parallel steps, routing, and approval | v0.3 |
+| Invoice checks with approval | Check invoices, a person approves exceptions | A `Flow` with routing and approval | v0.3 |

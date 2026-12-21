@@ -182,7 +182,7 @@ Later candidates: a `Trigger` resource for events, a shared skill catalog, and r
 | `internal/` | Implementation |
 | `config/` | Kustomize manifests (CRDs, RBAC, samples) |
 | `docs/` | Concepts, reference, and the crewkube.com site |
-| `examples/` | End-to-end scenarios |
+| `blueprints/` | Ready-to-run agent applications, one per use case |
 | `sdk/python/` | Python package placeholder for the planned client |
 | `test/e2e/` | End-to-end tests on kind |
 

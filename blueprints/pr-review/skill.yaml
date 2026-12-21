@@ -1,0 +1,23 @@
+# Your team's review rules. The model sees only the description until it loads the skill.
+apiVersion: crewkube.com/v1alpha1
+kind: Skill
+metadata:
+  name: review-guidelines
+spec:
+  description: How this team reviews a code change, what to look for, and how to rate findings. Load it before reviewing.
+  instructions: |
+    Review the diff against checklist.md. Rate each finding with severity.md.
+    Report only problems in the changed lines, with the file and the line in the new version.
+    Do not report style that a formatter fixes. If nothing needs to change, approve with no findings.
+  files:
+    checklist.md: |
+      - Correctness: wrong conditions, off-by-one, nil or null access, unhandled errors.
+      - Security: secrets in code, injection, missing authorization, unsafe deserialization.
+      - Data: changes that can lose or expose data, migrations without a way back.
+      - Tests: new logic without a test, tests that can never fail.
+      - Operations: missing timeouts, unbounded loops or memory, logs with personal data.
+    severity.md: |
+      - blocker: breaks production, loses or exposes data, or is a security hole. Verdict request-changes.
+      - major: a bug in a realistic case, or missing tests for risky logic. Verdict request-changes.
+      - minor: a bug in an edge case, or unclear code that invites one. Verdict comment.
+      - nit: a small improvement. Verdict comment or approve.

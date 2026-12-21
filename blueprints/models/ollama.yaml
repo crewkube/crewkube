@@ -1,0 +1,49 @@
+# Ollama in its own namespace, shared by every blueprint: an OpenAI-compatible model server in the cluster.
+# After it is ready, pull the model the blueprints use:
+#   kubectl -n models exec deployment/ollama -- ollama pull qwen3:4b
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: models
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ollama
+  namespace: models
+spec:
+  selector:
+    matchLabels:
+      app: ollama
+  template:
+    metadata:
+      labels:
+        app: ollama
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.40.22
+          ports:
+            - containerPort: 11434
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 11434
+          resources:
+            requests:
+              cpu: "1"
+              memory: 4Gi
+            limits:
+              memory: 6Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: models
+spec:
+  selector:
+    app: ollama
+  ports:
+    - port: 11434

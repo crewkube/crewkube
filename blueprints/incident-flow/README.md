@@ -7,7 +7,7 @@
 **Shows.**
 
 - A `Flow` with parallel steps (`dependsOn`), a `route` step, and an approval step
-- Agents from the other examples reused as steps (`log-monitoring`, `ticket-triage`)
+- Agents from the other blueprints reused as steps (`log-monitoring`, `ticket-triage`)
 - The same Flow on the built-in engine and on Argo Workflows
 
 **Planned files.** `agents.yaml`, `flow.yaml`, `flowrun.yaml`, `README.md`.
