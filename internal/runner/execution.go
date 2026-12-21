@@ -22,7 +22,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -365,8 +367,12 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
+		detail := "the model answered " + resp.Status
+		if m := providerMessage(resp.Body); m != "" {
+			detail += ": " + m
+		}
 		return message{}, resp.StatusCode, usage{}, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
-			detail: "the model answered " + resp.Status, retryAfter: resp.Header.Get("Retry-After")}
+			detail: detail, retryAfter: resp.Header.Get("Retry-After")}
 	}
 	var reply message
 	var u usage
@@ -415,4 +421,38 @@ func contextFailure(ctx context.Context, detail string) error {
 		return &failure{cancelledByTheGate: true}
 	}
 	return &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable, detail: detail}
+}
+
+// keyLike matches what could be a credential in a provider's error message, such as OpenAI's
+// "Incorrect API key provided: sk-proj-…", and any long token.
+var keyLike = regexp.MustCompile(`(?i)\b(sk|key|token|aiza)[-_][\w.*-]{4,}|[\w*-]{32,}`)
+
+// providerMessage is the message of a provider's error answer, so a caller learns why the model
+// refused, such as a model that no longer exists: one line, at most 200 characters, credentials masked.
+// It reads OpenAI-style and Anthropic-style errors ({"error":{"message"}}), a plain string error,
+// and the gate's and gateway's own problem details ({"detail"}).
+func providerMessage(body io.Reader) string {
+	var answer struct {
+		Error  json.RawMessage `json:"error"`
+		Detail string          `json:"detail"`
+	}
+	if json.NewDecoder(io.LimitReader(body, 16<<10)).Decode(&answer) != nil {
+		return ""
+	}
+	var nested struct {
+		Message string `json:"message"`
+	}
+	var plain string
+	m := answer.Detail
+	switch {
+	case json.Unmarshal(answer.Error, &nested) == nil && nested.Message != "":
+		m = nested.Message
+	case json.Unmarshal(answer.Error, &plain) == nil && plain != "":
+		m = plain
+	}
+	m = keyLike.ReplaceAllString(strings.Join(strings.Fields(m), " "), "[redacted]")
+	if r := []rune(m); len(r) > 200 {
+		m = string(r[:200]) + "…"
+	}
+	return m
 }

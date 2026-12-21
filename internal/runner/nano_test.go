@@ -233,6 +233,33 @@ func TestModelFailures(t *testing.T) {
 	}
 }
 
+// TestProviderMessage: a failed model call passes on why the provider refused, on one short line,
+// with anything that looks like a key masked.
+func TestProviderMessage(t *testing.T) {
+	srv, _, _ := serve(t, fakemodel.Reply{Status: 404})
+	if status, _, body := execute(t, srv.URL, "ask/v1", `{"prompt":"x"}`, ""); status != 503 ||
+		!strings.Contains(body, `"detail":"the model answered 404 Not Found: Not Found"`) {
+		t.Errorf("got %d %s", status, body)
+	}
+	for body, want := range map[string]string{
+		`{"error":{"message":"The model gpt-5-mini does not exist or you do not have access to it."}}`: "The model gpt-5-mini does not exist or you do not have access to it.",
+		`{"type":"error","error":{"type":"not_found_error","message":"model: claude-x"}}`:              "model: claude-x",
+		`{"error":"Too many\n  requests"}`: "Too many requests",
+		`{"title":"Unauthenticated","detail":"a gate token for the model gateway is required"}`: "a gate token for the model gateway is required",
+		`{"error":{"message":"Incorrect API key provided: sk-proj-abc123****wxyz."}}`:           "Incorrect API key provided: [redacted]",
+		`{"error":{"message":"bad token 0123456789abcdef0123456789abcdef01"}}`:                  "bad token [redacted]",
+		`not json`: "",
+		`{}`:       "",
+	} {
+		if got := providerMessage(strings.NewReader(body)); got != want {
+			t.Errorf("%s: got %q, want %q", body, got, want)
+		}
+	}
+	if got := providerMessage(strings.NewReader(`{"error":"` + strings.Repeat("ab ", 100) + `"}`)); len([]rune(got)) != 201 {
+		t.Errorf("not cut to 200 characters: %d", len([]rune(got)))
+	}
+}
+
 func TestBadRequests(t *testing.T) {
 	srv, model, _ := serve(t)
 	if status, _, body := execute(t, srv.URL, "other/v1", `{}`, ""); status != 400 {
