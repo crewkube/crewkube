@@ -43,7 +43,11 @@ jobs:
 
       - name: Install cosign and Helm
         run: |
-          go install "github.com/sigstore/cosign/v3/cmd/cosign@${COSIGN_VERSION}"
+          # The release binary, checked against its checksums; compiling cosign took three minutes.
+          base="https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}"
+          curl -sSfLO "${base}/cosign-linux-amd64"
+          curl -sSfL "${base}/cosign_checksums.txt" | grep ' cosign-linux-amd64$' | sha256sum -c -
+          sudo install cosign-linux-amd64 /usr/local/bin/cosign && rm cosign-linux-amd64
           curl -sSfL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz linux-amd64/helm
           sudo mv linux-amd64/helm /usr/local/bin/helm
 
