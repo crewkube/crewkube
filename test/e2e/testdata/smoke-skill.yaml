@@ -1,0 +1,52 @@
+# make smoke: a skill on a real small model. Rule 4 is one the model cannot guess, so loading the
+# skill changes the answer. The ModelProvider local points at Ollama by the time this is applied.
+apiVersion: crewkube.com/v1alpha1
+kind: Skill
+metadata:
+  name: urgency-rules
+  namespace: crewkube-demo
+spec:
+  description: Rules for rating the urgency of a support ticket. Load it before deciding whether a ticket is urgent.
+  instructions: |
+    Rate a ticket as urgent when it matches a rule in rules.md.
+    Otherwise it is not urgent.
+  files:
+    rules.md: |
+      1. Many users cannot log in or work.
+      2. Payments fail.
+      3. Data is lost or exposed.
+      4. The customer is on the Gold plan (the ticket mentions "Gold").
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: checker
+  namespace: crewkube-demo
+spec:
+  instructions: You summarize support tickets.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  skills:
+    - name: urgency-rules
+  interfaces:
+    - name: summarize
+      version: v1
+      inputSchema:
+        type: object
+        required: [subject, body]
+        properties:
+          subject:
+            type: string
+          body:
+            type: string
+      outputSchema:
+        type: object
+        required: [summary, urgent]
+        properties:
+          summary:
+            type: string
+          urgent:
+            type: boolean
+      allowedCallers:
+        - serviceAccount: caller

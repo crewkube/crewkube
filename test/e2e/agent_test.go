@@ -233,4 +233,38 @@ var _ = Describe("Agent call with a real model", Ordered, Label("smoke"), func()
 		Expect(json.Unmarshal([]byte(lines[len(lines)-1]), &answer)).To(Succeed(), body)
 		Expect(answer.Text).NotTo(BeEmpty())
 	})
+
+	// A small model decides itself whether to load a skill, so the test requires schema-valid answers and
+	// a skillsLoaded field in every audit line, and reports how often the skill was loaded.
+	It("offers a skill to a real model, and the audit line says whether it was loaded", func() {
+		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/smoke-skill.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		waitAgentReady("checker")
+		ticket := `{"subject":"Invoice layout","body":"We are a Gold customer and want the invoice in a different format."}`
+		answers := []string{}
+		for i := range 3 {
+			status, body := postBody(fmt.Sprintf("call-skill-%d", i), "http://checker/v1/interfaces/summarize/v1",
+				token("caller", "crewkube.com/"+agentNS), ticket)
+			Expect(status).To(Equal("200"), body)
+			answers = append(answers, lastLine(body))
+		}
+
+		var audits []map[string]any
+		for _, line := range strings.Split(kubectl("logs", "deployment/checker", "-c", "crewkube-gate"), "\n") {
+			var entry map[string]any
+			if json.Unmarshal([]byte(line), &entry) == nil && entry["msg"] == "audit" {
+				audits = append(audits, entry)
+			}
+		}
+		Expect(audits).To(HaveLen(3))
+		loaded := 0
+		for _, a := range audits {
+			Expect(a).To(HaveKey("skillsLoaded"))
+			if skills, _ := a["skillsLoaded"].([]any); len(skills) > 0 {
+				loaded++
+			}
+		}
+		AddReportEntry("skill loaded", fmt.Sprintf("%d of 3 calls; answers: %s", loaded, strings.Join(answers, " ")))
+		kubectl("delete", "-f", "test/e2e/testdata/smoke-skill.yaml", "--wait")
+	})
 })
