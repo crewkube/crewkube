@@ -399,6 +399,55 @@ func TestLoadSkill(t *testing.T) {
 	}
 }
 
+// TestLoadSkillStructured: a call that offers load_skill has no response_format, which Ollama and
+// vLLM would enforce on every token, so the model could never call the tool; the strict schema
+// comes back once every skill is loaded, and on the repair call, which no longer offers the tool.
+func TestLoadSkillStructured(t *testing.T) {
+	for name, replies := range map[string][]fakemodel.Reply{
+		"loads the skill": {
+			{ToolCalls: []fakemodel.ToolCall{{ID: "c1", Name: "load_skill", Arguments: `{"name":"incident-triage"}`}}},
+			{Text: `{"id": 4711, "state": "open"}`},
+		},
+		"skips the skill, then repairs": {
+			{Text: `{"id": 4711, "state": "lost"}`},
+			{Text: `{"id": 4711, "state": "open"}`},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			model := fakemodel.New(replies...)
+			modelSrv := httptest.NewServer(model)
+			t.Cleanup(modelSrv.Close)
+			cfg := config(modelSrv.URL + "/v1")
+			withSkill(t, cfg)
+			n, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(n.Handler())
+			t.Cleanup(srv.Close)
+
+			status, _, body := execute(t, srv.URL, "lookup/v2", `{"order":4711}`, "")
+			if status != 200 || body != `{"output":{"id":4711,"state":"open"}}` {
+				t.Fatalf("got %d %s", status, body)
+			}
+			reqs := model.Requests()
+			if len(reqs) != 2 {
+				t.Fatalf("model calls: %d", len(reqs))
+			}
+			_, tools := reqs[0].Body["tools"]
+			_, format := reqs[0].Body["response_format"]
+			if !tools || format {
+				t.Errorf("first call: tools %v, response_format %v; want tools only", tools, format)
+			}
+			_, tools = reqs[1].Body["tools"]
+			_, format = reqs[1].Body["response_format"]
+			if tools || !format {
+				t.Errorf("second call: tools %v, response_format %v; want response_format only", tools, format)
+			}
+		})
+	}
+}
+
 func TestSkillMissingOnDisk(t *testing.T) {
 	cfg := config("http://model/v1")
 	withSkill(t, cfg)

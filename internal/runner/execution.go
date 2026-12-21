@@ -86,7 +86,7 @@ type toolFunction struct {
 func (e *execution) run(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	messages := []message{{Role: roleSystem, Content: e.systemPrompt()}, {Role: roleUser, Content: userPrompt(input)}}
 	for attempt := 0; ; attempt++ {
-		answer, history, err := e.converse(ctx, messages)
+		answer, history, err := e.converse(ctx, messages, attempt == 0)
 		if err != nil {
 			return nil, err
 		}
@@ -216,11 +216,12 @@ type chatResponse struct {
 }
 
 // converse asks the model until it answers, serving its load_skill calls. The tool is offered only
-// while a skill is still unloaded, and each skill loads once, so the exchange ends.
-func (e *execution) converse(ctx context.Context, messages []message) (string, []message, error) {
+// while a skill is still unloaded, and each skill loads once, so the exchange ends. The repair call
+// does not offer it: the model chose not to load a skill, and the repair gets the strict schema.
+func (e *execution) converse(ctx context.Context, messages []message, offerSkills bool) (string, []message, error) {
 	for {
 		var tools []tool
-		if len(e.loaded) < len(e.nano.skills) {
+		if offerSkills && len(e.loaded) < len(e.nano.skills) {
 			tools = []tool{e.nano.loadSkill}
 		}
 		reply, err := e.chat(ctx, messages, tools)
@@ -264,12 +265,14 @@ func (e *execution) serveTool(call toolCall) string {
 // chat makes one model call through the gate, within the execution's limits. A provider that refuses
 // the output schema as response_format gets the call again without it; the system prompt names the
 // schema and nano validates the answer (0001 §5), and later calls skip response_format.
+// A call that offers tools never sends response_format: servers with constrained decoding,
+// such as Ollama and vLLM, apply it to every token, so the model could never call a tool.
 func (e *execution) chat(ctx context.Context, messages []message, tools []tool) (message, error) {
 	if l := e.limits; l != nil && (l.ModelCalls > 0 && e.modelCalls >= l.ModelCalls || l.Tokens > 0 && e.tokens >= l.Tokens) {
 		return message{}, &failure{status: http.StatusUnprocessableEntity, code: protocol.BudgetExceeded,
 			detail: fmt.Sprintf("limit reached after %d model calls and %d tokens", e.modelCalls, e.tokens)}
 	}
-	structured := !e.iface.text && !e.nano.noResponseFormat.Load()
+	structured := !e.iface.text && !e.nano.noResponseFormat.Load() && len(tools) == 0
 	reply, status, err := e.call(ctx, messages, tools, structured)
 	if status == http.StatusBadRequest && structured {
 		if reply, _, err = e.call(ctx, messages, tools, false); err == nil {
