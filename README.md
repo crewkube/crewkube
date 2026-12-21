@@ -183,6 +183,7 @@ Later candidates: a `Trigger` resource for events, a shared skill catalog, and r
 | `config/` | Kustomize manifests (CRDs, RBAC, samples) |
 | `docs/` | Concepts, reference, and the crewkube.com site |
 | `blueprints/` | Ready-to-run agent applications, one per use case |
+| `skills/` | The crewkube skill for AI coding assistants (install, write agents); published at crewkube.com/skills/crewkube.tar.gz |
 | `sdk/python/` | Python package placeholder for the planned client |
 | `test/e2e/` | End-to-end tests on kind |
 

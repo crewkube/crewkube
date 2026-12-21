@@ -9,6 +9,7 @@ on:
     paths:
       - docs/**
       - zensical.toml
+      - skills/crewkube/**
       - .github/workflows/docs.yml
   workflow_dispatch:
 
@@ -32,6 +33,12 @@ jobs:
       - run: pip install zensical==0.1.4
 
       - run: zensical build --clean
+
+      - name: Add the crewkube skill for coding assistants
+        # Served at https://crewkube.com/skills/crewkube.tar.gz; the docs show how to install it.
+        run: |
+          mkdir -p site/skills
+          tar -czf site/skills/crewkube.tar.gz -C skills crewkube
 
       - uses: actions/checkout@v4
         with:
