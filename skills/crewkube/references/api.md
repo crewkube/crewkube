@@ -1,6 +1,6 @@
 # CrewKube v0.1 API
 
-Generated from docs/reference/index.md by hack/skill-reference.sh; do not edit.
+Generated from docs/reference/ by hack/skill-reference.sh; do not edit.
 
 ## Agent
 
@@ -157,4 +157,3 @@ kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-
 ```
 
 Creates a 10-minute token for the caller ServiceAccount, port-forwards to a ready Pod of the agent, sends the input from the file or standard input, and prints the output. An error status is printed with its problem details. You need permission to create tokens for the ServiceAccount and to port-forward to Pods.
-

@@ -44,7 +44,17 @@ nav = [
     { "Log monitoring" = "blueprints/log-monitoring.md" },
     { "Chat assistant" = "blueprints/chat-assistant.md" },
   ] },
-  { "Reference" = "reference/index.md" },
+  { "Reference" = [
+    "reference/index.md",
+    { "Agent" = "reference/agent.md" },
+    { "ModelProvider" = "reference/modelprovider.md" },
+    { "Skill" = "reference/skill.md" },
+    { "Condition reasons" = "reference/conditions.md" },
+    { "HTTP API" = "reference/http-api.md" },
+    { "Telemetry" = "reference/telemetry.md" },
+    { "kubectl crewkube" = "reference/kubectl-plugin.md" },
+    { "API versioning" = "reference/versioning.md" },
+  ] },
   { "Community" = [
     "community/index.md",
     { "Roadmap" = "community/roadmap.md" },

@@ -88,7 +88,7 @@ kubectl describe agent hello
 | `WorkloadReady` | The Deployment has rolled out and all replicas are available. |
 | `Ready` | The agent accepts calls. |
 
-`kubectl get agents` shows `Ready` and its reason. An invalid spec is never applied. A new agent waits, with the reason on `ResolvedRefs` and `Ready`, such as `ModelProviderNotFound`, `SkillNotReady`, `InvalidSchema`, or `NoAllowedCallers`. A running agent keeps serving its last valid configuration: `Ready` stays `True` with the reason `LastConfiguration`, and `ResolvedRefs` says what is wrong with the new spec. The [reference](../reference/index.md#condition-reasons) lists all reasons.
+`kubectl get agents` shows `Ready` and its reason. An invalid spec is never applied. A new agent waits, with the reason on `ResolvedRefs` and `Ready`, such as `ModelProviderNotFound`, `SkillNotReady`, `InvalidSchema`, or `NoAllowedCallers`. A running agent keeps serving its last valid configuration: `Ready` stays `True` with the reason `LastConfiguration`, and `ResolvedRefs` says what is wrong with the new spec. The [reference](../reference/conditions.md) lists all reasons.
 
 If the agent is ready but calls fail, check the error code and detail in the answer, then the logs of the `crewkube-gate` container. The gate writes one audit line per call: agent, revision, interface, caller, run ID, status, error code, duration, model calls, and the skills loaded, never the input or output.
 

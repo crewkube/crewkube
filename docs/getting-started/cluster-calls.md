@@ -51,4 +51,4 @@ kubectl exec client -- sh -c 'curl -sS http://hello/v1/openapi.json \
   -H "Authorization: Bearer $(cat /var/run/crewkube/token)"'
 ```
 
-`GET /v1/interfaces` lists the interfaces the caller may call. Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details with a stable `code`; see the [reference](../reference/index.md#http-api).
+`GET /v1/interfaces` lists the interfaces the caller may call. Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details with a stable `code`; see the [reference](../reference/http-api.md).

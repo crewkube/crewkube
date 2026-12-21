@@ -1,11 +1,16 @@
 #!/bin/sh
-# Writes the crewkube skill's API reference from the docs reference page, so the two never drift.
-# Keeps the sections from "## Agent" up to "## API versioning"; links into the site become absolute.
+# Writes the crewkube skill's API reference from the docs reference pages, so the two never drift.
+# Each page becomes a section; links between the pages become anchors, links into the site absolute.
 set -eu
-src=docs/reference/index.md
 out=skills/crewkube/references/api.md
 {
-  printf '# CrewKube v0.1 API\n\nGenerated from docs/reference/index.md by hack/skill-reference.sh; do not edit.\n\n'
-  sed -n '/^## Agent$/,/^## API versioning$/p' "$src" | sed '$d' |
-    sed -E 's#\]\(\.\./([a-z-]+)/index\.md(\#[a-z-]+)?\)#](https://crewkube.com/\1/\2)#g; s#\]\(\.\./([a-z-]+)/([a-z-]+)\.md(\#[a-z-]+)?\)#](https://crewkube.com/\1/\2/\3)#g'
+  printf '# CrewKube v0.1 API\n\nGenerated from docs/reference/ by hack/skill-reference.sh; do not edit.\n'
+  for page in agent modelprovider skill conditions http-api telemetry kubectl-plugin; do
+    printf '\n'
+    sed -E 's/^(#+) /#\1 /' "docs/reference/$page.md" |
+      sed -E 's#\]\(agent\.md(\#[a-z-]+)\)#](\1)#g; s#\]\(modelprovider\.md\)#](\#modelprovider)#g;
+        s#\]\(skill\.md\)#](\#skill)#g; s#\]\(conditions\.md\)#](\#condition-reasons)#g;
+        s#\]\(\.\./([a-z-]+)/index\.md(\#[a-z-]+)?\)#](https://crewkube.com/\1/\2)#g;
+        s#\]\(\.\./([a-z-]+)/([a-z-]+)\.md(\#[a-z-]+)?\)#](https://crewkube.com/\1/\2/\3)#g'
+  done
 } > "$out"

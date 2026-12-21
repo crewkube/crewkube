@@ -131,4 +131,4 @@ error: the agent answered 503 Service Unavailable: {"title":"ModelUnavailable",.
   "detail":"the model answered 404 Not Found: The model `gpt-x` does not exist or you do not have access to it."}
 ```
 
-Anthropic, Gemini, and Azure OpenAI work the same way with `type: anthropic`, `gemini`, or `azure-openai`; see the [reference](../reference/index.md#modelprovider).
+Anthropic, Gemini, and Azure OpenAI work the same way with `type: anthropic`, `gemini`, or `azure-openai`; see the [reference](../reference/modelprovider.md).
