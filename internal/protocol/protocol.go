@@ -87,6 +87,8 @@ type ExecuteRequest struct {
 // ExecuteResponse is the runner's answer to a successful execution.
 type ExecuteResponse struct {
 	Output json.RawMessage `json:"output"`
+	// SkillsLoaded names the skills the runner loaded in this execution; the gate's audit line records them.
+	SkillsLoaded []string `json:"skillsLoaded,omitempty"`
 }
 
 // Problem is an RFC 9457 problem details body with the stable code in Code.

@@ -23,9 +23,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -218,7 +220,7 @@ func (n *Nano) execute(w http.ResponseWriter, r *http.Request) {
 		protocol.WriteProblem(w, f.status, f.code, f.detail)
 		return
 	}
-	protocol.WriteJSON(w, http.StatusOK, protocol.ExecuteResponse{Output: out})
+	protocol.WriteJSON(w, http.StatusOK, protocol.ExecuteResponse{Output: out, SkillsLoaded: slices.Sorted(maps.Keys(e.loaded))})
 }
 
 // isTextOutput reports whether an output schema is the plain-text shape {text: string}.

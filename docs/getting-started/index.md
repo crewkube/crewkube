@@ -348,13 +348,13 @@ echo '{"subject":"Invoice layout","body":"We are a Gold customer and want the in
 {"summary":"A Gold customer wants a different invoice format.","urgent":true}
 ```
 
-Without "Gold" in the body, the same ticket is not urgent. To load the skill, the model calls nano's `load_skill` tool, which costs an extra model call; the gate's audit line shows it:
+Without "Gold" in the body, the same ticket is not urgent. The model decides itself whether to load a skill, by calling nano's `load_skill` tool. The gate's audit line records which skills were loaded:
 
 ```sh
 kubectl logs deploy/hello -c crewkube-gate | grep '"msg":"audit"'
 ```
 
-`"modelCalls":2` or more means the skill was loaded. Very small models such as Qwen3 0.6B do not always load it; a larger one, such as `qwen3:4b`, does so more reliably.
+`"skillsLoaded":["urgency-rules"]` means the model read the rules; `"skillsLoaded":[]` means it answered without them. Very small models such as Qwen3 0.6B often skip the skill; a larger one, such as `qwen3:4b`, loads it more reliably.
 
 You can apply the Skill and the Agent in any order; they converge to the same state. Changing a skill rolls out only the agents that use it. The built-in runner cannot run code, so an agent that uses a skill with files under `scripts/` is not rolled out (`UnsupportedCapability`) unless its skill reference sets `ignoreScripts: true`. See [Skills](../concepts/skills.md).
 
@@ -437,7 +437,7 @@ kubectl describe agent hello
 
 `kubectl get agents` shows `Ready` and its reason. An invalid spec is never applied. A new agent waits, with the reason on `ResolvedRefs` and `Ready`, such as `ModelProviderNotFound`, `SkillNotReady`, `InvalidSchema`, or `NoAllowedCallers`. A running agent keeps serving its last valid configuration: `Ready` stays `True` with the reason `LastConfiguration`, and `ResolvedRefs` says what is wrong with the new spec. The [reference](../reference/index.md#condition-reasons) lists all reasons.
 
-If the agent is ready but calls fail, check the error code in the answer, then the logs of the `crewkube-gate` container. The gate writes one audit line per call: agent, revision, interface, caller, run ID, status, error code, duration, and model calls, never the input or output.
+If the agent is ready but calls fail, check the error code in the answer, then the logs of the `crewkube-gate` container. The gate writes one audit line per call: agent, revision, interface, caller, run ID, status, error code, duration, model calls, and the skills loaded, never the input or output.
 
 ## Try it from a clone
 

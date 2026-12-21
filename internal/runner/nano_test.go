@@ -374,7 +374,7 @@ func TestLoadSkill(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	status, _, body := execute(t, srv.URL, "ask/v1", `{"prompt":"DB down"}`, "")
-	if status != 200 || body != `{"output":{"text":"Severity: critical."}}` {
+	if status != 200 || body != `{"output":{"text":"Severity: critical."},"skillsLoaded":["incident-triage"]}` {
 		t.Fatalf("got %d %s", status, body)
 	}
 	reqs := model.Requests()
@@ -403,18 +403,21 @@ func TestLoadSkill(t *testing.T) {
 // vLLM would enforce on every token, so the model could never call the tool; the strict schema
 // comes back once every skill is loaded, and on the repair call, which no longer offers the tool.
 func TestLoadSkillStructured(t *testing.T) {
-	for name, replies := range map[string][]fakemodel.Reply{
-		"loads the skill": {
+	for name, tt := range map[string]struct {
+		replies []fakemodel.Reply
+		want    string
+	}{
+		"loads the skill": {[]fakemodel.Reply{
 			{ToolCalls: []fakemodel.ToolCall{{ID: "c1", Name: "load_skill", Arguments: `{"name":"incident-triage"}`}}},
 			{Text: `{"id": 4711, "state": "open"}`},
-		},
-		"skips the skill, then repairs": {
+		}, `{"output":{"id":4711,"state":"open"},"skillsLoaded":["incident-triage"]}`},
+		"skips the skill, then repairs": {[]fakemodel.Reply{
 			{Text: `{"id": 4711, "state": "lost"}`},
 			{Text: `{"id": 4711, "state": "open"}`},
-		},
+		}, `{"output":{"id":4711,"state":"open"}}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			model := fakemodel.New(replies...)
+			model := fakemodel.New(tt.replies...)
 			modelSrv := httptest.NewServer(model)
 			t.Cleanup(modelSrv.Close)
 			cfg := config(modelSrv.URL + "/v1")
@@ -427,7 +430,7 @@ func TestLoadSkillStructured(t *testing.T) {
 			t.Cleanup(srv.Close)
 
 			status, _, body := execute(t, srv.URL, "lookup/v2", `{"order":4711}`, "")
-			if status != 200 || body != `{"output":{"id":4711,"state":"open"}}` {
+			if status != 200 || body != tt.want {
 				t.Fatalf("got %d %s", status, body)
 			}
 			reqs := model.Requests()

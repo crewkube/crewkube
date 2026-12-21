@@ -120,8 +120,9 @@ type Gate struct {
 
 // run is what the gate counts for one live run.
 type run struct {
-	id         string
-	modelCalls atomic.Int64
+	id           string
+	modelCalls   atomic.Int64
+	skillsLoaded []string
 }
 
 // New returns a gate. It compiles every interface's schemas and fails on an invalid one.
@@ -299,6 +300,7 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadGateway, protocol.InvalidOutput, "the output does not match the interface: "+detail)
 		return
 	}
+	current.skillsLoaded = g.knownSkills(res.SkillsLoaded)
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(res.Output)
 }
@@ -309,7 +311,20 @@ func (g *Gate) audit(iface protocol.Interface, subject string, r *run, status in
 	g.cfg.Audit.Info("audit",
 		"agent", g.cfg.Agent.Agent.Namespace+"/"+g.cfg.Agent.Agent.Name, "revision", g.cfg.Revision,
 		"interface", iface.Name, "version", iface.Version, "caller", subject, "runId", r.id,
-		"status", status, "code", code, "durationMs", took.Milliseconds(), "modelCalls", r.modelCalls.Load())
+		"status", status, "code", code, "durationMs", took.Milliseconds(), "modelCalls", r.modelCalls.Load(),
+		"skillsLoaded", r.skillsLoaded)
+}
+
+// knownSkills keeps the names of the agent's own skills, so the runner cannot write anything else into the audit log.
+func (g *Gate) knownSkills(names []string) []string {
+	known := []string{}
+	for _, name := range names {
+		if slices.ContainsFunc(g.cfg.Agent.Skills, func(s protocol.SkillConfig) bool { return s.Name == name }) &&
+			!slices.Contains(known, name) {
+			known = append(known, name)
+		}
+	}
+	return known
 }
 
 // known reports whether iface is configured; metrics label only known interfaces.

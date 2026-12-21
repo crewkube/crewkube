@@ -759,6 +759,31 @@ func TestAuditLine(t *testing.T) {
 	}
 }
 
+// TestAuditSkillsLoaded: the audit line names the skills the runner loaded, but only the agent's own
+// skills, once each, so a runner cannot write anything else into the audit log.
+func TestAuditSkillsLoaded(t *testing.T) {
+	fake := fakeRunner(t, goodDescriptor, func(w http.ResponseWriter, _ *http.Request) {
+		protocol.WriteJSON(w, http.StatusOK, protocol.ExecuteResponse{
+			Output: json.RawMessage(`{"text":"ok"}`), SkillsLoaded: []string{"triage", "made-up\nline", "triage"}})
+	})
+	audit := &lockedBuffer{}
+	e := newEnv(t, options{audit: audit, runnerURL: fake})
+	e.gate.cfg.Agent.Skills = []protocol.SkillConfig{{Name: "triage"}}
+	if resp, body := call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"x"}`); resp.StatusCode != 200 {
+		t.Fatalf("got %d %s", resp.StatusCode, body)
+	}
+	lines := audit.lines(t)
+	if got, _ := json.Marshal(lines[0]["skillsLoaded"]); string(got) != `["triage"]` {
+		t.Errorf("skillsLoaded = %s", got)
+	}
+
+	e.gate.cfg.Agent.Skills = nil
+	call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"x"}`)
+	if got, _ := json.Marshal(audit.lines(t)[1]["skillsLoaded"]); string(got) != `[]` {
+		t.Errorf("without skills: skillsLoaded = %s", got)
+	}
+}
+
 // recordSpans installs a span recorder as the global tracer provider for one test.
 func recordSpans(t *testing.T) *tracetest.SpanRecorder {
 	t.Helper()
