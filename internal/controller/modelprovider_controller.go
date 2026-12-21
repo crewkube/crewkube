@@ -183,7 +183,10 @@ func (r *ModelProviderReconciler) syncGateway(ctx context.Context, ns string, pr
 	if err := r.Get(ctx, types.NamespacedName{Namespace: ns, Name: gatewayName}, &d); err != nil {
 		return false, client.IgnoreNotFound(err)
 	}
-	return d.Status.AvailableReplicas > 0, nil
+	// One available replica is enough, but only once no Pod of an older configuration is left: such a Pod
+	// can lack a new provider's key, and Agents of that provider would get ModelUnavailable from it.
+	s := d.Status
+	return s.ObservedGeneration >= d.Generation && s.Replicas == s.UpdatedReplicas && s.AvailableReplicas > 0, nil
 }
 
 // SetupWithManager reconciles a namespace whenever one of its providers, Agents, gateway

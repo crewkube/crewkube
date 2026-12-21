@@ -419,7 +419,16 @@ var _ = Describe("ModelProvider reconciler", func() {
 		Expect(*gw.Spec.Replicas).To(Equal(int32(2)))
 		Expect(*gw.Spec.Template.Spec.TerminationGracePeriodSeconds).To(Equal(int64(75)))
 		Expect(gw.Spec.Template.Spec.Volumes[1].Projected.Sources[0].Secret.Name).To(Equal("openai-key"))
-		gw.Status = appsv1.DeploymentStatus{ObservedGeneration: gw.Generation, Replicas: 2, ReadyReplicas: 1, AvailableReplicas: 1}
+		By("a Pod of an older gateway configuration is still running: not ready yet, it may lack the key")
+		gw.Status = appsv1.DeploymentStatus{ObservedGeneration: gw.Generation, Replicas: 3, UpdatedReplicas: 2,
+			ReadyReplicas: 2, AvailableReplicas: 2}
+		Expect(k8sClient.Status().Update(ctx, gw)).To(Succeed())
+		Consistently(ready(ns, "hosted"), "300ms").Should(Equal("False/GatewayUnavailable/gateway:true/used:1"))
+
+		By("only Pods of the current configuration, one of them available: ready")
+		gw = gatewayOf(ns)()
+		gw.Status = appsv1.DeploymentStatus{ObservedGeneration: gw.Generation, Replicas: 2, UpdatedReplicas: 2,
+			ReadyReplicas: 1, AvailableReplicas: 1}
 		Expect(k8sClient.Status().Update(ctx, gw)).To(Succeed())
 		Eventually(ready(ns, "hosted")).Should(Equal("True/Ready/gateway:true/used:1"))
 
