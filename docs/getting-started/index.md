@@ -259,8 +259,12 @@ Versions are contracts. Once a version is deployed, the operator refuses a chang
 
 A **decision interface** answers with exactly one option from a fixed list. You name the options and describe them; CrewKube generates the output schema and the prompt.
 
+Add this interface to the `interfaces` list in `hello.yaml`, below `summarize`:
+
 ```yaml
   interfaces:
+    - name: summarize
+      # ... as in step 7
     - name: route
       version: v1
       inputSchema:
@@ -279,6 +283,14 @@ A **decision interface** answers with exactly one option from a fixed list. You 
         reason: true
       allowedCallers:
         - serviceAccount: demo-caller
+```
+
+Apply it and send a ticket:
+
+```sh
+kubectl apply -f hello.yaml
+kubectl wait agent/hello --for=condition=Ready --timeout=2m
+echo '{"subject":"Login fails","body":"Since this morning no one in our team can log in."}' |   kubectl crewkube call hello route/v1 --caller demo-caller -f -
 ```
 
 ```json
@@ -303,23 +315,46 @@ spec:
     Otherwise it is not urgent.
   files:
     rules.md: |
-      - Many users cannot log in or work.
-      - Payments fail.
-      - Data is lost or exposed.
+      1. Many users cannot log in or work.
+      2. Payments fail.
+      3. Data is lost or exposed.
+      4. The customer is on the Gold plan (the ticket mentions "Gold").
 ```
 
-Reference it from the Agent:
+Rule 4 is one the model cannot guess, so the answer shows whether the skill was used. Reference the skill in `hello.yaml`, below `model`:
 
 ```yaml
 spec:
+  instructions: You summarize support tickets.
+  model:
+    provider: local
+    name: qwen3:0.6b
   skills:
     - name: urgency-rules
+  interfaces:
+    # ... as before
 ```
+
+Apply both and send a ticket that is urgent only because of rule 4:
 
 ```sh
 kubectl apply -f skill.yaml -f hello.yaml
 kubectl get skills
+kubectl wait agent/hello --for=condition=Ready --timeout=2m
+echo '{"subject":"Invoice layout","body":"We are a Gold customer and want the invoice in a different format."}' |   kubectl crewkube call hello summarize/v1 --caller demo-caller -f -
 ```
+
+```json
+{"summary":"A Gold customer wants a different invoice format.","urgent":true}
+```
+
+Without "Gold" in the body, the same ticket is not urgent. To load the skill, the model calls nano's `load_skill` tool, which costs an extra model call; the gate's audit line shows it:
+
+```sh
+kubectl logs deploy/hello -c crewkube-gate | grep '"msg":"audit"'
+```
+
+`"modelCalls":2` or more means the skill was loaded. Very small models such as Qwen3 0.6B do not always load it; a larger one, such as `qwen3:4b`, does so more reliably.
 
 You can apply the Skill and the Agent in any order; they converge to the same state. Changing a skill rolls out only the agents that use it. The built-in runner cannot run code, so an agent that uses a skill with files under `scripts/` is not rolled out (`UnsupportedCapability`) unless its skill reference sets `ignoreScripts: true`. See [Skills](../concepts/skills.md).
 
