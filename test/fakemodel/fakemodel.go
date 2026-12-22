@@ -52,6 +52,12 @@ type Reply struct {
 	// first tool, with a minimal instance of its parameters; once a tool result is there, the
 	// answer is Text followed by a new line and the last tool result.
 	CallTools bool
+	// DescribeTools, with CallTools, appends a line "tool <name>: <description>" for every offered
+	// tool to the final answer, so tests can see what the model was shown.
+	DescribeTools bool
+	// CallAllTools, with CallTools, calls every offered tool in turn, one per request, and answers
+	// with Text followed by every tool result.
+	CallAllTools bool
 }
 
 // ToolCall is one tool call requested by the model. Arguments is JSON.
@@ -371,30 +377,47 @@ func instanceOf(sch map[string]any) any {
 // withTools applies CallTools to one request, in Chat Completions or Messages API shapes.
 func withTools(reply Reply, body map[string]any) Reply {
 	messages, _ := body["messages"].([]any)
-	lastResult, haveResult := "", false
+	var results []string
 	for _, m := range messages {
 		msg, _ := m.(map[string]any)
 		if msg["role"] == "tool" {
-			lastResult, _ = msg["content"].(string)
-			haveResult = true
+			content, _ := msg["content"].(string)
+			results = append(results, content)
 		}
 		blocks, _ := msg["content"].([]any)
 		for _, b := range blocks {
 			if block, _ := b.(map[string]any); block["type"] == "tool_result" {
-				lastResult, _ = block["content"].(string)
-				haveResult = true
+				content, _ := block["content"].(string)
+				results = append(results, content)
 			}
 		}
 	}
-	if haveResult {
-		reply.Text += "\n" + lastResult
+	tools, _ := body["tools"].([]any)
+	next := 0
+	if reply.CallAllTools {
+		next = len(results)
+	}
+	if len(results) > 0 && (!reply.CallAllTools || next >= len(tools)) {
+		if reply.CallAllTools {
+			reply.Text += "\n" + strings.Join(results, "\n")
+		} else {
+			reply.Text += "\n" + results[len(results)-1]
+		}
+		for _, t := range tools {
+			if reply.DescribeTools {
+				tool, _ := t.(map[string]any)
+				if fn, ok := tool["function"].(map[string]any); ok {
+					tool = fn
+				}
+				reply.Text += fmt.Sprintf("\ntool %v: %v", tool["name"], tool["description"])
+			}
+		}
 		return reply
 	}
-	tools, _ := body["tools"].([]any)
 	if len(tools) == 0 {
 		return reply
 	}
-	tool, _ := tools[0].(map[string]any)
+	tool, _ := tools[next].(map[string]any)
 	fn, _ := tool["function"].(map[string]any)
 	name, _ := fn["name"].(string)
 	params, _ := fn["parameters"].(map[string]any)
@@ -403,7 +426,7 @@ func withTools(reply Reply, body map[string]any) Reply {
 		params, _ = tool["input_schema"].(map[string]any)
 	}
 	args, _ := json.Marshal(instanceOf(params))
-	reply.ToolCalls = []ToolCall{{ID: "call_1", Name: name, Arguments: string(args)}}
+	reply.ToolCalls = []ToolCall{{ID: fmt.Sprintf("call_%d", next+1), Name: name, Arguments: string(args)}}
 	return reply
 }
 

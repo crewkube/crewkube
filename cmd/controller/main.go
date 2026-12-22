@@ -215,6 +215,12 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "agent")
 		os.Exit(1)
 	}
+	if err := (&controller.ToolProviderReconciler{
+		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader(),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "toolprovider")
+		os.Exit(1)
+	}
 	if err := (&controller.ModelProviderReconciler{
 		Client:            mgr.GetClient(),
 		Scheme:            mgr.GetScheme(),
@@ -290,6 +296,8 @@ func setupWebhook(mgr ctrl.Manager, port int, certPath string) error {
 		<-ready
 		mgr.GetWebhookServer().Register(crewkubewebhook.ModelProviderPath,
 			&webhook.Admission{Handler: &crewkubewebhook.ModelProviderValidator{Client: mgr.GetClient()}})
+		mgr.GetWebhookServer().Register(crewkubewebhook.ToolProviderPath,
+			&webhook.Admission{Handler: &crewkubewebhook.ToolProviderValidator{Client: mgr.GetClient()}})
 		close(served)
 	}()
 	return mgr.AddReadyzCheck("webhook", func(req *http.Request) error {

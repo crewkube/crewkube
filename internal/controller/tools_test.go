@@ -24,6 +24,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 )
@@ -150,5 +151,104 @@ func TestSkillRequiresADeclaredTool(t *testing.T) {
 	var invalid *invalidSpec
 	if _, err := effectiveConfig(a, testProvider(), refs, "r"); !errors.As(err, &invalid) || invalid.reason != "SkillToolMissing" {
 		t.Errorf("an undeclared required tool: %v", err)
+	}
+}
+
+func readyToolProvider(name string) *crewkubev1alpha1.ToolProvider {
+	return &crewkubev1alpha1.ToolProvider{
+		Name: name, Namespace: "shop", Generation: 2,
+		Spec: crewkubev1alpha1.ToolProviderSpec{Protocol: crewkubev1alpha1.ProtocolMCP},
+		Status: crewkubev1alpha1.ToolProviderStatus{Address: "http://" + name + ".shop.svc:80/mcp", Conditions: []metav1.Condition{
+			{Type: condReady, Status: metav1.ConditionTrue, ObservedGeneration: 2}}},
+	}
+}
+
+func mcpAgent(pinned bool) *crewkubev1alpha1.Agent {
+	a := testAgent()
+	target := &crewkubev1alpha1.ToolProviderTarget{Name: "github", Tool: "search_issues"}
+	if pinned {
+		target.InputSchema = &apiextensionsv1.JSON{Raw: []byte(lookupInput)}
+	}
+	a.Spec.Tools = []crewkubev1alpha1.Tool{{Name: "searchIssues", Description: "Search issues.",
+		Target: crewkubev1alpha1.ToolTarget{ToolProvider: target}}}
+	return a
+}
+
+func TestToolProviderTool(t *testing.T) {
+	refs := &references{toolProviders: map[string]*crewkubev1alpha1.ToolProvider{"github": readyToolProvider("github")}}
+	e, err := effectiveConfig(mcpAgent(false), testProvider(), refs, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl := e.gate.Tools[0]
+	if tl.URL != "http://github.shop.svc:80/mcp" || tl.MCP == nil || tl.MCP.Provider != "github" || tl.MCP.Tool != "search_issues" ||
+		len(tl.InputSchema) != 0 || tl.TokenFile != serviceAccountDir+"toolprovider-token-github" {
+		t.Errorf("tool: %+v", tl)
+	}
+	if e.toolAudiences["toolprovider-token-github"] != "crewkube.com/shop/github" {
+		t.Errorf("audiences: %v", e.toolAudiences)
+	}
+	pinned, err := effectiveConfig(mcpAgent(true), testProvider(), refs, "r")
+	if err != nil || string(pinned.gate.Tools[0].InputSchema) != lookupInput {
+		t.Errorf("pinned: %v %s", err, pinned.gate.Tools[0].InputSchema)
+	}
+
+	// A credential replaces the token and reaches the gate as a Secret projection.
+	refs.toolProviders["github"].Spec.CredentialRef = &crewkubev1alpha1.ToolCredentialRef{Name: "gh", Key: "token", Header: "X-Api-Key"}
+	e, err = effectiveConfig(mcpAgent(false), testProvider(), refs, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl := e.gate.Tools[0]; tl.TokenFile != serviceAccountDir+"toolprovider-credential-github" || tl.MCP.CredentialHeader != "X-Api-Key" ||
+		len(e.toolAudiences) != 0 {
+		t.Errorf("credential tool: %+v, audiences %v", tl, e.toolAudiences)
+	}
+	objs, err := render(e, testCluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, o := range objs {
+		if d, ok := o.(*appsv1.Deployment); ok {
+			for _, s := range d.Spec.Template.Spec.Volumes[0].Projected.Sources {
+				found = found || (s.Secret != nil && s.Secret.Name == "gh" && s.Secret.Items[0].Path == "toolprovider-credential-github")
+			}
+		}
+	}
+	if !found {
+		t.Error("the credential is not projected into the gate's volume")
+	}
+}
+
+func TestToolProviderToolRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		change       func(*crewkubev1alpha1.ToolProvider) *crewkubev1alpha1.ToolProvider
+	}{
+		{"missing", "ToolProviderNotFound", func(*crewkubev1alpha1.ToolProvider) *crewkubev1alpha1.ToolProvider { return nil }},
+		{"access", "ToolProviderAccessDenied", func(p *crewkubev1alpha1.ToolProvider) *crewkubev1alpha1.ToolProvider {
+			p.Spec.Access = []crewkubev1alpha1.ProviderAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "other"}}}}
+			return p
+		}},
+		{"not ready", "ToolProviderNotReady", func(p *crewkubev1alpha1.ToolProvider) *crewkubev1alpha1.ToolProvider {
+			p.Status.Conditions[0].Status, p.Status.Conditions[0].Message = metav1.ConditionFalse, "Service gh does not exist"
+			return p
+		}},
+		{"stale status", "ToolProviderNotReady", func(p *crewkubev1alpha1.ToolProvider) *crewkubev1alpha1.ToolProvider {
+			p.Generation = 3
+			return p
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			refs := &references{toolProviders: map[string]*crewkubev1alpha1.ToolProvider{}}
+			if p := tc.change(readyToolProvider("github")); p != nil {
+				refs.toolProviders["github"] = p
+			}
+			_, err := effectiveConfig(mcpAgent(false), testProvider(), refs, "r")
+			var inv *invalidSpec
+			if !errors.As(err, &inv) || inv.reason != tc.reason {
+				t.Errorf("got %v", err)
+			}
+		})
 	}
 }

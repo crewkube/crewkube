@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
@@ -474,5 +475,130 @@ var _ = Describe("Tools", func() {
 		var cm corev1.ConfigMap
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: configMapRef(deploymentOf(ns)())}, &cm)).To(Succeed())
 		Expect(cm.Data["gate.json"]).To(ContainSubstring("http://log-summary." + ns + ".svc/v1/interfaces/ask/v1"))
+	})
+})
+
+var _ = Describe("ToolProviders", func() {
+	toolProvider := func(ns string) *crewkubev1alpha1.ToolProvider {
+		return &crewkubev1alpha1.ToolProvider{Name: "github", Namespace: ns,
+			Spec: crewkubev1alpha1.ToolProviderSpec{Protocol: crewkubev1alpha1.ProtocolMCP,
+				ServiceRef: &crewkubev1alpha1.ToolProviderServiceRef{Name: "github-mcp", Port: intstr.FromString("http")}}}
+	}
+	status := func(ns string) func() *crewkubev1alpha1.ToolProviderStatus {
+		return func() *crewkubev1alpha1.ToolProviderStatus {
+			var p crewkubev1alpha1.ToolProvider
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "github"}, &p); err != nil {
+				return nil
+			}
+			return &p.Status
+		}
+	}
+	readyReason := func(s *crewkubev1alpha1.ToolProviderStatus) string {
+		if s == nil {
+			return ""
+		}
+		if c := meta.FindStatusCondition(s.Conditions, condReady); c != nil {
+			return string(c.Status) + "/" + c.Reason
+		}
+		return ""
+	}
+	digest := func(ns, name string) func() string {
+		return func() string {
+			var a crewkubev1alpha1.Agent
+			_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &a)
+			return a.Status.ConfigDigest
+		}
+	}
+
+	It("resolves its Service, admits Agents by access, and rolls out exactly its users on change", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		Expect(k8sClient.Create(ctx, toolProvider(ns))).To(Succeed())
+		Eventually(func() string { return readyReason(status(ns)()) }).Should(Equal("False/ServiceNotFound"))
+
+		Expect(k8sClient.Create(ctx, &corev1.Service{Name: "github-mcp", Namespace: ns, Spec: corev1.ServiceSpec{
+			Ports: []corev1.ServicePort{{Name: "http", Port: 8080}}}})).To(Succeed())
+		Eventually(func() string { return readyReason(status(ns)()) }).Should(Equal("True/Ready"))
+		Expect(status(ns)().Address).To(Equal("http://github-mcp." + ns + ".svc:8080/mcp"))
+
+		user, other, plain := mcpAgent(false), mcpAgent(false), agent(ns)
+		user.Namespace, user.Labels = ns, map[string]string{"team": "support"}
+		other.Namespace, other.Name, other.Labels = ns, "other", map[string]string{"team": "sales"}
+		plain.Name = "plain"
+		for _, a := range []*crewkubev1alpha1.Agent{user, other, plain} {
+			Expect(k8sClient.Create(ctx, a)).To(Succeed())
+		}
+		Eventually(digest(ns, "helper")).ShouldNot(BeEmpty())
+		Eventually(digest(ns, "other")).ShouldNot(BeEmpty())
+		Eventually(digest(ns, "plain")).ShouldNot(BeEmpty())
+		Eventually(func() int32 { return status(ns)().UsedBy }).Should(Equal(int32(2)))
+		var cm corev1.ConfigMap
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: configMapRef(deploymentOf(ns)())}, &cm)).To(Succeed())
+		Expect(cm.Data["gate.json"]).To(ContainSubstring(`"tool": "search_issues"`))
+		var d appsv1.Deployment
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper"}, &d)).To(Succeed())
+		Expect(d.Spec.Template.Spec.Volumes[0].Projected.Sources).To(ContainElement(HaveField("ServiceAccountToken",
+			HaveField("Audience", "crewkube.com/"+ns+"/github"))))
+
+		helperBefore, otherBefore, plainBefore := digest(ns, "helper")(), digest(ns, "other")(), digest(ns, "plain")()
+		update := func(change func(*crewkubev1alpha1.ToolProvider)) {
+			Eventually(func() error {
+				p := toolProvider(ns)
+				if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(p), p); err != nil {
+					return err
+				}
+				change(p)
+				return k8sClient.Update(ctx, p)
+			}).Should(Succeed())
+		}
+		update(func(p *crewkubev1alpha1.ToolProvider) { p.Spec.Path = "/v2/mcp" })
+		Eventually(digest(ns, "helper")).ShouldNot(Equal(helperBefore))
+		Eventually(digest(ns, "other")).ShouldNot(Equal(otherBefore))
+		Consistently(digest(ns, "plain"), "500ms").Should(Equal(plainBefore))
+
+		// An Agent outside access is not rolled out and says why; the admitted one keeps going.
+		otherNow := digest(ns, "other")()
+		update(func(p *crewkubev1alpha1.ToolProvider) {
+			p.Spec.Access = []crewkubev1alpha1.ProviderAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}}}}
+		})
+		Eventually(func() string {
+			var a crewkubev1alpha1.Agent
+			_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "other"}, &a)
+			if c := meta.FindStatusCondition(a.Status.Conditions, condResolvedRefs); c != nil {
+				return c.Reason
+			}
+			return ""
+		}).Should(Equal("ToolProviderAccessDenied"))
+		Consistently(digest(ns, "other"), "500ms").Should(Equal(otherNow))
+		Eventually(func() int32 { return status(ns)().UsedBy }).Should(Equal(int32(1)))
+		Expect(condition(ns, condResolvedRefs)()).To(hasReason(metav1.ConditionTrue, "Resolved"))
+	})
+
+	It("uses a credential only if its Secret allows the ToolProvider", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, &corev1.Secret{Name: "gh", Namespace: ns, Data: map[string][]byte{"token": []byte("x")}})).To(Succeed())
+		p := toolProvider(ns)
+		p.Spec.ServiceRef, p.Spec.URL = nil, "http://github.tools.svc/mcp"
+		p.Spec.CredentialRef = &crewkubev1alpha1.ToolCredentialRef{Name: "gh", Key: "token"}
+		Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		Eventually(func() string { return readyReason(status(ns)()) }).Should(Equal("False/SecretNotUsable"))
+		Eventually(func() error {
+			var s corev1.Secret
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "gh"}, &s); err != nil {
+				return err
+			}
+			s.Annotations = map[string]string{annotationUsableBy: "toolprovider/github"}
+			return k8sClient.Update(ctx, &s)
+		}).Should(Succeed())
+		Eventually(func() string { return readyReason(status(ns)()) }).Should(Equal("True/Ready"))
+
+		outside := toolProvider(ns)
+		outside.Name, outside.Spec.ServiceRef, outside.Spec.URL = "outside", nil, "https://mcp.example.com/mcp"
+		Expect(k8sClient.Create(ctx, outside)).To(Succeed())
+		Eventually(func() string {
+			var got crewkubev1alpha1.ToolProvider
+			_ = k8sClient.Get(ctx, client.ObjectKeyFromObject(outside), &got)
+			return readyReason(&got.Status)
+		}).Should(Equal("False/EgressGatewayRequired"))
 	})
 })

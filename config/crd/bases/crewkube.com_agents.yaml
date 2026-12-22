@@ -378,10 +378,40 @@ spec:
                           - path
                           - serviceRef
                           type: object
+                        toolProvider:
+                          description: |-
+                            ToolProvider is one tool of a ToolProvider of the namespace. The model sees the description from
+                            this Agent, never the server's.
+                          properties:
+                            inputSchema:
+                              description: 'InputSchema pins the tool''s input schema:
+                                the gate refuses calls while the server''s differs.'
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            name:
+                              description: Name of the ToolProvider.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            outputSchema:
+                              description: OutputSchema is what the tool's results
+                                must match.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            tool:
+                              description: Tool is the server's tool name.
+                              maxLength: 128
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          - tool
+                          type: object
                       type: object
                       x-kubernetes-validations:
-                      - message: a tool target names exactly one of agent or service
-                        rule: '[has(self.agent), has(self.service)].exists_one(x,
+                      - message: a tool target names exactly one of agent, service,
+                          or toolProvider
+                        rule: '[has(self.agent), has(self.service), has(self.toolProvider)].exists_one(x,
                           x)'
                   required:
                   - description

@@ -71,7 +71,7 @@ func TestUsableBy(t *testing.T) {
 		"modelprovider/other,modelprovider/opn": false,
 	} {
 		s := &metav1.PartialObjectMetadata{Annotations: map[string]string{annotationUsableBy: annotation}}
-		if got := usableBy(s, "openai"); got != want {
+		if got := usableBy(s, "modelprovider/openai"); got != want {
 			t.Errorf("%q: %v", annotation, got)
 		}
 	}

@@ -144,7 +144,7 @@ func (r *ModelProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1
 	if err != nil {
 		return "", "", err
 	}
-	if !usableBy(&metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta}, p.Name) {
+	if !usableBy(&metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta}, "modelprovider/"+p.Name) {
 		return "SecretNotUsable", fmt.Sprintf("Secret %s does not allow this provider: its %s annotation must list modelprovider/%s",
 			ref.Name, annotationUsableBy, p.Name), nil
 	}

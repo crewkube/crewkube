@@ -50,7 +50,7 @@ var _ = BeforeSuite(func() {
 	By("building the operator, gate, runner, and fake model images and loading them into kind")
 	_, err := utils.Run(exec.Command("make", "docker-build"))
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
-	for _, name := range []string{"operator", "gate", "runner", "fakemodel"} {
+	for _, name := range []string{"operator", "gate", "runner", "fakemodel", "fakemcp"} {
 		ExpectWithOffset(1, utils.LoadImageToKindClusterWithName("ghcr.io/crewkube/"+name+":dev")).To(Succeed())
 	}
 

@@ -218,8 +218,8 @@ type Tool struct {
 	Target ToolTarget `json:"target"`
 }
 
-// ToolTarget is exactly one of a peer Agent's interface or an HTTP operation of a Service.
-// +kubebuilder:validation:XValidation:rule="[has(self.agent), has(self.service)].exists_one(x, x)",message="a tool target names exactly one of agent or service"
+// ToolTarget is exactly one of a peer Agent's interface, an HTTP operation of a Service, or one tool of a ToolProvider.
+// +kubebuilder:validation:XValidation:rule="[has(self.agent), has(self.service), has(self.toolProvider)].exists_one(x, x)",message="a tool target names exactly one of agent, service, or toolProvider"
 type ToolTarget struct {
 	// Agent is an interface of another Agent of the namespace. Its input schema is the tool's.
 	// The peer must list this agent in the interface's allowedCallers.
@@ -229,6 +229,38 @@ type ToolTarget struct {
 	// Service is one HTTP operation of a Service of the namespace; the arguments are its JSON body.
 	// +optional
 	Service *ServiceTarget `json:"service,omitempty"`
+
+	// ToolProvider is one tool of a ToolProvider of the namespace. The model sees the description from
+	// this Agent, never the server's.
+	// +optional
+	ToolProvider *ToolProviderTarget `json:"toolProvider,omitempty"`
+}
+
+// ToolProviderTarget picks one tool of a ToolProvider.
+type ToolProviderTarget struct {
+	// Name of the ToolProvider.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+
+	// Tool is the server's tool name.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	Tool string `json:"tool"`
+
+	// InputSchema pins the tool's input schema: the gate refuses calls while the server's differs.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	InputSchema *apiextensionsv1.JSON `json:"inputSchema,omitempty"`
+
+	// OutputSchema is what the tool's results must match.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	OutputSchema *apiextensionsv1.JSON `json:"outputSchema,omitempty"`
 }
 
 // AgentTarget names one version of a peer Agent's interface.

@@ -167,7 +167,7 @@ run: manifests generate fmt vet ## Run a controller from your host.
 REGISTRY ?= ghcr.io/crewkube
 TAG ?= dev
 # name=package of every image CrewKube builds; one Dockerfile, the package as build argument.
-IMAGES := operator=./cmd/controller gate=./cmd/gate runner=./cmd/runner fakemodel=./test/fakemodel/cmd/fakemodel
+IMAGES := operator=./cmd/controller gate=./cmd/gate runner=./cmd/runner fakemodel=./test/fakemodel/cmd/fakemodel fakemcp=./test/fakemcp/cmd/fakemcp
 
 # Override BASE_IMAGE to build from another registry, e.g. make docker-build BASE_IMAGE=docker.io/library/golang:1.27
 .PHONY: docker-build

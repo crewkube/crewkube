@@ -57,14 +57,26 @@ type File struct {
 type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"inputSchema"`
+	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
 	// OutputSchema, when set, is what the target's response must match.
 	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
-	// URL and Method are the target's operation; a peer agent's is its interface route.
+	// URL and Method are the target's operation; a peer agent's is its interface route, an MCP server's its endpoint.
 	URL    string `json:"url"`
-	Method string `json:"method"`
-	// TokenFile holds the gate's projected token for the target's audience.
+	Method string `json:"method,omitempty"`
+	// TokenFile holds the gate's projected token for the target's audience, or the ToolProvider's credential.
 	TokenFile string `json:"tokenFile"`
+	// MCP, when set, makes the target one tool of an MCP server (0003 §3).
+	MCP *MCPTool `json:"mcp,omitempty"`
+}
+
+// MCPTool is one granted tool of an MCP server. InputSchema of the Tool, when set, is the pinned schema.
+type MCPTool struct {
+	// Provider is the ToolProvider's name, for Degraded reports.
+	Provider string `json:"provider"`
+	// Tool is the server's tool name.
+	Tool string `json:"tool"`
+	// CredentialHeader, when set, carries the credential in TokenFile unchanged instead of as a bearer token.
+	CredentialHeader string `json:"credentialHeader,omitempty"`
 }
 
 // ReadFile reads and checks the gate-only configuration.
@@ -87,8 +99,8 @@ func ReadFile(path string) (*File, error) {
 		return nil, fmt.Errorf("%s: timeoutSeconds, maxBodyBytes, and concurrency must be positive", path)
 	}
 	for _, t := range f.Tools {
-		if u, err := url.Parse(t.URL); err != nil || u.Scheme == "" || u.Host == "" || t.Name == "" || t.Method == "" {
-			return nil, fmt.Errorf("%s: tool %q needs a name, a method, and an absolute URL", path, t.Name)
+		if u, err := url.Parse(t.URL); err != nil || u.Scheme == "" || u.Host == "" || t.Name == "" || (t.Method == "" && t.MCP == nil) {
+			return nil, fmt.Errorf("%s: tool %q needs a name, a method or an MCP tool, and an absolute URL", path, t.Name)
 		}
 	}
 	f.modelURL = u

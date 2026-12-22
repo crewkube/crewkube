@@ -5,6 +5,7 @@ resources:
 - bases/crewkube.com_agents.yaml
 - bases/crewkube.com_modelproviders.yaml
 - bases/crewkube.com_skills.yaml
+- bases/crewkube.com_toolproviders.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

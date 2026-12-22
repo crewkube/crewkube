@@ -95,10 +95,10 @@ func gatewayURL(namespace, provider string) string {
 	return "http://" + gatewayName + "." + namespace + ".svc/providers/" + provider
 }
 
-// usableBy says whether a Secret's usable-by annotation names the ModelProvider, or everyone.
-func usableBy(secret *metav1.PartialObjectMetadata, provider string) bool {
+// usableBy says whether a Secret's usable-by annotation names user (such as modelprovider/<name>), or everyone.
+func usableBy(secret *metav1.PartialObjectMetadata, user string) bool {
 	for who := range strings.SplitSeq(secret.Annotations[annotationUsableBy], ",") {
-		if who = strings.TrimSpace(who); who == "*" || who == "modelprovider/"+provider {
+		if who = strings.TrimSpace(who); who == "*" || who == user {
 			return true
 		}
 	}

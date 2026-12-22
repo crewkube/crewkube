@@ -296,10 +296,15 @@ func (a *KubernetesAdmitter) lookup(ctx context.Context, namespace, agentName, p
 
 // ProviderAdmits says whether a provider's access admits an Agent with these labels; no access list admits every Agent.
 func ProviderAdmits(p *crewkubev1alpha1.ModelProvider, agentLabels map[string]string) (bool, error) {
-	if len(p.Spec.Access) == 0 {
+	return AccessAdmits(p.Spec.Access, agentLabels)
+}
+
+// AccessAdmits says whether an access list admits an Agent with these labels; an empty list admits every Agent.
+func AccessAdmits(access []crewkubev1alpha1.ProviderAccess, agentLabels map[string]string) (bool, error) {
+	if len(access) == 0 {
 		return true, nil
 	}
-	for _, acc := range p.Spec.Access {
+	for _, acc := range access {
 		sel, err := metav1.LabelSelectorAsSelector(&acc.AgentSelector)
 		if err != nil {
 			return false, err

@@ -70,6 +70,7 @@ rules:
   - agents
   - modelproviders
   - skills
+  - toolproviders
   verbs:
   - get
   - list
@@ -86,6 +87,7 @@ rules:
   - agents/status
   - modelproviders/status
   - skills/status
+  - toolproviders/status
   verbs:
   - get
   - patch

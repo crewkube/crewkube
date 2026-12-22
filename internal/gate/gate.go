@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -113,6 +114,7 @@ type Gate struct {
 	client     *http.Client
 	interfaces map[protocol.Interface]schemas
 	tools      map[string]*tool
+	servers    map[string]*mcpServer // by ToolProvider
 	metrics    *metrics
 
 	inflight  atomic.Int64
@@ -133,6 +135,22 @@ type run struct {
 	skillsLoaded []string
 	// cycle is set when a peer refused a tool call as a call cycle; the call then fails with CallCycle.
 	cycle atomic.Bool
+
+	mu        sync.Mutex
+	toolsSeen map[string]string // ToolProvider -> digest of the definitions the run saw, for the audit line
+}
+
+// recordTools records the digest of a server's tool definitions the run saw; an undiscovered server has none.
+func (r *run) recordTools(provider, digest string) {
+	if digest == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.toolsSeen == nil {
+		r.toolsSeen = map[string]string{}
+	}
+	r.toolsSeen[provider] = digest
 }
 
 // New returns a gate. It compiles every interface's schemas and fails on an invalid one.
@@ -167,6 +185,7 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 	if err := g.compileTools(compiler); err != nil {
 		return nil, err
 	}
+	g.servers = g.mcpServers()
 	return g, nil
 }
 
@@ -338,7 +357,13 @@ func (g *Gate) audit(iface protocol.Interface, subject string, r *run, status in
 		"agent", g.cfg.Agent.Agent.Namespace+"/"+g.cfg.Agent.Agent.Name, "revision", g.cfg.Revision,
 		"interface", iface.Name, "version", iface.Version, "caller", subject, "runId", r.id,
 		"status", status, "code", code, "durationMs", took.Milliseconds(), "modelCalls", r.modelCalls.Load(),
-		"toolCalls", r.toolCalls.Load(), "skillsLoaded", r.skillsLoaded)
+		"toolCalls", r.toolCalls.Load(), "skillsLoaded", r.skillsLoaded, "toolDefinitions", r.seenTools())
+}
+
+func (r *run) seenTools() map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return maps.Clone(r.toolsSeen)
 }
 
 // knownSkills keeps the names of the agent's own skills, so the runner cannot write anything else into the audit log.

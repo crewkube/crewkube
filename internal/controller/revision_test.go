@@ -116,7 +116,10 @@ var _ = Describe("Revisions", func() {
 		}).Should(Succeed())
 		Expect(role.Rules).To(Equal([]rbacv1.PolicyRule{{APIGroups: []string{"events.k8s.io"}, Resources: []string{"events"},
 			Verbs: []string{"create"}}}))
-		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper-gate"}, &rbacv1.RoleBinding{})).To(Succeed())
+		// The cache may hold the Role before the RoleBinding applied right after it.
+		Eventually(func() error {
+			return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper-gate"}, &rbacv1.RoleBinding{})
+		}).Should(Succeed())
 
 		pdb := func() error {
 			return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper"}, &policyv1.PodDisruptionBudget{})

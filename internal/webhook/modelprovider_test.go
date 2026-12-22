@@ -115,3 +115,41 @@ func TestModelProviderValidator(t *testing.T) {
 		t.Error("an unreadable object is refused")
 	}
 }
+
+func TestToolProviderValidator(t *testing.T) {
+	var reviews []authorizationv1.SubjectAccessReviewSpec
+	v := &ToolProviderValidator{Client: validator(t, &reviews, false).Client}
+	tp := func(secret string) *crewkubev1alpha1.ToolProvider {
+		p := &crewkubev1alpha1.ToolProvider{Name: "tools", Namespace: "shop",
+			Spec: crewkubev1alpha1.ToolProviderSpec{Protocol: crewkubev1alpha1.ProtocolMCP, URL: "http://x.tools.svc/mcp"}}
+		if secret != "" {
+			p.Spec.CredentialRef = &crewkubev1alpha1.ToolCredentialRef{Name: secret, Key: "token"}
+		}
+		return p
+	}
+	req := func(user string, p, old *crewkubev1alpha1.ToolProvider) admission.Request {
+		r := request(t, user, nil, nil)
+		r.Object.Raw, _ = json.Marshal(p)
+		if old != nil {
+			r.OldObject.Raw, _ = json.Marshal(old)
+		}
+		return r
+	}
+	for name, tc := range map[string]struct {
+		user    string
+		p, old  *crewkubev1alpha1.ToolProvider
+		allowed bool
+	}{
+		"no credential":               {"dev", tp(""), nil, true},
+		"user can read the Secret":    {"admin", tp("openai-key"), nil, true},
+		"user cannot read the Secret": {"dev", tp("openai-key"), nil, false},
+		"update keeps the Secret":     {"dev", tp("openai-key"), tp("openai-key"), true},
+		"update changes the Secret":   {"dev", tp("billing-key"), tp("openai-key"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if resp := v.Handle(context.Background(), req(tc.user, tc.p, tc.old)); resp.Allowed != tc.allowed {
+				t.Errorf("allowed %v (%s)", resp.Allowed, resp.Result.Message)
+			}
+		})
+	}
+}

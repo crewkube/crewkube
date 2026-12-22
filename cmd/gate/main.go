@@ -98,6 +98,7 @@ func main() {
 	if err != nil {
 		fail("invalid configuration", err)
 	}
+	go g.Discover(ctx)
 
 	public := &http.Server{Addr: *listen, Handler: g.Public(), ReadHeaderTimeout: 10 * time.Second}
 	internalSrv := &http.Server{Addr: *internal, Handler: g.Internal(), ReadHeaderTimeout: 10 * time.Second}

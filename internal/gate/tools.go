@@ -67,11 +67,14 @@ func (g *Gate) compileTools(compiler *schema.Compiler) error {
 		if _, dup := g.tools[t.Name]; dup {
 			return fmt.Errorf("gate: tool %s is configured twice", t.Name)
 		}
-		in, err := compiler.Compile("tool/"+t.Name+"/input", t.InputSchema)
-		if err != nil {
-			return fmt.Errorf("gate: %w", err)
+		c := &tool{Tool: t}
+		var err error
+		// An MCP tool without a pinned schema is validated against the schema its server lists.
+		if t.MCP == nil || len(t.InputSchema) > 0 {
+			if c.input, err = compiler.Compile("tool/"+t.Name+"/input", t.InputSchema); err != nil {
+				return fmt.Errorf("gate: %w", err)
+			}
 		}
-		c := &tool{Tool: t, input: in}
 		if len(t.OutputSchema) > 0 {
 			if c.output, err = compiler.Compile("tool/"+t.Name+"/output", t.OutputSchema); err != nil {
 				return fmt.Errorf("gate: %w", err)
@@ -96,12 +99,22 @@ func (g *Gate) callChain(incoming string) (string, bool) {
 
 // listTools lists the tools the model may see (0002 §4.3).
 func (g *Gate) listTools(w http.ResponseWriter, r *http.Request) {
-	if g.liveRun(w, r) == nil {
+	current := g.liveRun(w, r)
+	if current == nil {
 		return
 	}
 	list := protocol.ToolList{Tools: []protocol.ToolDefinition{}}
 	for _, t := range g.cfg.Tools {
-		list.Tools = append(list.Tools, protocol.ToolDefinition{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
+		in := t.InputSchema
+		if t.MCP != nil {
+			// The description is always the Agent's: a server cannot instruct the model through it (0001 §3).
+			in = g.mcpInputSchema(r.Context(), g.tools[t.Name])
+			s := g.servers[t.MCP.Provider]
+			s.mu.Lock()
+			current.recordTools(s.provider, s.digest)
+			s.mu.Unlock()
+		}
+		list.Tools = append(list.Tools, protocol.ToolDefinition{Name: t.Name, Description: t.Description, InputSchema: in})
 	}
 	protocol.WriteJSON(w, http.StatusOK, list)
 }
@@ -132,13 +145,30 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		answer(protocol.InvalidInput, "the request needs arguments")
 		return
 	}
-	if detail := schema.Validate(t.input, inv.Arguments); detail != "" {
-		answer(protocol.InvalidInput, detail)
-		return
+	if t.input != nil {
+		if detail := schema.Validate(t.input, inv.Arguments); detail != "" {
+			answer(protocol.InvalidInput, detail)
+			return
+		}
 	}
 
 	ctx, cancel := context.WithDeadline(r.Context(), current.deadline)
 	defer cancel()
+	if t.MCP != nil {
+		body, code, detail, err := g.callMCP(ctx, t, current, n, inv.Arguments)
+		switch {
+		case ctx.Err() != nil && errors.Is(context.Cause(ctx), context.DeadlineExceeded):
+			protocol.WriteProblem(w, http.StatusGatewayTimeout, protocol.DeadlineExceeded, "the call's deadline passed during a tool call")
+		case err != nil:
+			g.cfg.Dependencies.Observe("toolprovider/"+t.MCP.Provider, "the server did not answer: "+err.Error())
+			answer(protocol.ToolFailed, "the tool server did not answer")
+		case code != "":
+			answer(code, detail)
+		default:
+			g.toolResult(w, t, body, answer)
+		}
+		return
+	}
 	status, body, err := g.callTarget(ctx, t, current, n, inv.Arguments)
 	dependency := "tool/" + t.Name
 	switch {
@@ -167,6 +197,11 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	g.toolResult(w, t, body, answer)
+}
+
+// toolResult checks a target's answer against the tool's output schema and passes it to the runner.
+func (g *Gate) toolResult(w http.ResponseWriter, t *tool, body []byte, answer func(code, detail string)) {
 	if !json.Valid(body) {
 		answer(protocol.ToolFailed, "the tool's target did not answer with JSON")
 		return

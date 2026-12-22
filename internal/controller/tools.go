@@ -23,6 +23,8 @@ import (
 	"slices"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -33,9 +35,10 @@ import (
 
 // references are the objects an Agent names that exist, by name: what effectiveConfig resolves against.
 type references struct {
-	skills   map[string]*crewkubev1alpha1.Skill
-	agents   map[string]*crewkubev1alpha1.Agent
-	services map[string]*corev1.Service
+	skills        map[string]*crewkubev1alpha1.Skill
+	agents        map[string]*crewkubev1alpha1.Agent
+	services      map[string]*corev1.Service
+	toolProviders map[string]*crewkubev1alpha1.ToolProvider
 }
 
 // peerTokenFile holds the gate's token for peer agents, whose audience is the namespace's (0001 §7.2).
@@ -58,7 +61,7 @@ func interfacesOf(spec *crewkubev1alpha1.AgentSpec) []crewkubev1alpha1.Interface
 // compile. Addresses come from Service identity; nothing waits for Pods or calls a target.
 func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error {
 	compiler := schema.NewCompiler()
-	e.toolAudiences = map[string]string{}
+	e.toolAudiences, e.toolSecrets = map[string]string{}, map[string]corev1.SecretKeySelector{}
 	for _, t := range a.Spec.Tools {
 		notFound := func(format string, args ...any) error {
 			return &invalidSpec{"ToolTargetNotFound", "tool " + t.Name + ": " + fmt.Sprintf(format, args...)}
@@ -116,9 +119,15 @@ func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error 
 			file := "service-token-" + svc.Name
 			gt.TokenFile = serviceAccountDir + file
 			e.toolAudiences[file] = "crewkube.com/" + a.Namespace + "/" + svc.Name
+		case t.Target.ToolProvider != nil:
+			if err := e.addToolProviderTool(a, t, refs, &gt); err != nil {
+				return err
+			}
 		}
-		if _, err := compiler.Compile("tool/"+t.Name+"/input", gt.InputSchema); err != nil {
-			return invalid("input schema: %v", err)
+		if len(gt.InputSchema) > 0 { // an MCP tool without a pinned schema gets its schema from the server
+			if _, err := compiler.Compile("tool/"+t.Name+"/input", gt.InputSchema); err != nil {
+				return invalid("input schema: %v", err)
+			}
 		}
 		if len(gt.OutputSchema) > 0 {
 			if _, err := compiler.Compile("tool/"+t.Name+"/output", gt.OutputSchema); err != nil {
@@ -130,14 +139,61 @@ func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error 
 	return nil
 }
 
+// addToolProviderTool resolves one tool of a ToolProvider: it must exist, admit the Agent, and be ready
+// for its current generation, whose resolved address the gate calls (0003 §3).
+func (e *effective) addToolProviderTool(a *crewkubev1alpha1.Agent, t crewkubev1alpha1.Tool, refs *references, gt *gate.Tool) error {
+	target := t.Target.ToolProvider
+	p, ok := refs.toolProviders[target.Name]
+	if !ok {
+		return &invalidSpec{"ToolProviderNotFound", fmt.Sprintf("tool %s: ToolProvider %s does not exist in namespace %s",
+			t.Name, target.Name, a.Namespace)}
+	}
+	if admitted, err := gate.AccessAdmits(p.Spec.Access, a.Labels); err != nil || !admitted {
+		return &invalidSpec{"ToolProviderAccessDenied", fmt.Sprintf(
+			"tool %s: ToolProvider %s does not admit this Agent: no entry of its access matches the Agent's labels", t.Name, p.Name)}
+	}
+	if c := meta.FindStatusCondition(p.Status.Conditions, condReady); c == nil || c.ObservedGeneration != p.Generation ||
+		c.Status != metav1.ConditionTrue || p.Status.Address == "" {
+		msg := fmt.Sprintf("tool %s: ToolProvider %s is not ready yet", t.Name, p.Name)
+		if c != nil && c.Status == metav1.ConditionFalse {
+			msg = fmt.Sprintf("tool %s: ToolProvider %s is not ready: %s", t.Name, p.Name, c.Message)
+		}
+		return &invalidSpec{"ToolProviderNotReady", msg}
+	}
+	gt.URL = p.Status.Address
+	gt.MCP = &gate.MCPTool{Provider: p.Name, Tool: target.Tool}
+	if target.InputSchema != nil {
+		gt.InputSchema = compact(target.InputSchema.Raw)
+	}
+	if target.OutputSchema != nil {
+		gt.OutputSchema = compact(target.OutputSchema.Raw)
+	}
+	if ref := p.Spec.CredentialRef; ref != nil {
+		file := "toolprovider-credential-" + p.Name
+		e.toolSecrets[file] = corev1.SecretKeySelector{Name: ref.Name, Key: ref.Key}
+		gt.TokenFile = serviceAccountDir + file
+		gt.MCP.CredentialHeader = ref.Header
+		return nil
+	}
+	file := "toolprovider-token-" + p.Name
+	e.toolAudiences[file] = "crewkube.com/" + a.Namespace + "/" + p.Name
+	gt.TokenFile = serviceAccountDir + file
+	return nil
+}
+
 // resolveTargets reads the Agents and Services the Agent's tools name; missing ones are left out for
 // addTools to report.
 func (r *AgentReconciler) resolveTargets(ctx context.Context, a *crewkubev1alpha1.Agent, refs *references) error {
 	refs.agents, refs.services = map[string]*crewkubev1alpha1.Agent{}, map[string]*corev1.Service{}
+	refs.toolProviders = map[string]*crewkubev1alpha1.ToolProvider{}
 	for _, t := range a.Spec.Tools {
 		var obj client.Object
 		var name string
 		switch {
+		case t.Target.ToolProvider != nil:
+			name = t.Target.ToolProvider.Name
+			p := &crewkubev1alpha1.ToolProvider{}
+			refs.toolProviders[name], obj = p, p
 		case t.Target.Agent != nil:
 			name = t.Target.Agent.Name
 			peer := &crewkubev1alpha1.Agent{}
@@ -153,29 +209,34 @@ func (r *AgentReconciler) resolveTargets(ctx context.Context, a *crewkubev1alpha
 			if client.IgnoreNotFound(err) != nil {
 				return err
 			}
-			if t.Target.Agent != nil {
+			switch {
+			case t.Target.Agent != nil:
 				delete(refs.agents, name)
-			} else {
+			case t.Target.Service != nil:
 				delete(refs.services, name)
+			default:
+				delete(refs.toolProviders, name)
 			}
 		}
 	}
 	return nil
 }
 
-// agentsCalling maps an Agent or a Service to the Agents of its namespace whose tools target it, so a
+// agentsCalling maps an Agent, a Service, or a ToolProvider to the Agents of its namespace whose tools target it, so a
 // changed interface or a Service that appears reaches its callers.
 func (r *AgentReconciler) agentsCalling(ctx context.Context, o client.Object) []reconcile.Request {
 	var agents crewkubev1alpha1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
 		return nil
 	}
-	_, isService := o.(*corev1.Service)
 	var reqs []reconcile.Request
 	for _, a := range agents.Items {
 		if slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool {
-			if isService {
+			switch o.(type) {
+			case *corev1.Service:
 				return t.Target.Service != nil && t.Target.Service.ServiceRef.Name == o.GetName()
+			case *crewkubev1alpha1.ToolProvider:
+				return t.Target.ToolProvider != nil && t.Target.ToolProvider.Name == o.GetName()
 			}
 			return t.Target.Agent != nil && t.Target.Agent.Name == o.GetName()
 		}) {

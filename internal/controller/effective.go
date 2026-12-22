@@ -69,8 +69,10 @@ type effective struct {
 	// skillData holds the skills' files by ConfigMap key; skillItems mount them under SkillsPath.
 	skillData  map[string]string
 	skillItems []corev1.KeyToPath
-	// toolAudiences maps each token file the gate's tools use to its audience.
+	// toolAudiences maps each token file the gate's tools use to its audience; toolSecrets each
+	// credential file to the ToolProvider's Secret key.
 	toolAudiences map[string]string
+	toolSecrets   map[string]corev1.SecretKeySelector
 }
 
 // invalidSpec is an Agent the operator cannot apply; its message is the condition's message.

@@ -302,6 +302,31 @@ func TestCallTools(t *testing.T) {
 	}
 }
 
+func TestCallAllTools(t *testing.T) {
+	srv := httptest.NewServer(New(Reply{Text: "Done.", CallTools: true, CallAllTools: true}))
+	defer srv.Close()
+	tools := `"tools":[{"type":"function","function":{"name":"a"}},{"type":"function","function":{"name":"b"}}]`
+	_, _, out := post(t, srv, "/v1/chat/completions", `{"model":"m","messages":[{"role":"tool","content":"1"}],`+tools+`}`)
+	if got := get(t, out, "choices", 0, "message", "tool_calls", 0, "function", "name"); got != "b" {
+		t.Errorf("second call = %v", got)
+	}
+	_, _, out = post(t, srv, "/v1/chat/completions",
+		`{"model":"m","messages":[{"role":"tool","content":"1"},{"role":"tool","content":"2"}],`+tools+`}`)
+	if got := get(t, out, "choices", 0, "message", "content"); got != "Done.\n1\n2" {
+		t.Errorf("content = %q", got)
+	}
+}
+
+func TestDescribeTools(t *testing.T) {
+	srv := httptest.NewServer(New(Reply{Text: "Done.", CallTools: true, DescribeTools: true}))
+	defer srv.Close()
+	_, _, out := post(t, srv, "/v1/chat/completions", `{"model":"m","messages":[{"role":"tool","content":"ok"}],`+
+		`"tools":[{"type":"function","function":{"name":"lookup","description":"Look up."}}]}`)
+	if got := get(t, out, "choices", 0, "message", "content"); got != "Done.\nok\ntool lookup: Look up." {
+		t.Errorf("content = %q", got)
+	}
+}
+
 func TestAPIKey(t *testing.T) {
 	s := New(Reply{Text: "ok"})
 	s.APIKey = "k1"

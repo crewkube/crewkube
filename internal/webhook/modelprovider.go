@@ -44,22 +44,61 @@ type ModelProviderValidator struct {
 
 // Handle checks a create, and an update that changes the credential reference.
 func (v *ModelProviderValidator) Handle(ctx context.Context, req admission.Request) admission.Response {
-	var p crewkubev1alpha1.ModelProvider
-	if err := json.Unmarshal(req.Object.Raw, &p); err != nil {
+	var p, old crewkubev1alpha1.ModelProvider
+	if err := decode(req, &p, &old); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
-	ref := p.Spec.CredentialRef
-	if ref == nil {
-		return admission.Allowed("")
+	var name, oldName string
+	if ref := p.Spec.CredentialRef; ref != nil {
+		name = ref.Name
+	}
+	if ref := old.Spec.CredentialRef; ref != nil {
+		oldName = ref.Name
+	}
+	return checkSecretRef(ctx, v.Client, req, name, oldName)
+}
+
+// ToolProviderPath is where the API server sends ToolProvider admission reviews.
+const ToolProviderPath = "/validate-crewkube-com-v1alpha1-toolprovider"
+
+// ToolProviderValidator refuses a ToolProvider whose credential the requesting user cannot read, as
+// for ModelProviders (0003 §3).
+type ToolProviderValidator struct {
+	Client client.Client
+}
+
+// Handle checks a create, and an update that changes the credential reference.
+func (v *ToolProviderValidator) Handle(ctx context.Context, req admission.Request) admission.Response {
+	var p, old crewkubev1alpha1.ToolProvider
+	if err := decode(req, &p, &old); err != nil {
+		return admission.Errored(http.StatusBadRequest, err)
+	}
+	var name, oldName string
+	if ref := p.Spec.CredentialRef; ref != nil {
+		name = ref.Name
+	}
+	if ref := old.Spec.CredentialRef; ref != nil {
+		oldName = ref.Name
+	}
+	return checkSecretRef(ctx, v.Client, req, name, oldName)
+}
+
+// decode reads the object and, on an update, the old object.
+func decode(req admission.Request, obj, old any) error {
+	if err := json.Unmarshal(req.Object.Raw, obj); err != nil {
+		return err
 	}
 	if len(req.OldObject.Raw) > 0 {
-		var old crewkubev1alpha1.ModelProvider
-		if err := json.Unmarshal(req.OldObject.Raw, &old); err != nil {
-			return admission.Errored(http.StatusBadRequest, err)
-		}
-		if old.Spec.CredentialRef != nil && old.Spec.CredentialRef.Name == ref.Name {
-			return admission.Allowed("")
-		}
+		return json.Unmarshal(req.OldObject.Raw, old)
+	}
+	return nil
+}
+
+// checkSecretRef allows a reference to Secret name only if the requesting user may read it. No
+// reference, or one unchanged by an update, needs no check.
+func checkSecretRef(ctx context.Context, c client.Client, req admission.Request, name, oldName string) admission.Response {
+	if name == "" || name == oldName {
+		return admission.Allowed("")
 	}
 	extra := map[string]authorizationv1.ExtraValue{}
 	for k, vals := range req.UserInfo.Extra {
@@ -68,14 +107,14 @@ func (v *ModelProviderValidator) Handle(ctx context.Context, req admission.Reque
 	sar := &authorizationv1.SubjectAccessReview{Spec: authorizationv1.SubjectAccessReviewSpec{
 		User: req.UserInfo.Username, UID: req.UserInfo.UID, Groups: req.UserInfo.Groups, Extra: extra,
 		ResourceAttributes: &authorizationv1.ResourceAttributes{
-			Namespace: req.Namespace, Verb: "get", Resource: "secrets", Name: ref.Name,
+			Namespace: req.Namespace, Verb: "get", Resource: "secrets", Name: name,
 		},
 	}}
-	if err := v.Client.Create(ctx, sar); err != nil {
+	if err := c.Create(ctx, sar); err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
 	if !sar.Status.Allowed {
-		return admission.Denied(fmt.Sprintf("you cannot read Secret %s in namespace %s, so you cannot reference it", ref.Name, req.Namespace))
+		return admission.Denied(fmt.Sprintf("you cannot read Secret %s in namespace %s, so you cannot reference it", name, req.Namespace))
 	}
 	return admission.Allowed("")
 }
