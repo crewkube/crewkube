@@ -141,9 +141,10 @@ func TestEffectiveInterfacesAndSchemaFormatting(t *testing.T) {
 	a.Spec.Callers = nil
 	a.Spec.Interfaces = []crewkubev1alpha1.Interface{{
 		Name: "classify", Version: "v2", Instructions: "Pick one.",
-		InputSchema:    apiextensionsv1.JSON{Raw: []byte(`{"type": "object"}`)},
-		OutputSchema:   &apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)},
-		AllowedCallers: []crewkubev1alpha1.Caller{{ServiceAccount: "x"}},
+		InputSchema:        apiextensionsv1.JSON{Raw: []byte(`{"type": "object"}`)},
+		OutputSchema:       &apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)},
+		AllowedCallers:     []crewkubev1alpha1.Caller{{ServiceAccount: "x"}, {Agent: "front", AssertsUser: true}},
+		RequireUserContext: true,
 	}}
 	e, err := effectiveConfig(a, testProvider(), nil, "r")
 	if err != nil {
@@ -153,8 +154,12 @@ func TestEffectiveInterfacesAndSchemaFormatting(t *testing.T) {
 	if in.Name != "classify" || string(in.InputSchema) != `{"type":"object"}` || in.Instructions != "Pick one." {
 		t.Errorf("interface: %+v", in)
 	}
-	if len(e.gate.Callers["classify/v2"]) != 1 || e.callerCount != 1 {
+	if len(e.gate.Callers["classify/v2"]) != 2 || e.callerCount != 2 {
 		t.Errorf("callers: %v", e.gate.Callers)
+	}
+	if got := e.gate.UserCallers["classify/v2"]; len(got) != 1 || got[0] != "system:serviceaccount:"+a.Namespace+":front" ||
+		len(e.gate.RequireUser) != 1 || e.gate.RequireUser[0] != "classify/v2" {
+		t.Errorf("user context: %v %v", e.gate.UserCallers, e.gate.RequireUser)
 	}
 }
 

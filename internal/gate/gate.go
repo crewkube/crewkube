@@ -63,6 +63,10 @@ type Config struct {
 	Agent *protocol.AgentConfig
 	// Callers are the token subjects that may call each interface, e.g. system:serviceaccount:<ns>:<name>.
 	Callers map[protocol.Interface][]string
+	// UserCallers are the subjects that may send a user context to each interface (assertsUser, 0001 §7.3).
+	UserCallers map[protocol.Interface][]string
+	// RequireUser marks the interfaces that reject calls without a user context.
+	RequireUser map[protocol.Interface]bool
 	// Limits are sent to the runner with every execution.
 	Limits *protocol.Limits
 	// RunnerURL is the runner's base URL on loopback, e.g. http://127.0.0.1:8081.
@@ -127,12 +131,15 @@ type Gate struct {
 
 // run is what the gate counts for one live run.
 type run struct {
-	id           string
-	deadline     time.Time
-	chain        string // the incoming Crewkube-Call-Chain with this agent appended, sent with every tool call
-	modelCalls   atomic.Int64
-	toolCalls    atomic.Int64
-	skillsLoaded []string
+	id       string
+	deadline time.Time
+	chain    string // the incoming Crewkube-Call-Chain with this agent appended, sent with every tool call
+	// user and userIssuer are the trusted user context (0001 §7.3), passed unchanged to every tool call;
+	// never sent to the runner, so never in the prompt, and never in telemetry or the audit line.
+	user, userIssuer string
+	modelCalls       atomic.Int64
+	toolCalls        atomic.Int64
+	skillsLoaded     []string
 	// cycle is set when a peer refused a tool call as a call cycle; the call then fails with CallCycle.
 	cycle atomic.Bool
 
@@ -262,6 +269,22 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	}
 	if !slices.Contains(g.cfg.Callers[iface], subject) {
 		fail(http.StatusForbidden, protocol.Forbidden, "the caller is not allowed")
+		return
+	}
+	current.user, current.userIssuer = r.Header.Get(userHeader), r.Header.Get(userIssuerHeader)
+	switch {
+	case (current.user != "" || current.userIssuer != "") && !slices.Contains(g.cfg.UserCallers[iface], subject):
+		fail(http.StatusForbidden, protocol.Forbidden, "the caller may not assert a user context")
+		return
+	case current.user == "" && current.userIssuer != "":
+		fail(http.StatusBadRequest, protocol.InvalidInput, userIssuerHeader+" needs "+userHeader)
+		return
+	case current.user == "" && g.cfg.RequireUser[iface]:
+		fail(http.StatusBadRequest, protocol.UserContextRequired, "the interface needs a user context in "+userHeader)
+		return
+	}
+	if _, err := url.PathUnescape(current.user); err != nil {
+		fail(http.StatusBadRequest, protocol.InvalidInput, userHeader+" must be percent-encoded UTF-8")
 		return
 	}
 	chain, cycle := g.callChain(r.Header.Get(callChainHeader))
@@ -537,6 +560,10 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 			// Agent identity for a gateway's logs and quotas (0001 §5); the runner's traceparent passes on.
 			pr.Out.Header.Set("Crewkube-Agent", g.cfg.Agent.Agent.Namespace+"/"+g.cfg.Agent.Agent.Name)
 			pr.Out.Header.Set("Crewkube-Run-Id", current.id)
+			if current.user != "" {
+				// A run for a user must not leave its prompts in a provider's or gateway's cache.
+				pr.Out.Header.Set("Cache-Control", "no-store")
+			}
 		},
 		FlushInterval: -1, // pass streamed answers on as they arrive
 		ModifyResponse: func(resp *http.Response) error {

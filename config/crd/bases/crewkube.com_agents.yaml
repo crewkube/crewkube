@@ -69,6 +69,10 @@ spec:
                         own ServiceAccount.
                       maxLength: 253
                       type: string
+                    assertsUser:
+                      description: AssertsUser trusts the caller to send a user context;
+                        from any other caller, a call with one is refused.
+                      type: boolean
                     serviceAccount:
                       description: ServiceAccount of the agent's namespace.
                       maxLength: 253
@@ -103,6 +107,10 @@ spec:
                               with its own ServiceAccount.
                             maxLength: 253
                             type: string
+                          assertsUser:
+                            description: AssertsUser trusts the caller to send a user
+                              context; from any other caller, a call with one is refused.
+                            type: boolean
                           serviceAccount:
                             description: ServiceAccount of the agent's namespace.
                             maxLength: 253
@@ -175,6 +183,10 @@ spec:
                         response body. Not with decision.
                       type: object
                       x-kubernetes-preserve-unknown-fields: true
+                    requireUserContext:
+                      description: RequireUserContext rejects calls without a user
+                        context (Crewkube-User) with UserContextRequired.
+                      type: boolean
                     version:
                       description: Version of the interface, such as v1.
                       pattern: ^v[0-9]{1,4}$

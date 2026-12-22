@@ -40,6 +40,22 @@ import (
 // callChainHeader carries the agents (namespace/name) a call has passed through (0001 §6.4, No cycles).
 const callChainHeader = "Crewkube-Call-Chain"
 
+// The user context headers (0001 §7.3).
+const (
+	userHeader       = "Crewkube-User"
+	userIssuerHeader = "Crewkube-User-Issuer"
+)
+
+// setUser passes the run's user context unchanged to a tool call.
+func (r *run) setUser(h http.Header) {
+	if r.user != "" {
+		h.Set(userHeader, r.user)
+	}
+	if r.userIssuer != "" {
+		h.Set(userIssuerHeader, r.userIssuer)
+	}
+}
+
 // connectTimeout bounds connecting to a tool's target. A Service without ready endpoints may drop
 // connection attempts instead of refusing them; the model should learn of an unavailable peer while
 // the call's deadline still leaves it time to adapt (0001 §13, Peer unavailable).
@@ -229,6 +245,7 @@ func (g *Gate) callTarget(ctx context.Context, t *tool, current *run, n int64, a
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(authorization, "Bearer "+strings.TrimSpace(string(token)))
 	req.Header.Set(callChainHeader, current.chain)
+	current.setUser(req.Header)
 	req.Header.Set("Idempotency-Key", fmt.Sprintf("%s-%d", current.id, n))
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 	resp, err := (&http.Client{Transport: toolTransport}).Do(req)

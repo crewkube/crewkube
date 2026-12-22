@@ -35,8 +35,12 @@ const FilePath = "/etc/crewkube/gate/config.json"
 type File struct {
 	Audience string `json:"audience"`
 	// Callers maps "name/version" of each interface to the token subjects allowed to call it.
-	Callers  map[string][]string `json:"callers"`
-	ModelURL string              `json:"modelURL"`
+	Callers map[string][]string `json:"callers"`
+	// UserCallers maps "name/version" to the subjects that may assert a user context (assertsUser).
+	UserCallers map[string][]string `json:"userCallers,omitempty"`
+	// RequireUser lists the "name/version" of interfaces that reject calls without a user context.
+	RequireUser []string `json:"requireUserContext,omitempty"`
+	ModelURL    string   `json:"modelURL"`
 	// ModelTokenFile holds the gate's token for the namespace's model gateway; empty when the
 	// provider is called directly.
 	ModelTokenFile string `json:"modelTokenFile,omitempty"`
@@ -109,14 +113,21 @@ func ReadFile(path string) (*File, error) {
 
 // Config combines the file with the agent configuration into the gate's Config.
 func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
-	callers := map[protocol.Interface][]string{}
+	callers, userCallers, requireUser := map[protocol.Interface][]string{}, map[protocol.Interface][]string{}, map[protocol.Interface]bool{}
 	for key, subjects := range f.Callers {
-		name, version, _ := strings.Cut(key, "/")
-		callers[protocol.Interface{Name: name, Version: version}] = subjects
+		callers[interfaceOf(key)] = subjects
+	}
+	for key, subjects := range f.UserCallers {
+		userCallers[interfaceOf(key)] = subjects
+	}
+	for _, key := range f.RequireUser {
+		requireUser[interfaceOf(key)] = true
 	}
 	return Config{
 		Agent:       agent,
 		Callers:     callers,
+		UserCallers: userCallers,
+		RequireUser: requireUser,
 		Limits:      f.Limits,
 		RunnerURL:   runnerURL,
 		ModelURL:    f.modelURL,
@@ -128,4 +139,10 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		Tools:       f.Tools,
 		TracesURL:   telemetry.TracesURL(),
 	}
+}
+
+// interfaceOf parses "name/version".
+func interfaceOf(key string) protocol.Interface {
+	name, version, _ := strings.Cut(key, "/")
+	return protocol.Interface{Name: name, Version: version}
 }

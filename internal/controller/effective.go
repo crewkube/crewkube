@@ -120,12 +120,13 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 
 	interfaces := interfacesOf(&spec)
 	compiler := schema.NewCompiler()
-	callers := map[string][]string{}
+	callers, userCallers, requireUser := map[string][]string{}, map[string][]string{}, []string{}
 	for _, in := range interfaces {
 		ic, err := interfaceConfig(compiler, in)
 		if err != nil {
 			return nil, err
 		}
+		key := ic.Name + "/" + ic.Version
 		subjects := []string{}
 		for _, c := range in.AllowedCallers {
 			sa := c.ServiceAccount
@@ -133,8 +134,14 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 				sa = c.Agent // an agent calls with its own ServiceAccount, named after it
 			}
 			subjects = append(subjects, "system:serviceaccount:"+a.Namespace+":"+sa)
+			if c.AssertsUser {
+				userCallers[key] = append(userCallers[key], subjects[len(subjects)-1])
+			}
 		}
-		callers[ic.Name+"/"+ic.Version] = subjects
+		callers[key] = subjects
+		if in.RequireUserContext {
+			requireUser = append(requireUser, key)
+		}
 		e.callerCount += len(subjects)
 		e.agent.Interfaces = append(e.agent.Interfaces, ic)
 	}
@@ -151,6 +158,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	concurrency := defaultConcurrency
 	e.gate = gate.File{
 		Audience: "crewkube.com/" + a.Namespace, Callers: callers, ModelURL: providerURL(p),
+		UserCallers: userCallers, RequireUser: requireUser,
 		MaxBodyBytes: defaultMaxBody,
 	}
 	if e.viaGateway = viaGateway(p); e.viaGateway {

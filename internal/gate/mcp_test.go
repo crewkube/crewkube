@@ -81,6 +81,7 @@ func TestMCPTool(t *testing.T) {
 			srv := httptest.NewServer(server)
 			defer srv.Close()
 			g := toolGate(t, nil, nil, mcpTool(t, srv.URL+"/mcp", "lookup", ""))
+			g.runs["live"].user, g.runs["live"].userIssuer = "J%C3%BCrgen", "https://login.example.com"
 
 			list := listTools(t, g)
 			if len(list.Tools) != 1 || list.Tools[0].Description != "Look up an order, from the Agent." ||
@@ -91,7 +92,8 @@ func TestMCPTool(t *testing.T) {
 			if status != http.StatusOK || !strings.Contains(body, `"result":{"arguments":{"orderId":"4711"},"tool":"lookup"}`) {
 				t.Errorf("got %d %s", status, body)
 			}
-			if c := server.Calls(); len(c) != 1 || c[0].CallChain != "shop/front,shop/support" {
+			if c := server.Calls(); len(c) != 1 || c[0].CallChain != "shop/front,shop/support" ||
+				c[0].User != "J%C3%BCrgen" || c[0].UserIssuer != "https://login.example.com" {
 				t.Errorf("calls: %+v", c)
 			}
 			// The server's schema is enforced, like a pinned one.

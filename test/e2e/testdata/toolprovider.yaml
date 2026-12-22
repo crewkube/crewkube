@@ -126,6 +126,7 @@ spec:
     name: fake
   callers:
     - serviceAccount: caller
+      assertsUser: true
   tools:
     - name: lookupOrder
       description: Look up an order, as the Agent describes it.
@@ -157,8 +158,28 @@ spec:
   model:
     provider: tools-model
     name: fake
-  callers:
-    - agent: support
+  interfaces:
+    - name: ask
+      version: v1
+      requireUserContext: true
+      inputSchema:
+        type: object
+        properties:
+          prompt:
+            type: string
+        required: [prompt]
+        additionalProperties: false
+      outputSchema:
+        type: object
+        properties:
+          text:
+            type: string
+        required: [text]
+        additionalProperties: false
+      allowedCallers:
+        - agent: support
+          assertsUser: true
+        - serviceAccount: caller
   tools:
     - name: searchIssues
       description: Search issues.

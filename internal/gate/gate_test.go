@@ -103,6 +103,8 @@ type options struct {
 	modelKey    string // the key the fake model requires
 	audit       io.Writer
 	tools       []Tool
+	asserts     bool // the caller may assert a user context to ask/v1
+	requireUser bool // ask/v1 needs a user context
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -148,6 +150,8 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		Revision:    "abc1234567",
 		Audit:       auditLogger(o.audit),
 		Tools:       o.tools,
+		UserCallers: map[protocol.Interface][]string{{Name: "ask", Version: "v1"}: callerIf(o.asserts)},
+		RequireUser: map[protocol.Interface]bool{{Name: "ask", Version: "v1"}: o.requireUser},
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)
@@ -896,4 +900,11 @@ func TestOTLPForwarding(t *testing.T) {
 		strings.NewReader("spans")); resp.StatusCode != http.StatusBadGateway {
 		t.Errorf("collector down: %d", resp.StatusCode)
 	}
+}
+
+func callerIf(ok bool) []string {
+	if ok {
+		return []string{caller}
+	}
+	return nil
 }

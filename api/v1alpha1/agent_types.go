@@ -158,6 +158,10 @@ type Interface struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
 	AllowedCallers []Caller `json:"allowedCallers,omitempty"`
+
+	// RequireUserContext rejects calls without a user context (Crewkube-User) with UserContextRequired.
+	// +optional
+	RequireUserContext bool `json:"requireUserContext,omitempty"`
 }
 
 // Decision is the output of a decision interface: one of its options.
@@ -199,6 +203,10 @@ type Caller struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=253
 	Agent string `json:"agent,omitempty"`
+
+	// AssertsUser trusts the caller to send a user context; from any other caller, a call with one is refused.
+	// +optional
+	AssertsUser bool `json:"assertsUser,omitempty"`
 }
 
 // Tool is one outbound operation of the agent. The gate validates its arguments, calls the target with

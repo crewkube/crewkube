@@ -201,6 +201,7 @@ func (g *Gate) callMCP(ctx context.Context, t *tool, current *run, n int64, args
 	}
 	headers := http.Header{}
 	headers.Set(callChainHeader, current.chain)
+	current.setUser(headers)
 	headers.Set("Idempotency-Key", fmt.Sprintf("%s-%d", current.id, n))
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(headers))
 	var res *mcp.CallToolResult

@@ -72,8 +72,10 @@ var _ = Describe("ToolProvider", Ordered, func() {
 	})
 	AfterAll(removeAgent)
 
+	// Every call carries a user: billing requires one.
 	call := func(name string) string {
-		status, body := post(name, "http://support/v1/interfaces/ask/v1", callerToken())
+		status, body := curlAs(name, "", append(userHeaders, "-H", "Authorization: Bearer "+callerToken(),
+			"-H", "Content-Type: application/json", "-d", `{"prompt":"Say hello"}`, "http://support/v1/interfaces/ask/v1")...)
 		Expect(status).To(Equal("200"), body)
 		return body
 	}
@@ -87,6 +89,26 @@ var _ = Describe("ToolProvider", Ordered, func() {
 		Expect(status).To(Equal("200"), calls)
 		Expect(calls).To(ContainSubstring(`"audience":["crewkube.com/` + agentNS + `/github"]`))
 		Expect(calls).To(ContainSubstring(`"callChain":"` + agentNS + `/support,` + agentNS + `/billing"`))
+	})
+
+	It("User context: only trusted callers assert a user, a required one is enforced, and it reaches peers and MCP tools", func() {
+		// caller may call billing but not assert a user to it; billing requires a user.
+		status, body := post("user-refused", "http://billing/v1/interfaces/ask/v1", callerToken())
+		Expect(status).To(Equal("400"), body)
+		Expect(body).To(ContainSubstring("UserContextRequired"))
+		status, body = curlAs("user-untrusted", "", append(userHeaders, "-H", "Authorization: Bearer "+callerToken(),
+			"-H", "Content-Type: application/json", "-d", `{"prompt":"x"}`, "http://billing/v1/interfaces/ask/v1")...)
+		Expect(status).To(Equal("403"), body)
+
+		// Through support, billing accepts the user: support passed it on unchanged, and so did both to the MCP server.
+		body = call("call-user")
+		Expect(body).To(ContainSubstring("search_issues"))
+		Expect(body).NotTo(ContainSubstring("rgen"))
+		_, calls := curlAs("mcp-user-calls", "", "http://github-mcp/calls")
+		Expect(strings.Count(calls, `"user":"J%C3%BCrgen","userIssuer":"https://login.example.com"`)).To(BeNumerically(">=", 4), calls)
+		for _, agent := range []string{"support", "billing"} {
+			Expect(kubectl("logs", "deployment/"+agent, "-c", "crewkube-gate")).NotTo(ContainSubstring("rgen"))
+		}
 	})
 
 	It("Tool descriptions: the model sees the Agent's description, and a changed pinned schema refuses calls", func() {
@@ -133,3 +155,6 @@ var _ = Describe("ToolProvider", Ordered, func() {
 		Expect(strings.TrimSpace(message("toolprovider", "github", "Degraded"))).To(Equal("2 of 2 Agents using this server report it failing"))
 	})
 })
+
+// userHeaders are the user context of a trusted caller, percent-encoded as 0001 §7.3 says.
+var userHeaders = []string{"-H", "Crewkube-User: J%C3%BCrgen", "-H", "Crewkube-User-Issuer: https://login.example.com"}

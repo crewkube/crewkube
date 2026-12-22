@@ -28,19 +28,21 @@ import (
 
 // Error codes with fixed HTTP statuses (0001 §3).
 const (
-	InvalidInput     = "InvalidInput"
-	Unauthenticated  = "Unauthenticated"
-	Forbidden        = "Forbidden"
-	NotFound         = "NotFound"
-	PayloadTooLarge  = "PayloadTooLarge"
-	Internal         = "Internal"
-	BudgetExceeded   = "BudgetExceeded"
-	CallCycle        = "CallCycle"
-	InvalidOutput    = "InvalidOutput"
-	Overloaded       = "Overloaded"
-	ToolFailed       = "ToolFailed"
-	ModelUnavailable = "ModelUnavailable"
-	DeadlineExceeded = "DeadlineExceeded"
+	InvalidInput = "InvalidInput"
+	// UserContextRequired: the interface needs a user context and the call had none.
+	UserContextRequired = "UserContextRequired"
+	Unauthenticated     = "Unauthenticated"
+	Forbidden           = "Forbidden"
+	NotFound            = "NotFound"
+	PayloadTooLarge     = "PayloadTooLarge"
+	Internal            = "Internal"
+	BudgetExceeded      = "BudgetExceeded"
+	CallCycle           = "CallCycle"
+	InvalidOutput       = "InvalidOutput"
+	Overloaded          = "Overloaded"
+	ToolFailed          = "ToolFailed"
+	ModelUnavailable    = "ModelUnavailable"
+	DeadlineExceeded    = "DeadlineExceeded"
 )
 
 // ContractVersion is the runtime contract version (0002) this code implements.

@@ -46,6 +46,8 @@ type Call struct {
 	Audience   []string `json:"audience,omitempty"`
 	Credential string   `json:"credential,omitempty"`
 	CallChain  string   `json:"callChain,omitempty"`
+	User       string   `json:"user,omitempty"`
+	UserIssuer string   `json:"userIssuer,omitempty"`
 }
 
 // Server is the fake MCP server. Serve it at any path; GET /calls on the same handler lists the calls.
@@ -72,6 +74,7 @@ func New(tools []Tool, stateless bool) *Server {
 				c := Call{Tool: t.Name, Arguments: req.Params.Arguments}
 				if h := req.Extra.Header; h != nil {
 					c.Audience, c.CallChain = audience(h.Get("Authorization")), h.Get("Crewkube-Call-Chain")
+					c.User, c.UserIssuer = h.Get("Crewkube-User"), h.Get("Crewkube-User-Issuer")
 					if s.CredentialHeader != "" {
 						c.Credential = h.Get(s.CredentialHeader)
 					}
