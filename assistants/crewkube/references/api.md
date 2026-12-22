@@ -1,6 +1,6 @@
 # CrewKube v0.1 API
 
-Generated from docs/reference/ by hack/skill-reference.sh; do not edit.
+Generated from docs/reference/ by hack/assistant-reference.sh; do not edit.
 
 ## Agent
 

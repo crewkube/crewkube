@@ -14,9 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package skills holds the agent skills CrewKube publishes for coding assistants; this test
+// Package assistants holds the Agent Skill CrewKube publishes for coding assistants; this test
 // keeps them valid skills and keeps their YAML in step with the API.
-package skills
+package assistants
 
 import (
 	"os"

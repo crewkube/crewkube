@@ -49,7 +49,7 @@ nav = [
     { "Telemetry" = "reference/telemetry.md" },
     { "kubectl crewkube" = "reference/kubectl-plugin.md" },
     { "API versioning" = "reference/versioning.md" },
-    { "Assistant skill" = "reference/assistant-skill.md" },
+    { "Coding assistants" = "reference/assistants.md" },
   ] },
   { "Community" = [
     "community/index.md",

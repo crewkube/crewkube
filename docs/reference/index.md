@@ -29,4 +29,4 @@ This page describes the API that v0.1 implements: the resources in `crewkube.com
 | [Telemetry](telemetry.md) | Metrics, traces, the audit log |
 | [kubectl crewkube](kubectl-plugin.md) | The plugin |
 | [API versioning](versioning.md) | What v1alpha1 promises |
-| [Assistant skill](assistant-skill.md) | A skill for Claude Code, Codex, and other coding assistants |
+| [Coding assistants](assistants.md) | Teach Claude Code, Codex, and other coding assistants to use CrewKube |

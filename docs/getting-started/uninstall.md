@@ -70,7 +70,7 @@ These belong to you, not to CrewKube; delete them if you no longer need them:
 - The callers' ServiceAccounts, such as `demo-caller`, and the token volumes of their Pods.
 - Namespaces you created, such as `demo`, and models you run yourself, such as Ollama in `models`.
 - The `kubectl crewkube` plugin: `sudo rm /usr/local/bin/kubectl-crewkube`.
-- The [assistant skill](../reference/assistant-skill.md), if you installed it: `rm -r ~/.claude/skills/crewkube` (or `~/.codex/skills/crewkube`).
+- The [coding assistant files](../reference/assistants.md), if you installed them: `rm -r ~/.claude/skills/crewkube` (or `~/.codex/skills/crewkube`).
 
 For this guide's demo only, deleting its namespaces is enough before step 2:
 
