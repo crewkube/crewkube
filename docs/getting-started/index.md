@@ -13,15 +13,6 @@ Everything in this guide works in v0.1. Features of later versions are described
 
 On a prepared cluster, installing the chart, applying an agent, and the first call take well under five minutes. Pulling the model is extra.
 
-## Two ways
-
-| Way | How | For |
-|---|---|---|
-| **Step by step** | You run each command and write each file, starting at [Install](install.md). | Learning how CrewKube works. |
-| **Prompt by prompt** | An AI coding assistant, such as Claude Code or Codex, does the same steps with the [crewkube skill](assistant.md); you give a prompt per step and check the result. | Getting there fast, and writing your own agents later. |
-
-Both build the same agent in the same order, and each prompt links to its step by hand.
-
 ## The steps
 
 | Page | Steps | Model |

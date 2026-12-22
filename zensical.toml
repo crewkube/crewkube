@@ -9,19 +9,13 @@ nav = [
   { "Home" = "index.md" },
   { "Getting started" = [
     "getting-started/index.md",
-    { "Step by step" = [
-      { "Install" = "getting-started/install.md" },
-      { "First agent" = "getting-started/first-agent.md" },
-      { "Interfaces" = "getting-started/interfaces.md" },
-      { "Hosted model" = "getting-started/hosted-model.md" },
-      { "Skills" = "getting-started/skills.md" },
-      { "Call from the cluster" = "getting-started/cluster-calls.md" },
-      { "Operate" = "getting-started/operate.md" },
-    ] },
-    { "Prompt by prompt" = [
-      { "Install the skill" = "getting-started/assistant.md" },
-      { "Build with prompts" = "getting-started/prompts.md" },
-    ] },
+    { "Install" = "getting-started/install.md" },
+    { "First agent" = "getting-started/first-agent.md" },
+    { "Interfaces" = "getting-started/interfaces.md" },
+    { "Hosted model" = "getting-started/hosted-model.md" },
+    { "Skills" = "getting-started/skills.md" },
+    { "Call from the cluster" = "getting-started/cluster-calls.md" },
+    { "Operate" = "getting-started/operate.md" },
   ] },
   { "Concepts" = [
     "concepts/index.md",
@@ -54,6 +48,7 @@ nav = [
     { "Telemetry" = "reference/telemetry.md" },
     { "kubectl crewkube" = "reference/kubectl-plugin.md" },
     { "API versioning" = "reference/versioning.md" },
+    { "Assistant skill" = "reference/assistant-skill.md" },
   ] },
   { "Community" = [
     "community/index.md",

@@ -1,4 +1,4 @@
-# Install the skill
+# Assistant skill
 
 The **crewkube skill** teaches an AI coding assistant, such as Claude Code or Codex, to install CrewKube and to write ModelProviders, Agents, and Skills that match the v0.1 API. It is a standard Agent Skill: a `SKILL.md` with the workflows and a reference of every field.
 
@@ -35,4 +35,6 @@ Start a new session, so the assistant finds the skill. It loads the skill by its
 
 The assistant runs commands with your permissions. Read what it proposes before you allow it, as you would with any command.
 
-Next: [Build with prompts](prompts.md).
+## Use it
+
+Ask for what you need in your own words, for example "connect OpenAI to the namespace shop as a ModelProvider called hosted" or "hello is not ready, find out why". The skill writes the same resources as the [Getting started](../getting-started/index.md) steps and checks them against this reference.
