@@ -68,7 +68,7 @@ spec:
     - name: it-howto
 ```
 
-The session store (Redis or PostgreSQL) is set when CrewKube is installed; without one, an agent with sessions is not deployed.
+The session store (Redis or PostgreSQL) is a [StateStore](../concepts/memory.md#state-stores) in the namespace that serves `sessions`; without one, an agent with sessions is not deployed.
 
 ## What happens
 

@@ -106,11 +106,8 @@ spec:
     - name: normalizeSeverity
       description: Map a severity label to our severity scale.
       target:
-        mcp:
-          serviceRef:
-            name: incident-tools
-            port: http
-          path: /mcp
+        toolServer:             # a ToolServer: one connection to an MCP server
+          name: incident-tools
           tool: normalize-severity
   limits:
     budget:
@@ -166,12 +163,12 @@ echo '{"title": "Checkout latency above 2s"}' | \
 | Milestone | Goal |
 |---|---|
 | **v0.1** *(now)* | Foundation: operator, `Agent` and `Skill`, model providers with a built-in model gateway, built-in runner (nano, written in Go), CrewKube gate, versioned typed interfaces with OpenAPI, decision interfaces, a `kubectl` plugin to call agents, graceful shutdown, OpenTelemetry, Helm chart. Target: first agent in five minutes on a prepared cluster. |
-| **v0.2** | Distributed agents: support for existing model gateways, peer calls, MCP tools, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, decision confidence and metrics, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
-| **v0.3** | Interoperability and conversation: a runner outside CrewKube passing the contract tests (custom runners supported), sessions and streaming, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, guard agents, agent policies, scale to zero, a read-only dashboard. |
-| **v0.4** | Governance: durable run store and checkpoints, long-term memory (`AgentMemory`), shared knowledge (`AgentKnowledge`), artifacts by reference, egress gateway, shared profiles, tool approval and egress rules in agent policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
+| **v0.2** | Distributed agents: support for existing model gateways, peer calls, MCP tools through tool servers, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, decision confidence and metrics, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
+| **v0.3** | Interoperability and conversation: a runner outside CrewKube passing the contract tests (custom runners supported), sessions and streaming on state stores, scheduled agents, shared interface contracts, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, guard agents, agent policies, scale to zero, a read-only dashboard. |
+| **v0.4** | Governance: durable run store and checkpoints, long-term memory (`AgentMemory`), shared knowledge (`AgentKnowledge`), artifacts by reference, egress gateway, agent profiles, tool approval and egress rules in agent policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
 | **v1beta1** | Stable API with conversion and a compatibility guarantee. |
 
-Later candidates: a `Trigger` resource for events, a shared skill catalog, and reusable agent packages.
+Later candidates: event sources for `AgentTrigger`, a shared skill catalog, and reusable agent packages.
 
 ## Layout
 

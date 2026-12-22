@@ -61,8 +61,13 @@ You can deploy and call one agent without installing a database, message broker,
 | [AgentMemory](memory.md#long-term-memory) | Long-term memory that agents share, kept per user or per calling service, scoped by the gate. |
 | [AgentKnowledge](memory.md#knowledge) | Shared knowledge: curated facts that are the same for every user, read-only for agents. |
 | Application | Optional grouping of agents with aggregate status. |
+| [ToolServer](tools.md#tool-servers) | One connection to an MCP server: its address, an optional credential, and which agents may use it. Agent tools pick one of its tools. |
+| [StateStore](memory.md#state-stores) | The Redis or PostgreSQL a namespace uses for sessions, memory, and knowledge. |
+| [AgentTrigger](interfaces.md#runs) | Calls an agent interface on a schedule. |
+| [InterfaceContract](interfaces.md#define-an-interface) | An interface's schemas, shared by every agent or service that implements it. |
+| AgentProfile | Shared defaults for agents: model, runner, limits, resources. |
 | [Interface](interfaces.md) | A named, versioned operation an agent offers to callers. |
-| [Tool](tools.md) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
+| [Tool](tools.md) | An operation an agent may use, bound to one target: a peer agent, an HTTP service, a tool of a ToolServer, or a local handler. |
 | [Model](models.md) | A model an agent uses, connected through a `ModelProvider`; keys stay in a generated model gateway. |
 | [Runner](runner.md) | The container that runs the agent loop. Built in by default; custom runner images are an advanced option. |
 | [Runtime contract](runner.md#runtime-contract) | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |

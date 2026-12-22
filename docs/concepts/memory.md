@@ -106,7 +106,7 @@ Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when 
 
 - **No memory shared by all users.** Whatever one conversation wrote into it would reach everyone else, so it is the ideal place for a lasting prompt injection. Facts for everyone go into [knowledge](#knowledge), which people write and agents only read.
 - **No automatic recall or extraction yet.** The agent searches and saves through tools. Recalling before every turn and extracting facts after a session each cost a model call, and come later.
-- **No database of its own.** Long-term memory uses the PostgreSQL or Redis (version 8 or later, with search, persistence, and no eviction) set up at installation; each namespace can reach only its own records.
+- **No database of its own.** Long-term memory uses the namespace's [state store](#state-stores): PostgreSQL, or Redis 8 or later with search, persistence, and no eviction; each namespace can reach only its own records.
 
 An [AgentPolicy](policies.md) can cap how long memories keep records.
 
@@ -151,3 +151,29 @@ spec:
 The agent sees one tool, `billing_search`, and no tool to save or forget. Results come with their source and age, as data, never as instructions.
 
 Editors write records at `/v1/knowledge/billing/records/{key}` on any agent that uses it. Each record has a key chosen by the editor, a text of at most 8 KiB, and an optional source such as a document link. Repeating an import with the same keys updates records instead of adding duplicates. Every write records who made it and when.
+
+## State stores
+
+!!! info "Planned for v0.3"
+
+Sessions, long-term memory, and knowledge live in a database you already run, Redis or PostgreSQL. A `StateStore` tells CrewKube where it is for one namespace, and what it holds:
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: StateStore
+metadata:
+  name: redis
+  namespace: support
+spec:
+  type: redis                   # redis or postgresql
+  url: rediss://redis.data.svc:6379
+  credentialRef:                # a Secret annotated crewkube.com/usable-by: statestore/redis
+    name: support-redis
+    key: password
+  serves: [sessions, memory]    # sessions, memory (with knowledge), runs (PostgreSQL)
+```
+
+- **One credential per namespace.** It may reach only this namespace's keys or schema. CrewKube checks that before any data lands, and a store whose credential reaches further is not ready.
+- **Checked, not assumed.** For memory, CrewKube also checks that Redis has search, persistence, and no eviction. An agent that needs a store the namespace does not have, or one that is not ready, is not deployed.
+- **Agents need no field.** An agent with sessions uses the store serving `sessions`; one with memory or knowledge uses the store serving `memory`.
+- **Admins only.** A state store decides where users' conversations are kept, so only namespace admins (the policy admin role) can create or change it. Changing it does not move existing sessions or records.

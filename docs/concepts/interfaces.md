@@ -53,6 +53,7 @@ interfaces:
 ```
 
 - **Schemas** are JSON Schema 2020-12. Input is validated before the agent sees it, output before the caller does.
+- **Shared contracts (v0.3).** When several agents, or a service, implement the same operation, put its schemas in an `InterfaceContract` and write `contract: <name>` on the interface instead of the schemas. Every implementation then has the same schemas, and a Flow that routes between them knows the output it gets. A contract version is a promise like an interface version: an incompatible edit is applied by no agent.
 - **Versions are promises.** An incompatible change to an existing version is refused, and the agent's status says why. Publish a new version, migrate callers, then remove the old one.
 - **Callers.** Only callers listed in `allowedCallers` get through. See [Security](security.md).
 - **Discovery.** Every agent serves `GET /v1/interfaces`, `GET /v1/interfaces/{name}/{version}`, and a generated OpenAPI document at `GET /v1/openapi.json`, so you can generate clients. Authenticate discovery requests as you would an invocation. Discovery exposes only the interfaces the caller may invoke. To see every interface in a namespace, `kubectl crewkube catalog` prints the **interface catalog** (v0.2): one OpenAPI document for all agents and flows, ready to import into a developer portal such as Backstage.
@@ -182,6 +183,27 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
 
     Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. The gate deduplicates by event source and ID within the authenticated caller, interface version, and run retention window. CrewKube has no message broker of its own.
 
+=== "Schedules (v0.3)"
+
+    An `AgentTrigger` calls an interface on a schedule, as its own caller:
+
+    ```yaml
+    apiVersion: crewkube.com/v1alpha1
+    kind: AgentTrigger
+    metadata:
+      name: nightly-report
+    spec:
+      schedule: "0 6 * * *"
+      target:
+        agent: report-writer
+        interface: daily-report
+        version: v1
+      input:
+        day: "${trigger.scheduledTime}"
+    ```
+
+    CrewKube runs it as a CronJob. Each scheduled time starts one asynchronous run, also when the Job is retried, and the next time is skipped while a run is still going. The agent admits the trigger like any caller, with `trigger: nightly-report` in `allowedCallers`.
+
 If a Pod dies during a synchronous run, the caller can receive a connection error with an unknown outcome. An asynchronous run that had started is marked `Interrupted` and retains its recorded tool calls.
 
 ### Timeline and run events
@@ -241,4 +263,4 @@ If-Match: "4"
 - **Retention.** Sessions expire after their TTL and can be read or deleted through `/v1/sessions`.
 - **Session state.** An optional `stateSchema` lets the agent carry a small, validated state from turn to turn ([Memory](memory.md#session-memory)).
 
-Sessions need a session store (Redis or PostgreSQL). Without one, an agent that enables sessions is not deployed, and a caller can still hold a conversation by sending earlier turns in its own input.
+Sessions need a [state store](memory.md#state-stores) (Redis or PostgreSQL) in the agent's namespace. Without one, an agent that enables sessions is not deployed, and a caller can still hold a conversation by sending earlier turns in its own input.
