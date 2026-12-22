@@ -69,6 +69,8 @@ type effective struct {
 	// skillData holds the skills' files by ConfigMap key; skillItems mount them under SkillsPath.
 	skillData  map[string]string
 	skillItems []corev1.KeyToPath
+	// toolAudiences maps each token file the gate's tools use to its audience.
+	toolAudiences map[string]string
 }
 
 // invalidSpec is an Agent the operator cannot apply; its message is the condition's message.
@@ -87,9 +89,12 @@ var protocols = map[crewkubev1alpha1.ModelProviderType]string{
 
 // effectiveConfig applies the defaults to an Agent and checks what the API server cannot:
 // the schemas, the runner, and the provider. defaultRunnerImage is the operator's nano image.
-// skills holds the Skills the Agent names that exist, by name.
+// refs holds the Skills, Agents, and Services the Agent names that exist; nil means none.
 func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider,
-	skills map[string]*crewkubev1alpha1.Skill, defaultRunnerImage string) (*effective, error) {
+	refs *references, defaultRunnerImage string) (*effective, error) {
+	if refs == nil {
+		refs = &references{}
+	}
 	spec := a.Spec
 	e := &effective{
 		namespace: a.Namespace, name: a.Name,
@@ -111,14 +116,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 		return nil, err
 	}
 
-	interfaces := spec.Interfaces
-	if len(interfaces) == 0 {
-		out := jsonOf(askOutput)
-		interfaces = []crewkubev1alpha1.Interface{{
-			Name: "ask", Version: "v1", Description: "Answer a prompt with text.", AllowedCallers: spec.Callers,
-			InputSchema: jsonOf(askInput), OutputSchema: &out,
-		}}
-	}
+	interfaces := interfacesOf(&spec)
 	compiler := schema.NewCompiler()
 	callers := map[string][]string{}
 	for _, in := range interfaces {
@@ -161,22 +159,8 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 		if l.Concurrency != nil {
 			concurrency = int(*l.Concurrency)
 		}
-		if b := l.Budget; b != nil {
-			if b.MaxDuration != nil {
-				if b.MaxDuration.Duration < time.Second {
-					return nil, &invalidSpec{"InvalidLimits", "limits.budget.maxDuration must be at least 1s"}
-				}
-				e.timeout = b.MaxDuration.Duration
-			}
-			if b.MaxModelCalls != nil || b.MaxTokens != nil {
-				e.gate.Limits = &protocol.Limits{}
-				if b.MaxModelCalls != nil {
-					e.gate.Limits.ModelCalls = int(*b.MaxModelCalls)
-				}
-				if b.MaxTokens != nil {
-					e.gate.Limits.Tokens = int(*b.MaxTokens)
-				}
-			}
+		if err := e.applyBudget(l.Budget); err != nil {
+			return nil, err
 		}
 	}
 	e.gate.Concurrency = concurrency
@@ -196,7 +180,10 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 		}
 	}
 
-	if err := e.addSkills(a, skills); err != nil {
+	if err := e.addTools(a, refs); err != nil {
+		return nil, err
+	}
+	if err := e.addSkills(a, refs.skills); err != nil {
 		return nil, err
 	}
 	agentJSON, gateJSON, err := e.files()
@@ -218,6 +205,33 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	e.digest = hex.EncodeToString(sum.Sum(nil))[:10]
 	e.gate.Revision = e.digest // after the digest, which it cannot be part of
 	return e, nil
+}
+
+// applyBudget applies limits.budget: the deadline, and the limits the gate sends to the runner.
+func (e *effective) applyBudget(b *crewkubev1alpha1.Budget) error {
+	if b == nil {
+		return nil
+	}
+	if b.MaxDuration != nil {
+		if b.MaxDuration.Duration < time.Second {
+			return &invalidSpec{"InvalidLimits", "limits.budget.maxDuration must be at least 1s"}
+		}
+		e.timeout = b.MaxDuration.Duration
+	}
+	if b.MaxModelCalls == nil && b.MaxTokens == nil && b.MaxToolCalls == nil {
+		return nil
+	}
+	e.gate.Limits = &protocol.Limits{}
+	if b.MaxModelCalls != nil {
+		e.gate.Limits.ModelCalls = int(*b.MaxModelCalls)
+	}
+	if b.MaxTokens != nil {
+		e.gate.Limits.Tokens = int(*b.MaxTokens)
+	}
+	if b.MaxToolCalls != nil {
+		e.gate.Limits.ToolCalls = int(*b.MaxToolCalls)
+	}
+	return nil
 }
 
 // checkProvider refuses a provider the Agent cannot use.
@@ -249,9 +263,10 @@ func (e *effective) addSkills(a *crewkubev1alpha1.Agent, skills map[string]*crew
 		}
 		if s.Spec.Requires != nil {
 			for _, tool := range s.Spec.Requires.Tools {
-				// shortcut: Agents declare no tools until peer and MCP tools (v0.2), so every required tool is missing.
-				return &invalidSpec{"SkillToolMissing", fmt.Sprintf(
-					"Skill %s requires the tool %s, which the agent does not declare", s.Name, tool)}
+				if !slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool { return t.Name == tool }) {
+					return &invalidSpec{"SkillToolMissing", fmt.Sprintf(
+						"Skill %s requires the tool %s, which the agent does not declare", s.Name, tool)}
+				}
 			}
 		}
 		if hasScripts(&s.Spec) && !ref.IgnoreScripts {

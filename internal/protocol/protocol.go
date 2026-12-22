@@ -35,6 +35,7 @@ const (
 	PayloadTooLarge  = "PayloadTooLarge"
 	Internal         = "Internal"
 	BudgetExceeded   = "BudgetExceeded"
+	CallCycle        = "CallCycle"
 	InvalidOutput    = "InvalidOutput"
 	Overloaded       = "Overloaded"
 	ToolFailed       = "ToolFailed"

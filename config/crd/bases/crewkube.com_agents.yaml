@@ -214,6 +214,12 @@ spec:
                         format: int64
                         minimum: 1
                         type: integer
+                      maxToolCalls:
+                        description: MaxToolCalls is the most tool calls one call
+                          may make; the gate counts them.
+                        format: int32
+                        minimum: 1
+                        type: integer
                     type: object
                   concurrency:
                     description: Concurrency is the number of calls one replica serves
@@ -277,6 +283,116 @@ spec:
                   - name
                   type: object
                 maxItems: 32
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              tools:
+                description: Tools are the outbound operations the agent's model may
+                  call, each bound to one target.
+                items:
+                  description: |-
+                    Tool is one outbound operation of the agent. The gate validates its arguments, calls the target with
+                    the agent's identity, and counts the call; the model sees only the name, description, and input schema.
+                  properties:
+                    description:
+                      description: Description tells the model what the tool does
+                        and when to use it.
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    name:
+                      description: Name the model calls the tool by.
+                      pattern: ^[a-zA-Z][a-zA-Z0-9_-]{0,63}$
+                      type: string
+                    target:
+                      description: Target is what the gate calls.
+                      properties:
+                        agent:
+                          description: |-
+                            Agent is an interface of another Agent of the namespace. Its input schema is the tool's.
+                            The peer must list this agent in the interface's allowedCallers.
+                          properties:
+                            interface:
+                              description: Interface of the Agent. Default ask, the
+                                default interface.
+                              pattern: ^[a-z][a-z0-9-]{0,62}$
+                              type: string
+                            name:
+                              description: Name of the Agent.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            version:
+                              description: Version of the interface. Default v1.
+                              pattern: ^v[0-9]{1,4}$
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        service:
+                          description: Service is one HTTP operation of a Service
+                            of the namespace; the arguments are its JSON body.
+                          properties:
+                            inputSchema:
+                              description: InputSchema is the JSON Schema 2020-12
+                                of the tool's arguments, the request body.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            method:
+                              description: Method of the operation. Default POST.
+                              enum:
+                              - POST
+                              - PUT
+                              - PATCH
+                              type: string
+                            outputSchema:
+                              description: OutputSchema is the JSON Schema 2020-12
+                                the response must match; a response that does not
+                                is a failed call.
+                              type: object
+                              x-kubernetes-preserve-unknown-fields: true
+                            path:
+                              description: Path of the operation, such as /orders/lookup.
+                              maxLength: 1024
+                              pattern: ^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$
+                              type: string
+                            serviceRef:
+                              description: ServiceRef names the Service and its port.
+                              properties:
+                                name:
+                                  maxLength: 63
+                                  minLength: 1
+                                  type: string
+                                port:
+                                  format: int32
+                                  maximum: 65535
+                                  minimum: 1
+                                  type: integer
+                              required:
+                              - name
+                              - port
+                              type: object
+                          required:
+                          - inputSchema
+                          - path
+                          - serviceRef
+                          type: object
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a tool target names exactly one of agent or service
+                        rule: '[has(self.agent), has(self.service)].exists_one(x,
+                          x)'
+                  required:
+                  - description
+                  - name
+                  - target
+                  type: object
+                  x-kubernetes-validations:
+                  - message: load_skill, tools_search, and tools_call are reserved
+                      tool names
+                    rule: '!(self.name in [''load_skill'', ''tools_search'', ''tools_call''])'
+                maxItems: 64
                 type: array
                 x-kubernetes-list-map-keys:
                 - name

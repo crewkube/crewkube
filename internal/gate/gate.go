@@ -83,6 +83,8 @@ type Config struct {
 	Dependencies *Dependencies
 	// TracesURL is the collector's OTLP/HTTP traces URL that runner spans are forwarded to; "" drops them.
 	TracesURL string
+	// Tools are the agent's tools (0002 §4.3).
+	Tools []Tool
 }
 
 // tracer follows the global tracer provider, which cmd/gate sets up (internal/telemetry).
@@ -110,6 +112,7 @@ type Gate struct {
 	verifier   Verifier
 	client     *http.Client
 	interfaces map[protocol.Interface]schemas
+	tools      map[string]*tool
 	metrics    *metrics
 
 	inflight  atomic.Int64
@@ -123,8 +126,13 @@ type Gate struct {
 // run is what the gate counts for one live run.
 type run struct {
 	id           string
+	deadline     time.Time
+	chain        string // the incoming Crewkube-Call-Chain with this agent appended, sent with every tool call
 	modelCalls   atomic.Int64
+	toolCalls    atomic.Int64
 	skillsLoaded []string
+	// cycle is set when a peer refused a tool call as a call cycle; the call then fails with CallCycle.
+	cycle atomic.Bool
 }
 
 // New returns a gate. It compiles every interface's schemas and fails on an invalid one.
@@ -156,6 +164,9 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 		}
 		g.interfaces[key] = schemas{input: in, output: out}
 	}
+	if err := g.compileTools(compiler); err != nil {
+		return nil, err
+	}
 	return g, nil
 }
 
@@ -181,7 +192,7 @@ func (g *Gate) Internal() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/internal/models/{provider}/{path...}", g.model)
 	mux.HandleFunc("POST /internal/otlp/v1/traces", g.otlp)
-	mux.HandleFunc("GET /internal/tools", g.tools)
+	mux.HandleFunc("GET /internal/tools", g.listTools)
 	mux.HandleFunc("POST /internal/tools/{name}/invoke", g.invokeTool)
 	return mux
 }
@@ -234,6 +245,12 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, protocol.Forbidden, "the caller is not allowed")
 		return
 	}
+	chain, cycle := g.callChain(r.Header.Get(callChainHeader))
+	if cycle {
+		fail(http.StatusUnprocessableEntity, protocol.CallCycle, "this agent is already in the call chain")
+		return
+	}
+	current.chain = chain
 
 	limit := int64(g.cfg.Concurrency)
 	if m := g.runnerMax.Load(); m > 0 && m < limit {
@@ -263,6 +280,7 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	execToken := randomHex(32)
 	current.id = randomHex(16)
+	current.deadline, _ = ctx.Deadline()
 	runID := current.id
 	g.mu.Lock()
 	g.runs[execToken] = current
@@ -280,6 +298,10 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	})
 	resp, out, err := g.execute(ctx, req)
 	switch {
+	case current.cycle.Load():
+		// A peer refused a tool call as a cycle: the whole call fails, whatever the runner made of it.
+		fail(http.StatusUnprocessableEntity, protocol.CallCycle, "a tool call led back to an agent already in the call chain")
+		return
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		fail(http.StatusGatewayTimeout, protocol.DeadlineExceeded, "the call took longer than its deadline")
 		return
@@ -316,7 +338,7 @@ func (g *Gate) audit(iface protocol.Interface, subject string, r *run, status in
 		"agent", g.cfg.Agent.Agent.Namespace+"/"+g.cfg.Agent.Agent.Name, "revision", g.cfg.Revision,
 		"interface", iface.Name, "version", iface.Version, "caller", subject, "runId", r.id,
 		"status", status, "code", code, "durationMs", took.Milliseconds(), "modelCalls", r.modelCalls.Load(),
-		"skillsLoaded", r.skillsLoaded)
+		"toolCalls", r.toolCalls.Load(), "skillsLoaded", r.skillsLoaded)
 }
 
 // knownSkills keeps the names of the agent's own skills, so the runner cannot write anything else into the audit log.
@@ -364,7 +386,7 @@ func runnerProblem(status int, body []byte) (int, string, string) {
 			return http.StatusBadGateway, p.Code, p.Detail
 		case protocol.ModelUnavailable:
 			return http.StatusServiceUnavailable, p.Code, p.Detail
-		case protocol.BudgetExceeded:
+		case protocol.BudgetExceeded, protocol.CallCycle:
 			return http.StatusUnprocessableEntity, p.Code, p.Detail
 		case protocol.DeadlineExceeded:
 			return http.StatusGatewayTimeout, p.Code, p.Detail
@@ -434,8 +456,6 @@ func statusOf(ok bool) int {
 	return http.StatusServiceUnavailable
 }
 
-// model forwards a runner's model call unchanged, once its execution token names a live run
-// and the route is one the protocol allows (0002 §4.2, §5).
 // liveRun returns the run of the request's execution token, or answers Unauthenticated (0002 §4.1).
 // The runner's SDK sends the token where it sends its API key.
 func (g *Gate) liveRun(w http.ResponseWriter, r *http.Request) *run {
@@ -453,22 +473,8 @@ func (g *Gate) liveRun(w http.ResponseWriter, r *http.Request) *run {
 	return current
 }
 
-// tools lists the tools the model may see (0002 §4.3).
-// shortcut: Agents declare no tools until v0.2 step 3, so the list is empty and every call is NotFound.
-func (g *Gate) tools(w http.ResponseWriter, r *http.Request) {
-	if g.liveRun(w, r) == nil {
-		return
-	}
-	protocol.WriteJSON(w, http.StatusOK, protocol.ToolList{Tools: []protocol.ToolDefinition{}})
-}
-
-func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
-	if g.liveRun(w, r) == nil {
-		return
-	}
-	protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "the agent has no tool "+r.PathValue("name"))
-}
-
+// model forwards a runner's model call unchanged, once its execution token names a live run
+// and the route is one the protocol allows (0002 §4.2, §5).
 func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 	current := g.liveRun(w, r)
 	if current == nil {

@@ -216,7 +216,11 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 		}
 		skills[ref.Name] = &sk
 	}
-	e, err := effectiveConfig(a, &p, skills, r.RunnerImage)
+	refs := &references{skills: skills}
+	if err := r.resolveTargets(ctx, a, refs); err != nil {
+		return nil, err
+	}
+	e, err := effectiveConfig(a, &p, refs, r.RunnerImage)
 	if err != nil {
 		return nil, err
 	}
@@ -390,6 +394,8 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&eventsv1.Event{}, handler.EnqueueRequestsFromMapFunc(agentOfEvent)).
 		Watches(&crewkubev1alpha1.ModelProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsing)).
 		Watches(&crewkubev1alpha1.Skill{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingSkill)).
+		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
+		Watches(&corev1.Service{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Named("agent").
 		Complete(r)
 }

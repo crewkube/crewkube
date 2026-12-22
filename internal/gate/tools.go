@@ -1,0 +1,220 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package gate
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+
+	"github.com/crewkube/crewkube/internal/protocol"
+	"github.com/crewkube/crewkube/internal/schema"
+)
+
+// callChainHeader carries the agents (namespace/name) a call has passed through (0001 §6.4, No cycles).
+const callChainHeader = "Crewkube-Call-Chain"
+
+// connectTimeout bounds connecting to a tool's target. A Service without ready endpoints may drop
+// connection attempts instead of refusing them; the model should learn of an unavailable peer while
+// the call's deadline still leaves it time to adapt (0001 §13, Peer unavailable).
+const connectTimeout = 5 * time.Second
+
+// toolTransport is the transport of every tool call.
+var toolTransport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: connectTimeout, KeepAlive: 30 * time.Second}).DialContext
+	return t
+}()
+
+// maxChain bounds the incoming call chain; a longer one is cut, which can only miss a cycle beyond it.
+const maxChain = 64
+
+// tool is a configured tool with its compiled schemas.
+type tool struct {
+	Tool
+	input, output *schema.Schema
+}
+
+func (g *Gate) compileTools(compiler *schema.Compiler) error {
+	g.tools = map[string]*tool{}
+	for _, t := range g.cfg.Tools {
+		if _, dup := g.tools[t.Name]; dup {
+			return fmt.Errorf("gate: tool %s is configured twice", t.Name)
+		}
+		in, err := compiler.Compile("tool/"+t.Name+"/input", t.InputSchema)
+		if err != nil {
+			return fmt.Errorf("gate: %w", err)
+		}
+		c := &tool{Tool: t, input: in}
+		if len(t.OutputSchema) > 0 {
+			if c.output, err = compiler.Compile("tool/"+t.Name+"/output", t.OutputSchema); err != nil {
+				return fmt.Errorf("gate: %w", err)
+			}
+		}
+		g.tools[t.Name] = c
+	}
+	return nil
+}
+
+// callChain appends this agent to the incoming chain and reports whether it was already in it.
+func (g *Gate) callChain(incoming string) (string, bool) {
+	self := g.cfg.Agent.Agent.Namespace + "/" + g.cfg.Agent.Agent.Name
+	var chain []string
+	for a := range strings.SplitSeq(incoming, ",") {
+		if a = strings.TrimSpace(a); a != "" && len(chain) < maxChain {
+			chain = append(chain, a)
+		}
+	}
+	return strings.Join(append(chain, self), ","), slices.Contains(chain, self)
+}
+
+// listTools lists the tools the model may see (0002 §4.3).
+func (g *Gate) listTools(w http.ResponseWriter, r *http.Request) {
+	if g.liveRun(w, r) == nil {
+		return
+	}
+	list := protocol.ToolList{Tools: []protocol.ToolDefinition{}}
+	for _, t := range g.cfg.Tools {
+		list.Tools = append(list.Tools, protocol.ToolDefinition{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
+	}
+	protocol.WriteJSON(w, http.StatusOK, list)
+}
+
+// invokeTool validates, counts, and forwards one tool call (0002 §4.3). What the model can adapt to is a
+// 200 answer with an error; what ends the execution is a problem.
+func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
+	current := g.liveRun(w, r)
+	if current == nil {
+		return
+	}
+	t, ok := g.tools[r.PathValue("name")]
+	if !ok {
+		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "the agent has no tool "+r.PathValue("name"))
+		return
+	}
+	n := current.toolCalls.Add(1)
+	if l := g.cfg.Limits; l != nil && l.ToolCalls > 0 && n > int64(l.ToolCalls) {
+		protocol.WriteProblem(w, http.StatusUnprocessableEntity, protocol.BudgetExceeded,
+			fmt.Sprintf("the call may make at most %d tool calls", l.ToolCalls))
+		return
+	}
+	answer := func(code, detail string) {
+		protocol.WriteJSON(w, http.StatusOK, protocol.ToolAnswer{Error: &protocol.ToolError{Code: code, Detail: detail}})
+	}
+	var inv protocol.ToolInvocation
+	if err := json.NewDecoder(io.LimitReader(r.Body, g.cfg.MaxBody)).Decode(&inv); err != nil || len(inv.Arguments) == 0 {
+		answer(protocol.InvalidInput, "the request needs arguments")
+		return
+	}
+	if detail := schema.Validate(t.input, inv.Arguments); detail != "" {
+		answer(protocol.InvalidInput, detail)
+		return
+	}
+
+	ctx, cancel := context.WithDeadline(r.Context(), current.deadline)
+	defer cancel()
+	status, body, err := g.callTarget(ctx, t, current, n, inv.Arguments)
+	dependency := "tool/" + t.Name
+	switch {
+	case ctx.Err() != nil && errors.Is(context.Cause(ctx), context.DeadlineExceeded):
+		protocol.WriteProblem(w, http.StatusGatewayTimeout, protocol.DeadlineExceeded, "the call's deadline passed during a tool call")
+		return
+	case err != nil:
+		g.cfg.Dependencies.Observe(dependency, "the target did not answer: "+err.Error())
+		answer(protocol.ToolFailed, "the tool's target did not answer")
+		return
+	}
+	g.cfg.Dependencies.Observe(dependency, failingStatus(status))
+	if status < 200 || status > 299 {
+		var p protocol.Problem
+		_ = json.Unmarshal(body, &p)
+		switch {
+		case p.Code == protocol.CallCycle:
+			current.cycle.Store(true)
+			protocol.WriteProblem(w, http.StatusUnprocessableEntity, protocol.CallCycle, "the tool call led back to an agent already in the call chain")
+		case status == http.StatusForbidden:
+			answer(protocol.Forbidden, "the tool's target does not allow this agent")
+		case status == http.StatusBadRequest:
+			answer(protocol.InvalidInput, "the tool's target refused the arguments: "+p.Detail)
+		default:
+			answer(protocol.ToolFailed, fmt.Sprintf("the tool's target answered %d %s", status, p.Code))
+		}
+		return
+	}
+	if !json.Valid(body) {
+		answer(protocol.ToolFailed, "the tool's target did not answer with JSON")
+		return
+	}
+	if t.output != nil {
+		if detail := schema.Validate(t.output, body); detail != "" {
+			answer(protocol.ToolFailed, "the tool's answer does not match its output schema: "+detail)
+			return
+		}
+	}
+	protocol.WriteJSON(w, http.StatusOK, protocol.ToolAnswer{Result: body})
+}
+
+// callTarget sends the arguments to the tool's target as the agent: with its token for the target's
+// audience, the call chain, an idempotency key per tool call, and the trace context.
+func (g *Gate) callTarget(ctx context.Context, t *tool, current *run, n int64, args json.RawMessage) (int, []byte, error) {
+	token, err := os.ReadFile(t.TokenFile)
+	if err != nil {
+		return 0, nil, fmt.Errorf("no token for the target: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, t.Method, t.URL, bytes.NewReader(args))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(authorization, "Bearer "+strings.TrimSpace(string(token)))
+	req.Header.Set(callChainHeader, current.chain)
+	req.Header.Set("Idempotency-Key", fmt.Sprintf("%s-%d", current.id, n))
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+	resp, err := (&http.Client{Transport: toolTransport}).Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, g.cfg.MaxBody+1))
+	if err != nil {
+		return 0, nil, err
+	}
+	if int64(len(body)) > g.cfg.MaxBody {
+		return resp.StatusCode, nil, errors.New("the answer is larger than the agent's body limit")
+	}
+	return resp.StatusCode, body, nil
+}
+
+// failingStatus says whether a target's answer means the target fails, for the Degraded condition.
+func failingStatus(status int) string {
+	if status >= http.StatusInternalServerError || status == http.StatusTooManyRequests {
+		return fmt.Sprintf("the target answered %d", status)
+	}
+	return ""
+}

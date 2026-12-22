@@ -1,0 +1,186 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+
+	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/gate"
+	"github.com/crewkube/crewkube/internal/schema"
+)
+
+// references are the objects an Agent names that exist, by name: what effectiveConfig resolves against.
+type references struct {
+	skills   map[string]*crewkubev1alpha1.Skill
+	agents   map[string]*crewkubev1alpha1.Agent
+	services map[string]*corev1.Service
+}
+
+// peerTokenFile holds the gate's token for peer agents, whose audience is the namespace's (0001 §7.2).
+const peerTokenFile = "peer-token"
+
+// interfacesOf returns an Agent's interfaces, the default ask/v1 when it declares none (decision 7).
+func interfacesOf(spec *crewkubev1alpha1.AgentSpec) []crewkubev1alpha1.Interface {
+	if len(spec.Interfaces) > 0 {
+		return spec.Interfaces
+	}
+	out := jsonOf(askOutput)
+	return []crewkubev1alpha1.Interface{{
+		Name: "ask", Version: "v1", Description: "Answer a prompt with text.", AllowedCallers: spec.Callers,
+		InputSchema: jsonOf(askInput), OutputSchema: &out,
+	}}
+}
+
+// addTools resolves every tool's target into the gate's tool configuration (0001 §3, Tools): a peer
+// Agent's interface and version must exist, a Service and its port must exist, and every schema must
+// compile. Addresses come from Service identity; nothing waits for Pods or calls a target.
+func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error {
+	compiler := schema.NewCompiler()
+	e.toolAudiences = map[string]string{}
+	for _, t := range a.Spec.Tools {
+		notFound := func(format string, args ...any) error {
+			return &invalidSpec{"ToolTargetNotFound", "tool " + t.Name + ": " + fmt.Sprintf(format, args...)}
+		}
+		invalid := func(format string, args ...any) error {
+			return &invalidSpec{"InvalidTool", "tool " + t.Name + ": " + fmt.Sprintf(format, args...)}
+		}
+		gt := gate.Tool{Name: t.Name, Description: t.Description}
+		switch {
+		case t.Target.Agent != nil:
+			target := t.Target.Agent
+			name, version := target.Interface, target.Version
+			if name == "" {
+				name = "ask"
+			}
+			if version == "" {
+				version = "v1"
+			}
+			if target.Name == a.Name {
+				return invalid("an agent cannot call itself")
+			}
+			peer, ok := refs.agents[target.Name]
+			if !ok {
+				return notFound("Agent %s does not exist in namespace %s", target.Name, a.Namespace)
+			}
+			i := slices.IndexFunc(interfacesOf(&peer.Spec), func(in crewkubev1alpha1.Interface) bool {
+				return in.Name == name && in.Version == version
+			})
+			if i < 0 {
+				return notFound("Agent %s has no interface %s/%s", target.Name, name, version)
+			}
+			gt.InputSchema = compact(interfacesOf(&peer.Spec)[i].InputSchema.Raw)
+			gt.URL = fmt.Sprintf("http://%s.%s.svc/v1/interfaces/%s/%s", target.Name, a.Namespace, name, version)
+			gt.Method = http.MethodPost
+			gt.TokenFile = serviceAccountDir + peerTokenFile
+			e.toolAudiences[peerTokenFile] = "crewkube.com/" + a.Namespace
+		case t.Target.Service != nil:
+			target := t.Target.Service
+			svc, ok := refs.services[target.ServiceRef.Name]
+			if !ok {
+				return notFound("Service %s does not exist in namespace %s", target.ServiceRef.Name, a.Namespace)
+			}
+			if !slices.ContainsFunc(svc.Spec.Ports, func(p corev1.ServicePort) bool { return p.Port == target.ServiceRef.Port }) {
+				return notFound("Service %s has no port %d", svc.Name, target.ServiceRef.Port)
+			}
+			gt.InputSchema = compact(target.InputSchema.Raw)
+			if target.OutputSchema != nil {
+				gt.OutputSchema = compact(target.OutputSchema.Raw)
+			}
+			gt.Method = target.Method
+			if gt.Method == "" {
+				gt.Method = http.MethodPost
+			}
+			gt.URL = fmt.Sprintf("http://%s.%s.svc:%d%s", svc.Name, a.Namespace, target.ServiceRef.Port, target.Path)
+			file := "service-token-" + svc.Name
+			gt.TokenFile = serviceAccountDir + file
+			e.toolAudiences[file] = "crewkube.com/" + a.Namespace + "/" + svc.Name
+		}
+		if _, err := compiler.Compile("tool/"+t.Name+"/input", gt.InputSchema); err != nil {
+			return invalid("input schema: %v", err)
+		}
+		if len(gt.OutputSchema) > 0 {
+			if _, err := compiler.Compile("tool/"+t.Name+"/output", gt.OutputSchema); err != nil {
+				return invalid("output schema: %v", err)
+			}
+		}
+		e.gate.Tools = append(e.gate.Tools, gt)
+	}
+	return nil
+}
+
+// resolveTargets reads the Agents and Services the Agent's tools name; missing ones are left out for
+// addTools to report.
+func (r *AgentReconciler) resolveTargets(ctx context.Context, a *crewkubev1alpha1.Agent, refs *references) error {
+	refs.agents, refs.services = map[string]*crewkubev1alpha1.Agent{}, map[string]*corev1.Service{}
+	for _, t := range a.Spec.Tools {
+		var obj client.Object
+		var name string
+		switch {
+		case t.Target.Agent != nil:
+			name = t.Target.Agent.Name
+			peer := &crewkubev1alpha1.Agent{}
+			refs.agents[name], obj = peer, peer
+		case t.Target.Service != nil:
+			name = t.Target.Service.ServiceRef.Name
+			svc := &corev1.Service{}
+			refs.services[name], obj = svc, svc
+		default:
+			continue
+		}
+		if err := r.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: name}, obj); err != nil {
+			if client.IgnoreNotFound(err) != nil {
+				return err
+			}
+			if t.Target.Agent != nil {
+				delete(refs.agents, name)
+			} else {
+				delete(refs.services, name)
+			}
+		}
+	}
+	return nil
+}
+
+// agentsCalling maps an Agent or a Service to the Agents of its namespace whose tools target it, so a
+// changed interface or a Service that appears reaches its callers.
+func (r *AgentReconciler) agentsCalling(ctx context.Context, o client.Object) []reconcile.Request {
+	var agents crewkubev1alpha1.AgentList
+	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
+		return nil
+	}
+	_, isService := o.(*corev1.Service)
+	var reqs []reconcile.Request
+	for _, a := range agents.Items {
+		if slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool {
+			if isService {
+				return t.Target.Service != nil && t.Target.Service.ServiceRef.Name == o.GetName()
+			}
+			return t.Target.Agent != nil && t.Target.Agent.Name == o.GetName()
+		}) {
+			reqs = append(reqs, reconcile.Request{Namespace: a.Namespace, Name: a.Name})
+		}
+	}
+	return reqs
+}

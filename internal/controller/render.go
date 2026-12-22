@@ -18,6 +18,7 @@ package controller
 
 import (
 	"maps"
+	"slices"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -243,6 +244,12 @@ func gateCredentials(e *effective) []corev1.VolumeProjection {
 	if e.viaGateway {
 		sources = append(sources, corev1.VolumeProjection{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{
 			Path: gatewayTokenFile, Audience: gatewayAudience(e.namespace), ExpirationSeconds: new(int64(3600)),
+		}})
+	}
+	// One token per audience the tools call: the namespace's for peers, the Service's for each service (0001 §7.2).
+	for _, file := range slices.Sorted(maps.Keys(e.toolAudiences)) {
+		sources = append(sources, corev1.VolumeProjection{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{
+			Path: file, Audience: e.toolAudiences[file], ExpirationSeconds: new(int64(3600)),
 		}})
 	}
 	return sources

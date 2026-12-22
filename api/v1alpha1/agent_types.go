@@ -60,6 +60,13 @@ type AgentSpec struct {
 	// +kubebuilder:validation:MaxItems=64
 	Callers []Caller `json:"callers,omitempty"`
 
+	// Tools are the outbound operations the agent's model may call, each bound to one target.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=64
+	Tools []Tool `json:"tools,omitempty"`
+
 	// Limits are the agent's own limits. Default: 60 s per call, 4 calls at once per replica.
 	// +optional
 	Limits *Limits `json:"limits,omitempty"`
@@ -194,6 +201,95 @@ type Caller struct {
 	Agent string `json:"agent,omitempty"`
 }
 
+// Tool is one outbound operation of the agent. The gate validates its arguments, calls the target with
+// the agent's identity, and counts the call; the model sees only the name, description, and input schema.
+// +kubebuilder:validation:XValidation:rule="!(self.name in ['load_skill', 'tools_search', 'tools_call'])",message="load_skill, tools_search, and tools_call are reserved tool names"
+type Tool struct {
+	// Name the model calls the tool by.
+	// +kubebuilder:validation:Pattern=`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`
+	Name string `json:"name"`
+
+	// Description tells the model what the tool does and when to use it.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=1024
+	Description string `json:"description"`
+
+	// Target is what the gate calls.
+	Target ToolTarget `json:"target"`
+}
+
+// ToolTarget is exactly one of a peer Agent's interface or an HTTP operation of a Service.
+// +kubebuilder:validation:XValidation:rule="[has(self.agent), has(self.service)].exists_one(x, x)",message="a tool target names exactly one of agent or service"
+type ToolTarget struct {
+	// Agent is an interface of another Agent of the namespace. Its input schema is the tool's.
+	// The peer must list this agent in the interface's allowedCallers.
+	// +optional
+	Agent *AgentTarget `json:"agent,omitempty"`
+
+	// Service is one HTTP operation of a Service of the namespace; the arguments are its JSON body.
+	// +optional
+	Service *ServiceTarget `json:"service,omitempty"`
+}
+
+// AgentTarget names one version of a peer Agent's interface.
+type AgentTarget struct {
+	// Name of the Agent.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+
+	// Interface of the Agent. Default ask, the default interface.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9-]{0,62}$`
+	Interface string `json:"interface,omitempty"`
+
+	// Version of the interface. Default v1.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^v[0-9]{1,4}$`
+	Version string `json:"version,omitempty"`
+}
+
+// ServiceTarget is one HTTP operation of a Service: the gate sends the tool's arguments as the JSON
+// body and returns the JSON response to the model.
+type ServiceTarget struct {
+	// ServiceRef names the Service and its port.
+	ServiceRef ServiceRef `json:"serviceRef"`
+
+	// Method of the operation. Default POST.
+	// +optional
+	// +kubebuilder:validation:Enum=POST;PUT;PATCH
+	Method string `json:"method,omitempty"`
+
+	// Path of the operation, such as /orders/lookup.
+	// +kubebuilder:validation:Pattern=`^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$`
+	// +kubebuilder:validation:MaxLength=1024
+	Path string `json:"path"`
+
+	// InputSchema is the JSON Schema 2020-12 of the tool's arguments, the request body.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	InputSchema apiextensionsv1.JSON `json:"inputSchema"`
+
+	// OutputSchema is the JSON Schema 2020-12 the response must match; a response that does not is a failed call.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	OutputSchema *apiextensionsv1.JSON `json:"outputSchema,omitempty"`
+}
+
+// ServiceRef names a Service of the agent's namespace and one of its ports.
+type ServiceRef struct {
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	Name string `json:"name"`
+
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port int32 `json:"port"`
+}
+
 // Limits are the agent's own limits, enforced by the gate.
 type Limits struct {
 	// Concurrency is the number of calls one replica serves at once. Default 4.
@@ -222,6 +318,11 @@ type Budget struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	MaxTokens *int64 `json:"maxTokens,omitempty"`
+
+	// MaxToolCalls is the most tool calls one call may make; the gate counts them.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxToolCalls *int32 `json:"maxToolCalls,omitempty"`
 }
 
 // Workload sets replicas and compute resources.

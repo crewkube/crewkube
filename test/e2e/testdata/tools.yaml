@@ -1,0 +1,79 @@
+# Agents that call each other through tools, next to the demo's fake model, which calls the first
+# tool it is offered once.
+# ping and pong call each other: a call to ping comes back to ping through pong (CallCycle).
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: ping
+  namespace: crewkube-demo
+spec:
+  instructions: Ask pong.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - serviceAccount: caller
+    - agent: pong
+  tools:
+    - name: askPong
+      description: Ask pong.
+      target:
+        agent:
+          name: pong
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: pong
+  namespace: crewkube-demo
+spec:
+  instructions: Ask ping.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - agent: ping
+  tools:
+    - name: askPing
+      description: Ask ping.
+      target:
+        agent:
+          name: ping
+---
+# front's only tool is down, an agent without replicas: the peer is unavailable.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: down
+  namespace: crewkube-demo
+spec:
+  instructions: Never runs.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - agent: front
+  workload:
+    replicas: 0
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: front
+  namespace: crewkube-demo
+spec:
+  instructions: Ask down.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - serviceAccount: caller
+  tools:
+    - name: askDown
+      description: Ask down.
+      target:
+        agent:
+          name: down
+  limits:
+    budget:
+      maxDuration: 30s

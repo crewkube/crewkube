@@ -451,3 +451,28 @@ var _ = Describe("ModelProvider reconciler", func() {
 		Eventually(gatewayOf(ns)).Should(BeNil())
 	})
 })
+
+var _ = Describe("Tools", func() {
+	It("waits for a tool's peer Agent and Service, and resolves once they exist", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		a := toolAgent()
+		a.Namespace, a.ResourceVersion = ns, ""
+		Expect(k8sClient.Create(ctx, a)).To(Succeed())
+		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "ToolTargetNotFound"))
+		Expect(condition(ns, condResolvedRefs)().Message).To(ContainSubstring("Agent log-summary does not exist"))
+
+		peer := agent(ns)
+		peer.Name = "log-summary"
+		Expect(k8sClient.Create(ctx, peer)).To(Succeed())
+		Eventually(func() string { return condition(ns, condResolvedRefs)().Message }).
+			Should(ContainSubstring("Service orders does not exist"))
+
+		Expect(k8sClient.Create(ctx, &corev1.Service{Name: "orders", Namespace: ns, Spec: corev1.ServiceSpec{
+			Ports: []corev1.ServicePort{{Port: 8080}}}})).To(Succeed())
+		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionTrue, "Resolved"))
+		var cm corev1.ConfigMap
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: configMapRef(deploymentOf(ns)())}, &cm)).To(Succeed())
+		Expect(cm.Data["gate.json"]).To(ContainSubstring("http://log-summary." + ns + ".svc/v1/interfaces/ask/v1"))
+	})
+})

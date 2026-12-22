@@ -83,7 +83,7 @@ func TestEffectiveSkills(t *testing.T) {
 	a := testAgent()
 	a.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: "incident-triage"}}
 	skills := map[string]*crewkubev1alpha1.Skill{"incident-triage": testSkill()}
-	e, err := effectiveConfig(a, testProvider(), skills, "r")
+	e, err := effectiveConfig(a, testProvider(), &references{skills: skills}, "r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestEffectiveSkills(t *testing.T) {
 
 	changed := testSkill()
 	changed.Spec.Instructions = "New steps."
-	e2, _ := effectiveConfig(a, testProvider(), map[string]*crewkubev1alpha1.Skill{"incident-triage": changed}, "r")
+	e2, _ := effectiveConfig(a, testProvider(), &references{skills: map[string]*crewkubev1alpha1.Skill{"incident-triage": changed}}, "r")
 	if e2.digest == e.digest {
 		t.Error("a changed skill must roll the agent out")
 	}
@@ -138,7 +138,7 @@ func TestEffectiveSkills(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			agent := testAgent()
 			agent.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: "incident-triage"}}
-			_, err := effectiveConfig(agent, testProvider(), tc.change(agent, testSkill()), "r")
+			_, err := effectiveConfig(agent, testProvider(), &references{skills: tc.change(agent, testSkill())}, "r")
 			var invalid *invalidSpec
 			if !errors.As(err, &invalid) || invalid.reason != tc.reason {
 				t.Errorf("got %v, want %s", err, tc.reason)
@@ -152,7 +152,7 @@ func TestEffectiveSkills(t *testing.T) {
 	s := testSkill()
 	s.Spec.Files["scripts/run.sh"] = "echo"
 	a.Spec.Skills[0].IgnoreScripts = true
-	e3, err := effectiveConfig(a, testProvider(), map[string]*crewkubev1alpha1.Skill{s.Name: s}, "r")
+	e3, err := effectiveConfig(a, testProvider(), &references{skills: map[string]*crewkubev1alpha1.Skill{s.Name: s}}, "r")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -102,6 +102,7 @@ type options struct {
 	modelToken  string // file with the gate's model gateway token
 	modelKey    string // the key the fake model requires
 	audit       io.Writer
+	tools       []Tool
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -146,6 +147,7 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		Concurrency: o.concurrency,
 		Revision:    "abc1234567",
 		Audit:       auditLogger(o.audit),
+		Tools:       o.tools,
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)

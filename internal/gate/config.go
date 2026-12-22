@@ -47,8 +47,24 @@ type File struct {
 	Limits *protocol.Limits `json:"limits,omitempty"`
 	// Revision is the digest of the agent's effective configuration, for the audit line.
 	Revision string `json:"revision,omitempty"`
+	// Tools are the agent's tools with their resolved targets (0001 §3, Tools).
+	Tools []Tool `json:"tools,omitempty"`
 
 	modelURL *url.URL
+}
+
+// Tool is one tool the gate offers the runner and calls for it.
+type Tool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+	// OutputSchema, when set, is what the target's response must match.
+	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
+	// URL and Method are the target's operation; a peer agent's is its interface route.
+	URL    string `json:"url"`
+	Method string `json:"method"`
+	// TokenFile holds the gate's projected token for the target's audience.
+	TokenFile string `json:"tokenFile"`
 }
 
 // ReadFile reads and checks the gate-only configuration.
@@ -69,6 +85,11 @@ func ReadFile(path string) (*File, error) {
 		return nil, fmt.Errorf("%s: modelURL must be an absolute URL", path)
 	case f.TimeoutSeconds < 1 || f.MaxBodyBytes < 1 || f.Concurrency < 1:
 		return nil, fmt.Errorf("%s: timeoutSeconds, maxBodyBytes, and concurrency must be positive", path)
+	}
+	for _, t := range f.Tools {
+		if u, err := url.Parse(t.URL); err != nil || u.Scheme == "" || u.Host == "" || t.Name == "" || t.Method == "" {
+			return nil, fmt.Errorf("%s: tool %q needs a name, a method, and an absolute URL", path, t.Name)
+		}
 	}
 	f.modelURL = u
 	return &f, nil
@@ -92,6 +113,7 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		MaxBody:     f.MaxBodyBytes,
 		Concurrency: f.Concurrency,
 		Revision:    f.Revision,
+		Tools:       f.Tools,
 		TracesURL:   telemetry.TracesURL(),
 	}
 }

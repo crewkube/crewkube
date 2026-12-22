@@ -337,7 +337,7 @@ func (e *execution) invokeTool(ctx context.Context, call toolCall) (string, erro
 		var p protocol.Problem
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&p)
 		switch p.Code {
-		case protocol.BudgetExceeded:
+		case protocol.BudgetExceeded, protocol.CallCycle:
 			return "", &failure{status: http.StatusUnprocessableEntity, code: p.Code, detail: p.Detail}
 		case protocol.DeadlineExceeded:
 			return "", &failure{status: http.StatusGatewayTimeout, code: p.Code, detail: p.Detail}

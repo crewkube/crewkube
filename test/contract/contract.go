@@ -435,17 +435,18 @@ func toolError(t *testing.T, start Start) {
 }
 
 func toolBudget(t *testing.T, start Start) {
-	g := newGate(t, callLookup("1"), fakemodel.Reply{Text: "never"})
-	g.tools = []protocol.ToolDefinition{lookup}
-	g.answer = func(string, json.RawMessage) (int, string) {
-		return http.StatusUnprocessableEntity, `{"title":"BudgetExceeded","status":422,"code":"BudgetExceeded"}`
-	}
-	runner := start(t, g.url)
-	status, body, err := execute(t.Context(), runner, "token-budget", "hi")
-	var p protocol.Problem
-	if err != nil || status != http.StatusUnprocessableEntity ||
-		json.Unmarshal(body, &p) != nil || p.Code != protocol.BudgetExceeded {
-		t.Errorf("got %d %s %v, want 422 BudgetExceeded", status, body, err)
+	for _, code := range []string{protocol.BudgetExceeded, protocol.CallCycle} {
+		g := newGate(t, callLookup("1"), fakemodel.Reply{Text: "never"})
+		g.tools = []protocol.ToolDefinition{lookup}
+		g.answer = func(string, json.RawMessage) (int, string) {
+			return http.StatusUnprocessableEntity, `{"title":"` + code + `","status":422,"code":"` + code + `"}`
+		}
+		runner := start(t, g.url)
+		status, body, err := execute(t.Context(), runner, "token-budget", "hi")
+		var p protocol.Problem
+		if err != nil || status != http.StatusUnprocessableEntity || json.Unmarshal(body, &p) != nil || p.Code != code {
+			t.Errorf("got %d %s %v, want 422 %s", status, body, err, code)
+		}
 	}
 }
 
