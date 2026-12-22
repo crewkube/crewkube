@@ -77,3 +77,40 @@ spec:
   limits:
     budget:
       maxDuration: 30s
+---
+# chief asks worker once; both call the model. With maxModelCalls 4 the tree fits (chief 2, worker
+# at most its share of 1); with 2, worker's share is 0 and the whole call fails with BudgetExceeded.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: chief
+  namespace: crewkube-demo
+spec:
+  instructions: Ask the worker.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - serviceAccount: caller
+  limits:
+    budget:
+      maxModelCalls: 4
+  tools:
+    - name: askWorker
+      description: Ask the worker.
+      target:
+        agent:
+          name: worker
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: worker
+  namespace: crewkube-demo
+spec:
+  instructions: Answer.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - agent: chief

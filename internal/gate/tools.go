@@ -148,9 +148,8 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := current.toolCalls.Add(1)
-	if l := g.cfg.Limits; l != nil && l.ToolCalls > 0 && n > int64(l.ToolCalls) {
-		protocol.WriteProblem(w, http.StatusUnprocessableEntity, protocol.BudgetExceeded,
-			fmt.Sprintf("the call may make at most %d tool calls", l.ToolCalls))
+	if err := current.budget.take(dimToolCalls, 1); err != nil {
+		current.overBudget(w, err)
 		return
 	}
 	answer := func(code, detail string) {
@@ -185,7 +184,19 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	status, body, err := g.callTarget(ctx, t, current, n, inv.Arguments)
+	var allot map[string]int64
+	if t.Peer {
+		if err := current.budget.delegate(); err != nil {
+			current.overBudget(w, err)
+			return
+		}
+		allot = current.budget.reserve(int64(t.BudgetShare))
+	}
+	status, body, used, err := g.callTarget(ctx, t, current, n, inv.Arguments, allot)
+	if t.Peer {
+		report, reported := parseUsed(used)
+		current.budget.settle(allot, report, reported)
+	}
 	dependency := "tool/" + t.Name
 	switch {
 	case ctx.Err() != nil && errors.Is(context.Cause(ctx), context.DeadlineExceeded):
@@ -204,6 +215,9 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		case p.Code == protocol.CallCycle:
 			current.cycle.Store(true)
 			protocol.WriteProblem(w, http.StatusUnprocessableEntity, protocol.CallCycle, "the tool call led back to an agent already in the call chain")
+		case t.Peer && p.Code == protocol.BudgetExceeded:
+			// A peer that used up its share ends the whole call tree, as the root budget bounds it.
+			current.overBudget(w, fmt.Errorf("%w: a peer agent used up its share", errBudget))
 		case status == http.StatusForbidden:
 			answer(protocol.Forbidden, "the tool's target does not allow this agent")
 		case status == http.StatusBadRequest:
@@ -233,14 +247,18 @@ func (g *Gate) toolResult(w http.ResponseWriter, t *tool, body []byte, answer fu
 
 // callTarget sends the arguments to the tool's target as the agent: with its token for the target's
 // audience, the call chain, an idempotency key per tool call, and the trace context.
-func (g *Gate) callTarget(ctx context.Context, t *tool, current *run, n int64, args json.RawMessage) (int, []byte, error) {
+func (g *Gate) callTarget(ctx context.Context, t *tool, current *run, n int64, args json.RawMessage,
+	allot map[string]int64) (int, []byte, string, error) {
 	token, err := os.ReadFile(t.TokenFile)
 	if err != nil {
-		return 0, nil, fmt.Errorf("no token for the target: %w", err)
+		return 0, nil, "", fmt.Errorf("no token for the target: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, t.Method, t.URL, bytes.NewReader(args))
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
+	}
+	if t.Peer {
+		req.Header.Set(budgetHeader, current.budget.childHeader(allot, time.Until(current.deadline)))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(authorization, "Bearer "+strings.TrimSpace(string(token)))
@@ -250,17 +268,18 @@ func (g *Gate) callTarget(ctx context.Context, t *tool, current *run, n int64, a
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 	resp, err := (&http.Client{Transport: toolTransport}).Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	used := resp.Header.Get(budgetUsedHeader)
 	body, err := io.ReadAll(io.LimitReader(resp.Body, g.cfg.MaxBody+1))
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, used, err
 	}
 	if int64(len(body)) > g.cfg.MaxBody {
-		return resp.StatusCode, nil, errors.New("the answer is larger than the agent's body limit")
+		return resp.StatusCode, nil, used, errors.New("the answer is larger than the agent's body limit")
 	}
-	return resp.StatusCode, body, nil
+	return resp.StatusCode, body, used, nil
 }
 
 // failingStatus says whether a target's answer means the target fails, for the Degraded condition.

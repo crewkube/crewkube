@@ -228,6 +228,13 @@ func (e *effective) applyBudget(b *crewkubev1alpha1.Budget) error {
 		}
 		e.timeout = b.MaxDuration.Duration
 	}
+	if b.MaxDelegationDepth != nil {
+		d := int(*b.MaxDelegationDepth)
+		e.gate.MaxDelegationDepth = &d
+	}
+	if b.MaxAgentInvocations != nil {
+		e.gate.MaxAgentInvocations = int(*b.MaxAgentInvocations)
+	}
 	if b.MaxModelCalls == nil && b.MaxTokens == nil && b.MaxToolCalls == nil {
 		return nil
 	}

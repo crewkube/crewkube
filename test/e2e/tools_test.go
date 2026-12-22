@@ -28,13 +28,14 @@ import (
 	"github.com/crewkube/crewkube/test/utils"
 )
 
-// Acceptance rows Peer unavailable and the cycle part of Budgets (0001 §13).
+// Acceptance rows Peer unavailable and Budgets (0001 §13); parallel child calls are covered by the
+// gate's component tests, as nano calls tools one at a time.
 var _ = Describe("Tools", Ordered, func() {
 	BeforeAll(func() {
 		deployAgent()
 		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/tools.yaml"))
 		Expect(err).NotTo(HaveOccurred())
-		for _, name := range []string{"ping", "pong", "front"} {
+		for _, name := range []string{"ping", "pong", "front", "chief", "worker"} {
 			waitAgentReady(name)
 		}
 	})
@@ -54,5 +55,21 @@ var _ = Describe("Tools", Ordered, func() {
 		status, body := post("call-cycle", "http://ping/v1/interfaces/ask/v1", callerToken())
 		Expect(status).To(Equal("422"), body)
 		Expect(body).To(ContainSubstring(`"code":"CallCycle"`))
+	})
+
+	It("Budgets: a call tree that exceeds the root budget fails with BudgetExceeded", func() {
+		call := func(name string) (string, string) { return post(name, "http://chief/v1/interfaces/ask/v1", callerToken()) }
+		status, body := call("call-budget-fits")
+		Expect(status).To(Equal("200"), body)
+		Expect(kubectl("logs", "deployment/worker", "-c", "crewkube-gate")).To(MatchRegexp(`"msg":"audit".*"status":200`))
+
+		kubectl("patch", "agent", "chief", "--type=merge", "-p", `{"spec":{"limits":{"budget":{"maxModelCalls":2}}}}`)
+		Eventually(func() string { status, body = call("call-budget-exceeded"); return status }, "2m", "5s").Should(Equal("422"))
+		Expect(body).To(ContainSubstring("a peer agent used up its share"))
+		Expect(kubectl("logs", "deployment/worker", "-c", "crewkube-gate")).To(ContainSubstring(`"code":"BudgetExceeded"`))
+
+		kubectl("patch", "agent", "chief", "--type=merge", "-p", `{"spec":{"limits":{"budget":{"maxModelCalls":4,"maxDelegationDepth":0}}}}`)
+		Eventually(func() string { status, body = call("call-budget-no-depth"); return status + body }, "2m", "5s").
+			Should(And(HavePrefix("422"), ContainSubstring("no delegation depth left")))
 	})
 })

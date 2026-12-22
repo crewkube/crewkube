@@ -97,6 +97,10 @@ func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error 
 			gt.URL = fmt.Sprintf("http://%s.%s.svc/v1/interfaces/%s/%s", target.Name, a.Namespace, name, version)
 			gt.Method = http.MethodPost
 			gt.TokenFile = serviceAccountDir + peerTokenFile
+			gt.Peer = true
+			if t.BudgetShare != nil {
+				gt.BudgetShare = int(*t.BudgetShare)
+			}
 			e.toolAudiences[peerTokenFile] = "crewkube.com/" + a.Namespace
 		case t.Target.Service != nil:
 			target := t.Target.Service

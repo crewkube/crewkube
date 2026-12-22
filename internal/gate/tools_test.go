@@ -87,7 +87,8 @@ func toolGate(t *testing.T, limits *protocol.Limits, deps *Dependencies, tools .
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.runs["live"] = &run{id: "run1", deadline: time.Now().Add(time.Minute), chain: "shop/front,shop/support"}
+	g.runs["live"] = &run{id: "run1", deadline: time.Now().Add(time.Minute), chain: "shop/front,shop/support",
+		budget: g.newRunBudget(noBudget)}
 	return g
 }
 

@@ -212,6 +212,7 @@ type Caller struct {
 // Tool is one outbound operation of the agent. The gate validates its arguments, calls the target with
 // the agent's identity, and counts the call; the model sees only the name, description, and input schema.
 // +kubebuilder:validation:XValidation:rule="!(self.name in ['load_skill', 'tools_search', 'tools_call'])",message="load_skill, tools_search, and tools_call are reserved tool names"
+// +kubebuilder:validation:XValidation:rule="!has(self.budgetShare) || has(self.target.agent)",message="budgetShare applies only to agent targets"
 type Tool struct {
 	// Name the model calls the tool by.
 	// +kubebuilder:validation:Pattern=`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`
@@ -224,6 +225,13 @@ type Tool struct {
 
 	// Target is what the gate calls.
 	Target ToolTarget `json:"target"`
+
+	// BudgetShare is the percent of the remaining budget a call to this peer agent gets. Without it, each
+	// call gets an equal share of what remains among the calls in flight and the caller.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	BudgetShare *int32 `json:"budgetShare,omitempty"`
 }
 
 // ToolTarget is exactly one of a peer Agent's interface, an HTTP operation of a Service, or one tool of a ToolProvider.
@@ -343,11 +351,23 @@ type Limits struct {
 	Budget *Budget `json:"budget,omitempty"`
 }
 
-// Budget bounds one call.
+// Budget bounds one call and the whole call tree below it: a caller's remaining budget lowers it, and
+// each peer call gets its share (0001 §6.4).
 type Budget struct {
 	// MaxDuration is the call's deadline. Default 60s.
 	// +optional
 	MaxDuration *metav1.Duration `json:"maxDuration,omitempty"`
+
+	// MaxDelegationDepth is how many levels of peer agent calls may follow below this agent; 0 allows none.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=32
+	MaxDelegationDepth *int32 `json:"maxDelegationDepth,omitempty"`
+
+	// MaxAgentInvocations is the most peer agent calls the whole call tree below this agent may make.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxAgentInvocations *int32 `json:"maxAgentInvocations,omitempty"`
 
 	// MaxModelCalls is the most model calls one call may make.
 	// +optional

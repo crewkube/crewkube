@@ -487,7 +487,7 @@ func TestInternalPort(t *testing.T) {
 	}
 
 	e.gate.mu.Lock()
-	e.gate.runs["live"] = &run{id: "run-1"}
+	e.gate.runs["live"] = &run{id: "run-1", budget: e.gate.newRunBudget(noBudget)}
 	e.gate.mu.Unlock()
 
 	// Only the agent's provider and its protocol's route are forwarded (0002 §5).

@@ -212,6 +212,19 @@ spec:
                   budget:
                     description: Budget bounds one call.
                     properties:
+                      maxAgentInvocations:
+                        description: MaxAgentInvocations is the most peer agent calls
+                          the whole call tree below this agent may make.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      maxDelegationDepth:
+                        description: MaxDelegationDepth is how many levels of peer
+                          agent calls may follow below this agent; 0 allows none.
+                        format: int32
+                        maximum: 32
+                        minimum: 0
+                        type: integer
                       maxDuration:
                         description: MaxDuration is the call's deadline. Default 60s.
                         type: string
@@ -307,6 +320,14 @@ spec:
                     Tool is one outbound operation of the agent. The gate validates its arguments, calls the target with
                     the agent's identity, and counts the call; the model sees only the name, description, and input schema.
                   properties:
+                    budgetShare:
+                      description: |-
+                        BudgetShare is the percent of the remaining budget a call to this peer agent gets. Without it, each
+                        call gets an equal share of what remains among the calls in flight and the caller.
+                      format: int32
+                      maximum: 100
+                      minimum: 1
+                      type: integer
                     description:
                       description: Description tells the model what the tool does
                         and when to use it.
@@ -434,6 +455,8 @@ spec:
                   - message: load_skill, tools_search, and tools_call are reserved
                       tool names
                     rule: '!(self.name in [''load_skill'', ''tools_search'', ''tools_call''])'
+                  - message: budgetShare applies only to agent targets
+                    rule: '!has(self.budgetShare) || has(self.target.agent)'
                 maxItems: 64
                 type: array
                 x-kubernetes-list-map-keys:

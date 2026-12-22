@@ -55,10 +55,15 @@ func toolRefs() *references {
 
 func TestToolsResolveToTheirTargets(t *testing.T) {
 	a := toolAgent()
-	a.Spec.Limits = &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxToolCalls: new(int32(5))}}
+	a.Spec.Limits = &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxToolCalls: new(int32(5)),
+		MaxDelegationDepth: new(int32(0)), MaxAgentInvocations: new(int32(7))}}
+	a.Spec.Tools[0].BudgetShare = new(int32(30))
 	e, err := effectiveConfig(a, testProvider(), toolRefs(), "r")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if d := e.gate.MaxDelegationDepth; d == nil || *d != 0 || e.gate.MaxAgentInvocations != 7 {
+		t.Errorf("call tree limits: depth %v, invocations %d", d, e.gate.MaxAgentInvocations)
 	}
 	tools := e.gate.Tools
 	if len(tools) != 2 {
@@ -66,7 +71,8 @@ func TestToolsResolveToTheirTargets(t *testing.T) {
 	}
 	peer, svc := tools[0], tools[1]
 	if peer.URL != "http://log-summary.shop.svc/v1/interfaces/ask/v1" || peer.Method != "POST" ||
-		string(peer.InputSchema) != string(askInput) || peer.TokenFile != serviceAccountDir+peerTokenFile {
+		string(peer.InputSchema) != string(askInput) || peer.TokenFile != serviceAccountDir+peerTokenFile ||
+		!peer.Peer || peer.BudgetShare != 30 || svc.Peer {
 		t.Errorf("peer tool: %+v", peer)
 	}
 	if svc.URL != "http://orders.shop.svc:8080/orders/lookup" || svc.Method != "POST" ||

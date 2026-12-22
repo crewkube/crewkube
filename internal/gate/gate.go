@@ -67,8 +67,13 @@ type Config struct {
 	UserCallers map[protocol.Interface][]string
 	// RequireUser marks the interfaces that reject calls without a user context.
 	RequireUser map[protocol.Interface]bool
-	// Limits are sent to the runner with every execution.
+	// Limits bound each call's model calls, tokens, and tool calls across its call tree (0001 §6.4);
+	// the runner gets what remains of them with every execution.
 	Limits *protocol.Limits
+	// MaxDelegationDepth bounds the peer levels below this agent; nil means unlimited.
+	MaxDelegationDepth *int
+	// MaxAgentInvocations bounds the peer calls of the whole call tree below this agent; 0 means unlimited.
+	MaxAgentInvocations int
 	// RunnerURL is the runner's base URL on loopback, e.g. http://127.0.0.1:8081.
 	RunnerURL string
 	// ModelURL is where calls to the agent's model provider are forwarded.
@@ -142,6 +147,9 @@ type run struct {
 	skillsLoaded     []string
 	// cycle is set when a peer refused a tool call as a call cycle; the call then fails with CallCycle.
 	cycle atomic.Bool
+	// exceeded is set when the run or a peer used up its budget; the call then fails with BudgetExceeded.
+	exceeded atomic.Value // string: why
+	budget   *budget
 
 	mu        sync.Mutex
 	toolsSeen map[string]string // ToolProvider -> digest of the definitions the run saw, for the audit line
@@ -230,12 +238,18 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	iface := protocol.Interface{Name: r.PathValue("name"), Version: r.PathValue("version")}
 	code, answered := "OK", http.StatusOK
+	current := &run{}
+	reportUsed := func() {
+		if current.budget != nil {
+			w.Header().Set(budgetUsedHeader, current.budget.usedHeader())
+		}
+	}
 	fail := func(s int, c, detail string) {
 		code, answered = c, s
+		reportUsed()
 		protocol.WriteProblem(w, s, c, detail)
 	}
 	var subject string
-	current := &run{}
 	// The invoke_agent span of the OpenTelemetry GenAI conventions; the runner's spans continue its trace.
 	traced, span := tracer.Start(otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header)),
 		"invoke_agent "+g.cfg.Agent.Agent.Name, trace.WithSpanKind(trace.SpanKindServer), trace.WithAttributes(
@@ -271,28 +285,11 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, protocol.Forbidden, "the caller is not allowed")
 		return
 	}
-	current.user, current.userIssuer = r.Header.Get(userHeader), r.Header.Get(userIssuerHeader)
-	switch {
-	case (current.user != "" || current.userIssuer != "") && !slices.Contains(g.cfg.UserCallers[iface], subject):
-		fail(http.StatusForbidden, protocol.Forbidden, "the caller may not assert a user context")
-		return
-	case current.user == "" && current.userIssuer != "":
-		fail(http.StatusBadRequest, protocol.InvalidInput, userIssuerHeader+" needs "+userHeader)
-		return
-	case current.user == "" && g.cfg.RequireUser[iface]:
-		fail(http.StatusBadRequest, protocol.UserContextRequired, "the interface needs a user context in "+userHeader)
+	timeout, status, c, detail := g.admit(r, iface, subject, current)
+	if c != "" {
+		fail(status, c, detail)
 		return
 	}
-	if _, err := url.PathUnescape(current.user); err != nil {
-		fail(http.StatusBadRequest, protocol.InvalidInput, userHeader+" must be percent-encoded UTF-8")
-		return
-	}
-	chain, cycle := g.callChain(r.Header.Get(callChainHeader))
-	if cycle {
-		fail(http.StatusUnprocessableEntity, protocol.CallCycle, "this agent is already in the call chain")
-		return
-	}
-	current.chain = chain
 
 	limit := int64(g.cfg.Concurrency)
 	if m := g.runnerMax.Load(); m > 0 && m < limit {
@@ -318,7 +315,7 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(traced, g.cfg.Timeout)
+	ctx, cancel := context.WithTimeout(traced, timeout)
 	defer cancel()
 	execToken := randomHex(32)
 	current.id = randomHex(16)
@@ -336,13 +333,16 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 
 	deadline, _ := ctx.Deadline()
 	req, _ := json.Marshal(protocol.ExecuteRequest{
-		RunID: runID, ExecutionToken: execToken, Interface: iface, Input: body, Deadline: deadline, Limits: g.cfg.Limits,
+		RunID: runID, ExecutionToken: execToken, Interface: iface, Input: body, Deadline: deadline, Limits: current.budget.runnerLimits(),
 	})
 	resp, out, err := g.execute(ctx, req)
 	switch {
 	case current.cycle.Load():
 		// A peer refused a tool call as a cycle: the whole call fails, whatever the runner made of it.
 		fail(http.StatusUnprocessableEntity, protocol.CallCycle, "a tool call led back to an agent already in the call chain")
+		return
+	case current.overBudgetDetail() != "":
+		fail(http.StatusUnprocessableEntity, protocol.BudgetExceeded, "the call tree used up its budget: "+current.overBudgetDetail())
 		return
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		fail(http.StatusGatewayTimeout, protocol.DeadlineExceeded, "the call took longer than its deadline")
@@ -369,6 +369,7 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current.skillsLoaded = g.knownSkills(res.SkillsLoaded)
+	reportUsed()
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(res.Output)
 }
@@ -535,6 +536,14 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown model provider or route")
 		return
 	}
+	if err := current.budget.check(dimTokens); err != nil {
+		current.overBudget(w, err)
+		return
+	}
+	if err := current.budget.take(dimModelCalls, 1); err != nil {
+		current.overBudget(w, err)
+		return
+	}
 	var gatewayToken string
 	if g.cfg.ModelToken != "" {
 		data, err := os.ReadFile(g.cfg.ModelToken)
@@ -574,7 +583,7 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 				detail = "the model provider answered " + resp.Status
 			}
 			g.cfg.Dependencies.Observe(g.modelDependency(), detail)
-			return nil
+			return countTokens(resp, current.budget)
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			slog.Warn("model call failed", "url", g.cfg.ModelURL, "error", err)
@@ -641,4 +650,38 @@ func randomHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b) // crypto/rand.Read never returns an error
 	return hex.EncodeToString(b)
+}
+
+// admit applies the caller's headers to the run: the user context (0001 §7.3), the call chain, and the
+// budget (§6.4). It answers the call's timeout, or the problem that refuses it.
+func (g *Gate) admit(r *http.Request, iface protocol.Interface, subject string, current *run) (time.Duration, int, string, string) {
+	current.user, current.userIssuer = r.Header.Get(userHeader), r.Header.Get(userIssuerHeader)
+	switch {
+	case (current.user != "" || current.userIssuer != "") && !slices.Contains(g.cfg.UserCallers[iface], subject):
+		return 0, http.StatusForbidden, protocol.Forbidden, "the caller may not assert a user context"
+	case current.user == "" && current.userIssuer != "":
+		return 0, http.StatusBadRequest, protocol.InvalidInput, userIssuerHeader + " needs " + userHeader
+	case current.user == "" && g.cfg.RequireUser[iface]:
+		return 0, http.StatusBadRequest, protocol.UserContextRequired, "the interface needs a user context in " + userHeader
+	}
+	if _, err := url.PathUnescape(current.user); err != nil {
+		return 0, http.StatusBadRequest, protocol.InvalidInput, userHeader + " must be percent-encoded UTF-8"
+	}
+	chain, cycle := g.callChain(r.Header.Get(callChainHeader))
+	if cycle {
+		return 0, http.StatusUnprocessableEntity, protocol.CallCycle, "this agent is already in the call chain"
+	}
+	current.chain = chain
+	in, err := parseBudget(r.Header.Get(budgetHeader))
+	if err != nil {
+		return 0, http.StatusBadRequest, protocol.InvalidInput, err.Error()
+	}
+	current.budget = g.newRunBudget(in)
+	switch {
+	case in.duration == 0:
+		return 0, http.StatusUnprocessableEntity, protocol.BudgetExceeded, "the caller's budget has no time left"
+	case in.duration > 0:
+		return min(g.cfg.Timeout, in.duration), 0, "", ""
+	}
+	return g.cfg.Timeout, 0, "", ""
 }

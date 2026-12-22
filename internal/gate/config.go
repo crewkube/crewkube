@@ -49,6 +49,9 @@ type File struct {
 	Concurrency    int    `json:"concurrency"`
 	// Limits are sent to the runner with every execution (0002 §3.1).
 	Limits *protocol.Limits `json:"limits,omitempty"`
+	// MaxDelegationDepth and MaxAgentInvocations bound the call tree below the agent; unset is unlimited.
+	MaxDelegationDepth  *int `json:"maxDelegationDepth,omitempty"`
+	MaxAgentInvocations int  `json:"maxAgentInvocations,omitempty"`
 	// Revision is the digest of the agent's effective configuration, for the audit line.
 	Revision string `json:"revision,omitempty"`
 	// Tools are the agent's tools with their resolved targets (0001 §3, Tools).
@@ -71,6 +74,10 @@ type Tool struct {
 	TokenFile string `json:"tokenFile"`
 	// MCP, when set, makes the target one tool of an MCP server (0003 §3).
 	MCP *MCPTool `json:"mcp,omitempty"`
+	// Peer marks a peer agent: its call gets a carved-out budget and reports its usage (0001 §6.4).
+	Peer bool `json:"peer,omitempty"`
+	// BudgetShare is the percent of the remaining budget a peer call gets; 0 means an equal share.
+	BudgetShare int `json:"budgetShare,omitempty"`
 }
 
 // MCPTool is one granted tool of an MCP server. InputSchema of the Tool, when set, is the pinned schema.
@@ -124,20 +131,22 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		requireUser[interfaceOf(key)] = true
 	}
 	return Config{
-		Agent:       agent,
-		Callers:     callers,
-		UserCallers: userCallers,
-		RequireUser: requireUser,
-		Limits:      f.Limits,
-		RunnerURL:   runnerURL,
-		ModelURL:    f.modelURL,
-		ModelToken:  f.ModelTokenFile,
-		Timeout:     time.Duration(f.TimeoutSeconds) * time.Second,
-		MaxBody:     f.MaxBodyBytes,
-		Concurrency: f.Concurrency,
-		Revision:    f.Revision,
-		Tools:       f.Tools,
-		TracesURL:   telemetry.TracesURL(),
+		Agent:               agent,
+		Callers:             callers,
+		UserCallers:         userCallers,
+		RequireUser:         requireUser,
+		Limits:              f.Limits,
+		MaxDelegationDepth:  f.MaxDelegationDepth,
+		MaxAgentInvocations: f.MaxAgentInvocations,
+		RunnerURL:           runnerURL,
+		ModelURL:            f.modelURL,
+		ModelToken:          f.ModelTokenFile,
+		Timeout:             time.Duration(f.TimeoutSeconds) * time.Second,
+		MaxBody:             f.MaxBodyBytes,
+		Concurrency:         f.Concurrency,
+		Revision:            f.Revision,
+		Tools:               f.Tools,
+		TracesURL:           telemetry.TracesURL(),
 	}
 }
 
