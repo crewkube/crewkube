@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -45,8 +46,10 @@ type execution struct {
 	token  string
 	limits *protocol.Limits
 
-	modelCalls, tokens int
-	loaded             map[string]bool // skills loaded in this execution
+	modelCalls, tokens, toolCalls int
+	loaded                        map[string]bool // skills loaded in this execution
+	tools                         []tool          // the gate's tools for this execution (0002 §4.3)
+	toolNames                     map[string]bool
 }
 
 const (
@@ -86,6 +89,9 @@ type toolFunction struct {
 
 // run asks the model and returns the output, repairing a structured answer once (decision 6).
 func (e *execution) run(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
+	if err := e.readTools(ctx); err != nil {
+		return nil, err
+	}
 	messages := []message{{Role: roleSystem, Content: e.systemPrompt()}, {Role: roleUser, Content: userPrompt(input)}}
 	for attempt := 0; ; attempt++ {
 		answer, history, err := e.converse(ctx, messages, attempt == 0)
@@ -217,41 +223,153 @@ type chatResponse struct {
 	} `json:"usage"`
 }
 
-// converse asks the model until it answers, serving its load_skill calls. The tool is offered only
-// while a skill is still unloaded, and each skill loads once, so the exchange ends. The repair call
-// does not offer it: the model chose not to load a skill, and the repair gets the strict schema.
-func (e *execution) converse(ctx context.Context, messages []message, offerSkills bool) (string, []message, error) {
+// converse asks the model until it answers, serving its tool calls: the gate's tools, and load_skill
+// while a skill is still unloaded (each skill loads once). The exchange ends when the model answers
+// without a tool call, or at the execution's limits or deadline. The repair call offers no tools:
+// it only corrects the format, and it gets the strict schema.
+func (e *execution) converse(ctx context.Context, messages []message, offerTools bool) (string, []message, error) {
 	for {
 		var tools []tool
-		if offerSkills && len(e.loaded) < len(e.nano.skills) {
-			tools = []tool{e.nano.loadSkill}
+		if offerTools {
+			tools = append(tools, e.tools...)
+			if len(e.loaded) < len(e.nano.skills) {
+				tools = append(tools, e.nano.loadSkill)
+			}
 		}
 		reply, err := e.chat(ctx, messages, tools)
 		if err != nil {
 			return "", messages, err
 		}
-		if len(reply.ToolCalls) == 0 || tools == nil {
+		if len(reply.ToolCalls) == 0 || len(tools) == 0 {
 			return reply.Content, messages, nil
 		}
 		messages = append(messages, message{Role: roleAssistant, Content: reply.Content, ToolCalls: reply.ToolCalls})
 		for _, call := range reply.ToolCalls {
-			_, span := tracer.Start(ctx, "execute_tool "+call.Function.Name, trace.WithAttributes(
+			toolCtx, span := tracer.Start(ctx, "execute_tool "+call.Function.Name, trace.WithAttributes(
 				attribute.String("gen_ai.operation.name", "execute_tool"),
 				attribute.String("gen_ai.tool.name", call.Function.Name),
 				attribute.String("gen_ai.tool.call.id", call.ID)))
-			messages = append(messages, message{Role: roleTool, ToolCallID: call.ID, Content: e.serveTool(call)})
+			result, err := e.serveTool(toolCtx, call)
+			if err != nil {
+				span.SetStatus(codes.Error, err.Error())
+				span.End()
+				return "", messages, err
+			}
+			messages = append(messages, message{Role: roleTool, ToolCallID: call.ID, Content: result})
 			span.End()
 		}
 	}
 }
 
-// serveTool answers a tool call; nano's only tool is load_skill.
-func (e *execution) serveTool(call toolCall) string {
+// readTools reads the tools the model may see in this execution from the gate (0002 §4.3).
+// Without a gateURL (an in-process configuration in tests) the execution has no gate tools.
+func (e *execution) readTools(ctx context.Context) error {
+	e.toolNames = map[string]bool{}
+	if e.nano.cfg.GateURL == "" {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.nano.cfg.GateURL+"/internal/tools", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+e.token)
+	resp, err := e.nano.client.Do(req)
+	if err != nil {
+		return toolFailure(ctx, "the gate's tool definitions are unavailable")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var list protocol.ToolList
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&list) != nil {
+		return &failure{status: http.StatusBadGateway, code: protocol.ToolFailed,
+			detail: "the gate's tool definitions are unavailable: " + resp.Status}
+	}
+	for _, d := range list.Tools {
+		params := d.InputSchema
+		if len(params) == 0 {
+			params = json.RawMessage(`{"type":"object"}`)
+		}
+		e.tools = append(e.tools, tool{Type: functionType,
+			Function: toolFunction{Name: d.Name, Description: d.Description, Parameters: params}})
+		e.toolNames[d.Name] = true
+	}
+	return nil
+}
+
+// serveTool answers a tool call: load_skill itself, the gate's tools through the gate. A tool the
+// model invents is answered here, without a call to the gate. The error ends the execution.
+func (e *execution) serveTool(ctx context.Context, call toolCall) (string, error) {
+	switch {
+	case e.toolNames[call.Function.Name]:
+		return e.invokeTool(ctx, call)
+	case call.Function.Name == loadSkillTool && len(e.nano.skills) > 0:
+		return e.loadSkill(call), nil
+	}
+	return fmt.Sprintf("There is no tool %q. Use only the tools you were given.", call.Function.Name), nil
+}
+
+// invokeTool calls one of the gate's tools (0002 §4.3). A result or an error the model can act on
+// becomes the tool result; a problem from the route ends the execution.
+func (e *execution) invokeTool(ctx context.Context, call toolCall) (string, error) {
+	if l := e.limits; l != nil && l.ToolCalls > 0 && e.toolCalls >= l.ToolCalls {
+		return "", &failure{status: http.StatusUnprocessableEntity, code: protocol.BudgetExceeded,
+			detail: fmt.Sprintf("limit reached after %d tool calls", e.toolCalls)}
+	}
+	args := json.RawMessage(call.Function.Arguments)
+	if !json.Valid(args) {
+		return "Error InvalidInput: the arguments are not valid JSON.", nil
+	}
+	body, _ := json.Marshal(protocol.ToolInvocation{Arguments: args})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		e.nano.cfg.GateURL+"/internal/tools/"+url.PathEscape(call.Function.Name)+"/invoke", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+e.token)
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+	e.toolCalls++
+	resp, err := e.nano.client.Do(req)
+	if err != nil {
+		return "", toolFailure(ctx, "the gate did not answer the tool call")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		var p protocol.Problem
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 16<<10)).Decode(&p)
+		switch p.Code {
+		case protocol.BudgetExceeded:
+			return "", &failure{status: http.StatusUnprocessableEntity, code: p.Code, detail: p.Detail}
+		case protocol.DeadlineExceeded:
+			return "", &failure{status: http.StatusGatewayTimeout, code: p.Code, detail: p.Detail}
+		}
+		return "", &failure{status: http.StatusBadGateway, code: protocol.ToolFailed,
+			detail: fmt.Sprintf("tool %s: the gate answered %s %s", call.Function.Name, resp.Status, p.Detail)}
+	}
+	var answer protocol.ToolAnswer
+	if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
+		return "", toolFailure(ctx, "the gate's answer to a tool call could not be read")
+	}
+	if answer.Error != nil {
+		return "Error " + answer.Error.Code + ": " + answer.Error.Detail, nil
+	}
+	return string(answer.Result), nil
+}
+
+// toolFailure explains a failed tool route call: the deadline, the gate closing the connection, or the route.
+func toolFailure(ctx context.Context, detail string) error {
+	if ctx.Err() != nil {
+		return contextFailure(ctx, detail)
+	}
+	return &failure{status: http.StatusBadGateway, code: protocol.ToolFailed, detail: detail}
+}
+
+// loadSkill answers a load_skill call.
+func (e *execution) loadSkill(call toolCall) string {
 	var args struct {
 		Name string `json:"name"`
 	}
-	if call.Function.Name != loadSkillTool || json.Unmarshal([]byte(call.Function.Arguments), &args) != nil {
-		return "Unknown tool or arguments. The only tool is load_skill with {\"name\": \"<skill>\"}."
+	if json.Unmarshal([]byte(call.Function.Arguments), &args) != nil {
+		return "Invalid arguments. Call load_skill with {\"name\": \"<skill>\"}."
 	}
 	content, ok := e.nano.skills[args.Name]
 	if !ok {

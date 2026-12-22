@@ -31,7 +31,7 @@ func write(t *testing.T, content string) string {
 	return p
 }
 
-const valid = `{"contract":"0.1","agent":{"namespace":"shop","name":"support"},
+const valid = `{"contract":"0.2","gateURL":"http://127.0.0.1:8082","agent":{"namespace":"shop","name":"support"},
 "model":{"provider":"local","protocol":"openai-chat","name":"m","baseURL":"http://127.0.0.1:8082/internal/models/local"},
 "interfaces":[{"name":"ask","version":"v1","inputSchema":{},"outputSchema":{}}],"futureField":true}`
 
@@ -48,10 +48,11 @@ func TestReadAgentConfig(t *testing.T) {
 func TestReadAgentConfigRefuses(t *testing.T) {
 	for name, content := range map[string]string{
 		"not JSON":         `{`,
+		"no gateURL":       `{"contract":"0.2","model":{"provider":"p","protocol":"openai-chat"},"interfaces":[{}]}`,
 		"other contract":   `{"contract":"9.9","model":{"provider":"p","protocol":"openai-chat"},"interfaces":[{}]}`,
-		"no provider":      `{"contract":"0.1","model":{"protocol":"openai-chat"},"interfaces":[{}]}`,
-		"unknown protocol": `{"contract":"0.1","model":{"provider":"p","protocol":"grpc"},"interfaces":[{}]}`,
-		"no interfaces":    `{"contract":"0.1","model":{"provider":"p","protocol":"openai-chat"}}`,
+		"no provider":      `{"contract":"0.2","gateURL":"http://g","model":{"protocol":"openai-chat"},"interfaces":[{}]}`,
+		"unknown protocol": `{"contract":"0.2","gateURL":"http://g","model":{"provider":"p","protocol":"grpc"},"interfaces":[{}]}`,
+		"no interfaces":    `{"contract":"0.2","gateURL":"http://g","model":{"provider":"p","protocol":"openai-chat"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := ReadAgentConfig(write(t, content)); err == nil {

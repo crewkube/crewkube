@@ -54,6 +54,12 @@ jobs:
       - name: Verify
         run: make verify
 
+      - name: Runtime contract against the runner image
+        # Host networking reaches a runner bound to loopback only on a Linux Docker host.
+        run: |
+          docker build --build-arg PKG=./cmd/runner -t ghcr.io/crewkube/runner:contract .
+          make contract IMAGE=ghcr.io/crewkube/runner:contract
+
   e2e:
     name: End-to-end tests on kind
     needs: verify

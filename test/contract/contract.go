@@ -36,10 +36,29 @@ import (
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
 
-// Start starts the runner under test. Its model calls must go to modelsURL, the fake gate's
-// passthrough for the agent's provider (the configuration's model.baseURL). It returns the
-// runner's base URL and stops the runner when the test ends.
-type Start func(t *testing.T, modelsURL string) (runnerURL string)
+// Start starts the runner under test with the agent configuration of Config(gateURL): its model
+// calls go to the fake gate's passthrough, its tool calls to the fake gate's tool route. It returns
+// the runner's base URL and stops the runner when the test ends.
+type Start func(t *testing.T, gateURL string) (runnerURL string)
+
+// Provider is the ModelProvider name in the test configuration; its passthrough is
+// gateURL + "/internal/models/" + Provider.
+const Provider = "default"
+
+// Config is the agent configuration every runner under test gets (0002 §2): one interface ask/v1
+// with {prompt} in and {text} out, the OpenAI-compatible protocol, and the fake gate at gateURL.
+func Config(gateURL string) *protocol.AgentConfig {
+	return &protocol.AgentConfig{
+		Contract: protocol.ContractVersion,
+		GateURL:  gateURL,
+		Agent:    protocol.AgentRef{Namespace: "contract", Name: "runner"},
+		Model: protocol.ModelConfig{Provider: Provider, Protocol: protocol.OpenAIChat, Name: "m",
+			BaseURL: gateURL + "/internal/models/" + Provider},
+		Interfaces: []protocol.InterfaceConfig{{Name: "ask", Version: "v1",
+			InputSchema:  json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"}},"required":["prompt"]}`),
+			OutputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}`)}},
+	}
+}
 
 // Run checks the runner that start starts against the runtime contract.
 func Run(t *testing.T, start Start) {
@@ -49,17 +68,32 @@ func Run(t *testing.T, start Start) {
 	t.Run("cancellation", func(t *testing.T) { cancellation(t, start) })
 	t.Run("isolation", func(t *testing.T) { isolation(t, start) })
 	t.Run("model failure", func(t *testing.T) { modelFailure(t, start) })
+	t.Run("tool definitions", func(t *testing.T) { toolDefinitions(t, start) })
+	t.Run("tool call", func(t *testing.T) { toolCall(t, start) })
+	t.Run("tool error", func(t *testing.T) { toolError(t, start) })
+	t.Run("tool budget", func(t *testing.T) { toolBudget(t, start) })
+	t.Run("unknown tool", func(t *testing.T) { unknownTool(t, start) })
 }
 
-// gate is a fake gate: the internal model passthrough backed by the fake model.
-// It records each model call's execution token and when a call was cancelled.
+// gate is a fake gate: the internal model passthrough backed by the fake model, and the tool route
+// (0002 §4.3) with the tools in tools, each answered by answer. It records each model call's execution
+// token, when a call was cancelled, and each request to the tool route.
 type gate struct {
-	model *fakemodel.Server
-	url   string
+	model  *fakemodel.Server
+	url    string
+	tools  []protocol.ToolDefinition
+	answer func(name string, args json.RawMessage) (status int, body string)
 
 	mu        sync.Mutex
 	calls     []call
 	cancelled []time.Time
+	toolReqs  []toolReq
+}
+
+// toolReq is one request to the tool route as the gate saw it.
+type toolReq struct {
+	token, path string
+	arguments   json.RawMessage
 }
 
 // call is one model call as the gate saw it.
@@ -69,11 +103,15 @@ type call struct {
 
 func newGate(t *testing.T, replies ...fakemodel.Reply) *gate {
 	t.Helper()
-	g := &gate{model: fakemodel.New(replies...)}
+	g := &gate{model: fakemodel.New(replies...), tools: []protocol.ToolDefinition{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if token == "" {
 			token = r.Header.Get("X-Api-Key")
+		}
+		if strings.HasPrefix(r.URL.Path, "/internal/tools") {
+			g.tool(w, r, token)
+			return
 		}
 		body, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(body))
@@ -88,8 +126,38 @@ func newGate(t *testing.T, replies ...fakemodel.Reply) *gate {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	g.url = srv.URL + "/internal/models/default"
+	g.url = srv.URL
 	return g
+}
+
+func (g *gate) tool(w http.ResponseWriter, r *http.Request, token string) {
+	var inv protocol.ToolInvocation
+	_ = json.NewDecoder(r.Body).Decode(&inv)
+	g.mu.Lock()
+	g.toolReqs = append(g.toolReqs, toolReq{token: token, path: r.Method + " " + r.URL.Path, arguments: inv.Arguments})
+	g.mu.Unlock()
+	if r.Method == http.MethodGet && r.URL.Path == "/internal/tools" {
+		protocol.WriteJSON(w, http.StatusOK, protocol.ToolList{Tools: g.tools})
+		return
+	}
+	name, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/internal/tools/"), "/invoke")
+	if !ok || r.Method != http.MethodPost || g.answer == nil {
+		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "no such tool")
+		return
+	}
+	status, body := g.answer(name, inv.Arguments)
+	w.Header().Set("Content-Type", "application/json")
+	if status != http.StatusOK {
+		w.Header().Set("Content-Type", "application/problem+json")
+	}
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, body)
+}
+
+func (g *gate) seenTools() []toolReq {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.toolReqs)
 }
 
 func (g *gate) seen() (calls []call, cancelled []time.Time) {
@@ -269,5 +337,129 @@ func modelFailure(t *testing.T, start Start) {
 	if err != nil || status != http.StatusServiceUnavailable ||
 		json.Unmarshal(body, &p) != nil || p.Code != protocol.ModelUnavailable {
 		t.Errorf("got %d %s %v, want 503 ModelUnavailable", status, body, err)
+	}
+}
+
+// lookup is the tool the tool tests offer.
+var lookup = protocol.ToolDefinition{Name: "lookupOrder", Description: "Look up an order by its ID.",
+	InputSchema: json.RawMessage(`{"type":"object","properties":{"orderId":{"type":"string"}},"required":["orderId"]}`)}
+
+// offered returns the names of the tools a model request offered.
+func offered(r fakemodel.Request) []string {
+	tools, _ := r.Body["tools"].([]any)
+	names := make([]string, 0, len(tools))
+	for _, t := range tools {
+		fn, _ := t.(map[string]any)["function"].(map[string]any)
+		name, _ := fn["name"].(string)
+		names = append(names, name)
+	}
+	return names
+}
+
+// toolResults returns the contents of the tool messages a model request carries.
+func toolResults(r fakemodel.Request) []string {
+	var results []string
+	messages, _ := r.Body["messages"].([]any)
+	for _, m := range messages {
+		msg, _ := m.(map[string]any)
+		if msg["role"] == "tool" {
+			content, _ := msg["content"].(string)
+			results = append(results, content)
+		}
+	}
+	return results
+}
+
+func callLookup(id string) fakemodel.Reply {
+	args := `{"orderId":"` + id + `"}`
+	return fakemodel.Reply{ToolCalls: []fakemodel.ToolCall{{ID: "c1", Name: lookup.Name, Arguments: args}}}
+}
+
+func toolDefinitions(t *testing.T, start Start) {
+	g := newGate(t, fakemodel.Reply{Text: "ok"})
+	g.tools = []protocol.ToolDefinition{lookup}
+	runner := start(t, g.url)
+	if status, body, err := execute(t.Context(), runner, "token-defs", "hi"); err != nil || status != http.StatusOK {
+		t.Fatalf("got %d %s %v", status, body, err)
+	}
+	reqs := g.seenTools()
+	if len(reqs) == 0 || reqs[0].path != "GET /internal/tools" || reqs[0].token != "token-defs" {
+		t.Fatalf("the runner did not read GET /internal/tools with the execution's token: %+v", reqs)
+	}
+	if got := offered(g.model.Requests()[0]); !slices.Contains(got, lookup.Name) {
+		t.Errorf("the model was offered %v, want %s", got, lookup.Name)
+	}
+}
+
+func toolCall(t *testing.T, start Start) {
+	g := newGate(t, callLookup("4711"), fakemodel.Reply{Text: "shipped"})
+	g.tools = []protocol.ToolDefinition{lookup}
+	g.answer = func(string, json.RawMessage) (int, string) {
+		return http.StatusOK, `{"result":{"status":"shipped-4711"}}`
+	}
+	runner := start(t, g.url)
+	status, body, err := execute(t.Context(), runner, "token-tool", "Where is 4711?")
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("got %d %s %v", status, body, err)
+	}
+	var invoke *toolReq
+	for _, r := range g.seenTools() {
+		if r.path == "POST /internal/tools/lookupOrder/invoke" {
+			invoke = &r
+		}
+	}
+	if invoke == nil || invoke.token != "token-tool" || !strings.Contains(string(invoke.arguments), `"4711"`) {
+		t.Fatalf("no invoke with the execution's token and the model's arguments: %+v", g.seenTools())
+	}
+	reqs := g.model.Requests()
+	if len(reqs) < 2 || !strings.Contains(strings.Join(toolResults(reqs[1]), " "), "shipped-4711") {
+		t.Errorf("the tool result did not reach the model")
+	}
+}
+
+func toolError(t *testing.T, start Start) {
+	g := newGate(t, callLookup("x"), fakemodel.Reply{Text: "sorry"})
+	g.tools = []protocol.ToolDefinition{lookup}
+	g.answer = func(string, json.RawMessage) (int, string) {
+		return http.StatusOK, `{"error":{"code":"ToolFailed","detail":"orders service unavailable"}}`
+	}
+	runner := start(t, g.url)
+	status, body, err := execute(t.Context(), runner, "token-err", "Where is x?")
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("got %d %s %v, want the execution to go on", status, body, err)
+	}
+	reqs := g.model.Requests()
+	if len(reqs) < 2 || !strings.Contains(strings.Join(toolResults(reqs[1]), " "), "orders service unavailable") {
+		t.Errorf("the tool error did not reach the model")
+	}
+}
+
+func toolBudget(t *testing.T, start Start) {
+	g := newGate(t, callLookup("1"), fakemodel.Reply{Text: "never"})
+	g.tools = []protocol.ToolDefinition{lookup}
+	g.answer = func(string, json.RawMessage) (int, string) {
+		return http.StatusUnprocessableEntity, `{"title":"BudgetExceeded","status":422,"code":"BudgetExceeded"}`
+	}
+	runner := start(t, g.url)
+	status, body, err := execute(t.Context(), runner, "token-budget", "hi")
+	var p protocol.Problem
+	if err != nil || status != http.StatusUnprocessableEntity ||
+		json.Unmarshal(body, &p) != nil || p.Code != protocol.BudgetExceeded {
+		t.Errorf("got %d %s %v, want 422 BudgetExceeded", status, body, err)
+	}
+}
+
+func unknownTool(t *testing.T, start Start) {
+	invented := fakemodel.Reply{ToolCalls: []fakemodel.ToolCall{{ID: "c1", Name: "deleteEverything", Arguments: `{}`}}}
+	g := newGate(t, invented, fakemodel.Reply{Text: "ok"})
+	g.tools = []protocol.ToolDefinition{lookup}
+	runner := start(t, g.url)
+	if status, body, err := execute(t.Context(), runner, "token-unknown", "hi"); err != nil || status != http.StatusOK {
+		t.Fatalf("got %d %s %v", status, body, err)
+	}
+	for _, r := range g.seenTools() {
+		if strings.HasPrefix(r.path, "POST") {
+			t.Errorf("the runner called the gate for an invented tool: %s", r.path)
+		}
 	}
 }

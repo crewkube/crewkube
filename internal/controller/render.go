@@ -171,7 +171,7 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 							// The kubelet cannot reach loopback; the probe goes through the gate and tolerates its restart (0002 §7).
 							LivenessProbe: httpProbe("/health/runner/live", 6),
 							Env: telemetryEnv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-								"http://127.0.0.1:8082/internal/otlp/v1/traces", c),
+								gateInternalURL+"/internal/otlp/v1/traces", c),
 							Resources:       e.runnerResources,
 							SecurityContext: hardened(),
 							VolumeMounts:    runnerMounts(e, configMount),

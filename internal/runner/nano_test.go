@@ -504,7 +504,7 @@ func TestUnknownToolCalls(t *testing.T) {
 		t.Fatalf("%d %s", status, body)
 	}
 	m := messages(t, model.Requests()[1])
-	if !strings.Contains(m[len(m)-2].Content, "Unknown tool") || !strings.Contains(m[len(m)-1].Content, `no skill "nope"`) {
+	if !strings.Contains(m[len(m)-2].Content, `There is no tool "shell"`) || !strings.Contains(m[len(m)-1].Content, `no skill "nope"`) {
 		t.Errorf("tool results: %+v", m[len(m)-2:])
 	}
 }

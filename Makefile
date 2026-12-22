@@ -96,8 +96,8 @@ test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expect
 		-ginkgo.label-filter='!smoke' || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
 .PHONY: contract
-contract: ## Run the runtime contract tests (0002 §11) against nano. Also part of make test.
-	go test -race ./test/contract/...
+contract: ## Run the runtime contract tests (0002 §11) against nano; with IMAGE=<image> also against that runner image.
+	CONTRACT_IMAGE=$(IMAGE) CONTAINER_TOOL=$(CONTAINER_TOOL) go test -race -count=1 ./test/contract/...
 
 .PHONY: smoke
 smoke: setup-test-e2e ## Opt-in: the agent against a real small model (Ollama, Qwen3 0.6B); downloads about 4 GB.

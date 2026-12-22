@@ -71,12 +71,14 @@ func agentConfig() *protocol.AgentConfig {
 	}
 }
 
-// newNano returns nano for agentConfig, calling its model at baseURL.
-func newNano(t testing.TB, baseURL string) *runner.Nano {
+// newNano returns nano for agentConfig, calling its model at baseURL and, if gateURL is set,
+// the gate's tool route there.
+func newNano(t testing.TB, baseURL, gateURL string) *runner.Nano {
 	t.Helper()
 	cfg := agentConfig()
 	cfg.Instructions = "Be brief."
 	cfg.Model.BaseURL = baseURL
+	cfg.GateURL = gateURL
 	n, err := runner.New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +119,7 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.gate.Internal().ServeHTTP(w, r) }))
 	t.Cleanup(internal.Close)
 	if o.runnerURL == "" {
-		nano := httptest.NewServer(newNano(t, internal.URL+"/internal/models/local").Handler())
+		nano := httptest.NewServer(newNano(t, internal.URL+"/internal/models/local", internal.URL).Handler())
 		t.Cleanup(nano.Close)
 		o.runnerURL = nano.URL
 	}
@@ -499,6 +501,25 @@ func TestInternalPort(t *testing.T) {
 		t.Errorf("live token: got %d %s", resp.StatusCode, b)
 	}
 
+	// The tool route (0002 §4.3) needs a live token too; an Agent without tools lists none.
+	tools := internal.URL + "/internal/tools"
+	for bearer, want := range map[string]int{"": 401, "guessed": 401, "live": 200} {
+		req, _ := http.NewRequest(http.MethodGet, tools, nil)
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != want || want == 200 && strings.TrimSpace(string(b)) != `{"tools":[]}` {
+			t.Errorf("GET /internal/tools with %q: got %d %s", bearer, resp.StatusCode, b)
+		}
+	}
+	if resp, b := call(t, tools+"/lookupOrder/invoke", "live", `{"arguments":{}}`); resp.StatusCode != 404 || code(t, b) != protocol.NotFound {
+		t.Errorf("invoke of an undeclared tool: got %d %s", resp.StatusCode, b)
+	}
+
 	// Anthropic's SDK sends the token as x-api-key (0002 §4.1); it is accepted and removed too.
 	req, _ = http.NewRequest(http.MethodPost, models, strings.NewReader(body))
 	req.Header.Set("X-Api-Key", "live")
@@ -634,7 +655,7 @@ func TestNewRefusesBadConfiguration(t *testing.T) {
 // and two extra loopback hops (caller to gate, and nano's model call through the gate).
 func BenchmarkGateOverhead(b *testing.B) {
 	e := newEnv(b, options{}, fakemodel.Reply{Text: "ok"})
-	direct := httptest.NewServer(newNano(b, e.gate.cfg.ModelURL.String()).Handler())
+	direct := httptest.NewServer(newNano(b, e.gate.cfg.ModelURL.String(), "").Handler())
 	defer direct.Close()
 	execute := `{"runId":"r","executionToken":"t","interface":{"name":"ask","version":"v1"},"input":{"prompt":"x"}}`
 	bearer := token(b, e.key, nil)

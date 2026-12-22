@@ -43,13 +43,16 @@ const (
 )
 
 // ContractVersion is the runtime contract version (0002) this code implements.
-const ContractVersion = "0.1"
+const ContractVersion = "0.2"
 
 // Model protocols a runner can speak to the gate (0002 §5).
 const (
 	OpenAIChat        = "openai-chat"
 	AnthropicMessages = "anthropic-messages"
 )
+
+// TokenProbabilities is the capability of a runner that sets decision confidence from token probabilities (0002 §6).
+const TokenProbabilities = "tokenProbabilities"
 
 // Capabilities is the runner's capability descriptor, served at GET /v1/capabilities (0002 §6).
 type Capabilities struct {
@@ -91,6 +94,35 @@ type ExecuteResponse struct {
 	SkillsLoaded []string `json:"skillsLoaded,omitempty"`
 }
 
+// ToolDefinition is one tool the model may see in an execution (0002 §4.3).
+type ToolDefinition struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+}
+
+// ToolList is the answer of GET /internal/tools.
+type ToolList struct {
+	Tools []ToolDefinition `json:"tools"`
+}
+
+// ToolInvocation is the body of POST /internal/tools/{name}/invoke.
+type ToolInvocation struct {
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+// ToolAnswer is a tool call's 200 answer: the tool's result, or an error the model can act on.
+type ToolAnswer struct {
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  *ToolError      `json:"error,omitempty"`
+}
+
+// ToolError is a failed tool call the runner passes to the model (0002 §4.3).
+type ToolError struct {
+	Code   string `json:"code"`
+	Detail string `json:"detail,omitempty"`
+}
+
 // Problem is an RFC 9457 problem details body with the stable code in Code.
 type Problem struct {
 	Title  string `json:"title"`
@@ -119,7 +151,9 @@ const AgentConfigPath = "/etc/crewkube/agent/config.json"
 // AgentConfig is the effective agent configuration both containers read (0002 §2).
 // Unknown fields are ignored, so the operator can add fields within a contract minor version.
 type AgentConfig struct {
-	Contract     string            `json:"contract"`
+	Contract string `json:"contract"`
+	// GateURL is the base URL of the gate's internal endpoints, such as the tool route (0002 §4.3).
+	GateURL      string            `json:"gateURL,omitempty"`
 	Agent        AgentRef          `json:"agent"`
 	Instructions string            `json:"instructions"`
 	Model        ModelConfig       `json:"model"`
@@ -200,6 +234,8 @@ func ReadAgentConfig(path string) (*AgentConfig, error) {
 	switch {
 	case c.Contract != ContractVersion:
 		return nil, fmt.Errorf("%s: contract %q, this build implements %q", path, c.Contract, ContractVersion)
+	case c.GateURL == "":
+		return nil, fmt.Errorf("%s: gateURL is required", path)
 	case c.Model.Provider == "" || (c.Model.Protocol != OpenAIChat && c.Model.Protocol != AnthropicMessages):
 		return nil, fmt.Errorf("%s: model needs a provider and a protocol (%s or %s)", path, OpenAIChat, AnthropicMessages)
 	case len(c.Interfaces) == 0:

@@ -43,6 +43,8 @@ const (
 	defaultMaxBody     = 1 << 20
 	defaultReplicas    = 1
 	defaultHarness     = "nano"
+	// gateInternalURL is the gate's loopback-only internal port (0002 §4).
+	gateInternalURL = "http://127.0.0.1:8082"
 )
 
 // Default interface ask/v1 (decision 7).
@@ -138,11 +140,12 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	}
 
 	e.agent.Contract = protocol.ContractVersion
+	e.agent.GateURL = gateInternalURL
 	e.agent.Agent = protocol.AgentRef{Namespace: a.Namespace, Name: a.Name}
 	e.agent.Instructions = spec.Instructions
 	e.agent.Model = protocol.ModelConfig{
 		Provider: p.Name, Type: string(p.Spec.Type), Protocol: protocols[p.Spec.Type], Name: spec.Model.Name,
-		BaseURL: "http://127.0.0.1:8082/internal/models/" + p.Name,
+		BaseURL: gateInternalURL + "/internal/models/" + p.Name,
 	}
 
 	concurrency := defaultConcurrency

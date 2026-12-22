@@ -58,7 +58,11 @@ type Nano struct {
 	loadSkill    tool
 }
 
-const loadSkillTool = "load_skill"
+const (
+	loadSkillTool = "load_skill"
+	// functionType is the type of every tool and tool call in the Chat Completions API.
+	functionType = "function"
+)
 
 // readSkills reads the mounted skills once, at startup: a missing file keeps the runner from starting.
 func (n *Nano) readSkills() error {
@@ -91,7 +95,7 @@ func (n *Nano) readSkills() error {
 		"type": "object", "required": []string{"name"}, "additionalProperties": false,
 		"properties": map[string]any{"name": map[string]any{"type": "string", "enum": names}},
 	})
-	n.loadSkill = tool{Type: "function", Function: toolFunction{
+	n.loadSkill = tool{Type: functionType, Function: toolFunction{
 		Name: loadSkillTool, Description: "Load a skill: its instructions and reference files.", Parameters: params,
 	}}
 	return nil

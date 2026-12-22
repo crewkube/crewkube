@@ -119,7 +119,7 @@ func (a *anthropicResponse) reply() (message, usage, bool) {
 		case blockText:
 			text.WriteString(b.Text)
 		case "tool_use":
-			c := toolCall{ID: b.ID, Type: "function"}
+			c := toolCall{ID: b.ID, Type: functionType}
 			c.Function.Name, c.Function.Arguments = b.Name, string(b.Input)
 			m.ToolCalls = append(m.ToolCalls, c)
 		}

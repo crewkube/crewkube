@@ -179,6 +179,8 @@ func (g *Gate) Internal() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/internal/models/{provider}/{path...}", g.model)
 	mux.HandleFunc("POST /internal/otlp/v1/traces", g.otlp)
+	mux.HandleFunc("GET /internal/tools", g.tools)
+	mux.HandleFunc("POST /internal/tools/{name}/invoke", g.invokeTool)
 	return mux
 }
 
@@ -432,8 +434,9 @@ func statusOf(ok bool) int {
 
 // model forwards a runner's model call unchanged, once its execution token names a live run
 // and the route is one the protocol allows (0002 §4.2, §5).
-func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
-	// The runner's SDK sends the token where it sends its API key (0002 §4.1).
+// liveRun returns the run of the request's execution token, or answers Unauthenticated (0002 §4.1).
+// The runner's SDK sends the token where it sends its API key.
+func (g *Gate) liveRun(w http.ResponseWriter, r *http.Request) *run {
 	raw, _ := strings.CutPrefix(r.Header.Get(authorization), "Bearer ")
 	if raw == "" {
 		raw = r.Header.Get("X-Api-Key")
@@ -443,6 +446,30 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 	g.mu.Unlock()
 	if raw == "" || !live {
 		protocol.WriteProblem(w, http.StatusUnauthorized, protocol.Unauthenticated, "a live execution token is required")
+		return nil
+	}
+	return current
+}
+
+// tools lists the tools the model may see (0002 §4.3).
+// shortcut: Agents declare no tools until v0.2 step 3, so the list is empty and every call is NotFound.
+func (g *Gate) tools(w http.ResponseWriter, r *http.Request) {
+	if g.liveRun(w, r) == nil {
+		return
+	}
+	protocol.WriteJSON(w, http.StatusOK, protocol.ToolList{Tools: []protocol.ToolDefinition{}})
+}
+
+func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
+	if g.liveRun(w, r) == nil {
+		return
+	}
+	protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "the agent has no tool "+r.PathValue("name"))
+}
+
+func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
+	current := g.liveRun(w, r)
+	if current == nil {
 		return
 	}
 	current.modelCalls.Add(1)
