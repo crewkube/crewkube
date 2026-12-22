@@ -118,7 +118,7 @@ Each agent shows the condition `PolicyCompliant`, the policies that apply to it,
 
 ## Permissions
 
-The Helm chart includes two roles: `crewkube-agent-author` may manage agents, skills, and flows; `crewkube-policy-admin` may also manage policies.
+The Helm chart includes one role, `crewkube-author`, for every CrewKube resource. To keep agent authors from changing policies, leave `AgentPolicy` out of their RBAC.
 
 ## Guard agents for many agents
 

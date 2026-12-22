@@ -176,4 +176,4 @@ spec:
 - **One credential per namespace.** It may reach only this namespace's keys or schema. CrewKube checks that before any data lands, and a store whose credential reaches further is not ready.
 - **Checked, not assumed.** For memory, CrewKube also checks that Redis has search, persistence, and no eviction. An agent that needs a store the namespace does not have, or one that is not ready, is not deployed.
 - **Agents need no field.** An agent with sessions uses the store serving `sessions`; one with memory or knowledge uses the store serving `memory`.
-- **Admins only.** A state store decides where users' conversations are kept, so only namespace admins (the policy admin role) can create or change it. Changing it does not move existing sessions or records.
+- **Grant it carefully.** A state store decides where users' conversations are kept, so allow changing it as you would access to Secrets. Changing it does not move existing sessions or records.

@@ -23,8 +23,8 @@ tools:
   - name: normalizeSeverity
     description: Map a severity label to the application's severity scale.
     target:
-      toolServer:
-        name: incident-tools      # a ToolServer, see below
+      toolProvider:
+        name: incident-tools      # a ToolProvider, see below
         tool: normalize-severity
   - name: lookupOrder
     description: Look up an order by its ID.
@@ -47,10 +47,10 @@ tools:
 |---|---|
 | `agent` | A peer agent's interface and version, at its stable Service address. |
 | `service` | One HTTP operation of an ordinary Kubernetes Service: `serviceRef` (name, port), `method`, `path`, an `inputSchema` for the arguments (sent as the JSON body), and an optional `outputSchema`. |
-| `toolServer` | One named tool of a [ToolServer](#tool-servers): an existing MCP server (v0.2), or an A2A agent that CrewKube does not run, whose skill is the tool and which needs an `inputSchema` (v0.4). |
+| `toolProvider` | One named tool of a [ToolProvider](#tool-providers): an existing MCP server (v0.2), or an A2A agent that CrewKube does not run, whose skill is the tool and which needs an `inputSchema` (v0.4). |
 | `local` | A trusted handler packaged in a custom runner's image. The built-in runner has none. |
 
-- **One server tool per tool.** Each `toolServer` target maps one agent tool to one tool of the server. The agent sees only the tools it was granted, not everything a server offers.
+- **One server tool per tool.** Each `toolProvider` target maps one agent tool to one tool of the server. The agent sees only the tools it was granted, not everything a server offers.
 - **Your description, not the server's.** The model sees the description from the Agent, so an MCP server cannot inject instructions through its tool descriptions. A tool may also declare its `inputSchema`; calls are then refused while the server's schema differs.
 - **Checked during reconciliation.** An invalid target or unresolved peer interface version blocks rollout, and the Agent's status explains why.
 - **Large data** moves between agents as references to object storage, not inside the JSON (v0.4).
@@ -58,15 +58,15 @@ tools:
 !!! note "A tool gives an address, not access"
     Declaring a tool tells the agent where to call. Whether the call is allowed is decided by the destination, for a peer agent by its `allowedCallers`. See [Security](security.md).
 
-## Tool servers
+## Tool providers
 
 !!! info "Planned for v0.2"
 
-An MCP server is used by many agents, so its connection is written once, in a `ToolServer`, and agents name it:
+An MCP server is used by many agents, so its connection is written once, in a `ToolProvider`, and agents name it:
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
-kind: ToolServer
+kind: ToolProvider
 metadata:
   name: incident-tools
 spec:
@@ -81,10 +81,10 @@ spec:
           app: incidents
 ```
 
-- **One place to change.** Moving the server or changing its key touches no agent; changing the ToolServer rolls out exactly the agents that use it.
+- **One place to change.** Moving the server or changing its key touches no agent; changing the ToolProvider rolls out exactly the agents that use it.
 - **Who may use it.** `access` limits which agents may name it. The server still decides what each agent may do.
-- **How the server knows the agent.** By default it receives a token of the calling agent, issued for this ToolServer, which it can verify. A server that cannot verify Kubernetes tokens gets a credential instead, from a Secret named in `credentialRef` whose annotation `crewkube.com/usable-by` names the ToolServer.
-- **Status.** `kubectl get toolservers` shows each server's agents, and whether any of them reports it unreachable or missing a tool.
+- **How the server knows the agent.** By default it receives a token of the calling agent, issued for this ToolProvider, which it can verify. A server that cannot verify Kubernetes tokens gets a credential instead, from a Secret named in `credentialRef` whose annotation `crewkube.com/usable-by` names the ToolProvider.
+- **Status.** `kubectl get toolproviders` shows each server's agents, and whether any of them reports it unreachable or missing a tool.
 - **Servers outside the cluster** are reached only through the egress gateway (v0.4).
 
 ## How a tool call works
