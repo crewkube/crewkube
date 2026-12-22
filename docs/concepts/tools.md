@@ -89,12 +89,14 @@ spec:
 
 ## How a tool call works
 
-**The agent decides which tool to call; the CrewKube gate decides whether it may.** The runner reaches every target except `local` through one route on the gate. The gate validates the arguments, adds the agent's identity (a token scoped to the peer's namespace for agent calls, or to the target Service for HTTP and MCP calls) and the user context, counts the call against the budget, records it in the run, and forwards it. A service that verifies the token knows which agent is calling. It accepts user context only from agents it explicitly trusts to assert users and authorizes the operation for that user. The runner never holds a credential and needs no MCP client.
+**The agent decides which tool to call; the CrewKube gate decides whether it may.** The runner reaches every target except `local` through one route on the gate. The gate validates the arguments, adds the agent's identity (a token scoped to the peer's namespace for agent calls, to the target Service for HTTP calls, or to the ToolProvider for MCP and A2A calls, which may use the ToolProvider's credential instead) and the user context, counts the call against the budget, records it in the run, and forwards it. A service that verifies the token knows which agent is calling. It accepts user context only from agents it explicitly trusts to assert users and authorizes the operation for that user. The runner never holds a credential and needs no MCP client.
 
 <figure markdown="span" id="figure-4-2">
   ![One tool route for remote targets: a generic tool adapter in the runner; argument validation, authorization, and the ToolProvider credential in the gate](../assets/diagrams/tool-adapter.svg)
   <figcaption>Figure 4.2 · One tool route for remote targets</figcaption>
 </figure>
+
+The **tool adapter** is the part of the runner that offers the agent's tools to the model. It reads the tool definitions (name, description, input schema) from the gate, and sends each call the model makes to the gate's one tool route with the run's execution token. It is the same for every target type, so a runner needs no code per target, and new target types need no runner change.
 
 `local` tools run inside the runner, outside the gate's checks and budget, so keep them deterministic and free of credentials. Tools that need their own credentials run as a separate Service.
 
