@@ -51,7 +51,7 @@ A runner therefore has no database, session manager, credential store, authoriza
 
 | Call | What the gate does |
 |---|---|
-| [Tool](tools.md#how-a-tool-call-works) | One route for every target type. The gate validates the arguments, checks that the tool is declared, and forwards the call over HTTP, MCP, or A2A with the agent's own token, the user context, and the trace. The runner needs no MCP client. A tool that needs [approval](tools.md#approval) waits for an approver first. With [tool search](tools.md#many-tools), the gate also serves `tools_search` and `tools_call`. |
+| [Tool](tools.md#how-a-tool-call-works) | One route for every target type. The gate validates the arguments, checks that the tool is declared, and forwards the call over HTTP, MCP, or A2A with the agent's own token, the user context, and the trace. The runner needs no MCP client; for harnesses that take tools only from MCP servers, the gate offers the same route as an MCP server (v0.3). A tool that needs [approval](tools.md#approval) waits for an approver first. With [tool search](tools.md#many-tools), the gate also serves `tools_search` and `tools_call`. |
 | Peer agent | Forwarded to the peer's interface with the call chain and a share of the remaining budget. |
 | [Model](models.md) | The runner uses its provider SDK with the gate as base URL. The gate checks the allowed model, budget, and rate limits, counts tokens, and forwards the call to the model gateway, which adds the key. |
 | [Memory and knowledge](memory.md) | Served by the gate as tools, scoped to the user or caller of the run. The model never names a user. |

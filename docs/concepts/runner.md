@@ -55,6 +55,8 @@ spec:
     contractVersion: v1alpha1
 ```
 
+**Tools for any harness.** The adapter gives the harness the agent's tools in one of two ways. Most libraries register them as their own function tools, each sending its calls to the gate's tool route. A harness that takes tools only from MCP servers, such as a coding agent run headless, points its MCP client at the gate instead (v0.3); for each run it connects with that run's execution token. Both ways give the same tools with the same checks, and the harness never connects to a tool server itself.
+
 ### Mix runners per agent
 
 Each agent chooses its own runner, so one application can combine them:
@@ -81,7 +83,7 @@ Every agent Pod runs the runner next to the [CrewKube gate](gate.md), a sidecar 
 |---|---|
 | Configuration | The operator mounts the agent's effective configuration as one file. Credentials go to the gate only. |
 | Inbound | The gate calls `POST /v1/execute` on the runner (`127.0.0.1:8081`) with the run ID, a short-lived execution token, the interface, the validated input, the remaining limits, and, for sessions, the earlier turns. |
-| Outbound | The runner calls models and tools through loopback-only endpoints of the gate, always with the run's execution token. Model calls use each provider's own API with the gate as base URL; the gate swaps the token for the real key. Every tool, whether MCP, HTTP, or a peer agent, uses one route, and the gate validates the arguments. |
+| Outbound | The runner calls models and tools through loopback-only endpoints of the gate, always with the run's execution token. Model calls use each provider's own API with the gate as base URL; the gate swaps the token for the real key. Every tool, whether MCP, HTTP, or a peer agent, uses one route, and the gate validates the arguments. A harness that takes tools only from MCP servers reaches the same route as an MCP server on the gate (v0.3). |
 | Isolation | No data carries over between requests, and concurrent requests cannot see each other's data; per-request state never lives in global variables. A runner may process one request at a time if it supports sequential isolation only. It still must clear request-specific state before accepting the next request. |
 | Health | `GET /health/live` and `GET /health/ready`, reached through the gate. Readiness fails on invalid configuration or missing capabilities. |
 | Capabilities | Every runner must support synchronous calls, health checks, cancellation, trace propagation, isolation, and graceful shutdown. Streaming, history for sessions, checkpoints, code execution, skill formats, and native tools are optional and declared. An agent that needs a capability its runner lacks is not deployed, never silently degraded. |

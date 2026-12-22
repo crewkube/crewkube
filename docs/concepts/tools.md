@@ -96,7 +96,7 @@ spec:
   <figcaption>Figure 4.2 · One tool route for remote targets</figcaption>
 </figure>
 
-The **tool adapter** is the part of the runner that offers the agent's tools to the model. It reads the tool definitions (name, description, input schema) from the gate, and sends each call the model makes to the gate's one tool route with the run's execution token. It is the same for every target type, so a runner needs no code per target, and new target types need no runner change.
+The **tool adapter** is the part of the runner that offers the agent's tools to the model. It reads the tool definitions (name, description, input schema) from the gate, and sends each call the model makes to the gate's one tool route with the run's execution token. It is the same for every target type, so a runner needs no code per target, and new target types need no runner change. A runner whose harness takes tools only from MCP servers needs no tool adapter: the gate offers the same tools, with the same checks, as an MCP server on its loopback port (v0.3).
 
 `local` tools run inside the runner, outside the gate's checks and budget, so keep them deterministic and free of credentials. Tools that need their own credentials run as a separate Service.
 
