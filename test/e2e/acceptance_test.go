@@ -19,6 +19,7 @@ limitations under the License.
 package e2e
 
 import (
+	"encoding/json"
 	"os/exec"
 	"strings"
 
@@ -79,6 +80,65 @@ var _ = Describe("Lifecycle", Ordered, func() {
 
 		kubectl("patch", "agent", "hello", "--type=merge", "-p", `{"spec":{"model":{"provider":"local"}}}`)
 		Eventually(reason("agent", "hello", "ResolvedRefs"), "1m", "2s").Should(Equal("True/Resolved"))
+	})
+
+	It("Revisions: every run records its revision; a change creates a new revision", func() {
+		revision := func() string { return kubectl("get", "agent", "hello", "-o", "jsonpath={.status.revision}") }
+		digest, first := configDigest("hello")(), revision()
+		Expect(first).NotTo(BeEmpty())
+		kubectl("get", "controllerrevision", "hello-"+digest)
+		Eventually(func() string {
+			return kubectl("get", "agent", "hello", "-o", "jsonpath={.status.images[*].container}")
+		}, "1m", "2s").Should(And(ContainSubstring("crewkube-gate"), ContainSubstring("runner")))
+
+		status, body := post("call-revision", askURL, callerToken())
+		Expect(status).To(Equal("200"), body)
+		Eventually(func() string { return kubectl("logs", "deployment/hello", "-c", "crewkube-gate") }, "30s", "2s").
+			Should(MatchRegexp(`"msg":"audit".*"revision":"` + digest + `"`))
+
+		instructions := kubectl("get", "agent", "hello", "-o", "jsonpath={.spec.instructions}")
+		setInstructions := func(text string) {
+			patch, _ := json.Marshal(map[string]any{"spec": map[string]any{"instructions": text}})
+			kubectl("patch", "agent", "hello", "--type=merge", "-p", string(patch))
+		}
+		setInstructions(instructions + " Be polite.")
+		Eventually(configDigest("hello"), "1m", "2s").ShouldNot(Equal(digest))
+		Eventually(revision, "1m", "2s").ShouldNot(Equal(first))
+		second := revision()
+
+		By("a configuration that comes back becomes the newest revision again")
+		setInstructions(instructions)
+		Eventually(configDigest("hello"), "1m", "2s").Should(Equal(digest))
+		Eventually(revision, "1m", "2s").ShouldNot(Equal(second))
+		Expect(revision()).NotTo(Equal(first))
+		kubectl("rollout", "status", "deployment/hello", "--timeout=3m")
+		waitReady()
+	})
+
+	It("Degraded: a failing model is reported from the gate's Events and never changes readiness", func() {
+		kubectl("scale", "deployment/fakemodel", "--replicas=0")
+		DeferCleanup(func() {
+			kubectl("scale", "deployment/fakemodel", "--replicas=1")
+			kubectl("rollout", "status", "deployment/fakemodel", "--timeout=3m")
+		})
+		Eventually(func() string {
+			return kubectl("get", "pods", "-l", "app=fakemodel", "-o", "name")
+		}, "1m", "2s").Should(BeEmpty())
+		Eventually(func() string {
+			status, _ := post("call-model-down", askURL, callerToken())
+			return status
+		}, "1m", "3s").Should(Equal("503"))
+		Eventually(reason("agent", "hello", "Degraded"), "1m", "2s").Should(Equal("True/DependencyFailing"))
+		Expect(message("agent", "hello", "Degraded")).To(ContainSubstring("model/local"))
+		Expect(reason("agent", "hello", "Ready")()).To(Equal("True/Ready"))
+
+		kubectl("scale", "deployment/fakemodel", "--replicas=1")
+		kubectl("rollout", "status", "deployment/fakemodel", "--timeout=3m")
+		Eventually(func() string {
+			status, _ := post("call-model-back", askURL, callerToken())
+			return status
+		}, "1m", "3s").Should(Equal("200"))
+		Eventually(reason("agent", "hello", "Degraded"), "1m", "2s").Should(Equal("False/Healthy"))
 	})
 
 	It("Authorization: removing a caller revokes its access, with no change to the caller", func() {

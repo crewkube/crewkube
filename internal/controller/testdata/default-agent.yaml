@@ -116,7 +116,12 @@ spec:
     spec:
       automountServiceAccountToken: false
       containers:
-      - image: ghcr.io/crewkube/gate:test
+      - env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        image: ghcr.io/crewkube/gate:test
         livenessProbe:
           failureThreshold: 3
           httpGet:
@@ -312,3 +317,40 @@ spec:
       crewkube.com/agent: helper
   policyTypes:
   - Egress
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/instance: helper
+    app.kubernetes.io/managed-by: crewkube
+    app.kubernetes.io/name: crewkube-agent
+    crewkube.com/agent: helper
+  name: helper-gate
+  namespace: shop
+rules:
+- apiGroups:
+  - events.k8s.io
+  resources:
+  - events
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/instance: helper
+    app.kubernetes.io/managed-by: crewkube
+    app.kubernetes.io/name: crewkube-agent
+    crewkube.com/agent: helper
+  name: helper-gate
+  namespace: shop
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: helper-gate
+subjects:
+- kind: ServiceAccount
+  name: helper
+  namespace: shop

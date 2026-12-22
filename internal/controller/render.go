@@ -23,6 +23,8 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -42,6 +44,8 @@ const (
 	kindServiceAccount = "ServiceAccount"
 	kindNetworkPolicy  = "NetworkPolicy"
 	networkingAPI      = "networking.k8s.io/v1"
+	rbacAPI            = "rbac.authorization.k8s.io/v1"
+	kindRole           = "Role"
 )
 
 // cluster is what rendering needs to know about the cluster and the operator.
@@ -109,7 +113,43 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 		},
 	}
 
-	return []client.Object{cm, sa, deployment(e, c), svc, ingressPolicy(e, c), egressPolicy(e, c)}, nil
+	objs := []client.Object{cm, sa, deployment(e, c), svc, ingressPolicy(e, c), egressPolicy(e, c)}
+	objs = append(objs, gateRBAC(e)...)
+	if e.replicas > 1 {
+		objs = append(objs, disruptionBudget(e))
+	}
+	return objs, nil
+}
+
+// gateRBAC lets the gate create Events, its only use of the API in its namespace besides the token
+// review: it reports failing dependencies for the Degraded condition (0001 §6.2, §8).
+func gateRBAC(e *effective) []client.Object {
+	name := e.name + "-gate"
+	return []client.Object{
+		&rbacv1.Role{
+			APIVersion: rbacAPI, Kind: kindRole,
+			ObjectMeta: objectMeta(e, name),
+			Rules:      []rbacv1.PolicyRule{{APIGroups: []string{"events.k8s.io"}, Resources: []string{"events"}, Verbs: []string{"create"}}},
+		},
+		&rbacv1.RoleBinding{
+			APIVersion: rbacAPI, Kind: "RoleBinding",
+			ObjectMeta: objectMeta(e, name),
+			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: kindRole, Name: name},
+			Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: e.name, Namespace: e.namespace}},
+		},
+	}
+}
+
+// disruptionBudget lets voluntary disruptions, such as node drains, take one replica at a time.
+func disruptionBudget(e *effective) *policyv1.PodDisruptionBudget {
+	return &policyv1.PodDisruptionBudget{
+		APIVersion: "policy/v1", Kind: "PodDisruptionBudget",
+		ObjectMeta: objectMeta(e, e.name),
+		Spec: policyv1.PodDisruptionBudgetSpec{
+			MaxUnavailable: new(intstr.FromInt32(1)),
+			Selector:       &metav1.LabelSelector{MatchLabels: map[string]string{labelAgent: e.name}},
+		},
+	}
 }
 
 func hardened() *corev1.SecurityContext {
@@ -154,7 +194,9 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 								{Name: portHTTP, ContainerPort: 8080},
 								{Name: portMetrics, ContainerPort: 9090},
 							},
-							Env:             telemetryEnv("OTEL_EXPORTER_OTLP_ENDPOINT", c.otlpEndpoint, c),
+							Env: append([]corev1.EnvVar{{Name: "POD_NAME", ValueFrom: &corev1.EnvVarSource{
+								FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.name"}}}},
+								telemetryEnv("OTEL_EXPORTER_OTLP_ENDPOINT", c.otlpEndpoint, c)...),
 							LivenessProbe:   httpProbe("/health/live", 3),
 							ReadinessProbe:  httpProbe("/health/ready", 3),
 							Resources:       e.gateResources,

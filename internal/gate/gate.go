@@ -79,6 +79,8 @@ type Config struct {
 	Revision string
 	// Audit receives one line per call (0001 §7.2, Audit); nil means slog.Default().
 	Audit *slog.Logger
+	// Dependencies receives the outcome of each model call for the Degraded condition; nil reports nothing.
+	Dependencies *Dependencies
 	// TracesURL is the collector's OTLP/HTTP traces URL that runner spans are forwarded to; "" drops them.
 	TracesURL string
 }
@@ -484,6 +486,7 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 		data, err := os.ReadFile(g.cfg.ModelToken)
 		if err != nil {
 			slog.Warn("model call failed: no model gateway token", "error", err)
+			g.cfg.Dependencies.Observe(g.modelDependency(), "the model gateway token is unavailable")
 			protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.ModelUnavailable, "the gate's model gateway token is unavailable")
 			return
 		}
@@ -505,13 +508,27 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 			pr.Out.Header.Set("Crewkube-Run-Id", current.id)
 		},
 		FlushInterval: -1, // pass streamed answers on as they arrive
+		ModifyResponse: func(resp *http.Response) error {
+			// shortcut: one failed call marks the model failing and one success recovers it;
+			// the circuit breaker (v0.2 step 8) decides this instead.
+			detail := ""
+			if resp.StatusCode >= http.StatusInternalServerError {
+				detail = "the model provider answered " + resp.Status
+			}
+			g.cfg.Dependencies.Observe(g.modelDependency(), detail)
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			slog.Warn("model call failed", "url", g.cfg.ModelURL, "error", err)
+			g.cfg.Dependencies.Observe(g.modelDependency(), "the model provider did not answer: "+err.Error())
 			protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.ModelUnavailable, "the model provider did not answer")
 		},
 	}
 	proxy.ServeHTTP(w, r)
 }
+
+// modelDependency names the agent's model in Degraded reports.
+func (g *Gate) modelDependency() string { return "model/" + g.cfg.Agent.Model.Provider }
 
 // maxSpanBatch bounds one forwarded OTLP request.
 const maxSpanBatch = 4 << 20

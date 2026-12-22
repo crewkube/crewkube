@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"slices"
@@ -145,7 +146,7 @@ func (v *TokenReviewVerifier) Verify(ctx context.Context, raw string) (*oidc.IDT
 	}
 
 	body, _ := json.Marshal(map[string]any{
-		"apiVersion": "authentication.k8s.io/v1", "kind": "TokenReview",
+		fieldAPIVersion: "authentication.k8s.io/v1", fieldKind: "TokenReview",
 		"spec": map[string]any{"token": raw, "audiences": []string{v.audience}},
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
@@ -184,4 +185,81 @@ func (v *TokenReviewVerifier) Verify(ctx context.Context, raw string) (*oidc.IDT
 	v.valid[key] = reviewed{subject: review.Status.User.Username, until: now.Add(reviewTTL)}
 	v.mu.Unlock()
 	return &oidc.IDToken{Subject: review.Status.User.Username, Audience: []string{v.audience}}, nil
+}
+
+// The type keys of an object sent to the API server.
+const (
+	fieldAPIVersion = "apiVersion"
+	fieldKind       = "kind"
+)
+
+// Event labels and annotations the operator reads for the Degraded condition (0001 §8).
+const (
+	EventLabelAgent      = "crewkube.com/agent"
+	EventLabelDigest     = "crewkube.com/config-digest"
+	EventAnnotationDep   = "crewkube.com/dependency"
+	ReasonDepFailing     = "DependencyFailing"
+	ReasonDepRecovered   = "DependencyRecovered"
+	eventReportingSource = "crewkube.com/gate"
+)
+
+// EventReporter reports dependency states as Kubernetes Events (events.k8s.io/v1) on the gate's
+// Agent. It needs one permission in the agent's namespace: create events.
+type EventReporter struct {
+	apiURL, namespace, agent, pod, digest string
+	client                                *http.Client
+}
+
+// NewEventReporter returns a reporter for the Agent namespace/agent, as the Pod pod of the
+// configuration digest, talking to the API server at apiURL as the gate.
+func NewEventReporter(apiURL, caFile, tokenFile, namespace, agent, pod, digest string) (*EventReporter, error) {
+	client, err := apiClient(caFile, tokenFile)
+	if err != nil {
+		return nil, err
+	}
+	return &EventReporter{apiURL: apiURL, namespace: namespace, agent: agent, pod: pod, digest: digest, client: client}, nil
+}
+
+// Report creates one Event. A failure to report is logged, never passed on: Degraded only informs.
+func (e *EventReporter) Report(ctx context.Context, dependency string, failing bool, detail string, at time.Time) {
+	reason, typ, note := ReasonDepRecovered, "Normal", dependency+" recovered"
+	if failing {
+		reason, typ, note = ReasonDepFailing, "Warning", dependency+" is failing: "+detail
+	}
+	body, _ := json.Marshal(map[string]any{
+		fieldAPIVersion: "events.k8s.io/v1", fieldKind: "Event",
+		"metadata": map[string]any{
+			"generateName": e.agent + "-",
+			"labels":       map[string]string{EventLabelAgent: e.agent, EventLabelDigest: e.digest},
+			"annotations":  map[string]string{EventAnnotationDep: dependency},
+		},
+		"eventTime":           at.UTC().Format("2006-01-02T15:04:05.000000Z07:00"),
+		"reportingController": eventReportingSource, "reportingInstance": e.pod,
+		"action": "Call", "reason": reason, "type": typ, "note": truncate(note, 1024),
+		"regarding": map[string]string{fieldAPIVersion: "crewkube.com/v1alpha1", fieldKind: "Agent",
+			"namespace": e.namespace, "name": e.agent},
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		e.apiURL+"/apis/events.k8s.io/v1/namespaces/"+e.namespace+"/events", bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := e.client.Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			err = errors.New(resp.Status)
+		}
+	}
+	if err != nil {
+		slog.Warn("cannot report a dependency state", "dependency", dependency, "error", err)
+	}
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
 }

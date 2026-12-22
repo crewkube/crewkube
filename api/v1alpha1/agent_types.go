@@ -259,6 +259,15 @@ type AgentStatus struct {
 	// +optional
 	ConfigDigest string `json:"configDigest,omitempty"`
 
+	// Revision is the number of the agent revision (a ControllerRevision named <agent>-<configDigest>) the agent runs.
+	// +optional
+	Revision int64 `json:"revision,omitempty"`
+
+	// Images are the image digests the running Pods of the current revision report, per container,
+	// so a tag that moved is visible.
+	// +optional
+	Images []ContainerImage `json:"images,omitempty"`
+
 	// Conditions: ResolvedRefs, WorkloadReady, and Ready.
 	// +optional
 	// +listType=map
@@ -266,10 +275,19 @@ type AgentStatus struct {
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
+// ContainerImage is the image a container of the agent's Pods runs, by digest.
+type ContainerImage struct {
+	// Container is the container's name.
+	Container string `json:"container"`
+	// ImageID is the image with its digest, as the Pod status reports it.
+	ImageID string `json:"imageID"`
+}
+
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Reason",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].reason`
+// +kubebuilder:printcolumn:name="Revision",type=integer,JSONPath=`.status.revision`
 // +kubebuilder:printcolumn:name="Endpoint",type=string,JSONPath=`.status.endpoint`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 

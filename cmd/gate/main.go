@@ -84,6 +84,16 @@ func main() {
 		fail("telemetry unavailable", err)
 	}
 	cfg := f.Config(agent, *runnerURL)
+	// The Pod's name comes from the downward API; without it (outside a Pod) nothing is reported.
+	if pod := os.Getenv("POD_NAME"); pod != "" {
+		reporter, err := gate.NewEventReporter(*apiURL, saDir+"ca.crt", saDir+"token",
+			agent.Agent.Namespace, agent.Agent.Name, pod, cfg.Revision)
+		if err != nil {
+			fail("dependency reports unavailable", err)
+		}
+		cfg.Dependencies = gate.NewDependencies(reporter)
+		go cfg.Dependencies.Run(ctx)
+	}
 	g, err := gate.New(cfg, verifier)
 	if err != nil {
 		fail("invalid configuration", err)

@@ -22,6 +22,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -251,13 +252,14 @@ func TestRenderTelemetry(t *testing.T) {
 		for _, o := range objs {
 			if d, ok := o.(*appsv1.Deployment); ok {
 				for _, ctr := range d.Spec.Template.Spec.Containers {
-					out[ctr.Name] = ctr.Env
+					// POD_NAME is always there, for the gate's dependency reports.
+					out[ctr.Name] = slices.DeleteFunc(slices.Clone(ctr.Env), func(v corev1.EnvVar) bool { return v.Name == "POD_NAME" })
 				}
 			}
 		}
 		return out
 	}
-	if got := env(testCluster); got["crewkube-gate"] != nil || got["runner"] != nil {
+	if got := env(testCluster); len(got["crewkube-gate"]) != 0 || len(got["runner"]) != 0 {
 		t.Errorf("no collector, no variables: %v", got)
 	}
 	c := testCluster

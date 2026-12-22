@@ -21,6 +21,9 @@ spec:
     - jsonPath: .status.conditions[?(@.type=="Ready")].reason
       name: Reason
       type: string
+    - jsonPath: .status.revision
+      name: Revision
+      type: integer
     - jsonPath: .status.endpoint
       name: Endpoint
       type: string
@@ -490,8 +493,33 @@ spec:
               endpoint:
                 description: Endpoint is the agent's in-cluster address.
                 type: string
+              images:
+                description: |-
+                  Images are the image digests the running Pods of the current revision report, per container,
+                  so a tag that moved is visible.
+                items:
+                  description: ContainerImage is the image a container of the agent's
+                    Pods runs, by digest.
+                  properties:
+                    container:
+                      description: Container is the container's name.
+                      type: string
+                    imageID:
+                      description: ImageID is the image with its digest, as the Pod
+                        status reports it.
+                      type: string
+                  required:
+                  - container
+                  - imageID
+                  type: object
+                type: array
               observedGeneration:
                 description: ObservedGeneration is the generation the status describes.
+                format: int64
+                type: integer
+              revision:
+                description: Revision is the number of the agent revision (a ControllerRevision
+                  named <agent>-<configDigest>) the agent runs.
                 format: int64
                 type: integer
             type: object

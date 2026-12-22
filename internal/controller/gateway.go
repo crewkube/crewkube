@@ -144,14 +144,14 @@ func renderGateway(namespace string, providers []*crewkubev1alpha1.ModelProvider
 
 	sa := &corev1.ServiceAccount{APIVersion: "v1", Kind: kindServiceAccount, ObjectMeta: gatewayMeta(namespace)}
 	role := &rbacv1.Role{
-		APIVersion: "rbac.authorization.k8s.io/v1", Kind: "Role", ObjectMeta: gatewayMeta(namespace),
+		APIVersion: "rbac.authorization.k8s.io/v1", Kind: kindRole, ObjectMeta: gatewayMeta(namespace),
 		// The gateway reads the Agent and the ModelProvider to check access; never Secrets, which are mounted.
 		Rules: []rbacv1.PolicyRule{{APIGroups: []string{crewkubev1alpha1.GroupVersion.Group},
 			Resources: []string{"agents", "modelproviders"}, Verbs: []string{"get"}}},
 	}
 	binding := &rbacv1.RoleBinding{
 		APIVersion: "rbac.authorization.k8s.io/v1", Kind: "RoleBinding", ObjectMeta: gatewayMeta(namespace),
-		RoleRef:  rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: "Role", Name: gatewayName},
+		RoleRef:  rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: kindRole, Name: gatewayName},
 		Subjects: []rbacv1.Subject{{Kind: kindServiceAccount, Name: gatewayName, Namespace: namespace}},
 	}
 	cm := &corev1.ConfigMap{APIVersion: "v1", Kind: "ConfigMap", ObjectMeta: gatewayMeta(namespace),

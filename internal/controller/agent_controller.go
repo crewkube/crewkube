@@ -18,15 +18,19 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
+	eventsv1 "k8s.io/api/events/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -42,7 +46,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
-	"github.com/crewkube/crewkube/internal/protocol"
 )
 
 // Condition types and the field manager (0001 §8).
@@ -74,6 +77,10 @@ type AgentReconciler struct {
 // +kubebuilder:rbac:groups="",resources=configmaps;serviceaccounts;services,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps,resources=replicasets,verbs=get;list;watch
+// +kubebuilder:rbac:groups=apps,resources=controllerrevisions,verbs=get;list;watch;create;update;delete
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch
+// +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=get;list;watch;create
+// +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;watch
 
@@ -135,10 +142,19 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			return ctrl.Result{}, err
 		}
 	}
+	if err := r.removeDisruptionBudget(ctx, &a, e); err != nil {
+		return ctrl.Result{}, err
+	}
 	if err := r.removeOldConfigMaps(ctx, &a, e.digest); err != nil {
 		return ctrl.Result{}, err
 	}
+	if status.Revision, err = r.recordRevision(ctx, &a, e); err != nil {
+		return ctrl.Result{}, err
+	}
 	status.ConfigDigest = e.digest
+	if status.Images, err = r.observedImages(ctx, &a, e.digest); err != nil {
+		return ctrl.Result{}, err
+	}
 
 	ready, reason, msg := r.workloadReady(ctx, &a)
 	set(condWorkloadReady, ready, reason, msg)
@@ -150,7 +166,18 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	default:
 		set(condReady, true, "Ready", "the agent accepts calls")
 	}
-	return ctrl.Result{}, r.writeStatus(ctx, &a, status)
+
+	// Degraded only informs: it never changes readiness or traffic (0001 §8).
+	failing, recheck, err := r.failingDependencies(ctx, &a, e.digest, time.Now())
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if len(failing) > 0 {
+		set(condDegraded, true, "DependencyFailing", strings.Join(failing, "; "))
+	} else {
+		set(condDegraded, false, "Healthy", "no dependency failed in the last five minutes")
+	}
+	return ctrl.Result{RequeueAfter: recheck}, r.writeStatus(ctx, &a, status)
 }
 
 func (r *AgentReconciler) writeStatus(ctx context.Context, a *crewkubev1alpha1.Agent, status *crewkubev1alpha1.AgentStatus) error {
@@ -203,26 +230,6 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 		}
 	}
 	return e, nil
-}
-
-// appliedConfig reads the agent configuration the agent runs now, or nil before the first rollout.
-func (r *AgentReconciler) appliedConfig(ctx context.Context, a *crewkubev1alpha1.Agent) (*protocol.AgentConfig, error) {
-	if a.Status.ConfigDigest == "" {
-		return nil, nil
-	}
-	var cm corev1.ConfigMap
-	err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Name + "-" + a.Status.ConfigDigest}, &cm)
-	if apierrors.IsNotFound(err) {
-		return nil, nil // shortcut: a deleted ConfigMap skips the check; revisions (later) keep the history
-	}
-	if err != nil {
-		return nil, err
-	}
-	var cfg protocol.AgentConfig
-	if err := json.Unmarshal([]byte(cm.Data["agent.json"]), &cfg); err != nil {
-		return nil, nil //nolint:nilerr // an unreadable old configuration cannot be compared; apply the new one
-	}
-	return &cfg, nil
 }
 
 // cluster finds the API server's addresses for the egress policy.
@@ -331,6 +338,26 @@ func (r *AgentReconciler) removeOldConfigMaps(ctx context.Context, a *crewkubev1
 	return nil
 }
 
+// removeDisruptionBudget deletes the agent's PodDisruptionBudget once it runs a single replica,
+// where a budget would block node drains (0001 §8: only when replicas > 1).
+func (r *AgentReconciler) removeDisruptionBudget(ctx context.Context, a *crewkubev1alpha1.Agent, e *effective) error {
+	if e.replicas > 1 {
+		return nil
+	}
+	var pdb policyv1.PodDisruptionBudget
+	err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Name}, &pdb)
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !metav1.IsControlledBy(&pdb, a) {
+		return nil
+	}
+	return client.IgnoreNotFound(r.Delete(ctx, &pdb))
+}
+
 // workloadReady reports whether the Deployment has rolled out and all replicas are available.
 func (r *AgentReconciler) workloadReady(ctx context.Context, a *crewkubev1alpha1.Agent) (bool, string, string) {
 	var d appsv1.Deployment
@@ -357,6 +384,10 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.ServiceAccount{}).
 		Owns(&corev1.ConfigMap{}).
 		Owns(&networkingv1.NetworkPolicy{}).
+		Owns(&policyv1.PodDisruptionBudget{}).
+		Owns(&rbacv1.Role{}).
+		Owns(&rbacv1.RoleBinding{}).
+		Watches(&eventsv1.Event{}, handler.EnqueueRequestsFromMapFunc(agentOfEvent)).
 		Watches(&crewkubev1alpha1.ModelProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsing)).
 		Watches(&crewkubev1alpha1.Skill{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingSkill)).
 		Named("agent").
