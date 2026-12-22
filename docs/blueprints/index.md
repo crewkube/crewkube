@@ -59,8 +59,8 @@ sh blueprints/ticket-triage/triage.sh
 | [Ticket triage](ticket-triage.md) | Route support tickets | A decision interface, a small local model | v0.1, runnable |
 | [Pull request review](pr-review.md) | Review pull requests in CI | Typed findings, a skill, limits | v0.1, runnable |
 | Document extraction | Pull fields from invoices or contracts | Typed output, asynchronous runs | v0.2 |
-| Customer support | Answer questions about orders | Existing services as tools, a peer agent, user context, approval | v0.2 |
-| SOC alert triage | Sort security alerts, send unsure ones to an analyst | A decision interface with confidence, events | v0.2 |
+| Customer support | Answer questions about orders | Existing services as tools, a peer agent, user context, approval | v0.2 (approval v0.4) |
+| SOC alert triage | Sort security alerts, send unsure ones to an analyst | A decision interface with confidence, events | v0.2 (events v0.3) |
 | Kubernetes troubleshooting | Explain why a workload fails | Read-only tools, a typed diagnosis, a tool budget | v0.2 |
 | Supervisor with specialist agents | One agent asks specialists chosen at run time | Peer agents as tools, a shared budget | v0.2 |
 | [Log monitoring](log-monitoring.md) | Explain alerts from Loki and Grafana | Events, Loki as a tool, decisions | v0.3 |

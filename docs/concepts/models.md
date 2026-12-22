@@ -103,5 +103,6 @@ model:
 - **In-cluster model.** The gate calls the server directly and counts the request; without a key, no model gateway is needed. Data locality also depends on what that endpoint forwards and on the configured tools and telemetry destinations.
 - **Candidates** for bounded tasks: [decisions](interfaces.md#decisions), short extractions, classification.
 - **Not for everything.** Long tool loops and multi-step reasoning need larger models. Measure with evaluation before you choose.
+- **Decision confidence (v0.2)** needs token probabilities. vLLM returns them, Ollama does not. Declare them on the provider with `capabilities: [tokenProbabilities]`; without it, `minConfidence` is refused.
 
 Run the model with Ollama, vLLM, or your model gateway. CrewKube connects to it; it does not deploy models.

@@ -8,7 +8,7 @@
 
 - A decision interface with options `benign`, `suspicious`, `incident`
 - `minConfidence` with `whenUnsure: suspicious`, so the model never guesses an incident away
-- Alerts posted as CloudEvents, deduplicated by the gate
+- Alerts posted as asynchronous calls with an idempotency key; from v0.3 as CloudEvents, deduplicated by the gate
 - A threat-intel lookup service as a read-only tool
 - Decision metrics per option for the SOC dashboard
 
