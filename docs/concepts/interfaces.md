@@ -101,7 +101,7 @@ A successful response contains one of the options. This example includes the opt
 
 - **Options with descriptions.** The descriptions tell the model what each option means. Keep the list short; small models do best with fewer than 10.
 - **Examples** show the model typical inputs and the right decision. They help small models most.
-- **Confidence (v0.2)** comes from the model's token probabilities, not from asking the model, because models are bad at judging their own certainty. The gate omits `confidence` when the selected provider, model, and structured-output mode do not supply usable token probabilities. OpenAI returns token probabilities; Anthropic and Ollama do not. The full list of supported combinations will be verified before v0.2.
+- **Confidence (v0.2)** comes from the model's token probabilities, not from asking the model, because models are bad at judging their own certainty. The gate omits `confidence` when the selected provider, model, and structured-output mode do not supply usable token probabilities. For an option of several tokens, it is the probability of the whole option. OpenAI and vLLM return token probabilities; Anthropic and Ollama do not. The full list of supported combinations will be verified before v0.2.
 - **When unsure (v0.2).** With `minConfidence`, a decision below the threshold becomes `whenUnsure`, marked `unsure: true`. On a model without token probabilities, `minConfidence` is refused when you apply the Agent, so a decision is never unsure on every call.
 - **Versions.** Adding or renaming an option needs a new interface version, because callers and [flows](flows.md#patterns) may not handle it.
 - **Metrics (v0.2)** count every decision per option, so a dashboard shows how often each outcome happens.
@@ -137,7 +137,7 @@ interfaces:
         - cel: "self.refund.amount <= 500"
 ```
 
-- **Built-in checks** (`check`) for secrets, personal data, and size need no model call.
+- **Built-in checks** (`check`) need no model call: `secrets` (private keys, tokens, API keys), `pii` (email addresses, phone numbers, IBANs, card numbers, IP addresses), `size`, and `denylist`. `redact` replaces a match with `[REDACTED:<type>]`.
 - **CEL rules** (`cel`) state business rules on typed input or output, which free-text guardrails cannot do exactly.
 - **Guard agents** (v0.3) handle model-based checks such as prompt injection: any agent or service whose interface returns `{allow, reason}`.
 - **Actions.** `block` (the default) stops the call with `GuardrailViolation` for an input or `OutputBlocked` for an output. `redact` replaces matches for built-in checks. The gate revalidates the transformed payload before passing it on. `flag` only records it. Every decision is recorded with the run.

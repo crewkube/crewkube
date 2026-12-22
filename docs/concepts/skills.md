@@ -60,7 +60,7 @@ spec:
     oci: ghcr.io/acme/skills/incident-triage@sha256:4f2a…
 ```
 
-CrewKube reads the `SKILL.md` from the artifact and shows its description like any other skill. A digest, not a tag, is required, so a skill changes only when you change the Skill.
+CrewKube reads the `SKILL.md` from the artifact and shows its description like any other skill. A digest, not a tag, is required, so a skill changes only when you change the Skill. The artifact follows the [Agent Skills OCI format](https://github.com/agentskills/agentskills/discussions/292) (draft): one tar+gzip layer holding the skill folder, at most 10 MiB. For a private registry, name a pull Secret in `source.oci.pullSecretRef`; its annotation `crewkube.com/usable-by` must name the Skill (`skill/<name>`).
 
 ## Use it in an agent
 

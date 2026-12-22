@@ -32,7 +32,7 @@ The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorizati
 | Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
 | Guardrails | Input and output checks in the gate: built-in patterns, rules on typed data, and guard agents (planned). See [Guardrails](interfaces.md#guardrails). |
 | Audit | Every run records its caller, a hash of the user, the agent revision, and its tool calls. |
-| Secret references | An agent can use a Secret only if the Secret's annotation `crewkube.com/usable-by` names its ModelProvider, ToolProvider, or StateStore (a comma-separated list such as `modelprovider/openai,toolprovider/github`, or `*`). Whoever controls the Secret decides, the same with `kubectl` and GitOps, so creating any of them is never a way around Secret permissions. |
+| Secret references | An agent can use a Secret only if the Secret's annotation `crewkube.com/usable-by` names its ModelProvider, ToolProvider, StateStore, or, for a skill from a private registry, its Skill (a comma-separated list such as `modelprovider/openai,toolprovider/github`, or `*`). Whoever controls the Secret decides, the same with `kubectl` and GitOps, so creating any of them is never a way around Secret permissions. |
 | SSRF | The gate forwards only to declared targets, the model gateway, and in-cluster model providers, and refuses cloud metadata and link-local addresses. |
 | Sessions | A session belongs to one user (or one calling service). Every turn is checked against the owner, history keeps no tool results, and sessions expire and can be deleted. |
 | Memory | Long-term memory is kept per user or per calling service; memory per calling service is not available in runs on behalf of a user. The gate picks the partition, never the model, so an agent cannot read another user's records. Every save is checked by guardrails; records expire and can be deleted. |
@@ -58,7 +58,7 @@ Ordinary Pods are not sufficient isolation for arbitrary untrusted code. A Netwo
 
 ## Budgets across call chains
 
-Limits per agent are not enough: if each agent may call three peers, one request already becomes 13 agent executions two levels down. CrewKube's budget covers the whole chain. Each child call receives a share of its caller's remaining budget, so the total can never exceed what the first caller allowed. A call that would come back to an agent already in the chain is refused with `CallCycle`, so agents cannot call each other in a circle.
+Limits per agent are not enough: if each agent may call three peers, one request already becomes 13 agent executions two levels down. CrewKube's budget covers the whole chain. Each child call receives a share of its caller's remaining budget, so the total can never exceed what the first caller allowed. When the child answers, its gate reports what it used, and the caller gets the unused part back for its next calls. A call that would come back to an agent already in the chain is refused with `CallCycle`, so agents cannot call each other in a circle.
 
 <figure markdown="span" id="figure-10-3">
   ![One request fans out into 13 agent executions](../assets/diagrams/cascading-agent-calls.svg)
