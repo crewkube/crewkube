@@ -3,7 +3,7 @@
 A **tool** is an operation an agent may call: a peer agent, an HTTP service, a tool of an MCP server, or a local handler. It is the outbound side of an agent. The inbound side, what callers may ask the agent, is its [interfaces](interfaces.md#interfaces-and-tools).
 
 <figure markdown="span" id="figure-4-1">
-  ![An agent declares tools, each bound to one target; agent and service targets are called through the gate, MCP and A2A servers through a ToolProvider; local tools run inside the runner](../assets/diagrams/tool-overview.svg)
+  ![An agent declares tools, each bound to one target; agent and service targets are called through the gate, tools on an MCP server or A2A agent name a ToolProvider, which sets the server address, credential, and access once for all of them; local tools run inside the runner](../assets/diagrams/tool-overview.svg)
   <figcaption>Figure 4.1 · An agent reaches other systems only through its declared tools</figcaption>
 </figure>
 
