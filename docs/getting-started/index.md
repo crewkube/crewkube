@@ -24,6 +24,7 @@ On a prepared cluster, installing the chart, applying an agent, and the first ca
 | [Skills](skills.md) | 10. Add a skill | OpenAI or DeepSeek |
 | [Call from the cluster](cluster-calls.md) | 11. Call it from another Pod | OpenAI or DeepSeek |
 | [Operate](operate.md) | 12. Limits and scaling · troubleshooting · clean up | OpenAI or DeepSeek |
+| [Uninstall](uninstall.md) | Remove CrewKube, in the right order | |
 
 Every step shows the complete `hello.yaml`. Comments mark what the step adds (`# new`) or changes (`# changed`); everything else is from the steps before.
 

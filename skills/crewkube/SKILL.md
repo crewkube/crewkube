@@ -1,6 +1,6 @@
 ---
 name: crewkube
-description: Install CrewKube on a Kubernetes cluster and write its resources - ModelProvider (connect a model), Agent (an AI agent served as a typed HTTP service), and Skill. Use when the user wants to install or upgrade CrewKube, connect a model, create or change an agent, its interfaces or decisions, add a skill, call an agent, or find out why an agent is not ready or a call fails.
+description: Install or uninstall CrewKube on a Kubernetes cluster and write its resources - ModelProvider (connect a model), Agent (an AI agent served as a typed HTTP service), and Skill. Use when the user wants to install, upgrade, or remove CrewKube, connect a model, create or change an agent, its interfaces or decisions, add a skill, call an agent, or find out why an agent is not ready or a call fails.
 ---
 
 # CrewKube
@@ -33,6 +33,20 @@ tar -xzf kubectl-crewkube_0.1.0_linux_amd64.tar.gz kubectl-crewkube && sudo mv k
 ```
 
 Archives exist for `linux`, `darwin`, `windows` with `amd64` and `arm64`. The plugin runs where `kubectl` runs, not in the cluster.
+
+## Uninstall
+
+The order matters: the operator removes a namespace's model gateway only when the last ModelProvider there is deleted. Show the user `kubectl get agents,modelproviders,skills -A` first; this deletes all of them.
+
+```sh
+kubectl delete agents,modelproviders,skills --all --all-namespaces --wait
+kubectl get deployments -A -l app.kubernetes.io/managed-by=crewkube   # wait until empty
+helm uninstall crewkube --namespace crewkube-system --wait
+kubectl delete namespace crewkube-system
+kubectl delete crd agents.crewkube.com modelproviders.crewkube.com skills.crewkube.com
+```
+
+If the operator was removed first, delete the leftover gateways with `-l app.kubernetes.io/name=crewkube-model-gateway` (deployments, services, configmaps, serviceaccounts, roles, rolebindings, networkpolicies). API key Secrets, caller ServiceAccounts, and the user's namespaces stay; ask before deleting them.
 
 ## Connect a model
 

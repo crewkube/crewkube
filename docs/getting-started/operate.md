@@ -104,12 +104,13 @@ MODEL=ollama make demo   # the same with Qwen3 0.6B on Ollama (downloads about 4
 
 ## Clean up
 
+To remove this guide's agent and model, delete their namespaces:
+
 ```sh
 kubectl delete namespace demo models
-helm uninstall crewkube --namespace crewkube-system
 ```
 
-Helm keeps the CRDs. Delete them with `kubectl delete crd agents.crewkube.com modelproviders.crewkube.com skills.crewkube.com`.
+To remove CrewKube itself, see [Uninstall](uninstall.md).
 
 ## Next steps
 
