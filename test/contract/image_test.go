@@ -55,6 +55,11 @@ func TestImage(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, filepath.Base(protocol.AgentConfigPath)), data, 0o644); err != nil {
 			t.Fatal(err)
 		}
+		// A runner still serving would answer instead of the new one; fail rather than test the wrong runner.
+		if resp, err := http.Get(runnerAddress + "/health/live"); err == nil {
+			_ = resp.Body.Close()
+			t.Fatalf("a runner already serves %s; one test may start one runner at a time", runnerAddress)
+		}
 		out, err := exec.Command(tool, "run", "-d", "--rm", "--network", "host",
 			"-v", dir+":"+filepath.Dir(protocol.AgentConfigPath)+":ro", image).CombinedOutput()
 		if err != nil {
