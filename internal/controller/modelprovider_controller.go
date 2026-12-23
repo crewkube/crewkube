@@ -149,7 +149,7 @@ func (r *ModelProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1
 			ref.Name, annotationUsableBy, p.Name), nil
 	}
 	if _, ok := secret.Data[ref.Key]; !ok {
-		return "SecretKeyMissing", fmt.Sprintf("Secret %s has no key %s", ref.Name, ref.Key), nil
+		return reasonSecretKeyMissing, fmt.Sprintf("Secret %s has no key %s", ref.Name, ref.Key), nil
 	}
 	return "", "", nil
 }

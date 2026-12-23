@@ -1,0 +1,109 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/types"
+
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+)
+
+// fakeProbe stands in for a Redis server: a store whose URL names "open" lets its credential reach every key.
+func fakeProbe(_ context.Context, s *crewkubev1alpha1.StateStore, password string) (string, string) {
+	if password != "store-password" {
+		return "StoreAccessDenied", "wrong password"
+	}
+	if strings.Contains(s.Spec.URL, "open") {
+		return "StoreNotIsolated", "the credential can reach the key store-check"
+	}
+	return "", ""
+}
+
+var _ = Describe("StateStores", func() {
+	store := func(ns, name, url string) *crewkubev1alpha1.StateStore {
+		return &crewkubev1alpha1.StateStore{Namespace: ns, Name: name,
+			Spec: crewkubev1alpha1.StateStoreSpec{Type: crewkubev1alpha1.StateStoreRedis, URL: url,
+				CredentialRef: crewkubev1alpha1.SecretKeyRef{Name: "redis", Key: "password"},
+				Serves:        []crewkubev1alpha1.StatePurpose{crewkubev1alpha1.PurposeSessions}}}
+	}
+	secret := func(ns, usableBy string) *corev1.Secret {
+		return &corev1.Secret{Namespace: ns, Name: "redis",
+			Annotations: map[string]string{annotationUsableBy: usableBy},
+			StringData:  map[string]string{"password": "store-password"}}
+	}
+	ready := func(ns, name string) func() string {
+		return func() string {
+			var s crewkubev1alpha1.StateStore
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &s); err != nil {
+				return err.Error()
+			}
+			c := meta.FindStatusCondition(s.Status.Conditions, condReady)
+			if c == nil || c.ObservedGeneration != s.Generation {
+				return ""
+			}
+			return string(c.Status) + "/" + c.Reason
+		}
+	}
+
+	It("is ready when isolated, and not when its credential reaches other keys or is not usable", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, secret(ns, "statestore/first,statestore/open"))).To(Succeed())
+		Expect(k8sClient.Create(ctx, store(ns, "first", "redis://redis.data.svc:6379"))).To(Succeed())
+		Eventually(ready(ns, "first")).Should(Equal("True/Ready"))
+
+		empty := store(ns, "empty", "redis://redis.data.svc:6379")
+		empty.Spec.Serves = []crewkubev1alpha1.StatePurpose{}
+		Expect(k8sClient.Create(ctx, empty)).NotTo(Succeed(), "serves needs at least one purpose")
+
+		other := newNamespace()
+		Expect(k8sClient.Create(ctx, secret(other, "statestore/open"))).To(Succeed())
+		Expect(k8sClient.Create(ctx, store(other, "open", "redis://open.data.svc:6379"))).To(Succeed())
+		Eventually(ready(other, "open")).Should(Equal("False/StoreNotIsolated"))
+
+		Expect(k8sClient.Create(ctx, store(other, "stranger", "redis://redis.data.svc:6379"))).To(Succeed())
+		Eventually(ready(other, "stranger")).Should(Equal("False/StoreConflict"))
+		Expect(k8sClient.Delete(ctx, store(other, "open", ""))).To(Succeed())
+		Eventually(ready(other, "stranger")).Should(Equal("False/" + reasonSecretNotUsable))
+	})
+
+	It("lets the older store keep a purpose; the newer one reports StoreConflict until the older one goes", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, secret(ns, "statestore/a,statestore/b"))).To(Succeed())
+		Expect(k8sClient.Create(ctx, store(ns, "b", "redis://b.data.svc:6379"))).To(Succeed())
+		Eventually(ready(ns, "b")).Should(Equal("True/Ready"))
+		time.Sleep(time.Second) // creation timestamps have a resolution of one second
+		Expect(k8sClient.Create(ctx, store(ns, "a", "redis://a.data.svc:6379"))).To(Succeed())
+		Eventually(ready(ns, "a")).Should(Equal("False/StoreConflict"))
+		Consistently(ready(ns, "b"), 2*time.Second).Should(Equal("True/Ready"))
+
+		var a crewkubev1alpha1.StateStore
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "a"}, &a)).To(Succeed())
+		Expect(a.Status.Serves).To(BeEmpty())
+		Expect(meta.FindStatusCondition(a.Status.Conditions, condReady).Message).To(ContainSubstring("served by StateStore b"))
+
+		Expect(k8sClient.Delete(ctx, store(ns, "b", ""))).To(Succeed())
+		Eventually(ready(ns, "a")).Should(Equal("True/Ready"))
+	})
+})

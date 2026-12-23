@@ -24,6 +24,8 @@ Agent:
 
 ModelProvider: `SecretNotFound`, `SecretKeyMissing`, `SecretNotUsable`, `GatewayUnavailable`.
 
+StateStore: `StoreConflict`, `StoreNotIsolated`, `StoreAccessDenied`, `StoreUnreachable`, `InvalidURL`, `SecretNotFound`, `SecretNotUsable`, `SecretKeyMissing` ([checks](statestore.md#checks)).
+
 ToolProvider: `ServiceNotFound`, `InvalidURL`, `EgressGatewayRequired` (address outside the cluster), `UnsupportedProtocol`, `SecretNotFound`, `SecretNotUsable`; `Degraded` with `DependencyFailing` or `Healthy`.
 
 Skill: `InvalidSkill`; for OCI skills also `EgressGatewayRequired` (registry outside the cluster), `PullFailed` (retried every minute), `SecretNotFound`, `SecretNotUsable`.

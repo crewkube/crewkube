@@ -1,0 +1,55 @@
+# StateStore
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: StateStore
+```
+
+One connection to a Redis server that holds the state of its namespace's agents: sessions in v0.3, long-term memory and asynchronous runs (and PostgreSQL) from v0.4. Agents need no field: an Agent with a session-enabled interface uses the store serving `sessions`. Unlike a ToolProvider, the operator connects to the store itself, to check it before any data lands.
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: StateStore
+metadata:
+  name: sessions
+  namespace: support
+spec:
+  type: redis
+  url: redis://redis.data.svc:6379
+  username: crewkube-support
+  credentialRef:
+    name: support-redis        # annotated crewkube.com/usable-by: statestore/sessions
+    key: password
+  serves: [sessions]
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `spec.type` | string, required | `redis`: Redis, or a server with the same commands. |
+| `spec.url` | string, required | `redis://host:port`, or `rediss://` for TLS. Use the Service's full name, such as `redis.data.svc`: the operator and the gates resolve it from their own namespaces. |
+| `spec.username` | string | The Redis ACL user. Default `default`. |
+| `spec.credentialRef` | `{name, key}`, required | The user's password. The Secret must list `statestore/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
+| `spec.serves` | list, required | The state the store holds: `sessions`. |
+| `status.serves` | list | The purposes it holds: those of `spec.serves` that no older StateStore claims. |
+| `status.lastChecked` | time | When the operator last checked the store. |
+| `status.conditions` | list | `Ready`. |
+
+## Checks
+
+The operator checks a store when it or its Secret changes, and every 10 minutes, so a credential widened later is noticed. `Ready` is `False` with:
+
+| Reason | Meaning |
+|---|---|
+| `StoreConflict` | An older StateStore of the namespace serves the same purpose. It keeps serving; nothing switches silently. |
+| `StoreNotIsolated` | The credential can read or write keys outside `crewkube:<namespace>:`, or run `KEYS` or `SCAN`, which list every namespace's keys. |
+| `StoreAccessDenied` | The credential cannot write under `crewkube:<namespace>:`, or the password is wrong. |
+| `StoreUnreachable` | The server does not answer. |
+| `SecretNotFound`, `SecretNotUsable`, `SecretKeyMissing` | The credential cannot be used. |
+
+Give each namespace its own Redis user, limited to its key prefix and without commands that see other keys:
+
+```text
+ACL SETUSER crewkube-support on >PASSWORD resetkeys ~crewkube:support:* resetchannels -@all +@connection +@read +@write +@transaction -@dangerous -scan
+```
+
+There is no in-memory store for development; one Redis Pod is enough. Whoever may change a StateStore decides where users' conversations are kept: grant that like access to Secrets. Sessions are not moved when the store changes.

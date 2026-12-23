@@ -84,6 +84,7 @@ rules:
   - applications/status
   - modelproviders/status
   - skills/status
+  - statestores/status
   - toolproviders/status
   verbs:
   - get
@@ -96,6 +97,7 @@ rules:
   - applications
   - modelproviders
   - skills
+  - statestores
   - toolproviders
   verbs:
   - get

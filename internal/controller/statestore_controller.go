@@ -1,0 +1,209 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+)
+
+// storeCheckEvery is how often the operator checks a StateStore again, so a credential widened later is
+// noticed (0001 §14.2 D9).
+const storeCheckEvery = 10 * time.Minute
+
+// StoreProbe connects to a store with its password and returns why it cannot hold the namespace's state,
+// or empty reason when it can.
+type StoreProbe func(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string)
+
+// StateStoreReconciler checks each StateStore: its credential, that no older store of the namespace claims
+// its purposes, and, by connecting, that the store is reachable and isolated to the namespace (0003 §4).
+type StateStoreReconciler struct {
+	client.Client
+	// APIReader reads Secrets uncached: the operator caches only their metadata.
+	APIReader client.Reader
+	// Probe checks the store itself; nil means ProbeRedis.
+	Probe StoreProbe
+}
+
+// +kubebuilder:rbac:groups=crewkube.com,resources=statestores,verbs=get;list;watch
+// +kubebuilder:rbac:groups=crewkube.com,resources=statestores/status,verbs=get;update;patch
+
+// Reconcile checks one StateStore and checks it again after storeCheckEvery.
+func (r *StateStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	var s crewkubev1alpha1.StateStore
+	if err := r.Get(ctx, req.NamespacedName, &s); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	var stores crewkubev1alpha1.StateStoreList
+	if err := r.List(ctx, &stores, client.InNamespace(s.Namespace)); err != nil {
+		return ctrl.Result{}, err
+	}
+	serves, reason, msg := claimed(&s, stores.Items)
+	if reason == "" {
+		var err error
+		if reason, msg, err = r.check(ctx, &s); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+	ready := metav1.Condition{Type: condReady, Status: metav1.ConditionTrue, Reason: condReady,
+		Message: "reachable and isolated to keys under crewkube:" + s.Namespace + ":", ObservedGeneration: s.Generation}
+	if reason != "" {
+		ready.Status, ready.Reason, ready.Message = metav1.ConditionFalse, reason, msg
+	}
+
+	status := s.Status.DeepCopy()
+	status.ObservedGeneration, status.Serves, status.LastChecked = s.Generation, serves, &metav1.Time{Time: time.Now()}
+	meta.SetStatusCondition(&status.Conditions, ready)
+	s.Status = *status
+	if err := r.Status().Update(ctx, &s); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	return ctrl.Result{RequeueAfter: storeCheckEvery}, nil
+}
+
+// claimed returns the purposes s holds, and StoreConflict when an older StateStore of the namespace claims
+// one of them: the older one keeps it, so nothing switches silently.
+func claimed(s *crewkubev1alpha1.StateStore, stores []crewkubev1alpha1.StateStore) (serves []crewkubev1alpha1.StatePurpose, reason, msg string) {
+	older := func(o *crewkubev1alpha1.StateStore) bool {
+		if !o.CreationTimestamp.Equal(&s.CreationTimestamp) {
+			return o.CreationTimestamp.Before(&s.CreationTimestamp)
+		}
+		return o.Name < s.Name
+	}
+	var conflicts []string
+	for _, p := range s.Spec.Serves {
+		i := slices.IndexFunc(stores, func(o crewkubev1alpha1.StateStore) bool {
+			return o.Name != s.Name && o.DeletionTimestamp == nil && older(&o) && slices.Contains(o.Spec.Serves, p)
+		})
+		if i >= 0 {
+			conflicts = append(conflicts, fmt.Sprintf("%s is served by StateStore %s", p, stores[i].Name))
+			continue
+		}
+		serves = append(serves, p)
+	}
+	if len(conflicts) > 0 {
+		return serves, "StoreConflict", strings.Join(conflicts, "; ") + ", which is older"
+	}
+	return serves, "", ""
+}
+
+// check reads the store's credential and probes the store with it.
+func (r *StateStoreReconciler) check(ctx context.Context, s *crewkubev1alpha1.StateStore) (reason, msg string, err error) {
+	ref := s.Spec.CredentialRef
+	var secret corev1.Secret
+	err = r.APIReader.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: ref.Name}, &secret)
+	if apierrors.IsNotFound(err) {
+		return reasonSecretNotFound, fmt.Sprintf("Secret %s does not exist", ref.Name), nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if !usableBy(&metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta}, "statestore/"+s.Name) {
+		return reasonSecretNotUsable, fmt.Sprintf("Secret %s does not allow this StateStore: its %s annotation must list statestore/%s",
+			ref.Name, annotationUsableBy, s.Name), nil
+	}
+	password, ok := secret.Data[ref.Key]
+	if !ok {
+		return reasonSecretKeyMissing, fmt.Sprintf("Secret %s has no key %s", ref.Name, ref.Key), nil
+	}
+	probe := r.Probe
+	if probe == nil {
+		probe = ProbeRedis
+	}
+	reason, msg = probe(ctx, s, string(password))
+	return reason, msg, nil
+}
+
+// ProbeRedis checks that the credential can write under crewkube:<namespace>: and is refused everywhere
+// else: a key just outside the prefix (which also catches a pattern without the closing colon), a key
+// outside crewkube:, and KEYS and SCAN, whose results no key pattern limits.
+func ProbeRedis(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string) {
+	opts, err := redis.ParseURL(s.Spec.URL)
+	if err != nil {
+		return "InvalidURL", err.Error()
+	}
+	opts.Username, opts.Password = s.Spec.Username, password
+	opts.DialTimeout, opts.ReadTimeout, opts.WriteTimeout = 5*time.Second, 5*time.Second, 5*time.Second
+	opts.MaxRetries, opts.DisableIdentity = -1, true
+	c := redis.NewClient(opts)
+	defer func() { _ = c.Close() }()
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	own := "crewkube:" + s.Namespace + ":store-check"
+	if err := c.Set(ctx, own, "ok", time.Minute).Err(); err != nil {
+		if isNoPerm(err) || strings.Contains(err.Error(), "WRONGPASS") || strings.Contains(err.Error(), "NOAUTH") {
+			return "StoreAccessDenied", "the credential cannot write keys under crewkube:" + s.Namespace + ": " + err.Error()
+		}
+		return "StoreUnreachable", err.Error()
+	}
+	outside := []string{"crewkube:" + s.Namespace + "-:store-check", "store-check"}
+	for _, key := range outside {
+		if !isNoPerm(c.Get(ctx, key).Err()) || !isNoPerm(c.Set(ctx, key, "x", time.Minute).Err()) {
+			return "StoreNotIsolated", fmt.Sprintf("the credential can reach the key %s; it must reach only keys under crewkube:%s:", key, s.Namespace)
+		}
+	}
+	if !isNoPerm(c.Keys(ctx, "crewkube:*").Err()) || !isNoPerm(c.Scan(ctx, 0, "crewkube:*", 1).Err()) {
+		return "StoreNotIsolated", "the credential may run KEYS or SCAN, which list the keys of every namespace"
+	}
+	return "", ""
+}
+
+func isNoPerm(err error) bool {
+	return err != nil && !errors.Is(err, redis.Nil) && strings.HasPrefix(err.Error(), "NOPERM")
+}
+
+// SetupWithManager reconciles every StateStore of a namespace when one of them or a Secret there changes:
+// a change to one store can end or start another's conflict.
+func (r *StateStoreReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	inNamespace := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
+		var list crewkubev1alpha1.StateStoreList
+		if err := r.List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
+			return nil
+		}
+		reqs := make([]reconcile.Request, 0, len(list.Items))
+		for _, s := range list.Items {
+			reqs = append(reqs, reconcile.Request{Namespace: s.Namespace, Name: s.Name})
+		}
+		return reqs
+	})
+	return ctrl.NewControllerManagedBy(mgr).
+		Named("statestore").
+		// Spec changes only: every check writes status (lastChecked), which must not start another check.
+		Watches(&crewkubev1alpha1.StateStore{}, inNamespace, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&corev1.Secret{}, inNamespace, builder.OnlyMetadata).
+		Complete(r)
+}

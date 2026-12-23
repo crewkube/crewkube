@@ -83,6 +83,24 @@ func (v *ToolProviderValidator) Handle(ctx context.Context, req admission.Reques
 	return checkSecretRef(ctx, v.Client, req, name, oldName)
 }
 
+// StateStorePath is where the API server sends StateStore admission reviews.
+const StateStorePath = "/validate-crewkube-com-v1alpha1-statestore"
+
+// StateStoreValidator refuses a StateStore whose credential the requesting user cannot read, as for
+// ModelProviders: pointing a namespace's state at a database is as sensitive as its Secrets (0003 §4).
+type StateStoreValidator struct {
+	Client client.Client
+}
+
+// Handle checks a create, and an update that changes the credential reference.
+func (v *StateStoreValidator) Handle(ctx context.Context, req admission.Request) admission.Response {
+	var s, old crewkubev1alpha1.StateStore
+	if err := decode(req, &s, &old); err != nil {
+		return admission.Errored(http.StatusBadRequest, err)
+	}
+	return checkSecretRef(ctx, v.Client, req, s.Spec.CredentialRef.Name, old.Spec.CredentialRef.Name)
+}
+
 // SkillPath is where the API server sends Skill admission reviews.
 const SkillPath = "/validate-crewkube-com-v1alpha1-skill"
 

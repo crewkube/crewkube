@@ -1,0 +1,84 @@
+# Redis for the State store spec: crewkube-demo-sessions may reach only keys under crewkube:crewkube-demo:,
+# wide may reach every key. The passwords are test values.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-conf
+  namespace: crewkube-demo
+data:
+  redis.conf: |
+    save ""
+    user crewkube-demo-sessions on >sessions-test-password resetkeys ~crewkube:crewkube-demo:* resetchannels -@all +@connection +@read +@write +@transaction -@dangerous -scan
+    user wide on >wide-test-password ~* &* +@all
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
+          args: ["redis-server", "/conf/redis.conf"]
+          ports:
+            - containerPort: 6379
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: conf
+              mountPath: /conf
+      volumes:
+        - name: conf
+          configMap:
+            name: redis-conf
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: redis-sessions
+  namespace: crewkube-demo
+  annotations:
+    crewkube.com/usable-by: statestore/sessions,statestore/second
+stringData:
+  password: sessions-test-password
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: redis-wide
+  namespace: crewkube-demo
+  annotations:
+    crewkube.com/usable-by: statestore/wide
+stringData:
+  password: wide-test-password

@@ -194,10 +194,11 @@ func (r *SkillReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 }
 
 const (
-	reasonPullFailed      = "PullFailed"
-	reasonInvalidSkill    = "InvalidSkill"
-	reasonSecretNotFound  = "SecretNotFound"
-	reasonSecretNotUsable = "SecretNotUsable"
+	reasonPullFailed       = "PullFailed"
+	reasonInvalidSkill     = "InvalidSkill"
+	reasonSecretNotFound   = "SecretNotFound"
+	reasonSecretNotUsable  = "SecretNotUsable"
+	reasonSecretKeyMissing = "SecretKeyMissing"
 )
 
 // checkOCI resolves an OCI skill: its registry is inside the cluster, its pull secret allows the

@@ -73,6 +73,27 @@ webhooks:
           - UPDATE
         resources:
           - toolproviders
+  - name: statestores.crewkube.com
+    admissionReviewVersions:
+      - v1
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: 10
+    clientConfig:
+      service:
+        name: crewkube-webhook-service
+        namespace: {{ .Release.Namespace }}
+        path: /validate-crewkube-com-v1alpha1-statestore
+    rules:
+      - apiGroups:
+          - crewkube.com
+        apiVersions:
+          - v1alpha1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - statestores
   - name: skills.crewkube.com
     admissionReviewVersions:
       - v1

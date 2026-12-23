@@ -148,6 +148,8 @@ roleRef:
 ---
 # crewkube-author lets people write every CrewKube kind. Bind it per namespace with a RoleBinding.
 # It excludes agentruns: their input and output are user data, read like Secrets (0001 §6.2).
+# It includes statestores, which decide where conversations are kept; a cluster that wants that split
+# leaves them out of its own role (0003 §4).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -162,6 +164,7 @@ rules:
       - skills
       - modelproviders
       - toolproviders
+      - statestores
       - applications
     verbs:
       - get
@@ -178,6 +181,7 @@ rules:
       - skills/status
       - modelproviders/status
       - toolproviders/status
+      - statestores/status
       - applications/status
     verbs:
       - get

@@ -8,11 +8,13 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | `ModelProvider` API | v0.2 |
 | `ToolProvider` API (MCP) | v0.2; A2A in v0.4 |
 | `Skill` API (inline and OCI skills) | v0.2 |
+| `StateStore` API (Redis) | v0.3; sessions use it in v0.3, PostgreSQL in v0.4 |
 | `Application` API | v0.2 |
 | `AgentRun` API (asynchronous runs) | v0.2 |
 | Agent HTTP API | v0.2 |
 | Runtime contract `0.2` (synchronous execution, tool route) | v0.2 |
-| Runtime contract `0.3` (history and state, streaming, tool route over MCP, model settings; runs `0.2` runners) | In progress (v0.3) |
+| Runtime contract `0.3` (history and state, streaming, tool route over MCP, model settings; runs `0.2` runners) | In progress (v0.3): all but streaming |
+| Custom runners | v0.3 |
 | `Flow` and `FlowRun` APIs | In design (v0.3) |
 | `AgentPolicy` API | In design (v0.3) |
 | `AgentMemory` API | In design (v0.4) |
@@ -27,6 +29,8 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | [Agent](agent.md) | Agent fields, interfaces, decisions, guardrails, callers, tools |
 | [ModelProvider](modelprovider.md) | Model connection, credentials, the model gateway, existing gateways |
 | [ToolProvider](toolprovider.md) | Connections to MCP servers |
+| [StateStore](statestore.md) | The Redis connection for a namespace's sessions, and its checks |
+| [Custom runners](custom-runners.md) | Writing a runner image for another agent library |
 | [Skill](skill.md) | Inline and OCI skills and their limits |
 | [Application](application.md) | Grouping agents with aggregate status |
 | [AgentRun](agentrun.md) | Stored asynchronous runs |
