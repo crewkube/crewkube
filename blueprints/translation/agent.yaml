@@ -1,0 +1,52 @@
+# The content management system sends texts as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cms
+---
+# Translates product texts and keeps the glossary. The locale list in the schema is the contract:
+# the gate refuses any other locale before a model is called.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: translator
+spec:
+  instructions: |
+    You translate product and marketing texts. Keep the meaning, the formatting (Markdown, line
+    breaks, placeholders such as {name}), and the length close to the source. Never add content.
+  model:
+    provider: model
+    name: qwen3:4b
+  skills:
+    - name: glossary
+  interfaces:
+    - name: translate
+      version: v1
+      description: Translate a text into one locale, keeping the company glossary.
+      inputSchema:
+        type: object
+        required: [text, targetLocale]
+        properties:
+          text:
+            type: string
+            maxLength: 20000
+          targetLocale:
+            enum: [de-DE, fr-FR, es-ES]
+      outputSchema:
+        type: object
+        required: [translation, glossaryTerms]
+        properties:
+          translation:
+            type: string
+          glossaryTerms:
+            type: array
+            maxItems: 50
+            items:
+              type: string
+      allowedCallers:
+        - serviceAccount: cms
+  limits:
+    concurrency: 8
+    budget:
+      maxDuration: 60s
+      maxModelCalls: 3

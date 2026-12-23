@@ -1,0 +1,66 @@
+# The carrier integration forwards tracking events as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: carrier-events
+---
+# Decides the next step for a shipment that did not go as planned. The order system acts on the
+# decision: it reships, emails the customer, waits, or opens a case for the logistics team.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: shipment-exceptions
+spec:
+  instructions: |
+    You handle exceptions in parcel shipments of a web shop. Reship when the parcel is lost or
+    damaged. Contact the customer when the carrier needs something from them, such as a correct
+    address or a pickup. Wait when the carrier only reports a delay of up to three days. Escalate
+    customs problems, repeated failures, and anything unclear.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: handle
+      version: v1
+      description: Decide the next step for a shipment exception reported by a carrier.
+      inputSchema:
+        type: object
+        required: [trackingNumber, carrier, event]
+        properties:
+          trackingNumber:
+            type: string
+            maxLength: 100
+          carrier:
+            type: string
+            maxLength: 100
+          event:
+            type: string
+            maxLength: 500
+          details:
+            type: string
+            maxLength: 5000
+          attempts:
+            type: integer
+            minimum: 0
+      decision:
+        options:
+          reship: Send a replacement now
+          contact-customer: The customer must act, such as fix the address or pick up the parcel
+          wait: A short delay; no action yet
+          escalate: The logistics team takes over
+        reason: true
+        examples:
+          - input: {trackingNumber: "EX1", carrier: "Example Parcel", event: "Address not found"}
+            decision: contact-customer
+          - input: {trackingNumber: "EX2", carrier: "Example Parcel", event: "Delayed by weather, new date in 2 days"}
+            decision: wait
+          - input: {trackingNumber: "EX3", carrier: "Example Parcel", event: "Parcel damaged in transit, returned to sender"}
+            decision: reship
+          - input: {trackingNumber: "EX4", carrier: "Example Parcel", event: "Held by customs, documents missing"}
+            decision: escalate
+      allowedCallers:
+        - serviceAccount: carrier-events
+  limits:
+    concurrency: 8
+    budget:
+      maxDuration: 20s

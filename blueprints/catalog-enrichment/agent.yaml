@@ -1,0 +1,73 @@
+# The product information system submits products as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pim
+---
+# Turns raw supplier data into a product listing. Built for batches: callers submit asynchronous
+# runs, each replica works on 4 at a time, and the gate answers 429 with Retry-After when its queue
+# is full, so a large import slows down instead of failing.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: enricher
+spec:
+  instructions: |
+    You write product listings for a web shop from raw supplier data. Use only facts in the data;
+    never invent materials, sizes, or certifications. The title has the brand, the product type,
+    and the most important attribute. The description has two or three short sentences for buyers.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: enrich
+      version: v1
+      description: Write a title, description, attributes, and search keywords for one product.
+      inputSchema:
+        type: object
+        required: [sku, supplierData]
+        properties:
+          sku:
+            type: string
+            maxLength: 100
+          category:
+            type: string
+            maxLength: 200
+          supplierData:
+            type: string
+            maxLength: 20000
+      outputSchema:
+        type: object
+        required: [title, description, attributes, keywords]
+        additionalProperties: false
+        properties:
+          title:
+            type: string
+            maxLength: 120
+          description:
+            type: string
+            maxLength: 1000
+          attributes:
+            type: array
+            maxItems: 30
+            items:
+              type: object
+              required: [name, value]
+              properties:
+                name:
+                  type: string
+                value:
+                  type: string
+          keywords:
+            type: array
+            maxItems: 15
+            items:
+              type: string
+      allowedCallers:
+        - serviceAccount: pim
+  limits:
+    concurrency: 4
+    budget:
+      maxDuration: 60s
+      maxModelCalls: 2
+      maxTokens: 4000   # bounds the cost of one product, whatever the supplier sends

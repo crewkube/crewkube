@@ -1,0 +1,36 @@
+# Decides whether a policy covers a described loss. Only the intake agent may call it; its
+# decision interface makes the answer one of three options, never a free-text promise.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: coverage
+spec:
+  instructions: |
+    You check whether a home insurance policy covers a loss. Covered: fire, storm, hail, burst
+    pipes, burglary with forced entry. Not covered: wear and tear, floods from rising water without
+    the flood add-on, damage the policyholder caused on purpose. Anything else needs a person.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: check
+      version: v1
+      description: Decide whether the policy covers the described loss.
+      inputSchema:
+        type: object
+        required: [policyNumber, loss]
+        properties:
+          policyNumber:
+            type: string
+            maxLength: 50
+          loss:
+            type: string
+            maxLength: 5000
+      decision:
+        options:
+          covered: The policy covers this kind of loss
+          not-covered: The policy excludes this kind of loss
+          needs-review: Unclear; a claims handler decides
+        reason: true
+      allowedCallers:
+        - agent: claim-intake

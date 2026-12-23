@@ -1,0 +1,20 @@
+# The course's rubric. Teachers change it here; every Agent revision records the version it used.
+apiVersion: crewkube.com/v1alpha1
+kind: Skill
+metadata:
+  name: essay-rubric
+spec:
+  description: The rubric for argumentative essays, with criteria, points, and what each level looks like. Load it before grading.
+  instructions: |
+    Grade the essay against each criterion in rubric.md. Give the points and one or two sentences
+    of feedback per criterion that tell the student what to do better. The score is the sum.
+    Set needsTeacher when the essay is off-topic, possibly copied, or you are unsure about a criterion.
+  files:
+    rubric.md: |
+      | Criterion | Points | Full points when |
+      |---|---|---|
+      | thesis | 0-2 | The essay states one clear, arguable claim. |
+      | evidence | 0-3 | Each argument is backed by a source or example. |
+      | counterargument | 0-2 | It names and answers the strongest objection. |
+      | structure | 0-2 | Introduction, body, and conclusion; one idea per paragraph. |
+      | language | 0-1 | Clear sentences, few errors. |

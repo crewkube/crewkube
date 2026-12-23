@@ -1,0 +1,6 @@
+Weekly product sync, 2026-12-21. Present: Maria, Tom, Aiko.
+
+- Release 4.2 slips one week because the payment provider changes its API. Decision: ship on January 12.
+- Tom updates the payment integration by January 5.
+- Aiko writes the customer announcement; Maria reviews it.
+- We drop the dark-mode survey; too few answers.

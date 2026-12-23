@@ -1,0 +1,8 @@
+Supply Agreement between Example Components Ltd. ("Supplier") and the Customer.
+
+1. Term. This agreement runs for three years and renews automatically for further three years
+   unless terminated with 12 months' notice.
+2. Payment. Invoices are due within 14 days.
+3. Liability. The Customer's liability is unlimited.
+4. Governing law. This agreement is governed by the laws of the State of New York.
+5. Data. The Supplier may use all data received under this agreement for any purpose.

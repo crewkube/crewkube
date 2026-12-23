@@ -1,0 +1,56 @@
+# The website's form backend sends new leads as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: web-forms
+---
+# Rates a lead after looking up the company in the CRM, so sales calls the best leads first.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: lead-qualifier
+spec:
+  instructions: |
+    You qualify sales leads for a logistics software company. Look up the company in the CRM first.
+    Hot: a company with more than 200 employees and a concrete need or timeline. Warm: a fit but
+    no clear need yet. Cold: students, competitors, job seekers, or companies far too small.
+    Existing customers are warm unless they ask for more.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: qualify
+      version: v1
+      description: Rate a sales lead as hot, warm, or cold.
+      inputSchema:
+        type: object
+        required: [company, message]
+        properties:
+          company:
+            type: string
+            maxLength: 300
+          role:
+            type: string
+            maxLength: 200
+          message:
+            type: string
+            maxLength: 5000
+      decision:
+        options:
+          hot: Strong fit and a concrete need; sales calls within a day
+          warm: A fit without a clear need; marketing follows up
+          cold: No fit; no follow-up
+        reason: true
+      allowedCallers:
+        - serviceAccount: web-forms
+  tools:
+    - name: getAccount
+      description: Look up a company in the CRM - size, industry, whether it is a customer, and open opportunities.
+      target:
+        toolProvider:
+          name: crm
+          tool: get_account
+  limits:
+    budget:
+      maxDuration: 45s
+      maxToolCalls: 2

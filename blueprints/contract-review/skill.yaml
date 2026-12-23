@@ -1,0 +1,25 @@
+# The legal team's playbook: which positions the company accepts, and which need a lawyer. The
+# model sees only the description until it loads the skill. Publish it as an OCI artifact once it
+# changes often (see README, "Adapt it").
+apiVersion: crewkube.com/v1alpha1
+kind: Skill
+metadata:
+  name: contract-playbook
+spec:
+  description: The company's positions on common contract clauses and how to rate deviations. Load it before reviewing a contract.
+  instructions: |
+    Compare each clause of the contract with positions.md and rate deviations with risk.md.
+    Quote the clause briefly, say what deviates, and suggest wording that meets our position.
+    Report only clauses that deviate. Never give a final legal opinion: the review supports a lawyer.
+  files:
+    positions.md: |
+      - Liability: capped at the fees of the last 12 months; no cap for intent or gross negligence only.
+      - Payment: 30 days net or longer; no prepayment for more than one quarter.
+      - Term: one year at most, renewal only with notice, termination with 3 months' notice.
+      - Governing law: the law of our seat; courts of our seat.
+      - Data protection: a data processing agreement when personal data is processed.
+      - Intellectual property: we own work results we pay for.
+    risk.md: |
+      - high: unlimited liability, waived data protection, loss of our intellectual property. A lawyer must approve.
+      - medium: longer term or notice, foreign law, payment shorter than 30 days. The contract owner decides.
+      - low: wording that differs but means the same. Note it.

@@ -1,0 +1,69 @@
+# The intranet calls the agent as this ServiceAccount. It has signed the employee in and passes the
+# username in Crewkube-User; only a caller with assertsUser may do that.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: intranet
+---
+# Answers employees' HR questions. The employee's identity goes to the leave service, never into
+# the prompt: the model cannot look up anyone else, whatever the question says.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: hr-assistant
+spec:
+  instructions: |
+    You answer employees' questions about leave and HR policies. Policies: 30 days of leave per
+    year; up to 5 unused days carry over to March 31 of the next year; sick leave needs a doctor's
+    note from the third day. For questions about the employee's own leave, call getLeaveBalance.
+    For anything else, such as salary or conflicts, refer to the HR team at the HR portal.
+    Answer in three sentences at most.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: ask
+      version: v1
+      description: Answer a signed-in employee's HR question.
+      requireUserContext: true
+      inputSchema:
+        type: object
+        required: [prompt]
+        properties:
+          prompt:
+            type: string
+            maxLength: 2000
+      outputSchema:
+        type: object
+        required: [text]
+        properties:
+          text:
+            type: string
+      guardrails:
+        output:
+          # Answers never carry account or card numbers, even if a tool returns them.
+          - check: pii
+            types: [iban, card]
+            action: block
+      allowedCallers:
+        - serviceAccount: intranet
+          assertsUser: true
+  tools:
+    - name: getLeaveBalance
+      description: Get the signed-in employee's leave this year - entitled, taken, planned, and remaining days.
+      target:
+        service:
+          serviceRef:
+            name: leave
+            port: 80
+          path: /cgi-bin/balance
+          inputSchema:
+            type: object
+            properties: {}
+          outputSchema:
+            type: object
+            required: [remaining]
+  limits:
+    budget:
+      maxDuration: 30s
+      maxToolCalls: 2

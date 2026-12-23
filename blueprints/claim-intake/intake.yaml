@@ -1,0 +1,74 @@
+# The claims portal sends first notices of loss as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: claims-portal
+---
+# Reads a first notice of loss, asks the coverage agent, and routes the claim. The two agents share
+# one budget: the coverage check gets at most 60 percent of what is left.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: claim-intake
+spec:
+  instructions: |
+    You take first notices of loss for a home insurer. Extract the facts as written, ask the
+    coverage agent whether the policy covers the loss, then route the claim: fast-track for
+    covered losses under 5,000 EUR, handler for other covered or unclear claims, decline-review
+    when the coverage agent says not covered. Never promise payment.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: intake
+      version: v1
+      description: Extract the facts of a home insurance claim, check coverage, and route it.
+      inputSchema:
+        type: object
+        required: [policyNumber, description]
+        properties:
+          policyNumber:
+            type: string
+            maxLength: 50
+          description:
+            type: string
+            maxLength: 10000
+      outputSchema:
+        type: object
+        required: [lossType, lossDate, estimatedAmount, coverage, team, summary]
+        properties:
+          lossType:
+            enum: [fire, storm, water, burglary, other]
+          lossDate:
+            type: string
+            description: YYYY-MM-DD, empty if not stated.
+          estimatedAmount:
+            type: number
+            minimum: 0
+          coverage:
+            enum: [covered, not-covered, needs-review]
+          team:
+            enum: [fast-track, handler, decline-review]
+          summary:
+            type: string
+            maxLength: 1000
+      guardrails:
+        input:
+          - check: pii
+            types: [iban, card]
+            action: redact
+      allowedCallers:
+        - serviceAccount: claims-portal
+  tools:
+    - name: checkCoverage
+      description: Ask the coverage agent whether the policy covers the loss.
+      target:
+        agent:
+          name: coverage
+          interface: check
+      budgetShare: 60
+  limits:
+    budget:
+      maxDuration: 60s
+      maxModelCalls: 6
+      maxDelegationDepth: 1

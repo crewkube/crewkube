@@ -66,6 +66,39 @@ var _ = Describe("Blueprints", Ordered, func() {
 		{"k8s-troubleshooting", "troubleshooting", "troubleshooter", "oncall", "diagnose/v1",
 			`{"question":"Why does checkout not start?"}`, `"cause":`, "", "", "",
 			[2]string{"kubernetes-mcp", fakeKubernetesMCP}},
+		{"content-moderation", "community", "moderator", "forum", "moderate/v1",
+			`{"post":"Cheap watches! Write to deals@example.com"}`, `"decision":"flag"`, "", "",
+			`,"capabilities":["tokenProbabilities"]`, [2]string{}},
+		{"lead-qualification", "sales", "lead-qualifier", "web-forms", "qualify/v1",
+			`{"company":"Example Freight Inc.","message":"We want a demo."}`, `"decision":`, "", "", "", [2]string{}},
+		{"contract-review", "legal", "contract-review", "contracts", "review/v1",
+			`{"contract":"1. Liability. The Customer's liability is unlimited."}`, `"clauses":`, "contract-playbook",
+			"", "", [2]string{}},
+		{"catalog-enrichment", "catalog", "enricher", "pim", "enrich/v1",
+			`{"sku":"TB-1001","supplierData":"bottle 750ml stainless"}`, `"title":`, "", "", "", [2]string{}},
+		{"translation", "localization", "translator", "cms", "translate/v1",
+			`{"text":"Sign in to your workspace.","targetLocale":"de-DE"}`, `"translation":`, "glossary", "", "",
+			[2]string{}},
+		{"hr-assistant", "hr", "hr-assistant", "intranet", "ask/v1", `{"prompt":"How many days do I have left?"}`,
+			`"text":`, "", "Crewkube-User: jane@example.com", "", [2]string{}},
+		{"claim-intake", "claims", "claim-intake", "claims-portal", "intake/v1",
+			`{"policyNumber":"HP-1","description":"A pipe burst in the kitchen."}`, `"team":`, "", "", "", [2]string{}},
+		{"meeting-notes", "meetings", "meeting-notes", "notes-app", "summarize/v1",
+			`{"notes":"Tom updates the payment integration by January 5."}`, `"actionItems":`, "", "", "", [2]string{}},
+		{"review-analysis", "feedback", "review-analyzer", "reviews", "analyze/v1",
+			`{"review":"Broke after a week."}`, `"decision":`, "", "", "", [2]string{}},
+		{"rubric-grading", "school", "grader", "lms", "grade/v1",
+			`{"assignment":"Should cities ban cars?","essay":"Yes, because the air gets cleaner."}`, `"score":`,
+			"essay-rubric", "", "", [2]string{}},
+		{"shipment-exceptions", "logistics", "shipment-exceptions", "carrier-events", "handle/v1",
+			`{"trackingNumber":"EP1","carrier":"Example Parcel","event":"Address not found"}`, `"decision":`, "", "", "",
+			[2]string{}},
+	}
+	// The fake model's structured answers ignore tool results, so the tool's own log shows the call arrived.
+	served := map[string][2]string{ // blueprint: Deployment of the tool's service, a line its log must have
+		"lead-qualification": {"crm-mcp", "mcp tools/call"},
+		"hr-assistant":       {"leave", "balance asked by jane@example.com"},
+		"meeting-notes":      {"tasks", "task created"},
 	}
 
 	BeforeAll(deployAgent) // the fake model in the demo namespace
@@ -124,6 +157,12 @@ var _ = Describe("Blueprints", Ordered, func() {
 			}
 			Expect(status).To(Equal("200"), body)
 			Expect(lastLine(body)).To(ContainSubstring(b.want))
+
+			if s, ok := served[b.dir]; ok {
+				logs, err := utils.Run(exec.Command("kubectl", "-n", b.namespace, "logs", "deployment/"+s[0]))
+				Expect(err).NotTo(HaveOccurred())
+				Expect(logs).To(ContainSubstring(s[1]))
+			}
 
 			if b.skill != "" { // the fake model loads every skill it is offered
 				logs, err := utils.Run(exec.Command("kubectl", "-n", b.namespace, "logs", "deployment/"+b.agent,

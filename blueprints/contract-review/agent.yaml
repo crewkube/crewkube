@@ -1,0 +1,65 @@
+# The contract management system sends contracts as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: contracts
+---
+# Reviews a contract against the playbook and answers with the deviating clauses, each rated.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: contract-review
+spec:
+  instructions: |
+    You support the legal team in reviewing contracts with suppliers and customers. Be precise and
+    brief. Never invent clauses that are not in the contract.
+  model:
+    provider: model
+    name: qwen3:4b
+  skills:
+    - name: contract-playbook
+  interfaces:
+    - name: review
+      version: v1
+      description: Review a contract against the company's playbook and list deviating clauses.
+      inputSchema:
+        type: object
+        required: [contract]
+        properties:
+          contract:
+            type: string
+            maxLength: 200000
+          counterparty:
+            type: string
+            maxLength: 300
+      outputSchema:
+        type: object
+        required: [summary, clauses]
+        properties:
+          summary:
+            type: string
+            maxLength: 1000
+          clauses:
+            type: array
+            maxItems: 50
+            items:
+              type: object
+              required: [clause, risk, issue, suggestion]
+              properties:
+                clause:
+                  type: string
+                  maxLength: 500
+                risk:
+                  enum: [high, medium, low]
+                issue:
+                  type: string
+                  maxLength: 500
+                suggestion:
+                  type: string
+                  maxLength: 1000
+      allowedCallers:
+        - serviceAccount: contracts
+  limits:
+    budget:
+      maxDuration: 180s
+      maxModelCalls: 4

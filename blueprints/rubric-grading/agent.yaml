@@ -1,0 +1,72 @@
+# The learning management system sends essays as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lms
+---
+# Suggests a grade with feedback per criterion. The teacher sees the suggestion and decides: the
+# agent never publishes a grade.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: grader
+spec:
+  instructions: |
+    You help teachers grade student essays. Be fair, specific, and encouraging. Judge only what
+    the essay says, never the student.
+  model:
+    provider: model
+    name: qwen3:4b
+  skills:
+    - name: essay-rubric
+  interfaces:
+    - name: grade
+      version: v1
+      description: Suggest a grade and feedback for an essay, for a teacher to review.
+      inputSchema:
+        type: object
+        required: [assignment, essay]
+        properties:
+          assignment:
+            type: string
+            maxLength: 2000
+          essay:
+            type: string
+            maxLength: 30000
+      outputSchema:
+        type: object
+        required: [score, criteria, needsTeacher]
+        properties:
+          score:
+            type: integer
+            minimum: 0
+            maximum: 10
+          criteria:
+            type: array
+            maxItems: 10
+            items:
+              type: object
+              required: [criterion, points, feedback]
+              properties:
+                criterion:
+                  type: string
+                points:
+                  type: integer
+                  minimum: 0
+                feedback:
+                  type: string
+                  maxLength: 500
+          needsTeacher:
+            type: boolean
+      guardrails:
+        input:
+          # Students sometimes sign with contact details; the model needs none of them.
+          - check: pii
+            types: [email, phone]
+            action: redact
+      allowedCallers:
+        - serviceAccount: lms
+  limits:
+    budget:
+      maxDuration: 90s
+      maxModelCalls: 3

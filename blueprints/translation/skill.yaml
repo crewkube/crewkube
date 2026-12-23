@@ -1,0 +1,26 @@
+# The company's glossary: names that are never translated and terms with a fixed translation.
+apiVersion: crewkube.com/v1alpha1
+kind: Skill
+metadata:
+  name: glossary
+spec:
+  description: Product names and terms with fixed translations, and the tone for each language. Load it before translating.
+  instructions: |
+    Keep every name in keep.md exactly as written. Translate every term in terms.md with the given
+    translation for the target locale. Follow the tone in tone.md. List each term from terms.md
+    you used in glossaryTerms.
+  files:
+    keep.md: |
+      - Example Cloud
+      - CrewKube
+      - Pro plan, Team plan
+    terms.md: |
+      | English | de-DE | fr-FR | es-ES |
+      |---|---|---|---|
+      | workspace | Arbeitsbereich | espace de travail | espacio de trabajo |
+      | billing | Abrechnung | facturation | facturación |
+      | sign in | anmelden | se connecter | iniciar sesión |
+    tone.md: |
+      - de-DE: address the reader with "Sie".
+      - fr-FR: address the reader with "vous".
+      - es-ES: address the reader with "tú".

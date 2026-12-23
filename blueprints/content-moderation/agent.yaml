@@ -1,0 +1,56 @@
+# The forum's backend sends new posts as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: forum
+---
+# Sorts posts into allow, flag, or remove. Below 0.9 confidence a post is flagged for a moderator,
+# so the model never removes a post it is unsure about. Confidence comes from token probabilities:
+# the ModelProvider must offer them (type openai, azure-openai, or openai-compatible with the
+# tokenProbabilities capability, such as vLLM).
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: moderator
+spec:
+  instructions: |
+    You moderate posts in an online community. Judge by the community rules: criticism and strong
+    opinions are allowed; insults, harassment, spam, and illegal offers are not. Judge the post,
+    not the person.
+  model:
+    provider: model
+    name: gpt-5-mini
+  interfaces:
+    - name: moderate
+      version: v1
+      description: Decide whether a community post can stay.
+      inputSchema:
+        type: object
+        required: [post]
+        properties:
+          post:
+            type: string
+            maxLength: 10000
+          thread:
+            type: string
+            description: Title of the thread the post belongs to.
+            maxLength: 300
+      decision:
+        options:
+          allow: Follows the rules, can stay
+          flag: Might break the rules, a moderator decides
+          remove: Clearly breaks the rules, such as spam, insults, or illegal offers
+        reason: true
+        minConfidence: 0.9
+        whenUnsure: flag
+      guardrails:
+        input:
+          # Posts often hold contact details; the model needs none of them to judge.
+          - check: pii
+            types: [email, phone, iban, card]
+            action: redact
+      allowedCallers:
+        - serviceAccount: forum
+  limits:
+    budget:
+      maxDuration: 20s

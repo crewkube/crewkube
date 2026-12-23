@@ -1,0 +1,92 @@
+# The notes app sends transcripts or notes as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: notes-app
+---
+# Summarizes a meeting and files each action item in the task tracker.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: meeting-notes
+spec:
+  instructions: |
+    You turn meeting notes or transcripts into a short summary, the decisions made, and action
+    items. An action item needs an owner who was in the meeting and a concrete task. Create a task
+    with createTask for each action item, then answer with the task IDs. Never invent owners or
+    due dates: leave due empty when nobody named one.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: summarize
+      version: v1
+      description: Summarize a meeting, list its decisions, and file its action items as tasks.
+      inputSchema:
+        type: object
+        required: [notes]
+        properties:
+          title:
+            type: string
+            maxLength: 300
+          notes:
+            type: string
+            maxLength: 100000
+      outputSchema:
+        type: object
+        required: [summary, decisions, actionItems]
+        properties:
+          summary:
+            type: string
+            maxLength: 2000
+          decisions:
+            type: array
+            maxItems: 20
+            items:
+              type: string
+          actionItems:
+            type: array
+            maxItems: 20
+            items:
+              type: object
+              required: [owner, task, taskId]
+              properties:
+                owner:
+                  type: string
+                task:
+                  type: string
+                due:
+                  type: string
+                taskId:
+                  type: string
+      allowedCallers:
+        - serviceAccount: notes-app
+  tools:
+    - name: createTask
+      description: Create a task in the team's tracker for one action item. Returns the task ID.
+      target:
+        service:
+          serviceRef:
+            name: tasks
+            port: 80
+          path: /cgi-bin/create
+          inputSchema:
+            type: object
+            required: [owner, task]
+            properties:
+              owner:
+                type: string
+                maxLength: 200
+              task:
+                type: string
+                maxLength: 500
+              due:
+                type: string
+                description: YYYY-MM-DD, empty when nobody named a date.
+          outputSchema:
+            type: object
+            required: [taskId]
+  limits:
+    budget:
+      maxDuration: 120s
+      maxToolCalls: 20

@@ -1,0 +1,61 @@
+# The shop's review service sends each new customer review as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: reviews
+---
+# Rates the sentiment of a review. A decision interface counts every answer in the metric
+# crewkube_decisions_total{decision}, so the sentiment trend is on a dashboard without extra code.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: review-analyzer
+spec:
+  instructions: |
+    You read customer reviews of products in a web shop and judge the customer's overall
+    sentiment. Name the main topic in the reason, such as delivery, quality, price, or support.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: analyze
+      version: v1
+      description: Rate the sentiment of a customer review and name its main topic.
+      inputSchema:
+        type: object
+        required: [review]
+        properties:
+          review:
+            type: string
+            maxLength: 5000
+          product:
+            type: string
+            maxLength: 300
+          stars:
+            type: integer
+            minimum: 1
+            maximum: 5
+      decision:
+        options:
+          positive: The customer is satisfied
+          mixed: Praise and complaints, or unclear
+          negative: The customer is unhappy and may need a reply
+        reason: true
+        examples:
+          - input: {review: "Arrived a day early and works great."}
+            decision: positive
+          - input: {review: "Good sound, but the battery lasts only two hours."}
+            decision: mixed
+          - input: {review: "Broke after a week and support never answered."}
+            decision: negative
+      guardrails:
+        input:
+          # Reviews sometimes contain order numbers, emails, or phone numbers; dashboards and the model need none.
+          - check: pii
+            action: redact
+      allowedCallers:
+        - serviceAccount: reviews
+  limits:
+    concurrency: 8
+    budget:
+      maxDuration: 20s

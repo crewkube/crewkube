@@ -63,6 +63,17 @@ sh blueprints/ticket-triage/triage.sh
 | SOC alert triage | Sort security alerts, send unsure ones to an analyst | A decision interface with confidence, input redaction; events later | v0.2, runnable (`blueprints/soc-alert-triage`); events v0.3 |
 | Kubernetes troubleshooting | Explain why a workload fails | An MCP server as a ToolProvider, read-only tools, a typed diagnosis | v0.2, runnable (`blueprints/k8s-troubleshooting`) |
 | Supervisor with specialist agents | One agent asks specialists chosen at run time | Peer agents as tools, a shared budget | v0.2, runnable (`blueprints/supervisor`) |
+| Content moderation | Keep, flag, or remove community posts; unsure ones go to a moderator | A decision interface with confidence, PII redaction | v0.2, runnable (`blueprints/content-moderation`) |
+| Lead qualification | Rate sales leads with what the CRM knows | A CRM's MCP server as a ToolProvider, a decision interface | v0.2, runnable (`blueprints/lead-qualification`) |
+| Contract review | Check contracts against the legal team's playbook | A skill as playbook, clauses rated by risk | v0.1, runnable (`blueprints/contract-review`) |
+| Product catalog enrichment | Write product listings from raw supplier data | Asynchronous batches, backpressure, a token budget | v0.2, runnable (`blueprints/catalog-enrichment`) |
+| Translation with a glossary | Translate texts and keep fixed terms | A skill as glossary, locales in the input schema | v0.1, runnable (`blueprints/translation`) |
+| HR policy assistant | Answer employees' HR questions with their own data | User context passed to the HR system, never to the prompt | v0.2, runnable (`blueprints/hr-assistant`) |
+| Insurance claim intake | Prepare and route claims; a person decides | A peer agent with a decision interface, a shared budget | v0.2, runnable (`blueprints/claim-intake`) |
+| Meeting notes to action items | Summarize a meeting and file its tasks | A task tracker's API as a tool, typed action items | v0.2, runnable (`blueprints/meeting-notes`) |
+| Customer review analysis | Rate the sentiment of product reviews | A decision interface and its metric, PII redaction | v0.2, runnable (`blueprints/review-analysis`) |
+| Rubric grading | Suggest grades and feedback; the teacher decides | A skill as rubric, typed scores | v0.1, runnable (`blueprints/rubric-grading`) |
+| Shipment exception handling | Decide the next step for failed deliveries | A decision interface with examples | v0.1, runnable (`blueprints/shipment-exceptions`) |
 | [Log monitoring](log-monitoring.md) | Explain alerts from Loki and Grafana | Events, Loki as a tool, decisions | v0.3 |
 | [Chat assistant](chat-assistant.md) | Chat with an IT assistant | Sessions, streaming, guardrails, memory | v0.3 |
 | Incident flow | Investigate an incident in fixed steps | A `Flow` with parallel steps, routing, and approval | v0.3 |
