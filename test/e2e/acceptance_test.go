@@ -20,6 +20,8 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -115,7 +117,7 @@ var _ = Describe("Lifecycle", Ordered, func() {
 		waitReady()
 	})
 
-	It("Degraded: a failing model is reported from the gate's Events and never changes readiness", func() {
+	It("Degraded: a failing model opens the breaker, is reported in Events, and never changes readiness", func() {
 		kubectl("scale", "deployment/fakemodel", "--replicas=0")
 		DeferCleanup(func() {
 			kubectl("scale", "deployment/fakemodel", "--replicas=1")
@@ -128,9 +130,19 @@ var _ = Describe("Lifecycle", Ordered, func() {
 			status, _ := post("call-model-down", askURL, callerToken())
 			return status
 		}, "1m", "3s").Should(Equal("503"))
+		By("the breaker opens after three failures in a row; then calls fail fast")
+		for range 2 {
+			status, body := post("call-model-down", askURL, callerToken())
+			Expect(status).To(Equal("503"), body)
+		}
+		status, body := post("call-model-down", askURL, callerToken())
+		Expect(status).To(Equal("503"))
+		Expect(body).To(ContainSubstring("fail fast"))
 		Eventually(reason("agent", "hello", "Degraded"), "1m", "2s").Should(Equal("True/DependencyFailing"))
 		Expect(message("agent", "hello", "Degraded")).To(ContainSubstring("model/local"))
 		Expect(reason("agent", "hello", "Ready")()).To(Equal("True/Ready"))
+		Expect(kubectl("get", "pods", "-l", "crewkube.com/agent=hello",
+			"-o", "jsonpath={.items[*].status.containerStatuses[*].restartCount}")).To(MatchRegexp(`^[0 ]+$`))
 
 		kubectl("scale", "deployment/fakemodel", "--replicas=1")
 		kubectl("rollout", "status", "deployment/fakemodel", "--timeout=3m")
@@ -139,6 +151,50 @@ var _ = Describe("Lifecycle", Ordered, func() {
 			return status
 		}, "1m", "3s").Should(Equal("200"))
 		Eventually(reason("agent", "hello", "Degraded"), "1m", "2s").Should(Equal("False/Healthy"))
+	})
+
+	It("Scaling: an autoscaler owns the replica count; every replica serves behind the one Service", func() {
+		hpa, err := os.ReadFile("blueprints/hello-agent/autoscaling.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		cmd := exec.Command("kubectl", "apply", "-f", "-")
+		cmd.Stdin = strings.NewReader(strings.ReplaceAll(string(hpa), "namespace: hello-agent", "namespace: "+agentNS))
+		_, err = utils.Run(cmd)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(func() { // tolerant: as the last spec of a focused run, AfterAll removed the namespace already
+			for _, args := range [][]string{{"delete", "hpa", "hello", "--ignore-not-found"},
+				{"scale", "deployment/hello", "--replicas=1"}, {"rollout", "status", "deployment/hello", "--timeout=3m"}} {
+				_, _ = utils.Run(exec.Command("kubectl", append([]string{"-n", agentNS}, args...)...))
+			}
+		})
+		// kind has no custom metrics adapter, so the test scales the way the autoscaler would.
+		kubectl("scale", "deployment/hello", "--replicas=2")
+		kubectl("rollout", "status", "deployment/hello", "--timeout=3m")
+
+		By("a change of the Agent rolls out and keeps the autoscaler's count")
+		digest := configDigest("hello")()
+		instructions := kubectl("get", "agent", "hello", "-o", "jsonpath={.spec.instructions}")
+		setInstructions := func(text string) {
+			patch, _ := json.Marshal(map[string]any{"spec": map[string]any{"instructions": text}})
+			kubectl("patch", "agent", "hello", "--type=merge", "-p", string(patch))
+		}
+		setInstructions(instructions + " Be brief.")
+		DeferCleanup(func() {
+			patch, _ := json.Marshal(map[string]any{"spec": map[string]any{"instructions": instructions}})
+			_, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "patch", "agent", "hello",
+				"--type=merge", "-p", string(patch)))
+		})
+		Eventually(configDigest("hello"), "1m", "2s").ShouldNot(Equal(digest))
+		kubectl("rollout", "status", "deployment/hello", "--timeout=3m")
+		Expect(kubectl("get", "deployment", "hello", "-o", "jsonpath={.spec.replicas}")).To(Equal("2"))
+		waitReady()
+		Eventually(func() string { // old Pods may still be terminating
+			return kubectl("get", "endpointslices", "-l", "kubernetes.io/service-name=hello",
+				"-o", "jsonpath={.items[*].endpoints[?(@.conditions.ready==true)].addresses[0]}")
+		}, "1m", "2s").Should(MatchRegexp(`^\S+ \S+$`))
+		for i := range 4 {
+			status, body := post(fmt.Sprint("call-scaled-", i), askURL, callerToken())
+			Expect(status).To(Equal("200"), body)
+		}
 	})
 
 	It("Authorization: removing a caller revokes its access, with no change to the caller", func() {

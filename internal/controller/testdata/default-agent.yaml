@@ -99,7 +99,6 @@ metadata:
   name: helper
   namespace: shop
 spec:
-  replicas: 1
   selector:
     matchLabels:
       crewkube.com/agent: helper

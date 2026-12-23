@@ -466,7 +466,9 @@ spec:
                 description: Workload sets replicas and compute resources.
                 properties:
                   replicas:
-                    description: Replicas of the agent. Default 1.
+                    description: |-
+                      Replicas of the agent. Unset, the agent starts with one replica and the operator leaves the count
+                      to a HorizontalPodAutoscaler (or kubectl scale) on its Deployment.
                     format: int32
                     maximum: 100
                     minimum: 0

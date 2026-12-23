@@ -32,6 +32,9 @@ type metrics struct {
 	calls    *prometheus.CounterVec
 	duration *prometheus.HistogramVec
 	inflight prometheus.Gauge
+	queued   prometheus.Gauge
+
+	modelRetries prometheus.Counter
 }
 
 func newMetrics() *metrics {
@@ -51,8 +54,35 @@ func newMetrics() *metrics {
 			Help: "Interface calls being served right now.",
 		}),
 	}
-	m.registry.MustRegister(m.calls, m.duration, m.inflight)
+	m.queued = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "crewkube_gate_async_runs_queued",
+		Help: "Async runs of the agent waiting for a replica, as this replica last listed them.",
+	})
+	m.modelRetries = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "crewkube_gate_model_retries_total",
+		Help: "Model calls retried after a provider 429 with Retry-After.",
+	})
+	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries)
 	return m
+}
+
+// gate registers the metrics read from the gate's state: its concurrency limit and the model breaker.
+func (m *metrics) gate(g *Gate) {
+	m.registry.MustRegister(
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "crewkube_gate_concurrency_limit",
+			Help: "Calls this replica serves at once; in flight divided by this is its concurrency use.",
+		}, func() float64 { return float64(g.limit()) }),
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "crewkube_gate_model_breaker_open",
+			Help: "1 while the circuit breaker for the agent's model is open.",
+		}, func() float64 {
+			if g.breaker.open() {
+				return 1
+			}
+			return 0
+		}),
+	)
 }
 
 // observe records one call. Unknown interfaces share one label value, so callers cannot create series.

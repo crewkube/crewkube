@@ -169,14 +169,14 @@ func (g *Gate) Work(ctx context.Context) {
 // claim takes the oldest Accepted run with a conditional update, so two replicas never take the same one,
 // and starts it. It answers whether it started one.
 func (g *Gate) claim(ctx context.Context) bool {
-	// A runner that is not ready would only hand the run back: leave it to the other replicas.
-	if g.runnerOK(ctx, "/health/ready") != nil || !g.slot() {
-		return false
-	}
 	queued, err := g.cfg.Runs.List(ctx, crewkubev1alpha1.RunLabelAgent+"="+g.cfg.Agent.Agent.Name+","+RunLabelPhase+"=Accepted")
 	if err != nil {
-		g.release()
 		slog.Warn("async runs not listed", "error", err)
+		return false
+	}
+	g.metrics.queued.Set(float64(len(queued))) // listed even when busy: queue depth is a scaling signal
+	// A runner that is not ready would only hand the run back: leave it to the other replicas.
+	if len(queued) == 0 || g.runnerOK(ctx, "/health/ready") != nil || !g.slot() {
 		return false
 	}
 	slices.SortFunc(queued, func(a, b RunMeta) int {

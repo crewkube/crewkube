@@ -180,12 +180,16 @@ func restrictedPod() *corev1.PodSecurityContext {
 func deployment(e *effective, c cluster) *appsv1.Deployment {
 	configMount := corev1.VolumeMount{Name: "agent-config", MountPath: "/etc/crewkube/agent", ReadOnly: true}
 	podLabels := labels(e)
+	var replicas *int32 // left out, so server-side apply leaves it to whoever scales the Deployment
+	if e.replicasSet {
+		replicas = new(e.replicas)
+	}
 
 	return &appsv1.Deployment{
 		APIVersion: "apps/v1", Kind: "Deployment",
 		ObjectMeta: objectMeta(e, e.name),
 		Spec: appsv1.DeploymentSpec{
-			Replicas: new(e.replicas),
+			Replicas: replicas,
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{labelAgent: e.name}},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: podLabels, Annotations: map[string]string{annotationDigest: e.digest}},

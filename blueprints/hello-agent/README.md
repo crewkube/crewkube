@@ -53,4 +53,5 @@ curl -sS http://hello.hello-agent/v1/interfaces/ask/v1 \
 
 - Change `instructions` to give the agent its task.
 - Give it a typed contract: replace `callers` with `interfaces` (see [ticket-triage](../ticket-triage/) and [pr-review](../pr-review/)).
+- Scale on load: `autoscaling.yaml` is a HorizontalPodAutoscaler on the gate's active runs (needs a custom metrics adapter; see the file).
 - Clean up: `kubectl delete -k blueprints/hello-agent`.

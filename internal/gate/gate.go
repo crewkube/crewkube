@@ -37,6 +37,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -130,6 +131,7 @@ type Gate struct {
 	tools      map[string]*tool
 	servers    map[string]*mcpServer // by ToolProvider
 	metrics    *metrics
+	breaker    breaker
 
 	inflight  atomic.Int64
 	runnerMax atomic.Int64 // the runner's maxConcurrency, once its descriptor was read
@@ -187,8 +189,9 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 	g := &Gate{
 		cfg: cfg, verifier: verifier, client: &http.Client{},
 		interfaces: map[protocol.Interface]schemas{}, metrics: newMetrics(), runs: map[string]*run{},
-		async: map[string]*run{}, wakeup: make(chan struct{}, 1),
+		async: map[string]*run{}, wakeup: make(chan struct{}, 1), breaker: breaker{now: time.Now},
 	}
+	g.metrics.gate(g)
 	if g.cfg.Audit == nil {
 		g.cfg.Audit = slog.Default()
 	}
@@ -342,16 +345,21 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 
 // slot takes one of the replica's concurrency slots, if one is free; release gives it back.
 func (g *Gate) slot() bool {
-	limit := int64(g.cfg.Concurrency)
-	if m := g.runnerMax.Load(); m > 0 && m < limit {
-		limit = m
-	}
-	if n := g.inflight.Add(1); n > limit {
+	if n := g.inflight.Add(1); n > g.limit() {
 		g.inflight.Add(-1)
 		return false
 	}
 	g.metrics.inflight.Inc()
 	return true
+}
+
+// limit is the replica's concurrency: the Agent's, lowered to the runner's maxConcurrency.
+func (g *Gate) limit() int64 {
+	limit := int64(g.cfg.Concurrency)
+	if m := g.runnerMax.Load(); m > 0 && m < limit {
+		limit = m
+	}
+	return limit
 }
 
 func (g *Gate) release() {
@@ -588,6 +596,12 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown model provider or route")
 		return
 	}
+	if ok, wait := g.breaker.allow(); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.ModelUnavailable,
+			"the model provider keeps failing; calls fail fast until it recovers")
+		return
+	}
 	if err := current.budget.check(dimTokens); err != nil {
 		current.overBudget(w, err)
 		return
@@ -626,20 +640,18 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 				pr.Out.Header.Set("Cache-Control", "no-store")
 			}
 		},
+		Transport:     retry429{base: http.DefaultTransport, deadline: current.deadline, retried: g.metrics.modelRetries.Inc},
 		FlushInterval: -1, // pass streamed answers on as they arrive
 		ModifyResponse: func(resp *http.Response) error {
-			// shortcut: one failed call marks the model failing and one success recovers it;
-			// the circuit breaker (v0.2 step 8) decides this instead.
-			detail := ""
-			if resp.StatusCode >= http.StatusInternalServerError {
-				detail = "the model provider answered " + resp.Status
-			}
-			g.cfg.Dependencies.Observe(g.modelDependency(), detail)
+			failed := resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests
+			g.recordModel(!failed, "the model provider answered "+resp.Status)
 			return countTokens(resp, current.budget)
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			slog.Warn("model call failed", "url", g.cfg.ModelURL, "error", err)
-			g.cfg.Dependencies.Observe(g.modelDependency(), "the model provider did not answer: "+err.Error())
+			if r.Context().Err() == nil { // a run that ended is no fault of the model
+				g.recordModel(false, "the model provider did not answer: "+err.Error())
+			}
 			protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.ModelUnavailable, "the model provider did not answer")
 		},
 	}

@@ -387,7 +387,8 @@ type Budget struct {
 
 // Workload sets replicas and compute resources.
 type Workload struct {
-	// Replicas of the agent. Default 1.
+	// Replicas of the agent. Unset, the agent starts with one replica and the operator leaves the count
+	// to a HorizontalPodAutoscaler (or kubectl scale) on its Deployment.
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=100

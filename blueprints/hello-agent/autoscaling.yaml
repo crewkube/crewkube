@@ -1,0 +1,26 @@
+# Scale the hello agent on its active runs. Agents mostly wait on models and tools, so CPU is a poor
+# signal: each gate exports the runs it serves (crewkube_gate_calls_in_flight) and its concurrency
+# limit (crewkube_gate_concurrency_limit, 4 by default) on port 9090. This HPA keeps about two active
+# runs per replica. It needs a custom metrics adapter (prometheus-adapter or KEDA) that serves the gate
+# metric as a Pods metric. Leave `workload.replicas` unset on the Agent: the operator then leaves the
+# replica count to this autoscaler.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hello
+  namespace: hello-agent
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: hello
+  minReplicas: 1
+  maxReplicas: 10
+  metrics:
+    - type: Pods
+      pods:
+        metric:
+          name: crewkube_gate_calls_in_flight
+        target:
+          type: AverageValue
+          averageValue: "2"

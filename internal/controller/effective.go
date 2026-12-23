@@ -60,6 +60,7 @@ type effective struct {
 	gate            gate.File
 	runnerImage     string
 	replicas        int32
+	replicasSet     bool // unset: the operator leaves the count to an autoscaler or kubectl scale
 	timeout         time.Duration
 	gateResources   corev1.ResourceRequirements
 	runnerResources corev1.ResourceRequirements
@@ -178,7 +179,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 
 	if w := spec.Workload; w != nil {
 		if w.Replicas != nil {
-			e.replicas = *w.Replicas
+			e.replicas, e.replicasSet = *w.Replicas, true
 		}
 		if r := w.Resources; r != nil {
 			if r.Gate != nil {
