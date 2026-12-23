@@ -127,7 +127,7 @@ spec:
     name: unannotated-key
     key: api-key
 ---
-# The ServiceAccount stranger may create ModelProviders but not read Secrets.
+# The ServiceAccount stranger may create ModelProviders and Skills but not read Secrets.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -138,6 +138,7 @@ rules:
       - crewkube.com
     resources:
       - modelproviders
+      - skills
     verbs:
       - create
 ---

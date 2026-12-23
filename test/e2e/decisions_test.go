@@ -28,7 +28,7 @@ import (
 )
 
 // Acceptance row Unsure decisions (0001 §13).
-var _ = Describe("Decisions", Ordered, func() {
+var _ = Describe("Decisions", Ordered, Label("tools"), func() {
 	BeforeAll(func() {
 		deployAgent()
 		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/decisions.yaml"))

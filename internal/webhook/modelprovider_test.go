@@ -20,10 +20,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -148,6 +150,50 @@ func TestToolProviderValidator(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			if resp := v.Handle(context.Background(), req(tc.user, tc.p, tc.old)); resp.Allowed != tc.allowed {
+				t.Errorf("allowed %v (%s)", resp.Allowed, resp.Result.Message)
+			}
+		})
+	}
+}
+
+func TestSkillValidator(t *testing.T) {
+	var reviews []authorizationv1.SubjectAccessReviewSpec
+	v := &SkillValidator{Client: validator(t, &reviews, false).Client}
+	skill := func(secret string) *crewkubev1alpha1.Skill {
+		s := &crewkubev1alpha1.Skill{Name: "playbook", Namespace: "shop"}
+		if secret == "inline" {
+			s.Spec.Description, s.Spec.Instructions = "d", "i"
+			return s
+		}
+		s.Spec.Source = &crewkubev1alpha1.SkillSource{OCI: crewkubev1alpha1.OCISkillSource{
+			Reference: "registry.skills.svc:5000/legal/playbook@sha256:" + strings.Repeat("0", 64)}}
+		if secret != "" {
+			s.Spec.Source.OCI.PullSecretRef = &corev1.LocalObjectReference{Name: secret}
+		}
+		return s
+	}
+	req := func(user string, s, old *crewkubev1alpha1.Skill) admission.Request {
+		r := request(t, user, nil, nil)
+		r.Object.Raw, _ = json.Marshal(s)
+		if old != nil {
+			r.OldObject.Raw, _ = json.Marshal(old)
+		}
+		return r
+	}
+	for name, tc := range map[string]struct {
+		user    string
+		s, old  *crewkubev1alpha1.Skill
+		allowed bool
+	}{
+		"inline skill":                     {"dev", skill("inline"), nil, true},
+		"public registry":                  {"dev", skill(""), nil, true},
+		"user can read the pull secret":    {"admin", skill("openai-key"), nil, true},
+		"user cannot read the pull secret": {"dev", skill("openai-key"), nil, false},
+		"update keeps the pull secret":     {"dev", skill("openai-key"), skill("openai-key"), true},
+		"update changes the pull secret":   {"dev", skill("billing-key"), skill("openai-key"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if resp := v.Handle(context.Background(), req(tc.user, tc.s, tc.old)); resp.Allowed != tc.allowed {
 				t.Errorf("allowed %v (%s)", resp.Allowed, resp.Result.Message)
 			}
 		})

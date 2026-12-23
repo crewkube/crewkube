@@ -13,7 +13,7 @@ A skill is inline (`description` and `instructions`) or comes from an OCI artifa
 | `spec.instructions` | string | The steps the agent follows once it loads the skill. Together with the description it becomes `SKILL.md`. Required for an inline skill. |
 | `spec.files` | map of path to text | Other files by clean relative path, such as `references/api.md`. Files under `scripts/` are scripts. Inline only. |
 | `spec.source.oci.reference` | string | An Agent Skills OCI artifact pinned by digest, `<registry>/<repository>@sha256:<digest>`. Tags are refused. |
-| `spec.source.oci.pullSecretRef.name` | string | A Secret of type `kubernetes.io/dockerconfigjson` for a private registry. It must list `skill/<name>` in its `crewkube.com/usable-by` annotation. |
+| `spec.source.oci.pullSecretRef.name` | string | A Secret of type `kubernetes.io/dockerconfigjson` for a private registry. It must list `skill/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
 | `spec.source.oci.plainHTTP` | bool | The registry speaks HTTP without TLS. |
 | `spec.requires.tools[]` | strings | Tools an Agent must declare to use the skill (`SkillToolMissing`). |
 | `status.source` | string | `inline` or `oci`. |

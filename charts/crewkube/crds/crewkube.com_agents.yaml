@@ -507,8 +507,8 @@ spec:
                   nano.'
                 properties:
                   harness:
-                    description: Harness is the runner's name. Only nano, the built-in
-                      runner, is supported in v0.1.
+                    description: 'Harness is the runner''s name: nano, the built-in
+                      runner. A custom runner keeps it and sets Image.'
                     maxLength: 63
                     type: string
                   image:

@@ -100,7 +100,7 @@ func runTools(id string) func() string {
 }
 
 // Acceptance row Async (0001 §13), and the v0.2 part of Upgrade during a run.
-var _ = Describe("Async", Ordered, func() {
+var _ = Describe("Async", Ordered, Label("tools"), func() {
 	BeforeAll(func() {
 		deployAgent()
 		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/async.yaml"))

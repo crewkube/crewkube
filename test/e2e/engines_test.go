@@ -31,7 +31,7 @@ import (
 // argoInstall is the Argo Workflows release the External engine row runs against.
 const argoInstall = "https://github.com/argoproj/argo-workflows/releases/download/v4.1.8/install.yaml"
 
-var _ = Describe("External engine", Ordered, func() {
+var _ = Describe("External engine", Ordered, Label("blueprints"), func() {
 	BeforeAll(deployAgent) // the fake model in the demo namespace
 	AfterAll(func() {
 		_, _ = utils.Run(exec.Command("kubectl", "delete", "-f", "blueprints/external-engines/argo/rbac.yaml"))

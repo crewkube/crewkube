@@ -379,39 +379,41 @@ func withMetricsRule(rules []networkingv1.NetworkPolicyIngressRule, c cluster) [
 	return append(rules, networkingv1.NetworkPolicyIngressRule{
 		From: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{
 			MatchExpressions: []metav1.LabelSelectorRequirement{{
-				Key: "kubernetes.io/metadata.name", Operator: metav1.LabelSelectorOpIn, Values: c.metricsNamespaces,
+				Key: namespaceLabel, Operator: metav1.LabelSelectorOpIn, Values: c.metricsNamespaces,
 			}},
 		}}},
 		Ports: []networkingv1.NetworkPolicyPort{port(9090, corev1.ProtocolTCP)},
 	})
 }
 
-// egressPolicy allows the cluster DNS, Pods in the cluster, and the API server; never the internet (0001 §7.1).
+// egressPolicy allows the cluster DNS, the API server, and the Pods behind the Agent's declared
+// destinations (egress.go); never other Pods, never the internet (0001 §7.1).
 func egressPolicy(e *effective, c cluster) *networkingv1.NetworkPolicy {
+	rules := baseEgress(c)
+	if len(e.egress) > 0 {
+		rules = append(rules, networkingv1.NetworkPolicyEgressRule{To: e.egress})
+	}
 	return &networkingv1.NetworkPolicy{
 		APIVersion: networkingAPI, Kind: kindNetworkPolicy,
 		ObjectMeta: objectMeta(e, e.name+"-egress"),
 		Spec: networkingv1.NetworkPolicySpec{
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{labelAgent: e.name}},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
-			Egress:      clusterEgress(c),
+			Egress:      rules,
 		},
 	}
 }
 
-// clusterEgress are the egress rules for in-cluster traffic: the cluster DNS, every Pod, and the API server.
-func clusterEgress(c cluster) []networkingv1.NetworkPolicyEgressRule {
+// baseEgress are the rules every gate needs: the cluster DNS and the API server.
+func baseEgress(c cluster) []networkingv1.NetworkPolicyEgressRule {
 	rules := make([]networkingv1.NetworkPolicyEgressRule, 0, 2+len(c.apiServer))
-	rules = append(rules,
-		networkingv1.NetworkPolicyEgressRule{
-			To: []networkingv1.NetworkPolicyPeer{{
-				NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "kube-system"}},
-				PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}},
-			}},
-			Ports: []networkingv1.NetworkPolicyPort{port(53, corev1.ProtocolUDP), port(53, corev1.ProtocolTCP)},
-		},
-		networkingv1.NetworkPolicyEgressRule{To: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}}},
-	)
+	rules = append(rules, networkingv1.NetworkPolicyEgressRule{
+		To: []networkingv1.NetworkPolicyPeer{{
+			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{namespaceLabel: "kube-system"}},
+			PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"k8s-app": "kube-dns"}},
+		}},
+		Ports: []networkingv1.NetworkPolicyPort{port(53, corev1.ProtocolUDP), port(53, corev1.ProtocolTCP)},
+	})
 	for _, a := range c.apiServer {
 		rules = append(rules, networkingv1.NetworkPolicyEgressRule{
 			To:    []networkingv1.NetworkPolicyPeer{{IPBlock: &networkingv1.IPBlock{CIDR: hostCIDR(a.ip)}}},
@@ -419,6 +421,14 @@ func clusterEgress(c cluster) []networkingv1.NetworkPolicyEgressRule {
 		})
 	}
 	return rules
+}
+
+// clusterEgress adds every Pod of the cluster to baseEgress, for the model gateway: it runs no agent
+// code and reaches the in-cluster model servers its providers name.
+func clusterEgress(c cluster) []networkingv1.NetworkPolicyEgressRule {
+	return append(baseEgress(c), networkingv1.NetworkPolicyEgressRule{
+		To: []networkingv1.NetworkPolicyPeer{{NamespaceSelector: &metav1.LabelSelector{}}},
+	})
 }
 
 func hostCIDR(ip string) string {

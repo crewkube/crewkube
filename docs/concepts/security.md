@@ -15,7 +15,7 @@ The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorizati
 |---|---|
 | Inbound | The gate owns the Service port and the runner listens on loopback only, so every call passes authorization, schema validation, deadlines, and budgets. An ingress NetworkPolicy admits only the gate's ports. |
 | Credentials | Model keys live only in the namespace's [model gateway](models.md#model-providers); the agent's tokens are mounted into the gate only. A runner that tries to call a model, tool, or peer around the gate has no credentials, and the destination refuses. |
-| Network | A default-deny egress NetworkPolicy, and optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). Agent Pods never reach the internet: hosted models are called through the namespace's model gateway, the only workload with HTTPS to the internet. |
+| Network | A default-deny egress NetworkPolicy that admits only the Agent's declared destinations: the Pods behind its model or the namespace's model gateway, its tools, its OCI skill registries, and the trace collector, besides the cluster DNS and the API server. A destination Service without a selector, whose endpoints are set by hand, cannot be named by a NetworkPolicy and is not reachable. Optionally an egress gateway outside the Pod for domain- and HTTP-level rules (v0.4). Agent Pods never reach the internet: hosted models are called through the namespace's model gateway, the only workload with HTTPS to the internet. |
 
 ## Controls
 

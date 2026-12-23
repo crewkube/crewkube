@@ -73,6 +73,27 @@ webhooks:
           - UPDATE
         resources:
           - toolproviders
+  - name: skills.crewkube.com
+    admissionReviewVersions:
+      - v1
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: 10
+    clientConfig:
+      service:
+        name: crewkube-webhook-service
+        namespace: {{ .Release.Namespace }}
+        path: /validate-crewkube-com-v1alpha1-skill
+    rules:
+      - apiGroups:
+          - crewkube.com
+        apiVersions:
+          - v1alpha1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - skills
 ---
 # The certificate rotation writes only its own Secret and webhook configuration.
 apiVersion: rbac.authorization.k8s.io/v1

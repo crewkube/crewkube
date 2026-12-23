@@ -297,8 +297,6 @@ spec:
       podSelector:
         matchLabels:
           k8s-app: kube-dns
-  - to:
-    - namespaceSelector: {}
   - ports:
     - port: 443
       protocol: TCP

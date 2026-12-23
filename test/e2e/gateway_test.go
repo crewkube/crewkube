@@ -122,28 +122,36 @@ var _ = Describe("Model gateway", Ordered, func() {
 		Expect(status).To(Equal("000"))
 	})
 
-	It("keeps keys out of agent Pods: no container holds one, and a direct model call fails", func() {
+	It("keeps keys out of agent Pods: no container holds one", func() {
 		pod := kubectl("get", "pod", "-l", "crewkube.com/agent=gated", "-o", "json")
 		Expect(pod).NotTo(ContainSubstring("keyed-model-key"))
 		Expect(pod).NotTo(ContainSubstring("secretKeyRef"))
-		status, body := curlAs("direct-model", agentPod, "-H", "Content-Type: application/json", "-d", chatBody,
-			"http://keyed-model/v1/chat/completions")
-		Expect(status).To(Equal("401"), body)
 	})
 
-	It("keeps agent Pods off the internet", func() {
+	It("lets agent Pods reach only their declared destinations, never the internet", func() {
 		kubectl("run", "egress-probe", "--labels="+agentPod, "--image="+curlImage, "--restart=Never",
 			"--command", "--", "sleep", "600")
 		DeferCleanup(func() { kubectl("delete", "pod", "egress-probe", "--grace-period=0", "--wait=false") })
 		kubectl("wait", "pod/egress-probe", "--for=condition=Ready", "--timeout=2m")
-		probe := func() string {
-			out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "exec", "egress-probe", "--",
-				"curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--connect-timeout", "5", "https://1.1.1.1"))
-			return out[:min(3, len(out))] // curl's status; kubectl adds its own message on a failed command
+		probe := func(url string) func() string {
+			return func() string {
+				out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "exec", "egress-probe", "--",
+					"curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--connect-timeout", "5", url))
+				return out[:min(3, len(out))] // curl's status; kubectl adds its own message on a failed command
+			}
 		}
 		// A network plugin applies a policy to a new Pod a moment after it starts; then it must hold.
-		Eventually(probe, "1m", "5s").Should(Equal("000"))
-		Consistently(probe, "20s", "5s").Should(Equal("000"))
+		for _, url := range []string{
+			"https://1.1.1.1",                        // the internet
+			"http://keyed-model/v1/chat/completions", // the provider itself: the agent reaches it only through the gateway
+			"http://hello/health/ready",              // another agent, not one of its tools
+			"http://fakemodel/v1/models",             // another agent's model
+		} {
+			Eventually(probe(url), "1m", "5s").Should(Equal("000"), url)
+			Consistently(probe(url), "10s", "5s").Should(Equal("000"), url)
+		}
+		// Its declared destination, the namespace's model gateway, answers; it refuses the probe, which has no token.
+		Eventually(probe(gatewayURL), "1m", "5s").ShouldNot(Equal("000"))
 	})
 
 	It("uses a Secret only if its usable-by annotation allows the provider", func() {
@@ -156,6 +164,17 @@ var _ = Describe("Model gateway", Ordered, func() {
 			`"credentialRef":{"name":"keyed-model-key","key":"api-key"}}}`, agentNS)
 		cmd := exec.Command("kubectl", "create", "--as=system:serviceaccount:"+agentNS+":stranger", "-f", "-")
 		cmd.Stdin = strings.NewReader(provider)
+		_, err := utils.Run(cmd)
+		Expect(err).To(MatchError(ContainSubstring("you cannot read Secret keyed-model-key")))
+	})
+
+	It("refuses a Skill whose pull secret its author cannot read", func() {
+		skill := fmt.Sprintf(`{"apiVersion":"crewkube.com/v1alpha1","kind":"Skill",`+
+			`"metadata":{"name":"sneaky","namespace":"%s"},"spec":{"source":{"oci":{`+
+			`"reference":"registry.skills.svc:5000/team/skill@sha256:%s","pullSecretRef":{"name":"keyed-model-key"}}}}}`,
+			agentNS, strings.Repeat("0", 64))
+		cmd := exec.Command("kubectl", "create", "--as=system:serviceaccount:"+agentNS+":stranger", "-f", "-")
+		cmd.Stdin = strings.NewReader(skill)
 		_, err := utils.Run(cmd)
 		Expect(err).To(MatchError(ContainSubstring("you cannot read Secret keyed-model-key")))
 	})

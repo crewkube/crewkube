@@ -28,7 +28,7 @@ import (
 )
 
 // Acceptance row Guardrails (0001 §13).
-var _ = Describe("Guardrails", Ordered, func() {
+var _ = Describe("Guardrails", Ordered, Label("tools"), func() {
 	BeforeAll(func() {
 		deployAgent()
 		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/guardrails.yaml"))

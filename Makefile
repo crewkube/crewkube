@@ -72,6 +72,8 @@ test: manifests generate fmt vet setup-envtest ## Run tests.
 # CertManager is installed by default; skip with:
 # - CERT_MANAGER_INSTALL_SKIP=true
 KIND_CLUSTER ?= crewkube-test-e2e
+# E2E_LABELS is the Ginkgo label filter of make e2e: all specs except the opt-in smoke test.
+E2E_LABELS ?= !smoke
 KIND_DEV_CLUSTER ?= crewkube-dev
 
 .PHONY: setup-test-e2e
@@ -92,8 +94,9 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
 	@# The cluster goes away even when a test fails (recipes run with -e, so the failure is caught),
 	@# and the next run never reuses a dirty one.
+	@# E2E_LABELS selects specs by Ginkgo label, so CI runs the groups tools and blueprints in parallel.
 	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 75m ./test/e2e/ -v -ginkgo.v \
-		-ginkgo.label-filter='!smoke' || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
+		-ginkgo.label-filter='$(E2E_LABELS)' || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
 .PHONY: gateway-contract
 gateway-contract: ## Run the gateway contract (0001 §5) against a model gateway: URL=<base, e.g. http://gw/v1> MODEL=<name>; key in GATEWAY_KEY.

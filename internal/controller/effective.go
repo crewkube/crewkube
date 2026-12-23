@@ -28,6 +28,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -82,6 +83,8 @@ type effective struct {
 	// credential file to the ToolProvider's Secret key.
 	toolAudiences map[string]string
 	toolSecrets   map[string]corev1.SecretKeySelector
+	// egress are the Pods the agent may connect to, resolved by the reconciler (egress.go).
+	egress []networkingv1.NetworkPolicyPeer
 }
 
 // invalidSpec is an Agent the operator cannot apply; its message is the condition's message.
@@ -116,13 +119,12 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 
 	if r := spec.Runner; r != nil {
 		if r.Harness != "" && r.Harness != defaultHarness {
-			return nil, &invalidSpec{"UnsupportedRunner", fmt.Sprintf("runner %q: only %s is supported in v0.1", r.Harness, defaultHarness)}
+			return nil, &invalidSpec{"UnsupportedRunner", fmt.Sprintf("runner %q: the only built-in runner is %s; a custom runner sets runner.image", r.Harness, defaultHarness)}
 		}
 		if r.Image != "" {
 			e.runnerImage = r.Image
 		}
 	}
-	// shortcut: only in-cluster openai-compatible providers without a key until the model gateway (step 9).
 	if err := checkProvider(a, p); err != nil {
 		return nil, err
 	}

@@ -40,7 +40,7 @@ const fakeKubernetesMCP = `[{"op":"replace","path":"/spec/template/spec/containe
 	`{\"name\":\"pods_log\",\"description\":\"Pod logs.\"}]"]}]`
 
 // The blueprints, applied as their README says, with the fake model as their ModelProvider model.
-var _ = Describe("Blueprints", Ordered, func() {
+var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 	blueprints := []struct {
 		dir, namespace, agent, caller, route, input, want, skill string
 		header                                                   string    // an extra request header

@@ -306,6 +306,8 @@ func setupWebhook(mgr ctrl.Manager, port int, certPath string) error {
 			&webhook.Admission{Handler: &crewkubewebhook.ModelProviderValidator{Client: mgr.GetClient()}})
 		mgr.GetWebhookServer().Register(crewkubewebhook.ToolProviderPath,
 			&webhook.Admission{Handler: &crewkubewebhook.ToolProviderValidator{Client: mgr.GetClient()}})
+		mgr.GetWebhookServer().Register(crewkubewebhook.SkillPath,
+			&webhook.Admission{Handler: &crewkubewebhook.SkillValidator{Client: mgr.GetClient()}})
 		close(served)
 	}()
 	return mgr.AddReadyzCheck("webhook", func(req *http.Request) error {

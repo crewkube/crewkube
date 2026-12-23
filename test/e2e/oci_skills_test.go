@@ -37,7 +37,7 @@ const runbookSkill = "---\nname: runbook\ndescription: Follow the team's runbook
 	"Start with a greeting.\n"
 
 // Acceptance row OCI skills (0001 §13): a skill from a registry inside the cluster.
-var _ = Describe("OCI skills", Ordered, func() {
+var _ = Describe("OCI skills", Ordered, Label("tools"), func() {
 	var digest string
 	BeforeAll(func() {
 		deployAgent()

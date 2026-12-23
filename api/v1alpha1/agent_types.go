@@ -116,7 +116,7 @@ type SkillRef struct {
 
 // Runner selects the harness that runs the agent.
 type Runner struct {
-	// Harness is the runner's name. Only nano, the built-in runner, is supported in v0.1.
+	// Harness is the runner's name: nano, the built-in runner. A custom runner keeps it and sets Image.
 	// +optional
 	// +kubebuilder:validation:MaxLength=63
 	Harness string `json:"harness,omitempty"`

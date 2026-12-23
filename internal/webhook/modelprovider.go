@@ -83,6 +83,32 @@ func (v *ToolProviderValidator) Handle(ctx context.Context, req admission.Reques
 	return checkSecretRef(ctx, v.Client, req, name, oldName)
 }
 
+// SkillPath is where the API server sends Skill admission reviews.
+const SkillPath = "/validate-crewkube-com-v1alpha1-skill"
+
+// SkillValidator refuses a Skill whose registry pull secret the requesting user cannot read, as for
+// ModelProviders: the pull secret is a credential too (0001 §5, Skills).
+type SkillValidator struct {
+	Client client.Client
+}
+
+// Handle checks a create, and an update that changes the pull secret reference.
+func (v *SkillValidator) Handle(ctx context.Context, req admission.Request) admission.Response {
+	var s, old crewkubev1alpha1.Skill
+	if err := decode(req, &s, &old); err != nil {
+		return admission.Errored(http.StatusBadRequest, err)
+	}
+	return checkSecretRef(ctx, v.Client, req, pullSecret(&s), pullSecret(&old))
+}
+
+// pullSecret is the name of a Skill's registry pull secret, or empty.
+func pullSecret(s *crewkubev1alpha1.Skill) string {
+	if s.Spec.Source == nil || s.Spec.Source.OCI.PullSecretRef == nil {
+		return ""
+	}
+	return s.Spec.Source.OCI.PullSecretRef.Name
+}
+
 // decode reads the object and, on an update, the old object.
 func decode(req admission.Request, obj, old any) error {
 	if err := json.Unmarshal(req.Object.Raw, obj); err != nil {

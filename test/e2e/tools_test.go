@@ -30,7 +30,7 @@ import (
 
 // Acceptance rows Peer unavailable and Budgets (0001 §13); parallel child calls are covered by the
 // gate's component tests, as nano calls tools one at a time.
-var _ = Describe("Tools", Ordered, func() {
+var _ = Describe("Tools", Ordered, Label("tools"), func() {
 	BeforeAll(func() {
 		deployAgent()
 		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/tools.yaml"))

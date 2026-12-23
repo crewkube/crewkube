@@ -132,6 +132,9 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	if e.egress, err = egressPeers(ctx, r.Client, a.Namespace, destinations(e, c.otlpEndpoint)); err != nil {
+		return ctrl.Result{}, err
+	}
 	objs, err := render(e, c)
 	if err != nil {
 		return ctrl.Result{}, err

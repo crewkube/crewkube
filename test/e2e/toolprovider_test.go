@@ -60,7 +60,7 @@ func lastDefinitions() string {
 }
 
 // Acceptance rows ToolProvider, Tool descriptions, and Mixed application (0001 §13).
-var _ = Describe("ToolProvider", Ordered, func() {
+var _ = Describe("ToolProvider", Ordered, Label("tools"), func() {
 	BeforeAll(func() {
 		deployAgent()
 		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/toolprovider.yaml"))

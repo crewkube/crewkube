@@ -74,7 +74,7 @@ For each Agent, the operator creates and owns:
 - a **ClusterIP Service**, the agent's stable address
 - a **ServiceAccount**, the agent's identity
 - an immutable **ConfigMap** holding the effective configuration for each workload revision
-- an **ingress NetworkPolicy** that admits only the gate, and an **egress NetworkPolicy** that allows in-cluster destinations only, so the agent never reaches the internet, where the network plugin enforces them
+- an **ingress NetworkPolicy** that admits only the gate, and an **egress NetworkPolicy** that allows only the Agent's declared destinations (its model or the model gateway, its tools, its skill registries, the trace collector), so the agent reaches no other Pod and never the internet, where the network plugin enforces them
 - a **PodDisruptionBudget** when the agent runs more than one replica
 
 <figure markdown="span" id="figure-2-2">
