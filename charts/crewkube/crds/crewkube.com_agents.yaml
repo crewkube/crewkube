@@ -182,6 +182,204 @@ spec:
                         and OpenAPI show it.
                       maxLength: 1024
                       type: string
+                    guardrails:
+                      description: |-
+                        Guardrails check the input before the runner sees it and the output before the caller does.
+                        The gate enforces them, for every runner.
+                      properties:
+                        input:
+                          description: Input guardrails run after input schema validation;
+                            a block answers GuardrailViolation (422).
+                          items:
+                            description: 'Guardrail is one check: a built-in check
+                              or a CEL rule.'
+                            properties:
+                              action:
+                                description: |-
+                                  Action on a match: block (default), redact (replace each match with [REDACTED:<type>]; built-in
+                                  checks but size), or flag (only record it).
+                                enum:
+                                - block
+                                - redact
+                                - flag
+                                type: string
+                              cel:
+                                description: |-
+                                  CEL is a rule on the JSON value, named self, that must be true, such as "self.refund.amount <= 500".
+                                  A rule that cannot be evaluated, for example on a missing field, fails.
+                                maxLength: 2048
+                                type: string
+                              check:
+                                description: |-
+                                  Check is a built-in check of every string in the JSON: secrets (private keys, cloud, Git host,
+                                  and model provider tokens, JWTs), pii (see types), size, or denylist.
+                                enum:
+                                - secrets
+                                - pii
+                                - size
+                                - denylist
+                                type: string
+                              maxBytes:
+                                description: MaxBytes bounds the whole JSON value
+                                  (size check).
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              maxLength:
+                                description: MaxLength bounds every string, in characters
+                                  (size check).
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              patterns:
+                                description: Patterns the denylist check matches,
+                                  as RE2 regular expressions.
+                                items:
+                                  type: string
+                                maxItems: 64
+                                type: array
+                              types:
+                                description: 'Types limits the pii check: email, phone,
+                                  iban, card, ip. Default: all.'
+                                items:
+                                  enum:
+                                  - email
+                                  - phone
+                                  - iban
+                                  - card
+                                  - ip
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: set
+                              words:
+                                description: Words the denylist check matches as whole
+                                  words, ignoring case.
+                                items:
+                                  type: string
+                                maxItems: 256
+                                type: array
+                            type: object
+                            x-kubernetes-validations:
+                            - message: a guardrail is exactly one of check or cel
+                              rule: has(self.check) != has(self.cel)
+                            - message: redact works only with the secrets, pii, and
+                                denylist checks
+                              rule: '!has(self.action) || self.action != ''redact''
+                                || (has(self.check) && self.check != ''size'')'
+                            - message: types is for the pii check
+                              rule: '!has(self.types) || (has(self.check) && self.check
+                                == ''pii'')'
+                            - message: maxBytes and maxLength are for the size check
+                              rule: (!has(self.maxBytes) && !has(self.maxLength))
+                                || (has(self.check) && self.check == 'size')
+                            - message: the size check needs maxBytes or maxLength
+                              rule: '!has(self.check) || self.check != ''size'' ||
+                                has(self.maxBytes) || has(self.maxLength)'
+                            - message: words and patterns are for the denylist check
+                              rule: (!has(self.words) && !has(self.patterns)) || (has(self.check)
+                                && self.check == 'denylist')
+                            - message: the denylist check needs words or patterns
+                              rule: '!has(self.check) || self.check != ''denylist''
+                                || has(self.words) || has(self.patterns)'
+                          maxItems: 16
+                          type: array
+                        output:
+                          description: Output guardrails run after output schema validation;
+                            a block answers OutputBlocked (502).
+                          items:
+                            description: 'Guardrail is one check: a built-in check
+                              or a CEL rule.'
+                            properties:
+                              action:
+                                description: |-
+                                  Action on a match: block (default), redact (replace each match with [REDACTED:<type>]; built-in
+                                  checks but size), or flag (only record it).
+                                enum:
+                                - block
+                                - redact
+                                - flag
+                                type: string
+                              cel:
+                                description: |-
+                                  CEL is a rule on the JSON value, named self, that must be true, such as "self.refund.amount <= 500".
+                                  A rule that cannot be evaluated, for example on a missing field, fails.
+                                maxLength: 2048
+                                type: string
+                              check:
+                                description: |-
+                                  Check is a built-in check of every string in the JSON: secrets (private keys, cloud, Git host,
+                                  and model provider tokens, JWTs), pii (see types), size, or denylist.
+                                enum:
+                                - secrets
+                                - pii
+                                - size
+                                - denylist
+                                type: string
+                              maxBytes:
+                                description: MaxBytes bounds the whole JSON value
+                                  (size check).
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              maxLength:
+                                description: MaxLength bounds every string, in characters
+                                  (size check).
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              patterns:
+                                description: Patterns the denylist check matches,
+                                  as RE2 regular expressions.
+                                items:
+                                  type: string
+                                maxItems: 64
+                                type: array
+                              types:
+                                description: 'Types limits the pii check: email, phone,
+                                  iban, card, ip. Default: all.'
+                                items:
+                                  enum:
+                                  - email
+                                  - phone
+                                  - iban
+                                  - card
+                                  - ip
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: set
+                              words:
+                                description: Words the denylist check matches as whole
+                                  words, ignoring case.
+                                items:
+                                  type: string
+                                maxItems: 256
+                                type: array
+                            type: object
+                            x-kubernetes-validations:
+                            - message: a guardrail is exactly one of check or cel
+                              rule: has(self.check) != has(self.cel)
+                            - message: redact works only with the secrets, pii, and
+                                denylist checks
+                              rule: '!has(self.action) || self.action != ''redact''
+                                || (has(self.check) && self.check != ''size'')'
+                            - message: types is for the pii check
+                              rule: '!has(self.types) || (has(self.check) && self.check
+                                == ''pii'')'
+                            - message: maxBytes and maxLength are for the size check
+                              rule: (!has(self.maxBytes) && !has(self.maxLength))
+                                || (has(self.check) && self.check == 'size')
+                            - message: the size check needs maxBytes or maxLength
+                              rule: '!has(self.check) || self.check != ''size'' ||
+                                has(self.maxBytes) || has(self.maxLength)'
+                            - message: words and patterns are for the denylist check
+                              rule: (!has(self.words) && !has(self.patterns)) || (has(self.check)
+                                && self.check == 'denylist')
+                            - message: the denylist check needs words or patterns
+                              rule: '!has(self.check) || self.check != ''denylist''
+                                || has(self.words) || has(self.patterns)'
+                          maxItems: 16
+                          type: array
+                      type: object
                     inputSchema:
                       description: InputSchema is the JSON Schema 2020-12 of the request
                         body.

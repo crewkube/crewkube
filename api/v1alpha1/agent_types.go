@@ -154,6 +154,11 @@ type Interface struct {
 	// +optional
 	Decision *Decision `json:"decision,omitempty"`
 
+	// Guardrails check the input before the runner sees it and the output before the caller does.
+	// The gate enforces them, for every runner.
+	// +optional
+	Guardrails *Guardrails `json:"guardrails,omitempty"`
+
 	// AllowedCallers may call this interface. Without callers, nobody can.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
@@ -204,6 +209,72 @@ type DecisionExample struct {
 
 	// +kubebuilder:validation:MinLength=1
 	Decision string `json:"decision"`
+}
+
+// Guardrails of one interface, run in order at each point.
+type Guardrails struct {
+	// Input guardrails run after input schema validation; a block answers GuardrailViolation (422).
+	// +optional
+	// +kubebuilder:validation:MaxItems=16
+	Input []Guardrail `json:"input,omitempty"`
+	// Output guardrails run after output schema validation; a block answers OutputBlocked (502).
+	// +optional
+	// +kubebuilder:validation:MaxItems=16
+	Output []Guardrail `json:"output,omitempty"`
+}
+
+// Guardrail is one check: a built-in check or a CEL rule.
+// +kubebuilder:validation:XValidation:rule="has(self.check) != has(self.cel)",message="a guardrail is exactly one of check or cel"
+// +kubebuilder:validation:XValidation:rule="!has(self.action) || self.action != 'redact' || (has(self.check) && self.check != 'size')",message="redact works only with the secrets, pii, and denylist checks"
+// +kubebuilder:validation:XValidation:rule="!has(self.types) || (has(self.check) && self.check == 'pii')",message="types is for the pii check"
+// +kubebuilder:validation:XValidation:rule="(!has(self.maxBytes) && !has(self.maxLength)) || (has(self.check) && self.check == 'size')",message="maxBytes and maxLength are for the size check"
+// +kubebuilder:validation:XValidation:rule="!has(self.check) || self.check != 'size' || has(self.maxBytes) || has(self.maxLength)",message="the size check needs maxBytes or maxLength"
+// +kubebuilder:validation:XValidation:rule="(!has(self.words) && !has(self.patterns)) || (has(self.check) && self.check == 'denylist')",message="words and patterns are for the denylist check"
+// +kubebuilder:validation:XValidation:rule="!has(self.check) || self.check != 'denylist' || has(self.words) || has(self.patterns)",message="the denylist check needs words or patterns"
+type Guardrail struct {
+	// Check is a built-in check of every string in the JSON: secrets (private keys, cloud, Git host,
+	// and model provider tokens, JWTs), pii (see types), size, or denylist.
+	// +optional
+	// +kubebuilder:validation:Enum=secrets;pii;size;denylist
+	Check string `json:"check,omitempty"`
+
+	// CEL is a rule on the JSON value, named self, that must be true, such as "self.refund.amount <= 500".
+	// A rule that cannot be evaluated, for example on a missing field, fails.
+	// +optional
+	// +kubebuilder:validation:MaxLength=2048
+	CEL string `json:"cel,omitempty"`
+
+	// Action on a match: block (default), redact (replace each match with [REDACTED:<type>]; built-in
+	// checks but size), or flag (only record it).
+	// +optional
+	// +kubebuilder:validation:Enum=block;redact;flag
+	Action string `json:"action,omitempty"`
+
+	// Types limits the pii check: email, phone, iban, card, ip. Default: all.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:items:Enum=email;phone;iban;card;ip
+	Types []string `json:"types,omitempty"`
+
+	// MaxBytes bounds the whole JSON value (size check).
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxBytes *int32 `json:"maxBytes,omitempty"`
+
+	// MaxLength bounds every string, in characters (size check).
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxLength *int32 `json:"maxLength,omitempty"`
+
+	// Words the denylist check matches as whole words, ignoring case.
+	// +optional
+	// +kubebuilder:validation:MaxItems=256
+	Words []string `json:"words,omitempty"`
+
+	// Patterns the denylist check matches, as RE2 regular expressions.
+	// +optional
+	// +kubebuilder:validation:MaxItems=64
+	Patterns []string `json:"patterns,omitempty"`
 }
 
 // Caller is one identity allowed to call: a ServiceAccount, or another Agent, of the same namespace.

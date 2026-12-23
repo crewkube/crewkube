@@ -44,6 +44,10 @@ const (
 	ToolFailed          = "ToolFailed"
 	ModelUnavailable    = "ModelUnavailable"
 	DeadlineExceeded    = "DeadlineExceeded"
+	// GuardrailViolation (422): an input guardrail blocked the call.
+	GuardrailViolation = "GuardrailViolation"
+	// OutputBlocked (502): an output guardrail blocked the result.
+	OutputBlocked = "OutputBlocked"
 )
 
 // ContractVersion is the runtime contract version (0002) this code implements.

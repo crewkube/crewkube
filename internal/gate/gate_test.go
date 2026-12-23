@@ -44,6 +44,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/runner"
 	"github.com/crewkube/crewkube/test/fakemodel"
@@ -106,7 +107,8 @@ type options struct {
 	asserts     bool // the caller may assert a user context to ask/v1
 	runs        RunStore
 	pod         string
-	requireUser bool // ask/v1 needs a user context
+	requireUser bool                         // ask/v1 needs a user context
+	guardrails  *crewkubev1alpha1.Guardrails // of ask/v1
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -154,6 +156,7 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		Tools:       o.tools,
 		UserCallers: map[protocol.Interface][]string{{Name: "ask", Version: "v1"}: callerIf(o.asserts)},
 		RequireUser: map[protocol.Interface]bool{{Name: "ask", Version: "v1"}: o.requireUser},
+		Guardrails:  map[protocol.Interface]*crewkubev1alpha1.Guardrails{{Name: "ask", Version: "v1"}: o.guardrails},
 		Runs:        o.runs,
 		Pod:         o.pod,
 	}, verifier)

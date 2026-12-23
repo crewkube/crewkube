@@ -122,6 +122,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	interfaces := interfacesOf(&spec)
 	compiler := schema.NewCompiler()
 	callers, userCallers, requireUser := map[string][]string{}, map[string][]string{}, []string{}
+	guardrails := map[string]*crewkubev1alpha1.Guardrails{}
 	for _, in := range interfaces {
 		ic, err := interfaceConfig(compiler, in)
 		if err != nil {
@@ -148,6 +149,9 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 		if err := checkConfidence(ic, p); err != nil {
 			return nil, err
 		}
+		if err := addGuardrails(guardrails, key, in.Guardrails); err != nil {
+			return nil, err
+		}
 	}
 	decisions := slices.ContainsFunc(e.agent.Interfaces, func(ic protocol.InterfaceConfig) bool { return ic.Decision != nil })
 
@@ -163,7 +167,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	concurrency := defaultConcurrency
 	e.gate = gate.File{
 		Audience: "crewkube.com/" + a.Namespace, Callers: callers, ModelURL: providerURL(p),
-		UserCallers: userCallers, RequireUser: requireUser,
+		UserCallers: userCallers, RequireUser: requireUser, Guardrails: guardrails,
 		MaxBodyBytes: defaultMaxBody,
 	}
 	if e.viaGateway = viaGateway(p); e.viaGateway {
@@ -266,6 +270,18 @@ func tokenProbabilities(p *crewkubev1alpha1.ModelProvider) bool {
 		return slices.Contains(p.Spec.Capabilities, crewkubev1alpha1.ModelTokenProbabilities)
 	}
 	return false
+}
+
+// addGuardrails checks an interface's guardrails and hands them to the gate, which enforces them.
+func addGuardrails(all map[string]*crewkubev1alpha1.Guardrails, key string, g *crewkubev1alpha1.Guardrails) error {
+	if g == nil || len(g.Input)+len(g.Output) == 0 {
+		return nil
+	}
+	if err := gate.CheckGuardrails(g); err != nil {
+		return &invalidSpec{"InvalidGuardrail", fmt.Sprintf("interface %s: %v", key, err)}
+	}
+	all[key] = g
+	return nil
 }
 
 // checkConfidence refuses minConfidence on a provider without token probabilities (0001 §3).

@@ -50,6 +50,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/schema"
 )
@@ -69,6 +70,8 @@ type Config struct {
 	UserCallers map[protocol.Interface][]string
 	// RequireUser marks the interfaces that reject calls without a user context.
 	RequireUser map[protocol.Interface]bool
+	// Guardrails of each interface's input and output (0001 §3).
+	Guardrails map[protocol.Interface]*crewkubev1alpha1.Guardrails
 	// Limits bound each call's model calls, tokens, and tool calls across its call tree (0001 §6.4);
 	// the runner gets what remains of them with every execution.
 	Limits *protocol.Limits
@@ -121,6 +124,7 @@ var modelRoutes = map[string]string{
 type schemas struct {
 	input, output *schema.Schema
 	decision      *protocol.Decision // of a decision interface
+	guards        *guards
 }
 
 // Gate serves the agent's public port and its loopback-only internal port.
@@ -167,6 +171,7 @@ type run struct {
 	mu        sync.Mutex
 	toolsSeen map[string]string // ToolProvider -> digest of the definitions the run saw, for the audit line
 	served    string            // the model that answered the last model call (0001 §5)
+	guarded   []string          // guardrail decisions, "<point>/<check>:<action>", for the audit line
 }
 
 // recordTools records the digest of a server's tool definitions the run saw; an undiscovered server has none.
@@ -211,7 +216,14 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 		if err != nil {
 			return nil, fmt.Errorf("gate: %w", err)
 		}
-		g.interfaces[key] = schemas{input: in, output: out, decision: ic.Decision}
+		gs, err := compileGuardrails(cfg.Guardrails[key])
+		if err != nil {
+			return nil, fmt.Errorf("gate: interface %s/%s: %w", ic.Name, ic.Version, err)
+		}
+		if gs == nil {
+			gs = &guards{}
+		}
+		g.interfaces[key] = schemas{input: in, output: out, decision: ic.Decision, guards: gs}
 	}
 	if err := g.compileTools(compiler); err != nil {
 		return nil, err
@@ -320,6 +332,16 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	}
 	if detail := schema.Validate(sc.input, body); detail != "" {
 		fail(http.StatusBadRequest, protocol.InvalidInput, detail)
+		return
+	}
+	// Input guardrails, before anything is stored or reaches the runner.
+	var blocked string
+	if body, blocked = g.guard(current, iface, "input", sc.guards.input, body); blocked != "" {
+		fail(http.StatusUnprocessableEntity, protocol.GuardrailViolation, "the input guardrail "+blocked+" blocked the call")
+		return
+	}
+	if detail := schema.Validate(sc.input, body); detail != "" {
+		fail(http.StatusUnprocessableEntity, protocol.GuardrailViolation, "the redacted input no longer matches the input schema")
 		return
 	}
 	if g.cfg.Runs != nil && preferAsync(r) {
@@ -437,10 +459,18 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 		return result{status: http.StatusBadGateway, code: protocol.InvalidOutput, detail: "the output does not match the interface: " + detail}
 	}
 	current.skillsLoaded = g.knownSkills(res.SkillsLoaded)
+	output := res.Output
 	if sc.decision != nil {
-		return result{output: g.decide(iface, sc.decision, res.Output)}
+		output = g.decide(iface, sc.decision, output)
 	}
-	return result{output: res.Output}
+	output, blocked := g.guard(current, iface, "output", sc.guards.output, output)
+	if blocked != "" {
+		return result{status: http.StatusBadGateway, code: protocol.OutputBlocked, detail: "the output guardrail " + blocked + " blocked the output"}
+	}
+	if detail := schema.Validate(sc.output, output); detail != "" {
+		return result{status: http.StatusBadGateway, code: protocol.OutputBlocked, detail: "the redacted output no longer matches the output schema"}
+	}
+	return result{output: output}
 }
 
 // audit writes the call's audit line: who called what, when, with which result, never the input or output.
@@ -451,7 +481,7 @@ func (g *Gate) audit(iface protocol.Interface, subject string, r *run, status in
 		"interface", iface.Name, "version", iface.Version, "caller", subject, "runId", r.id,
 		"status", status, "code", code, "durationMs", took.Milliseconds(), "modelCalls", r.modelCalls.Load(),
 		"toolCalls", r.toolCalls.Load(), "skillsLoaded", r.skillsLoaded, "toolDefinitions", r.seenTools(),
-		"model", g.cfg.Agent.Model.Name, "servedModel", r.servedModel())
+		"model", g.cfg.Agent.Model.Name, "servedModel", r.servedModel(), "guardrails", r.guardrailDecisions())
 }
 
 // maxModelName bounds a served model name from a provider, which ends up in logs, metrics, and run records.
@@ -467,6 +497,25 @@ func (r *run) setServedModel(name string) {
 	r.mu.Lock()
 	r.served = name
 	r.mu.Unlock()
+}
+
+func (r *run) guardrailDecisions() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.guarded)
+}
+
+// guard runs one point's guardrails and records their decisions with the run and in the metrics.
+func (g *Gate) guard(r *run, iface protocol.Interface, point string, list []guard, value json.RawMessage) (json.RawMessage, string) {
+	out, blocked, decisions := apply(list, value)
+	for _, d := range decisions {
+		check, action, _ := strings.Cut(d, ":")
+		g.metrics.guardrails.WithLabelValues(iface.Name, iface.Version, point, check, action).Inc()
+		r.mu.Lock()
+		r.guarded = append(r.guarded, point+"/"+d)
+		r.mu.Unlock()
+	}
+	return out, blocked
 }
 
 func (r *run) servedModel() string {

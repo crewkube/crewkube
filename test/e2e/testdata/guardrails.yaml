@@ -1,0 +1,50 @@
+# Guardrails: ask redacts personal data and blocks a denied word in its input; strict has an output
+# rule the fake model's answer ("Hello from the fake model") breaks.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: guarded
+  namespace: crewkube-demo
+spec:
+  instructions: Answer in one sentence.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  interfaces:
+    - name: ask
+      version: v1
+      inputSchema:
+        type: object
+        properties:
+          prompt:
+            type: string
+        required: [prompt]
+      outputSchema:
+        type: object
+        properties:
+          text:
+            type: string
+        required: [text]
+      guardrails:
+        input:
+          - check: pii
+            action: redact
+          - check: denylist
+            words: [forbidden]
+      allowedCallers:
+        - serviceAccount: caller
+    - name: strict
+      version: v1
+      inputSchema:
+        type: object
+      outputSchema:
+        type: object
+        properties:
+          text:
+            type: string
+        required: [text]
+      guardrails:
+        output:
+          - cel: "!self.text.contains('fake')"
+      allowedCallers:
+        - serviceAccount: caller

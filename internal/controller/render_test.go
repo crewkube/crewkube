@@ -18,6 +18,7 @@ package controller
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"flag"
 	"os"
@@ -297,5 +298,28 @@ func TestDecisionConfidenceSettings(t *testing.T) {
 	plain, err := effectiveConfig(testAgent(), p, nil, "r")
 	if err != nil || plain.agent.Model.TokenProbabilities {
 		t.Errorf("an agent without decisions asks for no token probabilities, so its digest stays: %v", err)
+	}
+}
+
+func TestGuardrailsReachTheGate(t *testing.T) {
+	a := decisionAgent()
+	a.Spec.Interfaces[0].Guardrails = &crewkubev1alpha1.Guardrails{
+		Input: []crewkubev1alpha1.Guardrail{{Check: "pii", Action: "redact"}}}
+	e, err := effectiveConfig(a, testProvider(), nil, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := e.gate.Guardrails["decide/v1"]; g == nil || g.Input[0].Check != "pii" {
+		t.Errorf("the gate gets the guardrails: %v", e.gate.Guardrails)
+	}
+	plain, _ := effectiveConfig(testAgent(), testProvider(), nil, "r")
+	if b, _ := json.Marshal(plain.gate); strings.Contains(string(b), "guardrails") {
+		t.Error("without guardrails gate.json is unchanged, so the digest stays")
+	}
+
+	a.Spec.Interfaces[0].Guardrails.Output = []crewkubev1alpha1.Guardrail{{CEL: "self.("}}
+	var invalid *invalidSpec
+	if _, err := effectiveConfig(a, testProvider(), nil, "r"); !errors.As(err, &invalid) || invalid.reason != "InvalidGuardrail" {
+		t.Errorf("an invalid rule is refused: %v", err)
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/telemetry"
 )
@@ -40,7 +41,9 @@ type File struct {
 	UserCallers map[string][]string `json:"userCallers,omitempty"`
 	// RequireUser lists the "name/version" of interfaces that reject calls without a user context.
 	RequireUser []string `json:"requireUserContext,omitempty"`
-	ModelURL    string   `json:"modelURL"`
+	// Guardrails by "name/version" of the interface (0001 §3).
+	Guardrails map[string]*crewkubev1alpha1.Guardrails `json:"guardrails,omitempty"`
+	ModelURL   string                                  `json:"modelURL"`
 	// ModelTokenFile holds the gate's token for the namespace's model gateway; empty when the
 	// provider is called directly.
 	ModelTokenFile string `json:"modelTokenFile,omitempty"`
@@ -130,11 +133,16 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 	for _, key := range f.RequireUser {
 		requireUser[interfaceOf(key)] = true
 	}
+	guardrails := map[protocol.Interface]*crewkubev1alpha1.Guardrails{}
+	for key, g := range f.Guardrails {
+		guardrails[interfaceOf(key)] = g
+	}
 	return Config{
 		Agent:               agent,
 		Callers:             callers,
 		UserCallers:         userCallers,
 		RequireUser:         requireUser,
+		Guardrails:          guardrails,
 		Limits:              f.Limits,
 		MaxDelegationDepth:  f.MaxDelegationDepth,
 		MaxAgentInvocations: f.MaxAgentInvocations,

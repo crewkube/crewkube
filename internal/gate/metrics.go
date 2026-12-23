@@ -40,6 +40,7 @@ type metrics struct {
 	modelRetries prometheus.Counter
 	modelAnswers *prometheus.CounterVec
 	decisions    *prometheus.CounterVec
+	guardrails   *prometheus.CounterVec
 }
 
 func newMetrics() *metrics {
@@ -75,7 +76,11 @@ func newMetrics() *metrics {
 		Name: "crewkube_decisions_total",
 		Help: "Decisions of decision interfaces by option, and whether they were unsure.",
 	}, []string{labelInterface, "version", "decision", "unsure"})
-	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries, m.modelAnswers, m.decisions)
+	m.guardrails = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "crewkube_guardrail_decisions_total",
+		Help: "Guardrail matches by interface, point (input or output), check, and action.",
+	}, []string{labelInterface, "version", "point", "check", "action"})
+	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries, m.modelAnswers, m.decisions, m.guardrails)
 	return m
 }
 
