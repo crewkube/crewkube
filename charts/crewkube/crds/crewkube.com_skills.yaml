@@ -15,7 +15,7 @@ spec:
   scope: Namespaced
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .spec.description
+    - jsonPath: .status.description
       name: Description
       type: string
     - jsonPath: .status.source
@@ -55,11 +55,13 @@ spec:
           spec:
             description: |-
               SkillSpec is the skill itself, in the Agent Skills format: description and instructions are
-              the frontmatter description and the body of SKILL.md, files its other files.
+              the frontmatter description and the body of SKILL.md, files its other files. Or the skill is an
+              OCI artifact, and all of that comes from the artifact.
             properties:
               description:
-                description: Description says what the skill is for and when to use
-                  it; it is all the model sees until it loads the skill.
+                description: |-
+                  Description says what the skill is for and when to use it; it is all the model sees until it
+                  loads the skill. Required for inline skills.
                 maxLength: 1024
                 minLength: 1
                 type: string
@@ -73,7 +75,7 @@ spec:
                 type: object
               instructions:
                 description: Instructions are the steps the agent follows once it
-                  loads the skill.
+                  loads the skill. Required for inline skills.
                 minLength: 1
                 type: string
               requires:
@@ -87,10 +89,55 @@ spec:
                     maxItems: 64
                     type: array
                 type: object
-            required:
-            - description
-            - instructions
+              source:
+                description: Source is where an OCI skill comes from, instead of the
+                  inline fields.
+                properties:
+                  oci:
+                    description: OCI is an Agent Skills folder packaged as an OCI
+                      artifact.
+                    properties:
+                      plainHTTP:
+                        description: PlainHTTP talks to the registry without TLS,
+                          as many in-cluster registries serve.
+                        type: boolean
+                      pullSecretRef:
+                        description: |-
+                          PullSecretRef names a Secret of type kubernetes.io/dockerconfigjson in the Skill's namespace
+                          whose crewkube.com/usable-by annotation lists skill/<name>.
+                        properties:
+                          name:
+                            default: ""
+                            description: |-
+                              Name of the referent.
+                              This field is effectively required, but due to backwards compatibility is
+                              allowed to be empty. Instances of this type with an empty value here are
+                              almost certainly wrong.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            type: string
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      reference:
+                        description: |-
+                          Reference is <registry>/<repository>@sha256:<digest>, such as
+                          registry.skills.svc:5000/team/incident-triage@sha256:0f3a...
+                        maxLength: 512
+                        pattern: ^[A-Za-z0-9.-]+(:[0-9]+)?/[a-z0-9]+([._/-][a-z0-9]+)*@sha256:[a-f0-9]{64}$
+                        type: string
+                    required:
+                    - reference
+                    type: object
+                required:
+                - oci
+                type: object
             type: object
+            x-kubernetes-validations:
+            - message: a skill has either instructions (inline) or a source
+              rule: has(self.source) != has(self.instructions)
+            - message: an inline skill needs a description; an OCI skill takes description
+                and files from its SKILL.md
+              rule: 'has(self.source) ? !has(self.description) && !has(self.files)
+                : has(self.description)'
           status:
             description: SkillStatus is what the reconciler found.
             properties:
@@ -154,8 +201,13 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              description:
+                description: 'Description of the skill: the spec''s, or the one in
+                  an OCI skill''s SKILL.md.'
+                type: string
               digest:
-                description: Digest identifies the skill's content.
+                description: Digest identifies the skill's content; for an OCI skill,
+                  the artifact's manifest digest.
                 type: string
               files:
                 description: Files lists the skill's files, SKILL.md included.
@@ -169,7 +221,7 @@ spec:
                 description: Scripts is true when the skill has files under scripts/.
                 type: boolean
               source:
-                description: Source is inline (OCI sources follow later).
+                description: Source is inline or oci.
                 type: string
               usedBy:
                 description: UsedBy is the number of Agents in the namespace that

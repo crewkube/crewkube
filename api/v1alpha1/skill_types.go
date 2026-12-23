@@ -17,21 +17,28 @@ limitations under the License.
 package v1alpha1
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
 // SkillSpec is the skill itself, in the Agent Skills format: description and instructions are
-// the frontmatter description and the body of SKILL.md, files its other files.
+// the frontmatter description and the body of SKILL.md, files its other files. Or the skill is an
+// OCI artifact, and all of that comes from the artifact.
+// +kubebuilder:validation:XValidation:rule="has(self.source) != has(self.instructions)",message="a skill has either instructions (inline) or a source"
+// +kubebuilder:validation:XValidation:rule="has(self.source) ? !has(self.description) && !has(self.files) : has(self.description)",message="an inline skill needs a description; an OCI skill takes description and files from its SKILL.md"
 type SkillSpec struct {
-	// Description says what the skill is for and when to use it; it is all the model sees until it loads the skill.
+	// Description says what the skill is for and when to use it; it is all the model sees until it
+	// loads the skill. Required for inline skills.
+	// +optional
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=1024
-	Description string `json:"description"`
+	Description string `json:"description,omitempty"`
 
-	// Instructions are the steps the agent follows once it loads the skill.
+	// Instructions are the steps the agent follows once it loads the skill. Required for inline skills.
+	// +optional
 	// +kubebuilder:validation:MinLength=1
-	Instructions string `json:"instructions"`
+	Instructions string `json:"instructions,omitempty"`
 
 	// Files are the skill's other files by relative path, such as severity-scale.md or
 	// references/api.md. Text only. Files under scripts/ are scripts.
@@ -39,9 +46,39 @@ type SkillSpec struct {
 	// +kubebuilder:validation:MaxProperties=64
 	Files map[string]string `json:"files,omitempty"`
 
+	// Source is where an OCI skill comes from, instead of the inline fields.
+	// +optional
+	Source *SkillSource `json:"source,omitempty"`
+
 	// Requires lists what an Agent must declare to use the skill.
 	// +optional
 	Requires *SkillRequirements `json:"requires,omitempty"`
+}
+
+// SkillSource is the skill's artifact.
+type SkillSource struct {
+	// OCI is an Agent Skills folder packaged as an OCI artifact.
+	OCI OCISkillSource `json:"oci"`
+}
+
+// OCISkillSource names an artifact by digest, so the skill changes only when the Skill changes. The
+// registry must be inside the cluster (a Service), because agent Pods have no internet egress; use
+// a pull-through mirror for outside registries.
+type OCISkillSource struct {
+	// Reference is <registry>/<repository>@sha256:<digest>, such as
+	// registry.skills.svc:5000/team/incident-triage@sha256:0f3a...
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9.-]+(:[0-9]+)?/[a-z0-9]+([._/-][a-z0-9]+)*@sha256:[a-f0-9]{64}$`
+	// +kubebuilder:validation:MaxLength=512
+	Reference string `json:"reference"`
+
+	// PullSecretRef names a Secret of type kubernetes.io/dockerconfigjson in the Skill's namespace
+	// whose crewkube.com/usable-by annotation lists skill/<name>.
+	// +optional
+	PullSecretRef *corev1.LocalObjectReference `json:"pullSecretRef,omitempty"`
+
+	// PlainHTTP talks to the registry without TLS, as many in-cluster registries serve.
+	// +optional
+	PlainHTTP bool `json:"plainHTTP,omitempty"`
 }
 
 // SkillRequirements are what an Agent that uses the skill must declare.
@@ -57,11 +94,15 @@ type SkillStatus struct {
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 
-	// Source is inline (OCI sources follow later).
+	// Source is inline or oci.
 	// +optional
 	Source string `json:"source,omitempty"`
 
-	// Digest identifies the skill's content.
+	// Description of the skill: the spec's, or the one in an OCI skill's SKILL.md.
+	// +optional
+	Description string `json:"description,omitempty"`
+
+	// Digest identifies the skill's content; for an OCI skill, the artifact's manifest digest.
 	// +optional
 	Digest string `json:"digest,omitempty"`
 
@@ -86,7 +127,7 @@ type SkillStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:printcolumn:name="Description",type=string,JSONPath=`.spec.description`
+// +kubebuilder:printcolumn:name="Description",type=string,JSONPath=`.status.description`
 // +kubebuilder:printcolumn:name="Source",type=string,JSONPath=`.status.source`
 // +kubebuilder:printcolumn:name="Used By",type=integer,JSONPath=`.status.usedBy`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`

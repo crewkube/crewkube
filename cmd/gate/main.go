@@ -19,6 +19,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"log/slog"
 	"net/http"
@@ -28,6 +29,7 @@ import (
 	"time"
 
 	"github.com/crewkube/crewkube/internal/gate"
+	"github.com/crewkube/crewkube/internal/oci"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/telemetry"
 )
@@ -46,6 +48,10 @@ func main() {
 		"time between failing readiness and closing the port on shutdown")
 	gatewayPath := flag.String("gateway-config", "",
 		"run as the namespace's model gateway with this configuration (0001 §5)")
+	fetchSkills := flag.String("fetch-skills", "",
+		"fetch these OCI skills (a JSON list) into -skills-dir and exit: the agent Pod's init container")
+	skillsDir := flag.String("skills-dir", "/skills", "where -fetch-skills writes the skills")
+	inlineDir := flag.String("inline-skills", "", "a mounted ConfigMap with inline skills to copy into -skills-dir")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -53,6 +59,24 @@ func main() {
 	fail := func(msg string, err error) {
 		log.Error(msg, "error", err)
 		os.Exit(1)
+	}
+	if *fetchSkills != "" {
+		var items []oci.FetchItem
+		if err := json.Unmarshal([]byte(*fetchSkills), &items); err != nil {
+			fail("invalid -fetch-skills", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		if *inlineDir != "" {
+			if err := oci.CopyTree(*inlineDir, *skillsDir); err != nil {
+				fail("cannot copy the inline skills", err)
+			}
+		}
+		if err := oci.FetchInto(ctx, &http.Client{Timeout: time.Minute}, items, *skillsDir); err != nil {
+			fail("cannot fetch the skills", err)
+		}
+		log.Info("skills fetched", "skills", len(items))
+		return
 	}
 	if *gatewayPath != "" {
 		runGateway(log, fail, *gatewayPath, *listen, *metricsAddr, *apiURL, *drainDelay)

@@ -155,7 +155,7 @@ func renderGateway(namespace string, providers []*crewkubev1alpha1.ModelProvider
 		Subjects: []rbacv1.Subject{{Kind: kindServiceAccount, Name: gatewayName, Namespace: namespace}},
 	}
 	cm := &corev1.ConfigMap{APIVersion: "v1", Kind: kindConfigMap, ObjectMeta: gatewayMeta(namespace),
-		Data: map[string]string{"config.json": string(data)}}
+		Data: map[string]string{configFile: string(data)}}
 	svc := &corev1.Service{APIVersion: "v1", Kind: "Service", ObjectMeta: gatewayMeta(namespace),
 		Spec: corev1.ServiceSpec{
 			Selector: gatewayLabels(),

@@ -24,14 +24,18 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/gate"
+	"github.com/crewkube/crewkube/internal/oci"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/schema"
 )
@@ -70,6 +74,10 @@ type effective struct {
 	// skillData holds the skills' files by ConfigMap key; skillItems mount them under SkillsPath.
 	skillData  map[string]string
 	skillItems []corev1.KeyToPath
+	// ociSkills are fetched by an init container into the runner's skills volume; pullSecrets
+	// names the Secrets it mounts for them.
+	ociSkills   []oci.FetchItem
+	pullSecrets []string
 	// toolAudiences maps each token file the gate's tools use to its audience; toolSecrets each
 	// credential file to the ToolProvider's Secret key.
 	toolAudiences map[string]string
@@ -318,8 +326,17 @@ func (e *effective) addSkills(a *crewkubev1alpha1.Agent, skills map[string]*crew
 		if !ok {
 			return &invalidSpec{"SkillNotFound", fmt.Sprintf("Skill %s does not exist in namespace %s", ref.Name, a.Namespace)}
 		}
-		if problem := checkSkill(s.Name, &s.Spec); problem != "" {
-			return &invalidSpec{"SkillNotReady", fmt.Sprintf("Skill %s is invalid: %s", s.Name, problem)}
+		if s.Spec.Source == nil {
+			if problem := checkSkill(s.Name, &s.Spec); problem != "" {
+				return &invalidSpec{"SkillNotReady", fmt.Sprintf("Skill %s is invalid: %s", s.Name, problem)}
+			}
+		} else if c := meta.FindStatusCondition(s.Status.Conditions, condReady); c == nil ||
+			c.Status != metav1.ConditionTrue || s.Status.ObservedGeneration != s.Generation {
+			why := "it has not been fetched yet"
+			if c != nil && c.Status == metav1.ConditionFalse {
+				why = c.Message
+			}
+			return &invalidSpec{"SkillNotReady", fmt.Sprintf("Skill %s is not ready: %s", s.Name, why)}
 		}
 		if s.Spec.Requires != nil {
 			for _, tool := range s.Spec.Requires.Tools {
@@ -329,9 +346,13 @@ func (e *effective) addSkills(a *crewkubev1alpha1.Agent, skills map[string]*crew
 				}
 			}
 		}
-		if hasScripts(&s.Spec) && !ref.IgnoreScripts {
+		if (hasScripts(&s.Spec) || s.Status.Scripts && s.Spec.Source != nil) && !ref.IgnoreScripts {
 			return &invalidSpec{"UnsupportedCapability", fmt.Sprintf(
 				"Skill %s has scripts, which the built-in runner cannot run; set ignoreScripts: true on the reference to load only its instructions and files", s.Name)}
+		}
+		if s.Spec.Source != nil {
+			e.addOCISkill(s, ref.IgnoreScripts)
+			continue
 		}
 		paths, files := skillFiles(s.Name, &s.Spec, ref.IgnoreScripts)
 		for j, p := range paths {
@@ -345,6 +366,33 @@ func (e *effective) addSkills(a *crewkubev1alpha1.Agent, skills map[string]*crew
 		})
 	}
 	return nil
+}
+
+// pullSecretDir is where the init container finds each pull secret, in a folder named after it.
+const pullSecretDir = "/etc/crewkube/pull/"
+
+// addOCISkill records an OCI skill as the Skill's status describes it; the init container fetches
+// the files and checks them against the digest.
+func (e *effective) addOCISkill(s *crewkubev1alpha1.Skill, ignoreScripts bool) {
+	src := s.Spec.Source.OCI
+	item := oci.FetchItem{Name: s.Name, Reference: src.Reference, PlainHTTP: src.PlainHTTP, IgnoreScripts: ignoreScripts}
+	if src.PullSecretRef != nil {
+		item.PullSecret = pullSecretDir + src.PullSecretRef.Name + "/config.json"
+		if !slices.Contains(e.pullSecrets, src.PullSecretRef.Name) {
+			e.pullSecrets = append(e.pullSecrets, src.PullSecretRef.Name)
+		}
+	}
+	e.ociSkills = append(e.ociSkills, item)
+	var files []string
+	for _, p := range s.Status.Files {
+		if !ignoreScripts || !strings.HasPrefix(p, scriptsDir) {
+			files = append(files, p)
+		}
+	}
+	e.agent.Skills = append(e.agent.Skills, protocol.SkillConfig{
+		Name: s.Name, Description: s.Status.Description, Path: protocol.SkillsPath + "/" + s.Name,
+		Files: files, Digest: s.Status.Digest,
+	})
 }
 
 // files renders the two configuration files: the agent's (both containers) and the gate's (gate only).

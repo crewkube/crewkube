@@ -23,21 +23,28 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/oci"
 )
 
 const (
@@ -114,6 +121,20 @@ func skillDigest(name string, spec *crewkubev1alpha1.SkillSpec) string {
 type SkillReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+	// APIReader reads pull secrets uncached: the operator caches only Secrets' metadata.
+	APIReader client.Reader
+	// HTTP fetches OCI skills; nil means a client with a 30 s timeout.
+	HTTP *http.Client
+	// fetched holds the content summary of every OCI skill fetched, by manifest digest: a
+	// digest names immutable content, so it is fetched once per operator process.
+	fetched sync.Map
+}
+
+// ociSkill is what the operator learned from an OCI skill's artifact.
+type ociSkill struct {
+	description string
+	files       []string // SKILL.md first
+	scripts     bool
 }
 
 // +kubebuilder:rbac:groups=crewkube.com,resources=skills,verbs=get;list;watch
@@ -139,23 +160,115 @@ func (r *SkillReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	st.ObservedGeneration, st.Source, st.UsedBy = s.Generation, "inline", users
 	cond := metav1.Condition{Type: condReady, Status: metav1.ConditionTrue, Reason: condReady,
 		Message: "the skill is valid", ObservedGeneration: s.Generation}
-	if problem := checkSkill(s.Name, &s.Spec); problem != "" {
-		cond.Status, cond.Reason, cond.Message = metav1.ConditionFalse, "InvalidSkill", problem
-		st.Digest, st.Files, st.Scripts = "", nil, false
-	} else {
+	var result ctrl.Result
+	switch {
+	case s.Spec.Source != nil:
+		st.Source = "oci"
+		info, reason, problem, err := r.checkOCI(ctx, &s)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if reason != "" {
+			cond.Status, cond.Reason, cond.Message = metav1.ConditionFalse, reason, problem
+			st.Description, st.Digest, st.Files, st.Scripts = "", "", nil, false
+			if reason == reasonPullFailed { // the registry may come back; a configuration problem waits for a change
+				result.RequeueAfter = time.Minute
+			}
+			break
+		}
+		st.Description, st.Digest, st.Files, st.Scripts = info.description, s.Spec.Source.OCI.Reference[strings.LastIndex(
+			s.Spec.Source.OCI.Reference, "@")+1:], info.files, info.scripts
+	default:
+		if problem := checkSkill(s.Name, &s.Spec); problem != "" {
+			cond.Status, cond.Reason, cond.Message = metav1.ConditionFalse, reasonInvalidSkill, problem
+			st.Description, st.Digest, st.Files, st.Scripts = "", "", nil, false
+			break
+		}
+		st.Description = s.Spec.Description
 		st.Digest = skillDigest(s.Name, &s.Spec)
 		st.Files, _ = skillFiles(s.Name, &s.Spec, false)
 		st.Scripts = hasScripts(&s.Spec)
 	}
 	meta.SetStatusCondition(&st.Conditions, cond)
-	return ctrl.Result{}, r.Status().Update(ctx, &s)
+	return result, r.Status().Update(ctx, &s)
 }
 
-// SetupWithManager watches Skills, and Agents for the user count.
+const (
+	reasonPullFailed      = "PullFailed"
+	reasonInvalidSkill    = "InvalidSkill"
+	reasonSecretNotFound  = "SecretNotFound"
+	reasonSecretNotUsable = "SecretNotUsable"
+)
+
+// checkOCI resolves an OCI skill: its registry is inside the cluster, its pull secret allows the
+// Skill, and the artifact is a valid skill with the pinned digest. It answers a condition reason
+// and message for a problem, or an error to retry.
+func (r *SkillReconciler) checkOCI(ctx context.Context, s *crewkubev1alpha1.Skill) (*ociSkill, string, string, error) {
+	src := s.Spec.Source.OCI
+	ref, err := oci.ParseReference(src.Reference)
+	if err != nil {
+		return nil, reasonInvalidSkill, err.Error(), nil
+	}
+	if !inCluster("http://" + ref.Registry) {
+		return nil, "EgressGatewayRequired", fmt.Sprintf(
+			"registry %s is outside the cluster; agent Pods reach only registries inside it (a Service, such as a "+
+				"pull-through mirror) until the egress gateway (v0.4)", ref.Registry), nil
+	}
+	if len(s.Name) > 64 || !skillName.MatchString(s.Name) {
+		return nil, reasonInvalidSkill, fmt.Sprintf("the name %q is not a valid skill name", s.Name), nil
+	}
+	c := &oci.Client{HTTP: r.HTTP, PlainHTTP: src.PlainHTTP}
+	if c.HTTP == nil {
+		c.HTTP = &http.Client{Timeout: 30 * time.Second}
+	}
+	if src.PullSecretRef != nil {
+		var secret corev1.Secret
+		err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: src.PullSecretRef.Name}, &secret)
+		if apierrors.IsNotFound(err) {
+			return nil, reasonSecretNotFound, fmt.Sprintf("Secret %s does not exist", src.PullSecretRef.Name), nil
+		}
+		if err != nil {
+			return nil, "", "", err
+		}
+		if !usableBy(&metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta}, "skill/"+s.Name) {
+			return nil, reasonSecretNotUsable, fmt.Sprintf("Secret %s does not allow this Skill: its %s annotation must list skill/%s",
+				secret.Name, annotationUsableBy, s.Name), nil
+		}
+		if c.Username, c.Password, err = oci.Credentials(secret.Data[corev1.DockerConfigJsonKey], ref.Registry); err != nil {
+			return nil, reasonSecretNotUsable, fmt.Sprintf("Secret %s: %v", secret.Name, err), nil
+		}
+	}
+	if v, ok := r.fetched.Load(ref.Digest); ok {
+		return v.(*ociSkill), "", "", nil
+	}
+	files, err := c.Fetch(ctx, ref)
+	if err != nil {
+		return nil, reasonPullFailed, fmt.Sprintf("cannot fetch %s: %v", src.Reference, err), nil
+	}
+	name, description, err := oci.Frontmatter(files[oci.SkillFile])
+	if err != nil {
+		return nil, reasonInvalidSkill, err.Error(), nil
+	}
+	if name != "" && name != s.Name {
+		return nil, reasonInvalidSkill, fmt.Sprintf("SKILL.md names the skill %q; the Skill is %s", name, s.Name), nil
+	}
+	info := &ociSkill{description: description, files: []string{oci.SkillFile}}
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		if p != oci.SkillFile {
+			info.files = append(info.files, p)
+			info.scripts = info.scripts || strings.HasPrefix(p, scriptsDir)
+		}
+	}
+	r.fetched.Store(ref.Digest, info)
+	return info, "", "", nil
+}
+
+// SetupWithManager watches Skills, Agents for the user count, and Secrets for pull secrets.
 func (r *SkillReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&crewkubev1alpha1.Skill{}).
 		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.skillsOfNamespace)).
+		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.skillsOfNamespace), builder.OnlyMetadata).
 		Named("skill").
 		Complete(r)
 }

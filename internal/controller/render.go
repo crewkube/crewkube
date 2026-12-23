@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -26,6 +27,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -42,6 +44,8 @@ const (
 	labelManagedBy   = "app.kubernetes.io/managed-by"
 	kindConfigMap    = "ConfigMap"
 	managedBy        = "crewkube"
+	volumeSkills     = "skills"
+	configFile       = "config.json"
 
 	portHTTP           = "http"
 	portMetrics        = "metrics"
@@ -203,6 +207,7 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 					// Drain delay (5 s) plus the longest call plus a margin (0002 §8).
 					TerminationGracePeriodSeconds: new(int64(e.timeout.Seconds()) + 15),
 					SecurityContext:               restrictedPod(),
+					InitContainers:                fetchSkills(e, c),
 					Containers: []corev1.Container{
 						{
 							Name:  "crewkube-gate",
@@ -280,19 +285,53 @@ func gateCredentials(e *effective) []corev1.VolumeProjection {
 
 // runnerMounts gives the runner its configuration and, read-only, its skills; the gate needs neither skills nor tokens of the runner.
 func runnerMounts(e *effective, config corev1.VolumeMount) []corev1.VolumeMount {
-	if len(e.skillItems) == 0 {
+	if len(e.skillItems) == 0 && len(e.ociSkills) == 0 {
 		return []corev1.VolumeMount{config}
 	}
-	return []corev1.VolumeMount{config, {Name: "skills", MountPath: protocol.SkillsPath, ReadOnly: true}}
+	return []corev1.VolumeMount{config, {Name: volumeSkills, MountPath: protocol.SkillsPath, ReadOnly: true}}
 }
 
 func skillsVolume(e *effective) []corev1.Volume {
-	if len(e.skillItems) == 0 {
+	inline := corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{Name: configMapName(e), Items: e.skillItems}}
+	switch {
+	case len(e.ociSkills) > 0:
+		// The init container fills an emptyDir with the OCI skills and copies the inline ones in.
+		vols := []corev1.Volume{{Name: volumeSkills, EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: new(resource.MustParse("128Mi"))}}}
+		if len(e.skillItems) > 0 {
+			vols = append(vols, corev1.Volume{Name: "inline-skills", VolumeSource: inline})
+		}
+		for _, name := range e.pullSecrets {
+			vols = append(vols, corev1.Volume{Name: "pull-" + name, Secret: &corev1.SecretVolumeSource{
+				SecretName: name, Items: []corev1.KeyToPath{{Key: corev1.DockerConfigJsonKey, Path: configFile}},
+			}})
+		}
+		return vols
+	case len(e.skillItems) > 0:
+		return []corev1.Volume{{Name: volumeSkills, VolumeSource: inline}}
+	}
+	return nil
+}
+
+// fetchSkills is the init container that fetches the OCI skills: the gate image in fetch mode. It
+// alone mounts the pull secrets; the runner sees only the fetched files, read-only.
+func fetchSkills(e *effective, c cluster) []corev1.Container {
+	if len(e.ociSkills) == 0 {
 		return nil
 	}
-	return []corev1.Volume{{Name: "skills", ConfigMap: &corev1.ConfigMapVolumeSource{
-		Name: configMapName(e), Items: e.skillItems,
-	}}}
+	items, _ := json.Marshal(e.ociSkills)
+	args := []string{"-fetch-skills=" + string(items), "-skills-dir=/skills"}
+	mounts := []corev1.VolumeMount{{Name: volumeSkills, MountPath: "/skills"}}
+	if len(e.skillItems) > 0 {
+		args = append(args, "-inline-skills=/inline")
+		mounts = append(mounts, corev1.VolumeMount{Name: "inline-skills", MountPath: "/inline", ReadOnly: true})
+	}
+	for _, name := range e.pullSecrets {
+		mounts = append(mounts, corev1.VolumeMount{Name: "pull-" + name, MountPath: pullSecretDir + name, ReadOnly: true})
+	}
+	return []corev1.Container{{
+		Name: "fetch-skills", Image: c.gateImage, Args: args,
+		Resources: e.gateResources, SecurityContext: hardened(), VolumeMounts: mounts,
+	}}
 }
 
 func httpProbe(path string, failureThreshold int32) *corev1.Probe {
@@ -307,7 +346,7 @@ func httpProbe(path string, failureThreshold int32) *corev1.Probe {
 func configVolume(name, configMap, key string) corev1.Volume {
 	return corev1.Volume{Name: name, ConfigMap: &corev1.ConfigMapVolumeSource{
 		Name:  configMap,
-		Items: []corev1.KeyToPath{{Key: key, Path: "config.json"}},
+		Items: []corev1.KeyToPath{{Key: key, Path: configFile}},
 	}}
 }
 

@@ -18,8 +18,12 @@ package controller
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/protocol"
@@ -160,5 +164,75 @@ func TestEffectiveSkills(t *testing.T) {
 		if strings.Contains(it.Path, "scripts/") {
 			t.Errorf("ignoreScripts mounts no scripts: %s", it.Path)
 		}
+	}
+}
+
+const testOCIDigest = "sha256:0f3a000000000000000000000000000000000000000000000000000000000001"
+
+// ociTestSkill is an OCI skill as the Skill reconciler reports it once fetched.
+func ociTestSkill() *crewkubev1alpha1.Skill {
+	return &crewkubev1alpha1.Skill{
+		Name: "runbook", Namespace: "shop", Generation: 1,
+		Spec: crewkubev1alpha1.SkillSpec{Source: &crewkubev1alpha1.SkillSource{OCI: crewkubev1alpha1.OCISkillSource{
+			Reference: "registry.skills.svc:5000/team/runbook@" + testOCIDigest, PlainHTTP: true,
+			PullSecretRef: &corev1.LocalObjectReference{Name: "pull"},
+		}}},
+		Status: crewkubev1alpha1.SkillStatus{
+			ObservedGeneration: 1, Source: "oci", Description: "Follow the runbook.", Digest: testOCIDigest,
+			Files: []string{"SKILL.md", "ref.md", "scripts/x.sh"}, Scripts: true,
+			Conditions: []metav1.Condition{{Type: condReady, Status: metav1.ConditionTrue, Reason: condReady}},
+		},
+	}
+}
+
+func TestEffectiveOCISkills(t *testing.T) {
+	a := testAgent()
+	a.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: "incident-triage"}, {Name: "runbook", IgnoreScripts: true}}
+	skills := map[string]*crewkubev1alpha1.Skill{"incident-triage": testSkill(), "runbook": ociTestSkill()}
+	e, err := effectiveConfig(a, testProvider(), &references{skills: skills}, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sk := e.agent.Skills[1]
+	if sk.Digest != testOCIDigest || sk.Description != "Follow the runbook." || !slices.Equal(sk.Files, []string{"SKILL.md", "ref.md"}) {
+		t.Errorf("OCI skill config: %+v", sk)
+	}
+	pod := deployment(e, testCluster).Spec.Template.Spec
+	if len(pod.InitContainers) != 1 {
+		t.Fatalf("init containers: %+v", pod.InitContainers)
+	}
+	fetch := pod.InitContainers[0]
+	args := strings.Join(fetch.Args, " ")
+	if fetch.Image != testCluster.gateImage || !strings.Contains(args, `"ignoreScripts":true`) ||
+		!strings.Contains(args, "/etc/crewkube/pull/pull/config.json") || !strings.Contains(args, "-inline-skills=/inline") {
+		t.Errorf("fetch container: %s %s", fetch.Image, args)
+	}
+	vols := map[string]corev1.Volume{}
+	for _, v := range pod.Volumes {
+		vols[v.Name] = v
+	}
+	if vols["skills"].EmptyDir == nil || vols["inline-skills"].ConfigMap == nil || vols["pull-pull"].Secret == nil {
+		t.Errorf("volumes: %+v", pod.Volumes)
+	}
+	for _, c := range pod.Containers {
+		for _, m := range c.VolumeMounts {
+			if m.Name == "pull-pull" {
+				t.Errorf("container %s mounts the pull secret; only the init container may", c.Name)
+			}
+		}
+	}
+
+	notReady := ociTestSkill()
+	notReady.Status.Conditions[0].Status, notReady.Status.Conditions[0].Message = metav1.ConditionFalse, "cannot fetch"
+	_, err = effectiveConfig(a, testProvider(), &references{skills: map[string]*crewkubev1alpha1.Skill{
+		"incident-triage": testSkill(), "runbook": notReady}}, "r")
+	var invalid *invalidSpec
+	if !errors.As(err, &invalid) || invalid.reason != "SkillNotReady" || !strings.Contains(invalid.message, "cannot fetch") {
+		t.Errorf("a skill that is not ready: %v", err)
+	}
+	a.Spec.Skills[1].IgnoreScripts = false
+	_, err = effectiveConfig(a, testProvider(), &references{skills: skills}, "r")
+	if !errors.As(err, &invalid) || invalid.reason != "UnsupportedCapability" {
+		t.Errorf("an OCI skill with scripts: %v", err)
 	}
 }

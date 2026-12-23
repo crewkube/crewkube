@@ -139,13 +139,13 @@ func (r *ModelProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1
 	var secret corev1.Secret
 	err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: ref.Name}, &secret)
 	if apierrors.IsNotFound(err) {
-		return "SecretNotFound", fmt.Sprintf("Secret %s does not exist", ref.Name), nil
+		return reasonSecretNotFound, fmt.Sprintf("Secret %s does not exist", ref.Name), nil
 	}
 	if err != nil {
 		return "", "", err
 	}
 	if !usableBy(&metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta}, "modelprovider/"+p.Name) {
-		return "SecretNotUsable", fmt.Sprintf("Secret %s does not allow this provider: its %s annotation must list modelprovider/%s",
+		return reasonSecretNotUsable, fmt.Sprintf("Secret %s does not allow this provider: its %s annotation must list modelprovider/%s",
 			ref.Name, annotationUsableBy, p.Name), nil
 	}
 	if _, ok := secret.Data[ref.Key]; !ok {

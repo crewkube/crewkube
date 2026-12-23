@@ -18,8 +18,13 @@ package controller
 
 import (
 	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -47,6 +52,9 @@ var (
 	testEnv   *envtest.Environment
 	cfg       *rest.Config
 	k8sClient client.Client
+	// testRegistry serves registryBlobs (manifests and blobs by digest) to the Skill reconciler.
+	testRegistry  *httptest.Server
+	registryBlobs sync.Map
 )
 
 func TestControllers(t *testing.T) {
@@ -94,7 +102,20 @@ var _ = BeforeSuite(func() {
 	}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&ModelProviderReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader(),
 		GateImage: "gate:test", MetricsNamespaces: []string{"monitoring"}}).SetupWithManager(mgr)).To(Succeed())
-	Expect((&SkillReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager(mgr)).To(Succeed())
+	testRegistry = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, ok := registryBlobs.Load(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(b.([]byte))
+	}))
+	// Every registry host, such as registry.skills.svc:5000, reaches the in-memory registry.
+	toRegistry := &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, testRegistry.Listener.Addr().String())
+	}}
+	Expect((&SkillReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader(),
+		HTTP: &http.Client{Transport: toRegistry}}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&AgentRunReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&ToolProviderReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader()}).
 		SetupWithManager(mgr)).To(Succeed())
@@ -108,6 +129,7 @@ var _ = BeforeSuite(func() {
 var _ = AfterSuite(func() {
 	By("tearing down the test environment")
 	cancel()
+	testRegistry.Close()
 	err := testEnv.Stop()
 	Expect(err).NotTo(HaveOccurred())
 })
