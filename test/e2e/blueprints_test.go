@@ -78,6 +78,10 @@ var _ = Describe("Blueprints", Ordered, func() {
 
 	for _, b := range blueprints {
 		It(fmt.Sprintf("runs %s as written", b.dir), func() {
+			// One blueprint at a time: CI's kind node has 2 CPUs for all agents' requests.
+			DeferCleanup(func() {
+				_, _ = utils.Run(exec.Command("kubectl", "delete", "-k", "blueprints/"+b.dir, "--wait", "--timeout=3m"))
+			})
 			Eventually(func() error { // the admission webhook may need a moment after the operator is ready
 				_, err := utils.Run(exec.Command("kubectl", "apply", "-k", "blueprints/"+b.dir))
 				return err
