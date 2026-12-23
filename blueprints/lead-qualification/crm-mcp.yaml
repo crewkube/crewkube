@@ -14,7 +14,9 @@ data:
     echo "mcp $method" >&2
     id=$(field id '\([0-9][0-9]*\)')
     if [ -z "$id" ]; then # a notification: nothing to answer
-      printf 'Status: 202 Accepted\r\nContent-Length: 0\r\n\r\n'
+      # No Content-Length: with one, httpd keeps the connection looking reusable but closes it,
+      # and a client that sends its next request on it fails.
+      printf 'Status: 202 Accepted\r\n\r\n'
       exit 0
     fi
     case "$method" in
