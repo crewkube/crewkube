@@ -231,6 +231,10 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "modelprovider")
 		os.Exit(1)
 	}
+	if err := (&controller.AgentRunReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "agentrun")
+		os.Exit(1)
+	}
 	skills := &controller.SkillReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}
 	if err := skills.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "skill")

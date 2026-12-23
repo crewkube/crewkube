@@ -31,6 +31,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -95,6 +96,10 @@ type Config struct {
 	TracesURL string
 	// Tools are the agent's tools (0002 §4.3).
 	Tools []Tool
+	// Runs stores async runs (0001 §6.2); nil serves every call synchronously.
+	Runs RunStore
+	// Pod is this replica's Pod name, recorded on the runs it claims.
+	Pod string
 }
 
 // tracer follows the global tracer provider, which cmd/gate sets up (internal/telemetry).
@@ -132,6 +137,9 @@ type Gate struct {
 
 	mu   sync.Mutex
 	runs map[string]*run // live execution token -> its run
+
+	async  map[string]*run // async runs executing here, by run ID
+	wakeup chan struct{}
 }
 
 // run is what the gate counts for one live run.
@@ -150,6 +158,8 @@ type run struct {
 	// exceeded is set when the run or a peer used up its budget; the call then fails with BudgetExceeded.
 	exceeded atomic.Value // string: why
 	budget   *budget
+	// stored is set for an async run: its timeline is written to the run store as it grows.
+	stored *asyncRun
 
 	mu        sync.Mutex
 	toolsSeen map[string]string // ToolProvider -> digest of the definitions the run saw, for the audit line
@@ -177,6 +187,7 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 	g := &Gate{
 		cfg: cfg, verifier: verifier, client: &http.Client{},
 		interfaces: map[protocol.Interface]schemas{}, metrics: newMetrics(), runs: map[string]*run{},
+		async: map[string]*run{}, wakeup: make(chan struct{}, 1),
 	}
 	if g.cfg.Audit == nil {
 		g.cfg.Audit = slog.Default()
@@ -211,6 +222,8 @@ func (g *Gate) Drain() { g.draining.Store(true) }
 func (g *Gate) Public() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/interfaces/{name}/{version}", g.invoke)
+	mux.HandleFunc("GET /v1/runs/{id}", g.getRun)
+	mux.HandleFunc("POST /v1/runs/{op}", g.cancelRun)
 	g.discovery(mux)
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /health/ready", g.ready)
@@ -291,20 +304,6 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	limit := int64(g.cfg.Concurrency)
-	if m := g.runnerMax.Load(); m > 0 && m < limit {
-		limit = m
-	}
-	if n := g.inflight.Add(1); n > limit {
-		g.inflight.Add(-1)
-		w.Header().Set("Retry-After", "1")
-		fail(http.StatusServiceUnavailable, protocol.Overloaded, "the agent is at its concurrency limit")
-		return
-	}
-	defer g.inflight.Add(-1)
-	g.metrics.inflight.Inc()
-	defer g.metrics.inflight.Dec()
-
 	body, status, c, detail := readBody(w, r, g.cfg.MaxBody)
 	if c != "" {
 		fail(status, c, detail)
@@ -314,13 +313,69 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, protocol.InvalidInput, detail)
 		return
 	}
+	if g.cfg.Runs != nil && preferAsync(r) {
+		answered, code = g.accept(w, r, iface, subject, current, body)
+		return
+	}
 
-	ctx, cancel := context.WithTimeout(traced, timeout)
+	if !g.slot() {
+		w.Header().Set("Retry-After", "1")
+		fail(http.StatusServiceUnavailable, protocol.Overloaded, "the agent is at its concurrency limit")
+		return
+	}
+	defer g.release()
+
+	current.id = randomHex(16)
+	w.Header().Set("Crewkube-Run-Id", current.id)
+	res := g.runOnce(traced, current, iface, sc, body, timeout)
+	if res.code != "" {
+		if res.retryAfter != "" {
+			w.Header().Set("Retry-After", res.retryAfter)
+		}
+		fail(res.status, res.code, res.detail)
+		return
+	}
+	reportUsed()
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(res.output)
+}
+
+// slot takes one of the replica's concurrency slots, if one is free; release gives it back.
+func (g *Gate) slot() bool {
+	limit := int64(g.cfg.Concurrency)
+	if m := g.runnerMax.Load(); m > 0 && m < limit {
+		limit = m
+	}
+	if n := g.inflight.Add(1); n > limit {
+		g.inflight.Add(-1)
+		return false
+	}
+	g.metrics.inflight.Inc()
+	return true
+}
+
+func (g *Gate) release() {
+	g.inflight.Add(-1)
+	g.metrics.inflight.Dec()
+}
+
+// result is the outcome of one execution: an output, or a problem. broken marks a runner that did not answer.
+type result struct {
+	status                   int
+	code, detail, retryAfter string
+	output                   json.RawMessage
+	broken                   bool
+	// notStarted marks a runner that could not be reached at all: it never saw the run.
+	notStarted bool
+}
+
+// runOnce executes one run on the runner within its deadline and checks the output (0002 §3).
+func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Interface, sc schemas, body []byte,
+	timeout time.Duration) result {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	execToken := randomHex(32)
-	current.id = randomHex(16)
 	current.deadline, _ = ctx.Deadline()
-	runID := current.id
 	g.mu.Lock()
 	g.runs[execToken] = current
 	g.mu.Unlock()
@@ -329,49 +384,46 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		delete(g.runs, execToken)
 		g.mu.Unlock()
 	}()
-	w.Header().Set("Crewkube-Run-Id", runID)
 
-	deadline, _ := ctx.Deadline()
 	req, _ := json.Marshal(protocol.ExecuteRequest{
-		RunID: runID, ExecutionToken: execToken, Interface: iface, Input: body, Deadline: deadline, Limits: current.budget.runnerLimits(),
+		RunID: current.id, ExecutionToken: execToken, Interface: iface, Input: body, Deadline: current.deadline,
+		Limits: current.budget.runnerLimits(),
 	})
 	resp, out, err := g.execute(ctx, req)
 	switch {
 	case current.cycle.Load():
 		// A peer refused a tool call as a cycle: the whole call fails, whatever the runner made of it.
-		fail(http.StatusUnprocessableEntity, protocol.CallCycle, "a tool call led back to an agent already in the call chain")
-		return
+		return result{status: http.StatusUnprocessableEntity, code: protocol.CallCycle,
+			detail: "a tool call led back to an agent already in the call chain"}
 	case current.overBudgetDetail() != "":
-		fail(http.StatusUnprocessableEntity, protocol.BudgetExceeded, "the call tree used up its budget: "+current.overBudgetDetail())
-		return
+		return result{status: http.StatusUnprocessableEntity, code: protocol.BudgetExceeded,
+			detail: "the call tree used up its budget: " + current.overBudgetDetail()}
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		fail(http.StatusGatewayTimeout, protocol.DeadlineExceeded, "the call took longer than its deadline")
-		return
+		return result{status: http.StatusGatewayTimeout, code: protocol.DeadlineExceeded, detail: "the call took longer than its deadline"}
+	case ctx.Err() != nil:
+		return result{status: http.StatusInternalServerError, code: protocol.Internal, detail: "the run was stopped", broken: true}
 	case err != nil:
-		fail(http.StatusInternalServerError, protocol.Internal, "the runner did not answer")
-		return
+		var dial *net.OpError
+		return result{status: http.StatusInternalServerError, code: protocol.Internal, detail: "the runner did not answer", broken: true,
+			notStarted: errors.As(err, &dial) && dial.Op == "dial"}
 	case resp.StatusCode != http.StatusOK:
 		status, c, detail := runnerProblem(resp.StatusCode, out)
-		if ra := resp.Header.Get("Retry-After"); ra != "" && c == protocol.ModelUnavailable {
-			w.Header().Set("Retry-After", ra)
+		res := result{status: status, code: c, detail: detail}
+		if c == protocol.ModelUnavailable {
+			res.retryAfter = resp.Header.Get("Retry-After")
 		}
-		fail(status, c, detail)
-		return
+		return res
 	}
 
 	var res protocol.ExecuteResponse
 	if json.Unmarshal(out, &res) != nil || len(res.Output) == 0 {
-		fail(http.StatusBadGateway, protocol.InvalidOutput, "the runner returned no output")
-		return
+		return result{status: http.StatusBadGateway, code: protocol.InvalidOutput, detail: "the runner returned no output"}
 	}
 	if detail := schema.Validate(sc.output, res.Output); detail != "" {
-		fail(http.StatusBadGateway, protocol.InvalidOutput, "the output does not match the interface: "+detail)
-		return
+		return result{status: http.StatusBadGateway, code: protocol.InvalidOutput, detail: "the output does not match the interface: " + detail}
 	}
 	current.skillsLoaded = g.knownSkills(res.SkillsLoaded)
-	reportUsed()
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(res.Output)
+	return result{output: res.Output}
 }
 
 // audit writes the call's audit line: who called what, when, with which result, never the input or output.

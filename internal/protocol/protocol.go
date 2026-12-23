@@ -35,6 +35,7 @@ const (
 	Forbidden           = "Forbidden"
 	NotFound            = "NotFound"
 	PayloadTooLarge     = "PayloadTooLarge"
+	RateLimited         = "RateLimited"
 	Internal            = "Internal"
 	BudgetExceeded      = "BudgetExceeded"
 	CallCycle           = "CallCycle"

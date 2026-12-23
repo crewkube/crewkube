@@ -335,6 +335,25 @@ rules:
   - events
   verbs:
   - create
+- apiGroups:
+  - crewkube.com
+  resources:
+  - agentruns
+  verbs:
+  - create
+  - get
+  - list
+  - watch
+  - update
+  - patch
+- apiGroups:
+  - crewkube.com
+  resources:
+  - agentruns/status
+  verbs:
+  - get
+  - update
+  - patch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

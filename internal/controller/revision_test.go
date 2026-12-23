@@ -105,7 +105,7 @@ var _ = Describe("Revisions", func() {
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper-" + first}, &cr)).NotTo(Succeed())
 	})
 
-	It("grants the gate create on events, and adds a disruption budget only for several replicas", func() {
+	It("grants the gate create on events and the run store, and adds a disruption budget only for several replicas", func() {
 		ns := newNamespace()
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		a := agent(ns)
@@ -114,8 +114,12 @@ var _ = Describe("Revisions", func() {
 		Eventually(func() error {
 			return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper-gate"}, &role)
 		}).Should(Succeed())
-		Expect(role.Rules).To(Equal([]rbacv1.PolicyRule{{APIGroups: []string{"events.k8s.io"}, Resources: []string{"events"},
-			Verbs: []string{"create"}}}))
+		Expect(role.Rules).To(Equal([]rbacv1.PolicyRule{
+			{APIGroups: []string{"events.k8s.io"}, Resources: []string{"events"}, Verbs: []string{"create"}},
+			{APIGroups: []string{"crewkube.com"}, Resources: []string{"agentruns"},
+				Verbs: []string{"create", "get", "list", "watch", "update", "patch"}},
+			{APIGroups: []string{"crewkube.com"}, Resources: []string{"agentruns/status"}, Verbs: []string{"get", "update", "patch"}},
+		}))
 		// The cache may hold the Role before the RoleBinding applied right after it.
 		Eventually(func() error {
 			return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper-gate"}, &rbacv1.RoleBinding{})

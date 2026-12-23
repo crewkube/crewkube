@@ -1,0 +1,164 @@
+//go:build e2e
+
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package e2e
+
+import (
+	"encoding/json"
+	"os/exec"
+	"strings"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+
+	"github.com/crewkube/crewkube/test/utils"
+)
+
+const slowURL = "http://slow/v1/interfaces/ask/v1"
+
+// asyncRun is the part of GET /v1/runs/{id} the specs read.
+type asyncRun struct {
+	RunID    string          `json:"runId"`
+	Status   string          `json:"status"`
+	Output   json.RawMessage `json:"output"`
+	Error    *struct{ Code, Detail string }
+	Timeline []struct {
+		Phase string `json:"phase"`
+		Tool  string `json:"tool"`
+	} `json:"timeline"`
+}
+
+// jsonPart drops what kubectl run prints before the answer.
+func jsonPart(out string) string {
+	if i := strings.Index(out, "{"); i >= 0 {
+		return out[i:]
+	}
+	return out
+}
+
+// startRun sends an async call as caller and answers the run ID.
+func startRun(name, url string, headers ...string) string {
+	args := []string{"-H", "Authorization: Bearer " + callerToken(), "-H", "Prefer: respond-async",
+		"-H", "Content-Type: application/json", "-d", `{"prompt":"Say hello"}`}
+	for _, h := range headers {
+		args = append(args, "-H", h)
+	}
+	status, body := curlAs(name, "", append(args, url)...)
+	Expect(status).To(Equal("202"), body)
+	var ref asyncRun
+	Expect(json.Unmarshal([]byte(jsonPart(body)), &ref)).To(Succeed(), body)
+	Expect(ref.Status).NotTo(BeEmpty()) // a repeated key answers with the run as it stands
+	return ref.RunID
+}
+
+// readRun reads a run of an agent as the given ServiceAccount.
+func readRun(name, agent, sa, id string) (string, asyncRun) {
+	status, body := curlAs(name, "", "-H", "Authorization: Bearer "+token(sa, "crewkube.com/"+agentNS),
+		"http://"+agent+"/v1/runs/"+id)
+	var run asyncRun
+	_ = json.Unmarshal([]byte(jsonPart(body)), &run)
+	return status, run
+}
+
+// runPhase reads a run's phase from its AgentRun, without a curl Pod per poll.
+func runPhase(id string) func() string {
+	return func() string {
+		out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "agentrun", id, "-o", "jsonpath={.status.phase}"))
+		return out
+	}
+}
+
+func runTools(id string) func() string {
+	return func() string {
+		out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "agentrun", id, "-o", "jsonpath={.status.timeline[*].tool}"))
+		return out
+	}
+}
+
+// Acceptance row Async (0001 §13), and the v0.2 part of Upgrade during a run.
+var _ = Describe("Async", Ordered, func() {
+	BeforeAll(func() {
+		deployAgent()
+		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/async.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		kubectl("rollout", "status", "deployment/fakemodel-slow", "--timeout=3m")
+		waitAgentReady("quick")
+		waitAgentReady("slow")
+	})
+	AfterAll(removeAgent)
+
+	It("Async: 202 and a run that any replica serves, only to its caller; the same key returns the same run", func() {
+		id := startRun("async-start", slowURL, "Idempotency-Key: order-4711")
+		Expect(startRun("async-again", slowURL, "Idempotency-Key: order-4711")).To(Equal(id))
+		Eventually(runPhase(id), "2m", "2s").Should(Equal("Succeeded"))
+		// Two replicas behind the Service: every read finds the run, whichever replica answers.
+		for i := range 3 {
+			status, run := readRun("async-read-"+string(rune('a'+i)), "slow", "caller", id)
+			Expect(status).To(Equal("200"))
+			Expect(run.Status).To(Equal("Succeeded"))
+			Expect(string(run.Output)).To(ContainSubstring("text"))
+			Expect(run.Timeline).NotTo(BeEmpty())
+		}
+		status, _ := readRun("async-stranger", "slow", "stranger", id)
+		Expect(status).To(Equal("404"))
+	})
+
+	It("Async: cancel stops the runner", func() {
+		id := startRun("async-cancel", slowURL)
+		Eventually(runPhase(id), "1m", "1s").Should(Equal("Running"))
+		status, body := curlAs("async-cancel-req", "", "-X", "POST", "-H", "Authorization: Bearer "+callerToken(),
+			"http://slow/v1/runs/"+id+":cancel")
+		Expect(status).To(Equal("202"), body)
+		Eventually(runPhase(id), "30s", "1s").Should(Equal("Cancelled"))
+	})
+
+	It("Async: killing the Pod mid-run ends the run Interrupted with its tool-call records; queued runs still run", func() {
+		first, second, queued := startRun("async-a", slowURL), startRun("async-b", slowURL), startRun("async-c", slowURL)
+		Eventually(runTools(first), "1m", "1s").Should(ContainSubstring("askQuick"))
+		pod := kubectl("get", "agentrun", first, "-o", "jsonpath={.status.pod}")
+		Expect(runPhase(queued)()).To(Equal(""), "with two replicas of concurrency 1, the third run waits")
+		kubectl("delete", "pod", pod, "--grace-period=0", "--force")
+
+		Eventually(runPhase(first), "2m", "2s").Should(Equal("Interrupted"))
+		Expect(runTools(first)()).To(ContainSubstring("askQuick"))
+		Eventually(runPhase(queued), "3m", "2s").Should(Equal("Succeeded"))
+		Eventually(runPhase(second), "3m", "2s").Should(Or(Equal("Succeeded"), Equal("Interrupted")))
+	})
+
+	It("Upgrade during a run: an unfinished async run is not lost when its Pod is replaced", func() {
+		waitAgentReady("slow")
+		id := startRun("async-upgrade", slowURL)
+		Eventually(runPhase(id), "1m", "1s").Should(Equal("Running"))
+		kubectl("patch", "agent", "slow", "--type=merge", "-p", `{"spec":{"instructions":"Ask quick, please."}}`)
+		// The old Pod drains: the run finishes within the grace period, or ends Interrupted, never stays open.
+		Eventually(runPhase(id), "4m", "2s").Should(Or(Equal("Succeeded"), Equal("Interrupted")))
+		Expect(strings.TrimSpace(kubectl("get", "agentrun", id, "-o", "jsonpath={.metadata.labels.crewkube\\.com/phase}"))).
+			To(Equal(runPhase(id)()))
+	})
+
+	It("Async: a run waits in the queue until a replica is free", func() {
+		start := time.Now()
+		ids := []string{startRun("async-q1", slowURL), startRun("async-q2", slowURL), startRun("async-q3", slowURL)}
+		for _, id := range ids {
+			Eventually(runPhase(id), "3m", "2s").Should(Equal("Succeeded"))
+		}
+		// Each run takes about 20 s; two replicas of concurrency 1 need two rounds for three runs.
+		Expect(time.Since(start)).To(BeNumerically(">", 35*time.Second))
+	})
+})

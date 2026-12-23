@@ -145,3 +145,37 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: crewkube-gate-token-review
+---
+# crewkube-author lets people write every CrewKube kind. Bind it per namespace with a RoleBinding.
+# It excludes agentruns: their input and output are user data, read like Secrets (0001 §6.2).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crewkube-author
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - crewkube.com
+    resources:
+      - agents
+      - skills
+      - modelproviders
+      - toolproviders
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - crewkube.com
+    resources:
+      - agents/status
+      - skills/status
+      - modelproviders/status
+      - toolproviders/status
+    verbs:
+      - get

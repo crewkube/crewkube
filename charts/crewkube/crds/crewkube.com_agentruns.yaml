@@ -1,0 +1,180 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agentruns.crewkube.com
+spec:
+  group: crewkube.com
+  names:
+    kind: AgentRun
+    listKind: AgentRunList
+    plural: agentruns
+    singular: agentrun
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.agent
+      name: Agent
+      type: string
+    - jsonPath: .spec.interface
+      name: Interface
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          AgentRun is one asynchronous run of an Agent (0001 §6.2), written by the agent's gate. Its input and
+          output are user data: read access to agentruns is granted like read access to Secrets.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              AgentRunSpec is the call as it was accepted. The gate that accepts an async call writes it; nobody changes
+              it afterwards except to request cancellation.
+            properties:
+              agent:
+                description: Agent serves the run.
+                type: string
+              budget:
+                description: Budget is the incoming Crewkube-Budget.
+                type: string
+              callChain:
+                description: CallChain is the incoming Crewkube-Call-Chain.
+                type: string
+              caller:
+                description: Caller is the token subject of the caller; only it can
+                  read or cancel the run.
+                type: string
+              cancelRequested:
+                description: CancelRequested asks the gate that runs it to stop.
+                type: boolean
+              input:
+                description: Input is the request body.
+                x-kubernetes-preserve-unknown-fields: true
+              interface:
+                description: Interface and Version that were called.
+                type: string
+              user:
+                description: User and UserIssuer are the trusted user context the
+                  run acts for (0001 §7.3).
+                type: string
+              userIssuer:
+                type: string
+              version:
+                type: string
+            required:
+            - agent
+            - caller
+            - input
+            - interface
+            - version
+            type: object
+          status:
+            description: AgentRunStatus is what became of the run.
+            properties:
+              completionTime:
+                format: date-time
+                type: string
+              error:
+                description: Error of a failed, cancelled, or interrupted run.
+                properties:
+                  code:
+                    type: string
+                  detail:
+                    type: string
+                required:
+                - code
+                type: object
+              output:
+                description: Output of a succeeded run.
+                x-kubernetes-preserve-unknown-fields: true
+              phase:
+                description: RunPhase is where an async run stands (0001 §6.1). An
+                  empty phase is Accepted.
+                enum:
+                - Accepted
+                - Running
+                - Succeeded
+                - Failed
+                - Cancelled
+                - Interrupted
+                type: string
+              pod:
+                description: Pod runs it.
+                type: string
+              revision:
+                description: Revision of the Agent that runs it.
+                type: string
+              startTime:
+                format: date-time
+                type: string
+              timeline:
+                description: Timeline of the run, oldest first.
+                items:
+                  description: 'TimelineEntry is one thing that happened in a run:
+                    a phase change or a tool call. It never holds payloads.'
+                  properties:
+                    durationMs:
+                      format: int64
+                      type: integer
+                    idempotencyKey:
+                      type: string
+                    peerRunId:
+                      description: PeerRunID is the run ID a peer agent answered with.
+                      type: string
+                    phase:
+                      description: Phase is set for a phase change.
+                      enum:
+                      - Accepted
+                      - Running
+                      - Succeeded
+                      - Failed
+                      - Cancelled
+                      - Interrupted
+                      type: string
+                    status:
+                      format: int32
+                      type: integer
+                    time:
+                      format: date-time
+                      type: string
+                    tool:
+                      description: Tool, IdempotencyKey, Status, and DurationMs describe
+                        a tool call.
+                      type: string
+                  required:
+                  - time
+                  type: object
+                type: array
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

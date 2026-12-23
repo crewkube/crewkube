@@ -104,6 +104,8 @@ type options struct {
 	audit       io.Writer
 	tools       []Tool
 	asserts     bool // the caller may assert a user context to ask/v1
+	runs        RunStore
+	pod         string
 	requireUser bool // ask/v1 needs a user context
 }
 
@@ -152,6 +154,8 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		Tools:       o.tools,
 		UserCallers: map[protocol.Interface][]string{{Name: "ask", Version: "v1"}: callerIf(o.asserts)},
 		RequireUser: map[protocol.Interface]bool{{Name: "ask", Version: "v1"}: o.requireUser},
+		Runs:        o.runs,
+		Pod:         o.pod,
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)

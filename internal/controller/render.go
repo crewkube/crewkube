@@ -122,15 +122,24 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 	return objs, nil
 }
 
-// gateRBAC lets the gate create Events, its only use of the API in its namespace besides the token
-// review: it reports failing dependencies for the Degraded condition (0001 §6.2, §8).
+// verbGet is the RBAC verb get.
+const verbGet = "get"
+
+// gateRBAC lets the gate create Events, which report failing dependencies for the Degraded condition
+// (0001 §8), and keep the namespace's async runs (§6.2); besides the token review, that is all it may do.
 func gateRBAC(e *effective) []client.Object {
 	name := e.name + "-gate"
 	return []client.Object{
 		&rbacv1.Role{
 			APIVersion: rbacAPI, Kind: kindRole,
 			ObjectMeta: objectMeta(e, name),
-			Rules:      []rbacv1.PolicyRule{{APIGroups: []string{"events.k8s.io"}, Resources: []string{"events"}, Verbs: []string{"create"}}},
+			Rules: []rbacv1.PolicyRule{
+				{APIGroups: []string{"events.k8s.io"}, Resources: []string{"events"}, Verbs: []string{"create"}},
+				// The default run store (0001 §6.2): async runs of the namespace, never Secrets.
+				{APIGroups: []string{"crewkube.com"}, Resources: []string{"agentruns"},
+					Verbs: []string{"create", verbGet, "list", "watch", "update", "patch"}},
+				{APIGroups: []string{"crewkube.com"}, Resources: []string{"agentruns/status"}, Verbs: []string{verbGet, "update", "patch"}},
+			},
 		},
 		&rbacv1.RoleBinding{
 			APIVersion: rbacAPI, Kind: "RoleBinding",

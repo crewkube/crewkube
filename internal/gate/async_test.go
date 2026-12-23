@@ -1,0 +1,403 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package gate
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/go-jose/go-jose/v4/jwt"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/test/fakemodel"
+)
+
+// memStore is a RunStore in memory with the API server's conditional writes: a write that names a
+// resource version applies only to that version.
+type memStore struct {
+	mu      sync.Mutex
+	runs    map[string]*crewkubev1alpha1.AgentRun
+	version int
+	created int64
+}
+
+func newMemStore() *memStore { return &memStore{runs: map[string]*crewkubev1alpha1.AgentRun{}} }
+
+func (s *memStore) bump(r *crewkubev1alpha1.AgentRun) {
+	s.version++
+	r.ResourceVersion = fmt.Sprint(s.version)
+}
+
+func (s *memStore) Create(_ context.Context, run *crewkubev1alpha1.AgentRun) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.runs[run.Name]; ok {
+		return errRunConflict
+	}
+	c := run.DeepCopy()
+	s.created++
+	c.CreationTimestamp = metav1.NewTime(time.Unix(0, s.created))
+	c.Status = crewkubev1alpha1.AgentRunStatus{}
+	s.bump(c)
+	s.runs[c.Name] = c
+	return nil
+}
+
+func (s *memStore) Get(_ context.Context, name string) (*crewkubev1alpha1.AgentRun, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.runs[name]
+	if !ok {
+		return nil, errRunNotFound
+	}
+	return r.DeepCopy(), nil
+}
+
+// List understands the selectors the gate sends: key, key=value, and key in (a,b).
+func (s *memStore) List(_ context.Context, selector string) ([]RunMeta, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []RunMeta
+	for _, r := range s.runs {
+		if matches(r.Labels, selector) {
+			out = append(out, RunMeta{Name: r.Name, ResourceVersion: r.ResourceVersion,
+				Created: r.CreationTimestamp.UnixNano(), Labels: maps.Clone(r.Labels)})
+		}
+	}
+	return out, nil
+}
+
+func matches(labels map[string]string, selector string) bool {
+	for len(selector) > 0 {
+		var term string
+		if i := strings.Index(selector, " in ("); i >= 0 && !strings.Contains(selector[:i], ",") {
+			end := strings.Index(selector, ")")
+			term, selector = selector[:end+1], strings.TrimPrefix(selector[end+1:], ",")
+			key, values, _ := strings.Cut(term, " in (")
+			found := false
+			for v := range strings.SplitSeq(strings.TrimSuffix(values, ")"), ",") {
+				found = found || labels[key] == v
+			}
+			if !found {
+				return false
+			}
+			continue
+		}
+		term, selector, _ = strings.Cut(selector, ",")
+		key, value, hasValue := strings.Cut(term, "=")
+		if got, ok := labels[key]; !ok || hasValue && got != value {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *memStore) SetPhase(_ context.Context, name, rv string, phase crewkubev1alpha1.RunPhase, ann map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.runs[name]
+	switch {
+	case !ok:
+		return errRunNotFound
+	case rv != "" && rv != r.ResourceVersion:
+		return errRunConflict
+	}
+	r.Labels[RunLabelPhase] = string(phase)
+	if r.Annotations == nil {
+		r.Annotations = map[string]string{}
+	}
+	maps.Copy(r.Annotations, ann)
+	s.bump(r)
+	return nil
+}
+
+func (s *memStore) PatchStatus(_ context.Context, name string, status map[string]any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.runs[name]
+	if !ok {
+		return errRunNotFound
+	}
+	// A JSON merge patch of the status, as the API server applies it.
+	current, _ := json.Marshal(r.Status)
+	var merged map[string]any
+	_ = json.Unmarshal(current, &merged)
+	if merged == nil {
+		merged = map[string]any{}
+	}
+	patch, _ := json.Marshal(status)
+	var p map[string]any
+	_ = json.Unmarshal(patch, &p)
+	maps.Copy(merged, p)
+	b, _ := json.Marshal(merged)
+	r.Status = crewkubev1alpha1.AgentRunStatus{}
+	if err := json.Unmarshal(b, &r.Status); err != nil {
+		return err
+	}
+	s.bump(r)
+	return nil
+}
+
+func (s *memStore) RequestCancel(_ context.Context, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.runs[name]
+	if !ok {
+		return errRunNotFound
+	}
+	r.Spec.CancelRequested = true
+	s.bump(r)
+	return nil
+}
+
+// asyncCall sends an async call and answers the status, the run ID, and the response.
+func asyncCall(t *testing.T, e *env, bearer string, headers map[string]string) (int, string, *http.Response) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, e.public.URL+"/v1/interfaces/ask/v1", strings.NewReader(`{"prompt":"x"}`))
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	req.Header.Set("Prefer", "respond-async")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ref runRef
+	_ = json.NewDecoder(resp.Body).Decode(&ref)
+	_ = resp.Body.Close()
+	return resp.StatusCode, ref.RunID, resp
+}
+
+// getRunView reads a run as bearer; status 0 means the answer was not 200.
+func getRunView(t *testing.T, e *env, bearer, id string) (int, runView) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, e.public.URL+"/v1/runs/"+id, nil)
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var v runView
+	b, _ := io.ReadAll(resp.Body)
+	_ = json.Unmarshal(b, &v)
+	return resp.StatusCode, v
+}
+
+func waitPhase(t *testing.T, e *env, bearer, id string, want crewkubev1alpha1.RunPhase) runView {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		_, v := getRunView(t, e, bearer, id)
+		if v.Status == want {
+			return v
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("run %s: status %s, want %s (%+v)", id, v.Status, want, v)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func work(t *testing.T, g *Gate) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go g.Work(ctx)
+}
+
+func TestAsyncRun(t *testing.T) {
+	store := newMemStore()
+	e := newEnv(t, options{runs: store, pod: "pod-a"}, fakemodel.Reply{Text: "done"})
+	tok := token(t, e.key, nil)
+	status, id, resp := asyncCall(t, e, tok, map[string]string{"Idempotency-Key": "k1"})
+	if status != http.StatusAccepted || id == "" || resp.Header.Get("Location") != "/v1/runs/"+id ||
+		resp.Header.Get("Crewkube-Run-Id") != id {
+		t.Fatalf("accept: %d %q %v", status, id, resp.Header)
+	}
+	if got := waitPhase(t, e, tok, id, crewkubev1alpha1.RunAccepted); got.Interface != "ask" {
+		t.Errorf("queued run: %+v", got)
+	}
+	work(t, e.gate)
+	v := waitPhase(t, e, tok, id, crewkubev1alpha1.RunSucceeded)
+	if !strings.Contains(string(v.Output), "done") || v.CompletionTime == nil || len(v.Timeline) != 2 {
+		t.Errorf("finished run: %+v", v)
+	}
+	if r, _ := store.Get(context.Background(), id); r.Status.Pod != "pod-a" || r.Annotations[RunAnnotationPod] != "pod-a" {
+		t.Errorf("claimed by: %q %v", r.Status.Pod, r.Annotations)
+	}
+
+	// The same key returns the same run; another caller neither sees nor reuses it.
+	if status, again, _ := asyncCall(t, e, tok, map[string]string{"Idempotency-Key": "k1"}); status != 202 || again != id {
+		t.Errorf("idempotent call: %d %s", status, again)
+	}
+	other := token(t, e.key, func(c *jwt.Claims) { c.Subject = "system:serviceaccount:shop:other" })
+	if status, _ := getRunView(t, e, other, id); status != http.StatusNotFound {
+		t.Errorf("another caller's run: %d", status)
+	}
+	if status, _ := getRunView(t, e, tok, "missing"); status != http.StatusNotFound {
+		t.Errorf("unknown run: %d", status)
+	}
+}
+
+func TestAsyncClaimRace(t *testing.T) {
+	store := newMemStore()
+	var executions atomic.Int64
+	runner := fakeRunner(t, goodDescriptor, func(w http.ResponseWriter, r *http.Request) {
+		executions.Add(1)
+		output(`{"text":"ok"}`)(w, r)
+	})
+	a := newEnv(t, options{runs: store, pod: "pod-a", runnerURL: runner})
+	b := newEnv(t, options{runs: store, pod: "pod-b", runnerURL: runner, concurrency: 2})
+	tok := token(t, a.key, nil)
+	ids := make([]string, 0, 12)
+	for range 12 {
+		_, id, _ := asyncCall(t, a, tok, nil)
+		ids = append(ids, id)
+	}
+	work(t, a.gate)
+	work(t, b.gate)
+	for _, id := range ids {
+		waitPhase(t, a, tok, id, crewkubev1alpha1.RunSucceeded)
+	}
+	if executions.Load() != 12 {
+		t.Errorf("12 runs executed %d times", executions.Load())
+	}
+	pods := map[string]int{}
+	for _, id := range ids {
+		r, _ := store.Get(context.Background(), id)
+		pods[r.Status.Pod]++
+	}
+	if pods["pod-a"]+pods["pod-b"] != 12 {
+		t.Errorf("claimed by %v", pods)
+	}
+}
+
+func TestAsyncCancel(t *testing.T) {
+	store := newMemStore()
+	e := newEnv(t, options{runs: store, pod: "pod-a"}, fakemodel.Reply{Text: "late", Delay: time.Minute})
+	tok := token(t, e.key, nil)
+	cancelRun := func(id string) int {
+		req, _ := http.NewRequest(http.MethodPost, e.public.URL+"/v1/runs/"+id+":cancel", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	// Queued: cancelled at once.
+	_, queued, _ := asyncCall(t, e, tok, nil)
+	if cancelRun(queued) != http.StatusAccepted {
+		t.Error("cancel a queued run")
+	}
+	waitPhase(t, e, tok, queued, crewkubev1alpha1.RunCancelled)
+
+	// Running: the replica that runs it stops the runner.
+	_, running, _ := asyncCall(t, e, tok, nil)
+	work(t, e.gate)
+	waitPhase(t, e, tok, running, crewkubev1alpha1.RunRunning)
+	start := time.Now()
+	cancelRun(running)
+	if v := waitPhase(t, e, tok, running, crewkubev1alpha1.RunCancelled); v.Error == nil || time.Since(start) > 5*time.Second {
+		t.Errorf("cancelled run: %+v after %s", v, time.Since(start))
+	}
+}
+
+func TestAsyncInterruptedAndBounded(t *testing.T) {
+	store := newMemStore()
+	ctx := context.Background()
+	// A run this Pod claimed before the gate restarted.
+	_ = store.Create(ctx, &crewkubev1alpha1.AgentRun{Name: "old", Labels: map[string]string{
+		crewkubev1alpha1.RunLabelAgent: "support", RunLabelPhase: "Accepted"}, Spec: crewkubev1alpha1.AgentRunSpec{Agent: "support"}})
+	_ = store.SetPhase(ctx, "old", "", crewkubev1alpha1.RunRunning, map[string]string{RunAnnotationPod: "pod-a"})
+	e := newEnv(t, options{runs: store, pod: "pod-a"})
+	e.gate.interruptOwn(ctx, "restarted")
+	if r, _ := store.Get(ctx, "old"); r.Labels[RunLabelPhase] != "Interrupted" || r.Status.Error.Code != "Interrupted" {
+		t.Errorf("run of a restarted gate: %v %+v", r.Labels, r.Status)
+	}
+
+	for i := range maxQueuedRuns {
+		_ = store.Create(ctx, &crewkubev1alpha1.AgentRun{Name: fmt.Sprint("q", i),
+			Labels: map[string]string{crewkubev1alpha1.RunLabelAgent: "support", RunLabelPhase: "Accepted"}})
+	}
+	status, _, resp := asyncCall(t, e, token(t, e.key, nil), nil)
+	if status != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" {
+		t.Errorf("full queue: %d", status)
+	}
+}
+
+func TestAsyncToolCallsInTimeline(t *testing.T) {
+	p := &peer{status: http.StatusOK, body: `{"status":"shipped"}`}
+	srv := httptest.NewServer(p)
+	t.Cleanup(srv.Close)
+	store := newMemStore()
+	e := newEnv(t, options{runs: store, pod: "pod-a", tools: []Tool{lookupTool(t, srv.URL)}},
+		fakemodel.Reply{ToolCalls: []fakemodel.ToolCall{{ID: "c1", Name: "lookupOrder", Arguments: `{"orderId":"4711"}`}}},
+		fakemodel.Reply{Text: "It shipped."})
+	tok := token(t, e.key, nil)
+	_, id, _ := asyncCall(t, e, tok, nil)
+	work(t, e.gate)
+	v := waitPhase(t, e, tok, id, crewkubev1alpha1.RunSucceeded)
+	var tools []crewkubev1alpha1.TimelineEntry
+	for _, entry := range v.Timeline {
+		if entry.Tool != "" {
+			tools = append(tools, entry)
+		}
+	}
+	if len(tools) != 1 || tools[0].Tool != "lookupOrder" || tools[0].Status != 200 || tools[0].IdempotencyKey != id+"-1" {
+		t.Errorf("timeline: %+v", v.Timeline)
+	}
+	if b, _ := json.Marshal(v.Timeline); strings.Contains(string(b), "4711") {
+		t.Error("the timeline must not hold payloads")
+	}
+}
+
+func TestAsyncRunRequeuedWhenTheRunnerIsGone(t *testing.T) {
+	store := newMemStore()
+	e := newEnv(t, options{runs: store, pod: "pod-a"})
+	ctx := context.Background()
+	_ = store.Create(ctx, &crewkubev1alpha1.AgentRun{Name: "r1", Labels: map[string]string{
+		crewkubev1alpha1.RunLabelAgent: "support", RunLabelPhase: "Accepted"},
+		Spec: crewkubev1alpha1.AgentRunSpec{Agent: "support", Interface: "ask", Version: "v1", Caller: caller,
+			Input: apiextensionsv1.JSON{Raw: []byte(`{"prompt":"x"}`)}}})
+	_ = store.SetPhase(ctx, "r1", "", crewkubev1alpha1.RunRunning, map[string]string{RunAnnotationPod: "pod-a"})
+	e.gate.cfg.RunnerURL = "http://127.0.0.1:1" // nothing listens: the runner never sees the run
+	if !e.gate.slot() {
+		t.Fatal("no slot")
+	}
+	e.gate.runAsync(ctx, "r1")
+	if r, _ := store.Get(ctx, "r1"); r.Labels[RunLabelPhase] != "Accepted" || r.Status.Phase != crewkubev1alpha1.RunAccepted {
+		t.Errorf("a run the runner never saw goes back to the queue: %v %s", r.Labels, r.Status.Phase)
+	}
+	if e.gate.claim(ctx) {
+		t.Error("a gate whose runner is not ready claims nothing")
+	}
+}

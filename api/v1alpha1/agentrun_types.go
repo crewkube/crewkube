@@ -1,0 +1,173 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1
+
+import (
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+)
+
+// RunPhase is where an async run stands (0001 §6.1). An empty phase is Accepted.
+// +kubebuilder:validation:Enum=Accepted;Running;Succeeded;Failed;Cancelled;Interrupted
+type RunPhase string
+
+// Run phases.
+const (
+	RunAccepted    RunPhase = "Accepted"
+	RunRunning     RunPhase = "Running"
+	RunSucceeded   RunPhase = "Succeeded"
+	RunFailed      RunPhase = "Failed"
+	RunCancelled   RunPhase = "Cancelled"
+	RunInterrupted RunPhase = "Interrupted"
+)
+
+// Finished says whether the phase is final.
+func (p RunPhase) Finished() bool {
+	return p == RunSucceeded || p == RunFailed || p == RunCancelled || p == RunInterrupted
+}
+
+// Labels of AgentRuns, set by the gate that accepts the run.
+const (
+	// RunLabelAgent names the Agent that serves the run.
+	RunLabelAgent = "crewkube.com/agent"
+	// RunLabelIdempotency is a hash of the caller, interface, and Idempotency-Key.
+	RunLabelIdempotency = "crewkube.com/idempotency"
+)
+
+// AgentRunSpec is the call as it was accepted. The gate that accepts an async call writes it; nobody changes
+// it afterwards except to request cancellation.
+type AgentRunSpec struct {
+	// Agent serves the run.
+	Agent string `json:"agent"`
+
+	// Interface and Version that were called.
+	Interface string `json:"interface"`
+	Version   string `json:"version"`
+
+	// Caller is the token subject of the caller; only it can read or cancel the run.
+	Caller string `json:"caller"`
+
+	// User and UserIssuer are the trusted user context the run acts for (0001 §7.3).
+	// +optional
+	User string `json:"user,omitempty"`
+	// +optional
+	UserIssuer string `json:"userIssuer,omitempty"`
+
+	// CallChain is the incoming Crewkube-Call-Chain.
+	// +optional
+	CallChain string `json:"callChain,omitempty"`
+
+	// Budget is the incoming Crewkube-Budget.
+	// +optional
+	Budget string `json:"budget,omitempty"`
+
+	// Input is the request body.
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	Input apiextensionsv1.JSON `json:"input"`
+
+	// CancelRequested asks the gate that runs it to stop.
+	// +optional
+	CancelRequested bool `json:"cancelRequested,omitempty"`
+}
+
+// RunError is why a run failed, with the stable code of 0001 §3.
+type RunError struct {
+	Code   string `json:"code"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// TimelineEntry is one thing that happened in a run: a phase change or a tool call. It never holds payloads.
+type TimelineEntry struct {
+	Time metav1.Time `json:"time"`
+	// Phase is set for a phase change.
+	// +optional
+	Phase RunPhase `json:"phase,omitempty"`
+	// Tool, IdempotencyKey, Status, and DurationMs describe a tool call.
+	// +optional
+	Tool string `json:"tool,omitempty"`
+	// +optional
+	IdempotencyKey string `json:"idempotencyKey,omitempty"`
+	// +optional
+	Status int32 `json:"status,omitempty"`
+	// +optional
+	DurationMs int64 `json:"durationMs,omitempty"`
+	// PeerRunID is the run ID a peer agent answered with.
+	// +optional
+	PeerRunID string `json:"peerRunId,omitempty"`
+}
+
+// AgentRunStatus is what became of the run.
+type AgentRunStatus struct {
+	// +optional
+	Phase RunPhase `json:"phase,omitempty"`
+	// Pod runs it.
+	// +optional
+	Pod string `json:"pod,omitempty"`
+	// Revision of the Agent that runs it.
+	// +optional
+	Revision string `json:"revision,omitempty"`
+	// +optional
+	StartTime *metav1.Time `json:"startTime,omitempty"`
+	// +optional
+	CompletionTime *metav1.Time `json:"completionTime,omitempty"`
+	// Output of a succeeded run.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	Output *apiextensionsv1.JSON `json:"output,omitempty"`
+	// Error of a failed, cancelled, or interrupted run.
+	// +optional
+	Error *RunError `json:"error,omitempty"`
+	// Timeline of the run, oldest first.
+	// +optional
+	Timeline []TimelineEntry `json:"timeline,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="Agent",type=string,JSONPath=`.spec.agent`
+// +kubebuilder:printcolumn:name="Interface",type=string,JSONPath=`.spec.interface`
+// +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
+// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+
+// AgentRun is one asynchronous run of an Agent (0001 §6.2), written by the agent's gate. Its input and
+// output are user data: read access to agentruns is granted like read access to Secrets.
+type AgentRun struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   AgentRunSpec   `json:"spec"`
+	Status AgentRunStatus `json:"status,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+
+// AgentRunList contains a list of AgentRun.
+type AgentRunList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []AgentRun `json:"items"`
+}
+
+func init() {
+	SchemeBuilder.Register(func(s *runtime.Scheme) error {
+		s.AddKnownTypes(SchemeGroupVersion, &AgentRun{}, &AgentRunList{})
+		return nil
+	})
+}

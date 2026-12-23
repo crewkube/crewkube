@@ -67,6 +67,30 @@ rules:
 - apiGroups:
   - crewkube.com
   resources:
+  - agentruns
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - crewkube.com
+  resources:
+  - agentruns/status
+  - agents/status
+  - modelproviders/status
+  - skills/status
+  - toolproviders/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - crewkube.com
+  resources:
   - agents
   - modelproviders
   - skills
@@ -80,17 +104,6 @@ rules:
   resources:
   - agents/finalizers
   verbs:
-  - update
-- apiGroups:
-  - crewkube.com
-  resources:
-  - agents/status
-  - modelproviders/status
-  - skills/status
-  - toolproviders/status
-  verbs:
-  - get
-  - patch
   - update
 - apiGroups:
   - discovery.k8s.io

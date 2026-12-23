@@ -1,0 +1,91 @@
+# An Agent for async runs: two replicas that each run one call at a time, and a fake model that takes
+# 10 s per answer. A run asks the model, calls its peer quick (a tool call), and asks the model again,
+# so it runs for about 20 s and has a tool call in its timeline halfway.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fakemodel-slow
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: fakemodel-slow
+  template:
+    metadata:
+      labels:
+        app: fakemodel-slow
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: fakemodel
+          image: ghcr.io/crewkube/fakemodel:dev
+          args: ["-delay", "10s"]
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fakemodel-slow
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: fakemodel-slow
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: slow-model
+  namespace: crewkube-demo
+spec:
+  type: openai-compatible
+  url: http://fakemodel-slow/v1
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: slow
+  namespace: crewkube-demo
+spec:
+  instructions: Ask quick.
+  model:
+    provider: slow-model
+    name: fake
+  callers:
+    - serviceAccount: caller
+  limits:
+    concurrency: 1
+    budget:
+      maxDuration: 120s
+  workload:
+    replicas: 2
+  tools:
+    - name: askQuick
+      description: Ask quick.
+      target:
+        agent:
+          name: quick
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: quick
+  namespace: crewkube-demo
+spec:
+  instructions: Answer.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - agent: slow

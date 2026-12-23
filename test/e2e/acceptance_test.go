@@ -158,7 +158,7 @@ var _ = Describe("Lifecycle", Ordered, func() {
 		waitReady()
 	})
 
-	It("Operator stopped: deployed agents keep serving synchronous calls", func() {
+	It("Operator stopped: deployed agents keep serving synchronous calls and run async work", func() {
 		run := func(args ...string) {
 			_, err := utils.Run(exec.Command("kubectl", append([]string{"-n", namespace}, args...)...))
 			Expect(err).NotTo(HaveOccurred())
@@ -175,6 +175,9 @@ var _ = Describe("Lifecycle", Ordered, func() {
 		}, "2m", "2s").Should(BeEmpty())
 		status, body := post("call-no-operator", askURL, callerToken())
 		Expect(status).To(Equal("200"), body)
+		// Async work needs only the run store (v0.2): a replica accepts and claims it.
+		id := startRun("async-no-operator", askURL)
+		Eventually(runPhase(id), "1m", "2s").Should(Equal("Succeeded"))
 	})
 
 	It("Any order: an Agent and its Skill applied in either order converge to the same state", func() {

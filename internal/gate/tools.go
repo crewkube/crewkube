@@ -33,6 +33,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/schema"
 )
@@ -170,7 +171,9 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithDeadline(r.Context(), current.deadline)
 	defer cancel()
 	if t.MCP != nil {
+		started := time.Now()
 		body, code, detail, err := g.callMCP(ctx, t, current, n, inv.Arguments)
+		g.recordToolCall(r.Context(), current, toolEntry(t, current, n, started, map[bool]int32{true: 200, false: 0}[err == nil], ""))
 		switch {
 		case ctx.Err() != nil && errors.Is(context.Cause(ctx), context.DeadlineExceeded):
 			protocol.WriteProblem(w, http.StatusGatewayTimeout, protocol.DeadlineExceeded, "the call's deadline passed during a tool call")
@@ -192,11 +195,13 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		}
 		allot = current.budget.reserve(int64(t.BudgetShare))
 	}
-	status, body, used, err := g.callTarget(ctx, t, current, n, inv.Arguments, allot)
+	started := time.Now()
+	status, body, header, err := g.callTarget(ctx, t, current, n, inv.Arguments, allot)
 	if t.Peer {
-		report, reported := parseUsed(used)
+		report, reported := parseUsed(header.Get(budgetUsedHeader))
 		current.budget.settle(allot, report, reported)
 	}
+	g.recordToolCall(r.Context(), current, toolEntry(t, current, n, started, int32(status), header.Get("Crewkube-Run-Id")))
 	dependency := "tool/" + t.Name
 	switch {
 	case ctx.Err() != nil && errors.Is(context.Cause(ctx), context.DeadlineExceeded):
@@ -248,14 +253,14 @@ func (g *Gate) toolResult(w http.ResponseWriter, t *tool, body []byte, answer fu
 // callTarget sends the arguments to the tool's target as the agent: with its token for the target's
 // audience, the call chain, an idempotency key per tool call, and the trace context.
 func (g *Gate) callTarget(ctx context.Context, t *tool, current *run, n int64, args json.RawMessage,
-	allot map[string]int64) (int, []byte, string, error) {
+	allot map[string]int64) (int, []byte, http.Header, error) {
 	token, err := os.ReadFile(t.TokenFile)
 	if err != nil {
-		return 0, nil, "", fmt.Errorf("no token for the target: %w", err)
+		return 0, nil, http.Header{}, fmt.Errorf("no token for the target: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, t.Method, t.URL, bytes.NewReader(args))
 	if err != nil {
-		return 0, nil, "", err
+		return 0, nil, http.Header{}, err
 	}
 	if t.Peer {
 		req.Header.Set(budgetHeader, current.budget.childHeader(allot, time.Until(current.deadline)))
@@ -268,18 +273,17 @@ func (g *Gate) callTarget(ctx context.Context, t *tool, current *run, n int64, a
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 	resp, err := (&http.Client{Transport: toolTransport}).Do(req)
 	if err != nil {
-		return 0, nil, "", err
+		return 0, nil, http.Header{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	used := resp.Header.Get(budgetUsedHeader)
 	body, err := io.ReadAll(io.LimitReader(resp.Body, g.cfg.MaxBody+1))
 	if err != nil {
-		return 0, nil, used, err
+		return 0, nil, resp.Header, err
 	}
 	if int64(len(body)) > g.cfg.MaxBody {
-		return resp.StatusCode, nil, used, errors.New("the answer is larger than the agent's body limit")
+		return resp.StatusCode, nil, resp.Header, errors.New("the answer is larger than the agent's body limit")
 	}
-	return resp.StatusCode, body, used, nil
+	return resp.StatusCode, body, resp.Header, nil
 }
 
 // failingStatus says whether a target's answer means the target fails, for the Degraded condition.
@@ -288,4 +292,10 @@ func failingStatus(status int) string {
 		return fmt.Sprintf("the target answered %d", status)
 	}
 	return ""
+}
+
+// toolEntry is a tool call's timeline entry: target, idempotency key, status, and duration, never payloads.
+func toolEntry(t *tool, current *run, n int64, started time.Time, status int32, peerRunID string) crewkubev1alpha1.TimelineEntry {
+	return crewkubev1alpha1.TimelineEntry{Tool: t.Name, IdempotencyKey: fmt.Sprintf("%s-%d", current.id, n),
+		Status: status, DurationMs: time.Since(started).Milliseconds(), PeerRunID: peerRunID}
 }

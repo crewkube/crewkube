@@ -93,12 +93,18 @@ func main() {
 		}
 		cfg.Dependencies = gate.NewDependencies(reporter)
 		go cfg.Dependencies.Run(ctx)
+		cfg.Runs, err = gate.NewKubernetesRunStore(*apiURL, saDir+"ca.crt", saDir+"token", agent.Agent.Namespace)
+		if err != nil {
+			fail("run store unavailable", err)
+		}
+		cfg.Pod = pod
 	}
 	g, err := gate.New(cfg, verifier)
 	if err != nil {
 		fail("invalid configuration", err)
 	}
 	go g.Discover(ctx)
+	go g.Work(ctx)
 
 	public := &http.Server{Addr: *listen, Handler: g.Public(), ReadHeaderTimeout: 10 * time.Second}
 	internalSrv := &http.Server{Addr: *internal, Handler: g.Internal(), ReadHeaderTimeout: 10 * time.Second}
@@ -120,6 +126,9 @@ func main() {
 	shutdown, cancel := context.WithTimeout(context.Background(), cfg.Timeout+5*time.Second)
 	defer cancel()
 	_ = public.Shutdown(shutdown)
+	g.WaitAsync(shutdown)
+	// Async runs that did not finish in time end Interrupted (0001 §6.7).
+	g.Interrupt(context.Background())
 	_ = internalSrv.Shutdown(shutdown)
 	_ = metricsSrv.Shutdown(shutdown)
 	_ = flush(shutdown)
