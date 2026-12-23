@@ -62,6 +62,7 @@ nav = [
 ]
 
 extra_css = ["assets/stylesheets/crewkube.css"]
+extra_javascript = ["assets/javascripts/version.js"]
 
 [project.theme]
 language = "en"

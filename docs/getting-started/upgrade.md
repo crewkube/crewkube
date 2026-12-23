@@ -2,11 +2,12 @@
 
 Upgrade in this order: first the CRDs, then the operator, then the plugin. Agents keep serving the whole time; each one rolls out once onto the new gate and runner images.
 
-The commands upgrade to 0.2.0. For another version, change `VERSION`; read the [upgrade notes](../reference/versioning.md#upgrading-from-v01-to-v02) of every version you skip.
+Enter the version to upgrade to; every command on this page follows it, so you can copy them as they are. Read the [upgrade notes](../reference/versioning.md#upgrading-from-v01-to-v02) of every version you skip.
 
-```sh
-VERSION=0.2.0
-```
+<div class="ck-version">
+<label for="ck-version">Upgrade to version</label>
+<input id="ck-version" type="text" value="0.2.0" data-default="0.2.0" spellcheck="false" autocomplete="off">
+</div>
 
 ## 1. Check where you are
 
@@ -24,8 +25,8 @@ Every Agent should be `Ready` before you start, so that a problem after the upgr
 Helm installs a chart's CRDs only on the first install and never updates them on `helm upgrade`. Apply them yourself, before the operator that needs them:
 
 ```sh
-helm pull oci://ghcr.io/crewkube/charts/crewkube --version "$VERSION" --untar --untardir /tmp/crewkube-$VERSION
-kubectl apply --server-side --force-conflicts -f /tmp/crewkube-$VERSION/crewkube/crds/
+helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 --untar --untardir /tmp/crewkube-0.2.0
+kubectl apply --server-side --force-conflicts -f /tmp/crewkube-0.2.0/crewkube/crds/
 ```
 
 CRDs of `v1alpha1` only gain fields and kinds within a version line, so your existing resources stay valid. v0.2 adds the kinds `ToolProvider`, `Application`, and `AgentRun`.
@@ -35,7 +36,7 @@ CRDs of `v1alpha1` only gain fields and kinds within a version line, so your exi
 `--reset-then-reuse-values` keeps the values you set at install and takes the defaults of the new chart for everything else. Plain `--reuse-values` fails, because it leaves out the new chart's defaults.
 
 ```sh
-helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version "$VERSION" \
+helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 \
   --namespace crewkube-system --reset-then-reuse-values --wait
 kubectl -n crewkube-system rollout status deployment/crewkube-controller-manager
 ```
@@ -53,8 +54,8 @@ An agent with a custom `spec.runner.image` needs a runner image for the new cont
 Download the new archive, as in [Install](install.md#2-install-the-kubectl-plugin):
 
 ```sh
-curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v$VERSION/kubectl-crewkube_${VERSION}_linux_amd64.tar.gz
-tar -xzf kubectl-crewkube_${VERSION}_linux_amd64.tar.gz kubectl-crewkube
+curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.2.0/kubectl-crewkube_0.2.0_linux_amd64.tar.gz
+tar -xzf kubectl-crewkube_0.2.0_linux_amd64.tar.gz kubectl-crewkube
 sudo mv kubectl-crewkube /usr/local/bin/
 ```
 
