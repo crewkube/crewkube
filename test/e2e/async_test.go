@@ -20,6 +20,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"os/exec"
 	"strings"
 	"time"
@@ -59,7 +60,14 @@ func startRun(name, url string, headers ...string) string {
 	for _, h := range headers {
 		args = append(args, "-H", h)
 	}
-	status, body := curlAs(name, "", append(args, url)...)
+	// Right after a new Pod is ready, kindnet may not admit it yet (000): the call never arrived, so retry.
+	var status, body string
+	attempt := 0
+	Eventually(func() string {
+		attempt++
+		status, body = curlAs(fmt.Sprintf("%s-r%d", name, attempt), "", append(args, url)...)
+		return status
+	}, "1m", "2s").ShouldNot(Equal("000"))
 	Expect(status).To(Equal("202"), body)
 	var ref asyncRun
 	Expect(json.Unmarshal([]byte(jsonPart(body)), &ref)).To(Succeed(), body)

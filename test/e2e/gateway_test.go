@@ -47,6 +47,12 @@ func curlAs(name, podLabels string, args ...string) (string, string) {
 		}
 		run = append(run, "--", "-s", "--connect-timeout", "5", "--max-time", "120", "-w", "\nSTATUS=%{http_code}\n")
 		out, _ = utils.Run(exec.Command("kubectl", append(run, args...)...))
+		// When kubectl cannot attach, it replays the whole log after this warning: keep only the replay.
+		if i := strings.LastIndex(out, "couldn't attach to pod"); i >= 0 {
+			if nl := strings.Index(out[i:], "\n"); nl >= 0 {
+				out = out[i+nl+1:]
+			}
+		}
 		if m := statusLine.FindStringSubmatchIndex(out); m != nil {
 			return out[m[2]:m[3]], strings.TrimSpace(out[:m[0]])
 		}
