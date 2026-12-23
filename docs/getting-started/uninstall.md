@@ -5,18 +5,18 @@ Remove CrewKube in this order: first the resources, while the operator still run
 ## 1. Delete the agents and their resources
 
 !!! warning
-    This deletes every Agent, ModelProvider, and Skill in the cluster. Calls to the agents fail from then on.
+    This deletes every Agent, ModelProvider, ToolProvider, Skill, and Application in the cluster, and with the Agents their stored runs. Calls to the agents fail from then on.
 
 See what will go:
 
 ```sh
-kubectl get agents,modelproviders,skills --all-namespaces
+kubectl get agents,modelproviders,toolproviders,skills,applications --all-namespaces
 ```
 
 Delete them:
 
 ```sh
-kubectl delete agents,modelproviders,skills --all --all-namespaces --wait
+kubectl delete agents,modelproviders,toolproviders,skills,applications --all --all-namespaces --wait
 ```
 
 Each Agent takes its Deployment, Service, ConfigMaps, ServiceAccount, and NetworkPolicies with it. The operator removes each namespace's model gateway after the last ModelProvider there is gone. Wait until no workload of CrewKube is left:
@@ -40,7 +40,8 @@ This removes the operator, its admission webhook, the webhook's certificate, and
 Helm never deletes the CRDs of a chart, so you delete them yourself:
 
 ```sh
-kubectl delete crd agents.crewkube.com modelproviders.crewkube.com skills.crewkube.com
+kubectl delete crd agents.crewkube.com modelproviders.crewkube.com skills.crewkube.com \
+  toolproviders.crewkube.com applications.crewkube.com agentruns.crewkube.com
 ```
 
 Deleting a CRD deletes every resource of its kind in the cluster.
@@ -80,4 +81,4 @@ kubectl delete namespace demo models
 
 ## Keep the agents, remove only the operator
 
-Agents keep serving when the operator is not running: their gate, runner, and NetworkPolicies need no operator. To remove only the operator, run step 2 and keep the CRDs. Nothing reconciles the agents then: changes to Agents, ModelProviders, and Skills take effect only once the operator is installed again.
+Agents keep serving when the operator is not running: their gate, runner, and NetworkPolicies need no operator. To remove only the operator, run step 2 and keep the CRDs. Nothing reconciles the agents then: changes to CrewKube resources take effect only once the operator is installed again.

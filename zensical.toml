@@ -16,6 +16,7 @@ nav = [
     { "Skills" = "getting-started/skills.md" },
     { "Call from the cluster" = "getting-started/cluster-calls.md" },
     { "Operate" = "getting-started/operate.md" },
+    { "Upgrade" = "getting-started/upgrade.md" },
     { "Uninstall" = "getting-started/uninstall.md" },
   ] },
   { "Concepts" = [

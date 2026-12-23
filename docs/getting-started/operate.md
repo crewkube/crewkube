@@ -110,7 +110,7 @@ To remove this guide's agent and model, delete their namespaces:
 kubectl delete namespace demo models
 ```
 
-To remove CrewKube itself, see [Uninstall](uninstall.md).
+To move to a new version, see [Upgrade](upgrade.md); to remove CrewKube itself, see [Uninstall](uninstall.md).
 
 ## Next steps
 

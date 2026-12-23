@@ -14,7 +14,7 @@ v0.2 only adds fields and kinds; every v0.1 resource stays valid.
     kubectl apply --server-side -f crewkube/crds/
     ```
 
-2. **Then the chart**: `helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 --namespace crewkube-system`.
+2. **Then the chart**: `helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 --namespace crewkube-system --reset-then-reuse-values --wait`. Plain `--reuse-values` fails on the new chart. [Upgrade](../getting-started/upgrade.md) walks through every step.
 
 3. **Every agent rolls out once.** The runtime contract moved to `0.2`; gate and runner must share it, so the operator replaces each agent's Pods with the v0.2 gate and runner images. A custom `spec.runner.image` must implement contract `0.2`. Synchronous calls in flight finish during the drain; Pods restart one at a time per the Deployment's rolling update.
 

@@ -7,7 +7,7 @@ helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 \
   --namespace crewkube-system --create-namespace --wait
 ```
 
-The chart installs the operator, the CRDs `Agent`, `ModelProvider`, and `Skill`, and an admission webhook. The operator manages the webhook's certificate itself, so you do not need cert-manager.
+The chart installs the operator, the CRDs `Agent`, `ModelProvider`, `ToolProvider`, `Skill`, `Application`, and `AgentRun`, and an admission webhook. The operator manages the webhook's certificate itself, so you do not need cert-manager.
 
 ```sh
 kubectl -n crewkube-system get pods

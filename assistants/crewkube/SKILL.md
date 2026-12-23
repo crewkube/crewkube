@@ -23,7 +23,7 @@ helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 \
 kubectl -n crewkube-system get pods
 ```
 
-The cluster's network plugin must enforce NetworkPolicies (kind's default kindnet does). No cert-manager is needed. Upgrade with `helm upgrade` and the same arguments, after applying the chart's CRDs (references/api.md, API versioning).
+The cluster's network plugin must enforce NetworkPolicies (kind's default kindnet does). No cert-manager is needed. To upgrade, apply the new chart's CRDs first (`helm pull ... --untar`, then `kubectl apply --server-side --force-conflicts -f crewkube/crds/`), then `helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version <new> --namespace crewkube-system --reset-then-reuse-values --wait`; plain `--reuse-values` fails.
 
 The `kubectl crewkube` plugin calls agents from the user's machine. Download it for the user's OS and architecture (`uname -sm`) from the release:
 
