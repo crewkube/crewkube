@@ -241,6 +241,9 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 		if output != nil {
 			status["output"] = output
 		}
+		if served := current.servedModel(); served != "" {
+			status["servedModel"] = served
+		}
 		if code != "" {
 			status["error"] = crewkubev1alpha1.RunError{Code: code, Detail: detail}
 		}

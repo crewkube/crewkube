@@ -165,6 +165,7 @@ type run struct {
 
 	mu        sync.Mutex
 	toolsSeen map[string]string // ToolProvider -> digest of the definitions the run saw, for the audit line
+	served    string            // the model that answered the last model call (0001 §5)
 }
 
 // recordTools records the digest of a server's tool definitions the run saw; an undiscovered server has none.
@@ -278,7 +279,11 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		took := time.Since(start)
 		g.metrics.observe(iface, g.known(iface), code, took)
 		g.audit(iface, subject, current, answered, code, took)
-		span.SetAttributes(attribute.String("crewkube.run_id", current.id), attribute.Int("http.response.status_code", answered))
+		span.SetAttributes(attribute.String("crewkube.run_id", current.id), attribute.Int("http.response.status_code", answered),
+			attribute.String("gen_ai.request.model", g.cfg.Agent.Model.Name))
+		if served := current.servedModel(); served != "" {
+			span.SetAttributes(attribute.String("gen_ai.response.model", served))
+		}
 		if answered >= http.StatusBadRequest {
 			span.SetStatus(codes.Error, code)
 			span.SetAttributes(attribute.String("error.type", code))
@@ -441,7 +446,29 @@ func (g *Gate) audit(iface protocol.Interface, subject string, r *run, status in
 		"agent", g.cfg.Agent.Agent.Namespace+"/"+g.cfg.Agent.Agent.Name, "revision", g.cfg.Revision,
 		"interface", iface.Name, "version", iface.Version, "caller", subject, "runId", r.id,
 		"status", status, "code", code, "durationMs", took.Milliseconds(), "modelCalls", r.modelCalls.Load(),
-		"toolCalls", r.toolCalls.Load(), "skillsLoaded", r.skillsLoaded, "toolDefinitions", r.seenTools())
+		"toolCalls", r.toolCalls.Load(), "skillsLoaded", r.skillsLoaded, "toolDefinitions", r.seenTools(),
+		"model", g.cfg.Agent.Model.Name, "servedModel", r.servedModel())
+}
+
+// maxModelName bounds a served model name from a provider, which ends up in logs, metrics, and run records.
+const maxModelName = 128
+
+func (r *run) setServedModel(name string) {
+	if name == "" {
+		return
+	}
+	if len(name) > maxModelName {
+		name = name[:maxModelName]
+	}
+	r.mu.Lock()
+	r.served = name
+	r.mu.Unlock()
+}
+
+func (r *run) servedModel() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.served
 }
 
 func (r *run) seenTools() map[string]string {
@@ -635,6 +662,10 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 			// Agent identity for a gateway's logs and quotas (0001 §5); the runner's traceparent passes on.
 			pr.Out.Header.Set("Crewkube-Agent", g.cfg.Agent.Agent.Namespace+"/"+g.cfg.Agent.Agent.Name)
 			pr.Out.Header.Set("Crewkube-Run-Id", current.id)
+			if !current.deadline.IsZero() {
+				// The remaining deadline, so a gateway with its own retries and fallback never works past it.
+				pr.Out.Header.Set(budgetHeader, fmt.Sprintf("duration=%dms", max(time.Until(current.deadline).Milliseconds(), 0)))
+			}
 			if current.user != "" {
 				// A run for a user must not leave its prompts in a provider's or gateway's cache.
 				pr.Out.Header.Set("Cache-Control", "no-store")
@@ -645,7 +676,17 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 		ModifyResponse: func(resp *http.Response) error {
 			failed := resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests
 			g.recordModel(!failed, "the model provider answered "+resp.Status)
-			return countTokens(resp, current.budget)
+			if err := countTokens(resp, current); err != nil {
+				return err
+			}
+			if resp.StatusCode == http.StatusOK {
+				served := current.servedModel()
+				if served == "" {
+					served = unknown // a streamed answer: the gate does not read it
+				}
+				g.metrics.modelAnswers.WithLabelValues(g.cfg.Agent.Model.Name, served).Inc()
+			}
+			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			slog.Warn("model call failed", "url", g.cfg.ModelURL, "error", err)

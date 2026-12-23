@@ -95,6 +95,10 @@ test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expect
 	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 30m ./test/e2e/ -v -ginkgo.v \
 		-ginkgo.label-filter='!smoke' || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
+.PHONY: gateway-contract
+gateway-contract: ## Run the gateway contract (0001 §5) against a model gateway: URL=<base, e.g. http://gw/v1> MODEL=<name>; key in GATEWAY_KEY.
+	GATEWAY_URL=$(URL) GATEWAY_MODEL=$(MODEL) go test -count=1 -run TestGateway -v ./test/gatewaycontract/
+
 .PHONY: contract
 contract: ## Run the runtime contract tests (0002 §11) against nano; with IMAGE=<image> also against that runner image.
 	CONTRACT_IMAGE=$(IMAGE) CONTAINER_TOOL=$(CONTAINER_TOOL) go test -race -count=1 ./test/contract/...

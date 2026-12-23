@@ -58,7 +58,9 @@ var _ = Describe("Tools", Ordered, func() {
 	})
 
 	It("Budgets: a call tree that exceeds the root budget fails with BudgetExceeded", func() {
-		call := func(name string) (string, string) { return post(name, "http://chief/v1/interfaces/ask/v1", callerToken()) }
+		call := func(name string) (string, string) {
+			return post(name, "http://chief/v1/interfaces/ask/v1", callerToken())
+		}
 		status, body := call("call-budget-fits")
 		Expect(status).To(Equal("200"), body)
 		Expect(kubectl("logs", "deployment/worker", "-c", "crewkube-gate")).To(MatchRegexp(`"msg":"audit".*"status":200`))

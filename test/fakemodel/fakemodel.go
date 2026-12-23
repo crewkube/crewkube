@@ -88,6 +88,9 @@ type Server struct {
 	// RefuseResponseFormat answers 400 to a request with a response_format, as providers do that
 	// refuse a schema, without using up a reply.
 	RefuseResponseFormat bool
+	// ServedModel, when set, names the model in every answer instead of the requested one, as a
+	// gateway does that maps an alias to a model.
+	ServedModel string
 
 	mu       sync.Mutex
 	replies  []Reply
@@ -161,6 +164,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	model, _ := body["model"].(string)
+	if s.ServedModel != "" {
+		model = s.ServedModel
+	}
 	if stream, _ := body["stream"].(bool); stream && !anthropic {
 		writeStream(w, reply.Text, model, n)
 		return

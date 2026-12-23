@@ -122,6 +122,10 @@ type AgentRunStatus struct {
 	// Revision of the Agent that runs it.
 	// +optional
 	Revision string `json:"revision,omitempty"`
+	// ServedModel is the model that answered the run's last model call, as the provider or gateway
+	// named it; it can differ from the Agent's model name when a gateway maps an alias.
+	// +optional
+	ServedModel string `json:"servedModel,omitempty"`
 	// +optional
 	StartTime *metav1.Time `json:"startTime,omitempty"`
 	// +optional

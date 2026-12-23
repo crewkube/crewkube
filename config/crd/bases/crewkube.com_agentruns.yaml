@@ -129,6 +129,11 @@ spec:
               revision:
                 description: Revision of the Agent that runs it.
                 type: string
+              servedModel:
+                description: |-
+                  ServedModel is the model that answered the run's last model call, as the provider or gateway
+                  named it; it can differ from the Agent's model name when a gateway maps an alias.
+                type: string
               startTime:
                 format: date-time
                 type: string

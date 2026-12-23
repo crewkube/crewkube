@@ -286,7 +286,7 @@ func (r *run) overBudgetDetail() string {
 // countTokens charges a model answer's tokens to the budget. It reads the usage of a JSON answer in
 // either protocol (OpenAI's total_tokens, Anthropic's input and output tokens).
 // shortcut: streamed answers are not counted; count their final usage event when a runner streams.
-func countTokens(resp *http.Response, b *budget) error {
+func countTokens(resp *http.Response, current *run) error {
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 		return nil
 	}
@@ -297,6 +297,7 @@ func countTokens(resp *http.Response, b *budget) error {
 		return err
 	}
 	var answer struct {
+		Model string `json:"model"`
 		Usage struct {
 			TotalTokens  int64 `json:"total_tokens"`
 			InputTokens  int64 `json:"input_tokens"`
@@ -305,7 +306,8 @@ func countTokens(resp *http.Response, b *budget) error {
 	}
 	if json.Unmarshal(body, &answer) == nil {
 		u := answer.Usage
-		b.charge(dimTokens, max(u.TotalTokens, u.InputTokens+u.OutputTokens))
+		current.budget.charge(dimTokens, max(u.TotalTokens, u.InputTokens+u.OutputTokens))
+		current.setServedModel(answer.Model)
 	}
 	return nil
 }

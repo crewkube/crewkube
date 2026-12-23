@@ -252,6 +252,9 @@ func TestAsyncRun(t *testing.T) {
 	if r, _ := store.Get(context.Background(), id); r.Status.Pod != "pod-a" || r.Annotations[RunAnnotationPod] != "pod-a" {
 		t.Errorf("claimed by: %q %v", r.Status.Pod, r.Annotations)
 	}
+	if r, _ := store.Get(context.Background(), id); r.Status.ServedModel != agentConfig().Model.Name {
+		t.Errorf("the run records the model that answered: %q", r.Status.ServedModel)
+	}
 
 	// The same key returns the same run; another caller neither sees nor reuses it.
 	if status, again, _ := asyncCall(t, e, tok, map[string]string{"Idempotency-Key": "k1"}); status != 202 || again != id {

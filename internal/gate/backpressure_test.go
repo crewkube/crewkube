@@ -138,3 +138,24 @@ func scrape(t *testing.T, g *Gate) string {
 	b, _ := io.ReadAll(rec.Body)
 	return string(b)
 }
+
+func TestServedModelDiffersFromTheAlias(t *testing.T) {
+	var audit lockedBuffer
+	e := newEnv(t, options{audit: &audit}, fakemodel.Reply{Text: "hi"})
+	e.model.ServedModel = "big-model-2026-12"
+	resp, body := call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"x"}`)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, body)
+	}
+	line := audit.lines(t)[0]
+	if line["model"] != agentConfig().Model.Name || line["servedModel"] != "big-model-2026-12" {
+		t.Errorf("the audit line records the requested and the served model: %v %v", line["model"], line["servedModel"])
+	}
+	if !strings.Contains(scrape(t, e.gate), `crewkube_gate_model_answers_total{requested="`+agentConfig().Model.Name+`",served="big-model-2026-12"} 1`) {
+		t.Error("a served model that differs shows in the metrics")
+	}
+	got := e.model.Requests()[0].Header
+	if got.Get("Crewkube-Agent") == "" || got.Get("Crewkube-Run-Id") == "" || !strings.HasPrefix(got.Get(budgetHeader), "duration=") {
+		t.Errorf("the gateway gets the agent, the run, and the remaining deadline: %v", got)
+	}
+}

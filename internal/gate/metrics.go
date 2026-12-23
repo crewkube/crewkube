@@ -35,6 +35,7 @@ type metrics struct {
 	queued   prometheus.Gauge
 
 	modelRetries prometheus.Counter
+	modelAnswers *prometheus.CounterVec
 }
 
 func newMetrics() *metrics {
@@ -62,7 +63,11 @@ func newMetrics() *metrics {
 		Name: "crewkube_gate_model_retries_total",
 		Help: "Model calls retried after a provider 429 with Retry-After.",
 	})
-	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries)
+	m.modelAnswers = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "crewkube_gate_model_answers_total",
+		Help: "Model answers by the requested model and the model that answered, so a gateway switching models shows.",
+	}, []string{"requested", "served"})
+	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries, m.modelAnswers)
 	return m
 }
 
