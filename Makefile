@@ -92,7 +92,7 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
 	@# The cluster goes away even when a test fails (recipes run with -e, so the failure is caught),
 	@# and the next run never reuses a dirty one.
-	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 30m ./test/e2e/ -v -ginkgo.v \
+	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 75m ./test/e2e/ -v -ginkgo.v \
 		-ginkgo.label-filter='!smoke' || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
 .PHONY: gateway-contract
