@@ -152,7 +152,9 @@ var _ = Describe("ToolProvider", Ordered, func() {
 	It("ToolProvider: Degraded counts the Agents that report the server failing", func() {
 		kubectl("scale", "deployment", "github-mcp", "--replicas=0")
 		Eventually(reason("toolprovider", "github", "Degraded"), "3m", "5s").Should(Equal("True/DependencyFailing"))
-		Expect(strings.TrimSpace(message("toolprovider", "github", "Degraded"))).To(Equal("2 of 2 Agents using this server report it failing"))
+		// Each gate discovers every 30 s, so the second Agent may report after the first.
+		Eventually(func() string { return strings.TrimSpace(message("toolprovider", "github", "Degraded")) }, "1m", "5s").
+			Should(Equal("2 of 2 Agents using this server report it failing"))
 	})
 })
 

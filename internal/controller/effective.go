@@ -145,7 +145,11 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 		}
 		e.callerCount += len(subjects)
 		e.agent.Interfaces = append(e.agent.Interfaces, ic)
+		if err := checkConfidence(ic, p); err != nil {
+			return nil, err
+		}
 	}
+	decisions := slices.ContainsFunc(e.agent.Interfaces, func(ic protocol.InterfaceConfig) bool { return ic.Decision != nil })
 
 	e.agent.Contract = protocol.ContractVersion
 	e.agent.GateURL = gateInternalURL
@@ -153,7 +157,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	e.agent.Instructions = spec.Instructions
 	e.agent.Model = protocol.ModelConfig{
 		Provider: p.Name, Type: string(p.Spec.Type), Protocol: protocols[p.Spec.Type], Name: spec.Model.Name,
-		BaseURL: gateInternalURL + "/internal/models/" + p.Name,
+		BaseURL: gateInternalURL + "/internal/models/" + p.Name, TokenProbabilities: decisions && tokenProbabilities(p),
 	}
 
 	concurrency := defaultConcurrency
@@ -252,6 +256,28 @@ func (e *effective) applyBudget(b *crewkubev1alpha1.Budget) error {
 	return nil
 }
 
+// tokenProbabilities reports whether a provider's models return token probabilities (0001 §3):
+// openai and azure-openai by type, an openai-compatible provider only when it declares them.
+func tokenProbabilities(p *crewkubev1alpha1.ModelProvider) bool {
+	switch p.Spec.Type {
+	case crewkubev1alpha1.ProviderOpenAI, crewkubev1alpha1.ProviderAzureOpenAI:
+		return true
+	case crewkubev1alpha1.ProviderOpenAICompatible:
+		return slices.Contains(p.Spec.Capabilities, crewkubev1alpha1.ModelTokenProbabilities)
+	}
+	return false
+}
+
+// checkConfidence refuses minConfidence on a provider without token probabilities (0001 §3).
+func checkConfidence(ic protocol.InterfaceConfig, p *crewkubev1alpha1.ModelProvider) error {
+	if ic.Decision == nil || ic.Decision.MinConfidence == nil || tokenProbabilities(p) {
+		return nil
+	}
+	return &invalidSpec{"ConfidenceUnsupported", fmt.Sprintf("interface %s/%s sets minConfidence, but ModelProvider %s "+
+		"has no token probabilities (openai and azure-openai have them; an openai-compatible provider declares "+
+		"capabilities: [tokenProbabilities])", ic.Name, ic.Version, p.Name)}
+}
+
 // checkProvider refuses a provider the Agent cannot use.
 func checkProvider(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider) error {
 	if admitted, err := gate.ProviderAdmits(p, a.Labels); err != nil || !admitted {
@@ -340,7 +366,7 @@ func interfaceConfig(compiler *schema.Compiler, in crewkubev1alpha1.Interface) (
 	switch {
 	case in.Decision != nil:
 		d := in.Decision
-		ic.Decision = &protocol.Decision{Reason: d.Reason}
+		ic.Decision = &protocol.Decision{Reason: d.Reason, MinConfidence: d.MinConfidence, WhenUnsure: d.WhenUnsure}
 		for _, name := range slices.Sorted(maps.Keys(d.Options)) {
 			if name == "" {
 				return ic, invalid("a decision option needs a name")

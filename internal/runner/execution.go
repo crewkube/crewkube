@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -50,6 +51,39 @@ type execution struct {
 	loaded                        map[string]bool // skills loaded in this execution
 	tools                         []tool          // the gate's tools for this execution (0002 §4.3)
 	toolNames                     map[string]bool
+	logprobs                      []tokenLogprob // of the last model answer, when the model returned them
+}
+
+// tokenLogprob is one output token's log probability in a Chat Completions answer.
+type tokenLogprob struct {
+	Token   string  `json:"token"`
+	Logprob float64 `json:"logprob"`
+}
+
+// decisionValue finds the chosen option inside a decision answer's JSON.
+var decisionValue = regexp.MustCompile(`"decision"\s*:\s*"([^"\\]*)"`)
+
+// optionConfidence is the joint probability of the tokens that spell option inside the decision's JSON
+// value (0001 §3): the exponential of their summed log probabilities, quotes and the rest excluded.
+// ok is false when the tokens do not spell such a value.
+func optionConfidence(tokens []tokenLogprob, option string) (float64, bool) {
+	var text strings.Builder
+	starts := make([]int, len(tokens))
+	for i, t := range tokens {
+		starts[i] = text.Len()
+		text.WriteString(t.Token)
+	}
+	loc := decisionValue.FindStringSubmatchIndex(text.String())
+	if loc == nil || text.String()[loc[2]:loc[3]] != option || option == "" {
+		return 0, false
+	}
+	sum := 0.0
+	for i, t := range tokens {
+		if starts[i] < loc[3] && starts[i]+len(t.Token) > loc[2] {
+			sum += t.Logprob
+		}
+	}
+	return math.Exp(sum), true
 }
 
 const (
@@ -107,8 +141,13 @@ func (e *execution) run(ctx context.Context, input json.RawMessage) (json.RawMes
 		if problem == "" && e.iface.decision != nil {
 			var d map[string]any
 			_ = json.Unmarshal([]byte(candidate), &d)
-			// shortcut: no confidence until token probabilities (v0.2), so a decision is never unsure.
+			// The gate applies minConfidence; the runner only reports the confidence (0002 §2).
 			d["unsure"] = false
+			if option, _ := d["decision"].(string); e.nano.cfg.Model.TokenProbabilities {
+				if c, ok := optionConfidence(e.logprobs, option); ok {
+					d["confidence"] = c
+				}
+			}
 			return json.Marshal(d)
 		}
 		if problem == "" {
@@ -197,6 +236,7 @@ type chatRequest struct {
 	Messages       []message       `json:"messages"`
 	ResponseFormat *responseFormat `json:"response_format,omitempty"`
 	Tools          []tool          `json:"tools,omitempty"`
+	Logprobs       bool            `json:"logprobs,omitempty"`
 }
 
 type responseFormat struct {
@@ -215,6 +255,9 @@ type chatResponse struct {
 			Content   *string    `json:"content"`
 			ToolCalls []toolCall `json:"tool_calls"`
 		} `json:"message"`
+		Logprobs *struct {
+			Content []tokenLogprob `json:"content"`
+		} `json:"logprobs"`
 	} `json:"choices"`
 	Usage struct {
 		PromptTokens     int `json:"prompt_tokens"`
@@ -457,7 +500,9 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 	if anthropic {
 		body, path = anthropicBody(model.Name, messages, tools), "/v1/messages"
 	} else {
-		chat := chatRequest{Model: model.Name, Messages: messages, Tools: tools}
+		// Token probabilities only for decisions, where they give the confidence (0001 §3).
+		chat := chatRequest{Model: model.Name, Messages: messages, Tools: tools,
+			Logprobs: e.iface.decision != nil && model.TokenProbabilities}
 		if structured {
 			chat.ResponseFormat = &responseFormat{Type: "json_schema",
 				JSONSchema: jsonSchema{Name: e.iface.name, Schema: e.iface.outputRaw}}
@@ -507,6 +552,10 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 			return message{}, 0, usage{}, contextFailure(ctx, "the model's answer could not be read")
 		}
 		reply, u, ok = completion.reply()
+		e.logprobs = nil
+		if len(completion.Choices) > 0 && completion.Choices[0].Logprobs != nil {
+			e.logprobs = completion.Choices[0].Logprobs.Content
+		}
 	}
 	e.tokens += u.total
 	if !ok {

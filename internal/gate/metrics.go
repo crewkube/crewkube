@@ -26,6 +26,9 @@ import (
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
+// labelInterface labels series by interface name.
+const labelInterface = "interface"
+
 // metrics are the gate's Prometheus metrics, in a registry of their own.
 type metrics struct {
 	registry *prometheus.Registry
@@ -36,6 +39,7 @@ type metrics struct {
 
 	modelRetries prometheus.Counter
 	modelAnswers *prometheus.CounterVec
+	decisions    *prometheus.CounterVec
 }
 
 func newMetrics() *metrics {
@@ -44,12 +48,12 @@ func newMetrics() *metrics {
 		calls: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "crewkube_gate_calls_total",
 			Help: "Interface calls by interface, version, and result code (OK or the error code).",
-		}, []string{"interface", "version", "code"}),
+		}, []string{labelInterface, "version", "code"}),
 		duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "crewkube_gate_call_duration_seconds",
 			Help:    "Duration of interface calls, from the request to the response.",
 			Buckets: []float64{.05, .1, .25, .5, 1, 2.5, 5, 10, 30, 60, 120},
-		}, []string{"interface", "version"}),
+		}, []string{labelInterface, "version"}),
 		inflight: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "crewkube_gate_calls_in_flight",
 			Help: "Interface calls being served right now.",
@@ -67,7 +71,11 @@ func newMetrics() *metrics {
 		Name: "crewkube_gate_model_answers_total",
 		Help: "Model answers by the requested model and the model that answered, so a gateway switching models shows.",
 	}, []string{"requested", "served"})
-	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries, m.modelAnswers)
+	m.decisions = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "crewkube_decisions_total",
+		Help: "Decisions of decision interfaces by option, and whether they were unsure.",
+	}, []string{labelInterface, "version", "decision", "unsure"})
+	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries, m.modelAnswers, m.decisions)
 	return m
 }
 

@@ -120,6 +120,7 @@ var modelRoutes = map[string]string{
 
 type schemas struct {
 	input, output *schema.Schema
+	decision      *protocol.Decision // of a decision interface
 }
 
 // Gate serves the agent's public port and its loopback-only internal port.
@@ -210,7 +211,7 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 		if err != nil {
 			return nil, fmt.Errorf("gate: %w", err)
 		}
-		g.interfaces[key] = schemas{input: in, output: out}
+		g.interfaces[key] = schemas{input: in, output: out, decision: ic.Decision}
 	}
 	if err := g.compileTools(compiler); err != nil {
 		return nil, err
@@ -436,6 +437,9 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 		return result{status: http.StatusBadGateway, code: protocol.InvalidOutput, detail: "the output does not match the interface: " + detail}
 	}
 	current.skillsLoaded = g.knownSkills(res.SkillsLoaded)
+	if sc.decision != nil {
+		return result{output: g.decide(iface, sc.decision, res.Output)}
+	}
 	return result{output: res.Output}
 }
 

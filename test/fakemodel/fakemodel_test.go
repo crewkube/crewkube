@@ -398,3 +398,17 @@ func TestRefuseResponseFormat(t *testing.T) {
 		t.Errorf("without response_format, the first reply is still there: %v", out)
 	}
 }
+
+func TestTokenLogprob(t *testing.T) {
+	srv := httptest.NewServer(New(Reply{Text: "abcdefghij", TokenLogprob: -0.5}))
+	defer srv.Close()
+	_, _, out := post(t, srv, chatPath, `{"model":"m","messages":[],"logprobs":true}`)
+	tokens, _ := get(t, out, "choices", 0, "logprobs", "content").([]any)
+	if len(tokens) != 3 || get(t, tokens[2], "token") != "ij" || get(t, tokens[0], "logprob") != -0.5 {
+		t.Errorf("the text in tokens of four bytes: %v", tokens)
+	}
+	_, _, out = post(t, srv, chatPath, `{"model":"m","messages":[]}`)
+	if get(t, out, "choices", 0).(map[string]any)["logprobs"] != nil {
+		t.Error("no logprobs unless asked")
+	}
+}

@@ -145,6 +145,15 @@ spec:
                             type: object
                           maxItems: 20
                           type: array
+                        minConfidence:
+                          description: |-
+                            MinConfidence is the lowest confidence (the probability of the chosen option, from the model's
+                            token probabilities) a decision may have; below it, or without a confidence, the decision is
+                            whenUnsure with unsure true. Needs a provider with token probabilities (ConfidenceUnsupported).
+                          exclusiveMinimum: true
+                          maximum: 1
+                          minimum: 0
+                          type: number
                         options:
                           additionalProperties:
                             type: string
@@ -156,9 +165,18 @@ spec:
                         reason:
                           description: Reason adds a short reason to the output.
                           type: boolean
+                        whenUnsure:
+                          description: WhenUnsure is the option an unsure decision
+                            gets. Required with minConfidence.
+                          type: string
                       required:
                       - options
                       type: object
+                      x-kubernetes-validations:
+                      - message: minConfidence and whenUnsure go together
+                        rule: has(self.minConfidence) == has(self.whenUnsure)
+                      - message: whenUnsure must be one of the options
+                        rule: '!has(self.whenUnsure) || self.whenUnsure in self.options'
                     description:
                       description: Description says what the interface does; discovery
                         and OpenAPI show it.

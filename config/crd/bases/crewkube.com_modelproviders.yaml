@@ -120,6 +120,19 @@ spec:
                   type: object
                 maxItems: 16
                 type: array
+              capabilities:
+                description: |-
+                  Capabilities the provider's models offer beyond its type's. tokenProbabilities declares that an
+                  openai-compatible provider returns token probabilities (logprobs), which decision confidence needs;
+                  openai and azure-openai have them by type.
+                items:
+                  description: ModelCapability is a capability of a provider's models.
+                  enum:
+                  - tokenProbabilities
+                  type: string
+                maxItems: 8
+                type: array
+                x-kubernetes-list-type: set
               credentialRef:
                 description: |-
                   CredentialRef names the Secret key that holds the provider's API key. The Secret must allow

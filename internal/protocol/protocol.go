@@ -192,6 +192,9 @@ type ModelConfig struct {
 	Protocol string `json:"protocol"`
 	Name     string `json:"name"`
 	BaseURL  string `json:"baseURL"`
+	// TokenProbabilities: the provider returns token probabilities, so a runner with that capability
+	// asks for them in decisions (0002 §2). Set only for agents with a decision interface.
+	TokenProbabilities bool `json:"tokenProbabilities,omitempty"`
 }
 
 // InterfaceConfig is one interface version with its schemas. For a decision interface the
@@ -211,6 +214,9 @@ type Decision struct {
 	Options  []DecisionOption  `json:"options"`
 	Reason   bool              `json:"reason,omitempty"`
 	Examples []DecisionExample `json:"examples,omitempty"`
+	// MinConfidence and WhenUnsure are applied by the gate, never by the runner.
+	MinConfidence *float64 `json:"minConfidence,omitempty"`
+	WhenUnsure    string   `json:"whenUnsure,omitempty"`
 }
 
 // DecisionOption is one option and what it means.

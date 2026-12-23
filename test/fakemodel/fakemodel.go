@@ -58,6 +58,9 @@ type Reply struct {
 	// CallAllTools, with CallTools, calls every offered tool in turn, one per request, and answers
 	// with Text followed by every tool result.
 	CallAllTools bool
+	// TokenLogprob, when not zero, answers a request that asks for logprobs with the text split into
+	// tokens of up to four bytes, each with this log probability (Chat Completions only).
+	TokenLogprob float64
 }
 
 // ToolCall is one tool call requested by the model. Arguments is JSON.
@@ -161,6 +164,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if sch, ok := requestedSchema(body); ok {
 			b, _ := json.Marshal(instanceOf(sch))
 			reply.Text = string(b)
+		}
+	}
+	if asked, _ := body["logprobs"].(bool); asked && reply.TokenLogprob != 0 && len(reply.Logprobs) == 0 {
+		for t := reply.Text; t != ""; {
+			n := min(4, len(t))
+			reply.Logprobs = append(reply.Logprobs, TokenLogprob{Token: t[:n], Logprob: reply.TokenLogprob})
+			t = t[n:]
 		}
 	}
 	model, _ := body["model"].(string)

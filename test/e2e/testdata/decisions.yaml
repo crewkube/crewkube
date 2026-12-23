@@ -1,0 +1,126 @@
+# Decision confidence: a fake model that gives every answer token the log probability -0.05. It picks
+# the first option, auto-close, whose value spans three tokens (exp(-0.15) = 0.86): sure against a
+# threshold of 0.8, unsure against 0.9. A provider without token probabilities refuses minConfidence.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fakemodel-logprobs
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: fakemodel-logprobs
+  template:
+    metadata:
+      labels:
+        app: fakemodel-logprobs
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: fakemodel
+          image: ghcr.io/crewkube/fakemodel:dev
+          args: ["-token-logprob", "-0.05"]
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fakemodel-logprobs
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: fakemodel-logprobs
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: logprobs-model
+  namespace: crewkube-demo
+spec:
+  type: openai-compatible
+  url: http://fakemodel-logprobs/v1
+  capabilities: [tokenProbabilities]
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: triage-sure
+  namespace: crewkube-demo
+spec:
+  instructions: Triage the alert.
+  model:
+    provider: logprobs-model
+    name: fake
+  interfaces:
+    - name: triage
+      version: v1
+      inputSchema:
+        type: object
+      decision:
+        options:
+          auto-close: A known issue that closes itself
+          escalate: A person must look at it
+        minConfidence: 0.8
+        whenUnsure: escalate
+      allowedCallers:
+        - serviceAccount: caller
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: triage-strict
+  namespace: crewkube-demo
+spec:
+  instructions: Triage the alert.
+  model:
+    provider: logprobs-model
+    name: fake
+  interfaces:
+    - name: triage
+      version: v1
+      inputSchema:
+        type: object
+      decision:
+        options:
+          auto-close: A known issue that closes itself
+          escalate: A person must look at it
+        minConfidence: 0.9
+        whenUnsure: escalate
+      allowedCallers:
+        - serviceAccount: caller
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: triage-plain
+  namespace: crewkube-demo
+spec:
+  instructions: Triage the alert.
+  model:
+    provider: local
+    name: fake
+  interfaces:
+    - name: triage
+      version: v1
+      inputSchema:
+        type: object
+      decision:
+        options:
+          auto-close: A known issue that closes itself
+          escalate: A person must look at it
+        minConfidence: 0.8
+        whenUnsure: escalate
+      allowedCallers:
+        - serviceAccount: caller

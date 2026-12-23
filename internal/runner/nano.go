@@ -176,7 +176,8 @@ func (n *Nano) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, _ *http.Request) {
 		protocol.WriteJSON(w, http.StatusOK, protocol.Capabilities{
 			Contract: protocol.ContractVersion, Harness: "nano", Version: Version,
-			Protocols: []string{protocol.OpenAIChat, protocol.AnthropicMessages}, Capabilities: []string{}, MaxConcurrency: maxConcurrency,
+			Protocols: []string{protocol.OpenAIChat, protocol.AnthropicMessages}, Capabilities: []string{protocol.TokenProbabilities},
+			MaxConcurrency: maxConcurrency,
 		})
 	})
 	mux.HandleFunc("POST /v1/execute", n.execute)

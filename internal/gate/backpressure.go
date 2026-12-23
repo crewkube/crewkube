@@ -18,12 +18,15 @@ package gate
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"math/rand/v2"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/crewkube/crewkube/internal/protocol"
 )
 
 // Backpressure toward the model (0001 §8): a provider 429 is retried after its Retry-After while the
@@ -151,4 +154,24 @@ func (b *breaker) open() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.failures >= breakerThreshold
+}
+
+// decide applies a decision interface's minConfidence (0001 §3): a decision below it, or without a
+// confidence, becomes whenUnsure with unsure true. The runner only reports the confidence. Every
+// decision is counted per option; the output schema already limits the option to the fixed set.
+func (g *Gate) decide(iface protocol.Interface, d *protocol.Decision, out json.RawMessage) json.RawMessage {
+	var v map[string]any
+	if json.Unmarshal(out, &v) != nil {
+		return out
+	}
+	if d.MinConfidence != nil {
+		if c, ok := v["confidence"].(float64); !ok || c < *d.MinConfidence {
+			v["decision"], v["unsure"] = d.WhenUnsure, true
+			out, _ = json.Marshal(v)
+		}
+	}
+	option, _ := v["decision"].(string)
+	unsure, _ := v["unsure"].(bool)
+	g.metrics.decisions.WithLabelValues(iface.Name, iface.Version, option, strconv.FormatBool(unsure)).Inc()
+	return out
 }

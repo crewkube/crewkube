@@ -17,6 +17,7 @@ limitations under the License.
 package gate
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -157,5 +158,32 @@ func TestServedModelDiffersFromTheAlias(t *testing.T) {
 	got := e.model.Requests()[0].Header
 	if got.Get("Crewkube-Agent") == "" || got.Get("Crewkube-Run-Id") == "" || !strings.HasPrefix(got.Get(budgetHeader), "duration=") {
 		t.Errorf("the gateway gets the agent, the run, and the remaining deadline: %v", got)
+	}
+}
+
+func TestUnsureDecisions(t *testing.T) {
+	e := newEnv(t, options{})
+	minimum := 0.8
+	d := &protocol.Decision{Options: []protocol.DecisionOption{{Name: "escalate"}, {Name: "ignore"}},
+		MinConfidence: &minimum, WhenUnsure: "escalate"}
+	triage := protocol.Interface{Name: "triage", Version: "v1"}
+	for out, want := range map[string]string{
+		`{"decision":"ignore","confidence":0.95,"unsure":false}`: `{"decision":"ignore","confidence":0.95,"unsure":false}`,
+		`{"decision":"ignore","confidence":0.5,"unsure":false}`:  `{"confidence":0.5,"decision":"escalate","unsure":true}`,
+		`{"decision":"ignore","unsure":false}`:                   `{"decision":"escalate","unsure":true}`,
+	} {
+		if got := string(e.gate.decide(triage, d, json.RawMessage(out))); got != want {
+			t.Errorf("%s: got %s, want %s", out, got, want)
+		}
+	}
+	e.gate.decide(triage, &protocol.Decision{}, json.RawMessage(`{"decision":"ignore","unsure":false}`))
+	metrics := scrape(t, e.gate)
+	for _, want := range []string{
+		`crewkube_decisions_total{decision="escalate",interface="triage",unsure="true",version="v1"} 2`,
+		`crewkube_decisions_total{decision="ignore",interface="triage",unsure="false",version="v1"} 2`,
+	} {
+		if !strings.Contains(metrics, want) {
+			t.Errorf("missing %s", want)
+		}
 	}
 }

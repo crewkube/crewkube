@@ -36,10 +36,12 @@ func main() {
 	delay := flag.Duration("delay", 0, "how long every answer takes, for tests of long calls")
 	callAll := flag.Bool("call-all-tools", false, "call every offered tool in turn instead of only the first")
 	describe := flag.Bool("describe-tools", false, "append the offered tools' descriptions to answers after a tool call")
+	logprob := flag.Float64("token-logprob", 0,
+		"the log probability of every answer token, when a request asks for logprobs")
 	flag.Parse()
 
 	handler := fakemodel.New(fakemodel.Reply{Text: *text, FromSchema: true, CallTools: true, Delay: *delay,
-		DescribeTools: *describe, CallAllTools: *callAll})
+		DescribeTools: *describe, CallAllTools: *callAll, TokenLogprob: *logprob})
 	// A key, like a hosted provider's, so tests can tell that only the model gateway holds it.
 	handler.APIKey = os.Getenv("FAKEMODEL_API_KEY")
 	s := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}

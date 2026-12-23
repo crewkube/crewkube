@@ -182,6 +182,10 @@ func TestEffectiveRefuses(t *testing.T) {
 				InputSchema:  apiextensionsv1.JSON{Raw: []byte(`{"type":"nope"}`)},
 				OutputSchema: &apiextensionsv1.JSON{Raw: []byte(`{}`)}}}
 		}, "InvalidSchema"},
+		"confidence without token probabilities": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
+			*a = *decisionAgent()
+			a.Spec.Interfaces[0].Decision.MinConfidence, a.Spec.Interfaces[0].Decision.WhenUnsure = new(0.8), "escalate"
+		}, "ConfidenceUnsupported"},
 		"tiny deadline": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
 			a.Spec.Limits = &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxDuration: &metav1.Duration{Duration: time.Millisecond}}}
 		}, "InvalidLimits"},
@@ -275,5 +279,23 @@ func TestRenderTelemetry(t *testing.T) {
 	}
 	if r := got["runner"]; len(r) != 1 || r[0].Value != "http://127.0.0.1:8082/internal/otlp/v1/traces" {
 		t.Errorf("the runner sends its spans through the gate: %v", r)
+	}
+}
+
+func TestDecisionConfidenceSettings(t *testing.T) {
+	a, p := decisionAgent(), testProvider()
+	a.Spec.Interfaces[0].Decision.MinConfidence, a.Spec.Interfaces[0].Decision.WhenUnsure = new(0.8), "escalate"
+	p.Spec.Capabilities = []crewkubev1alpha1.ModelCapability{crewkubev1alpha1.ModelTokenProbabilities}
+	e, err := effectiveConfig(a, p, nil, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := e.agent.Interfaces[0].Decision
+	if !e.agent.Model.TokenProbabilities || d.MinConfidence == nil || *d.MinConfidence != 0.8 || d.WhenUnsure != "escalate" {
+		t.Errorf("the runner asks for token probabilities, the gate gets the threshold: %v %+v", e.agent.Model, d)
+	}
+	plain, err := effectiveConfig(testAgent(), p, nil, "r")
+	if err != nil || plain.agent.Model.TokenProbabilities {
+		t.Errorf("an agent without decisions asks for no token probabilities, so its digest stays: %v", err)
 	}
 }

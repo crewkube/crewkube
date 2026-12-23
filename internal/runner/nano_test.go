@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -682,5 +683,51 @@ func TestSpans(t *testing.T) {
 	}
 	if errorType(0, errors.New("x")) != "_OTHER" || providerNames["gemini"] != "gcp.gemini" {
 		t.Error("helpers")
+	}
+}
+
+func TestOptionConfidence(t *testing.T) {
+	tokens := []tokenLogprob{{`{"`, -0.1}, {"dec", 0}, {`ision":"`, -0.2}, {"esc", -0.3}, {"alate", -0.4}, {`"}`, -0.5}}
+	if c, ok := optionConfidence(tokens, "escalate"); !ok || math.Abs(c-math.Exp(-0.7)) > 1e-9 {
+		t.Errorf("the joint probability of the option's tokens only: %v %v", c, ok)
+	}
+	if _, ok := optionConfidence(tokens, "esc"); ok {
+		t.Error("an option that is only a prefix of the value has no confidence")
+	}
+	if _, ok := optionConfidence(nil, "escalate"); ok {
+		t.Error("no tokens, no confidence")
+	}
+}
+
+func TestDecisionConfidence(t *testing.T) {
+	model := fakemodel.New(fakemodel.Reply{Text: `{"decision":"shipping","reason":"r"}`, TokenLogprob: -0.1})
+	modelSrv := httptest.NewServer(model)
+	t.Cleanup(modelSrv.Close)
+	cfg := config(modelSrv.URL + "/v1")
+	cfg.Model.TokenProbabilities = true
+	n, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(n.Handler())
+	t.Cleanup(srv.Close)
+	status, _, body := execute(t, srv.URL, "route/v1", `{"q":"Where is 4711?"}`, "")
+	var out struct {
+		Output struct {
+			Decision   string   `json:"decision"`
+			Confidence *float64 `json:"confidence"`
+		} `json:"output"`
+	}
+	_ = json.Unmarshal([]byte(body), &out)
+	if status != 200 || out.Output.Confidence == nil || *out.Output.Confidence <= 0 || *out.Output.Confidence >= 1 {
+		t.Fatalf("a decision gets a confidence from the token probabilities: %d %s", status, body)
+	}
+	if asked, _ := model.Requests()[0].Body["logprobs"].(bool); !asked {
+		t.Error("nano asks for token probabilities in a decision")
+	}
+
+	_, _, body = execute(t, srv.URL, "ask/v1", `{"prompt":"hi"}`, "")
+	if asked, _ := model.Requests()[1].Body["logprobs"].(bool); asked || strings.Contains(body, "confidence") {
+		t.Error("only decisions ask for token probabilities")
 	}
 }

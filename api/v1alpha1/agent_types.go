@@ -165,6 +165,8 @@ type Interface struct {
 }
 
 // Decision is the output of a decision interface: one of its options.
+// +kubebuilder:validation:XValidation:rule="has(self.minConfidence) == has(self.whenUnsure)",message="minConfidence and whenUnsure go together"
+// +kubebuilder:validation:XValidation:rule="!has(self.whenUnsure) || self.whenUnsure in self.options",message="whenUnsure must be one of the options"
 type Decision struct {
 	// Options maps each option's name to its description. Adding or renaming an option needs a new version.
 	// +kubebuilder:validation:MinProperties=2
@@ -179,6 +181,19 @@ type Decision struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=20
 	Examples []DecisionExample `json:"examples,omitempty"`
+
+	// MinConfidence is the lowest confidence (the probability of the chosen option, from the model's
+	// token probabilities) a decision may have; below it, or without a confidence, the decision is
+	// whenUnsure with unsure true. Needs a provider with token probabilities (ConfidenceUnsupported).
+	// +optional
+	// +kubebuilder:validation:ExclusiveMinimum=true
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1
+	MinConfidence *float64 `json:"minConfidence,omitempty"`
+
+	// WhenUnsure is the option an unsure decision gets. Required with minConfidence.
+	// +optional
+	WhenUnsure string `json:"whenUnsure,omitempty"`
 }
 
 // DecisionExample is one input and the option it should get.

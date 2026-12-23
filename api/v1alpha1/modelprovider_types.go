@@ -57,7 +57,22 @@ type ModelProviderSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	Access []ProviderAccess `json:"access,omitempty"`
+
+	// Capabilities the provider's models offer beyond its type's. tokenProbabilities declares that an
+	// openai-compatible provider returns token probabilities (logprobs), which decision confidence needs;
+	// openai and azure-openai have them by type.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=8
+	Capabilities []ModelCapability `json:"capabilities,omitempty"`
 }
+
+// ModelCapability is a capability of a provider's models.
+// +kubebuilder:validation:Enum=tokenProbabilities
+type ModelCapability string
+
+// ModelTokenProbabilities: the models return token probabilities.
+const ModelTokenProbabilities ModelCapability = "tokenProbabilities"
 
 // SecretKeyRef names one key of a Secret in the same namespace.
 type SecretKeyRef struct {
