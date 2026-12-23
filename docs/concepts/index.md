@@ -44,6 +44,20 @@ You can deploy and call one agent without installing a database, message broker,
   <figcaption>Figure 1.3 · Capability levels</figcaption>
 </figure>
 
+No integration is required. Each one serves one feature; install it only when you use that feature. Without it, everything else keeps working, and an Agent that asks for the feature is not deployed and says what is missing.
+
+| Integration | Needed only for | Without it |
+|---|---|---|
+| Redis (v0.3), PostgreSQL (v0.4) | [Sessions](memory.md), long-term memory, the durable run store | Calls without sessions; asynchronous runs use Kubernetes objects |
+| KEDA | Scale to zero (`OnDemand`, v0.3) | Agents run as Deployments with at least one replica |
+| Knative Eventing or Argo Events | Starting agents from events (v0.3) | Call agents over HTTP, or on a schedule with an `AgentTrigger` |
+| Argo Workflows | `Flow` with `engine: argo` (v0.3), or calling agents from existing workflows | The built-in flow engine; agents are plain HTTP services for any engine, Temporal included |
+| Prometheus and Grafana | Metrics and the ready-made dashboards | `kubectl get` columns and status conditions |
+| An OpenTelemetry collector | Traces | No traces; the audit log is written anyway |
+| An egress gateway (v0.4) | Tools and skills outside the cluster | In-cluster tools and registries only; hosted models always work through the model gateway |
+
+GitOps tools such as Argo CD or Flux work with CrewKube like with any Kubernetes resource, and none is needed: `kubectl apply` is enough.
+
 ## Building blocks
 
 <figure markdown="span" id="figure-1-4">

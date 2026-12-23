@@ -156,7 +156,7 @@ Editors write records at `/v1/knowledge/billing/records/{key}` on any agent that
 
 !!! info "Planned for v0.3"
 
-Sessions, long-term memory, and knowledge live in a database you already run, Redis or PostgreSQL. A `StateStore` tells CrewKube where it is for one namespace, and what it holds:
+Sessions, long-term memory, and knowledge live in a database you already run: Redis for sessions from v0.3, PostgreSQL from v0.4. A `StateStore` tells CrewKube where it is for one namespace, and what it holds:
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -165,12 +165,12 @@ metadata:
   name: redis
   namespace: support
 spec:
-  type: redis                   # redis or postgresql
+  type: redis                   # redis (v0.3) or postgresql (v0.4)
   url: rediss://redis.data.svc:6379
   credentialRef:                # a Secret annotated crewkube.com/usable-by: statestore/redis
     name: support-redis
     key: password
-  serves: [sessions, memory]    # sessions, memory (with knowledge), runs (PostgreSQL)
+  serves: [sessions, memory]    # sessions (v0.3), memory with knowledge (v0.4), runs (v0.4, PostgreSQL)
 ```
 
 - **One credential per namespace.** It may reach only this namespace's keys or schema. CrewKube checks that before any data lands, and a store whose credential reaches further is not ready.

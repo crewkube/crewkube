@@ -68,7 +68,7 @@ spec:
     - name: it-howto
 ```
 
-The session store (Redis or PostgreSQL) is a [StateStore](../concepts/memory.md#state-stores) in the namespace that serves `sessions`; without one, an agent with sessions is not deployed.
+The session store (Redis in v0.3, PostgreSQL from v0.4) is a [StateStore](../concepts/memory.md#state-stores) in the namespace that serves `sessions`; without one, an agent with sessions is not deployed.
 
 ## What happens
 

@@ -182,7 +182,7 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
       <figcaption>Figure 3.4 · Events start asynchronous runs</figcaption>
     </figure>
 
-    Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. The gate deduplicates by event source and ID within the authenticated caller, interface version, and run retention window. CrewKube has no message broker of its own.
+    Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. They call like any other caller: with a Kubernetes ServiceAccount token, admitted by `allowedCallers`. Knative Eventing sends one with its OIDC sender identity; Argo Events sensors send a projected token. The gate deduplicates by event source and ID within the authenticated caller, interface version, and run retention window. CrewKube has no message broker of its own, and none of these systems is required: without one, call the interface over HTTP.
 
 === "Schedules (v0.3)"
 
@@ -264,4 +264,4 @@ If-Match: "4"
 - **Retention.** Sessions expire after their TTL and can be read or deleted through `/v1/sessions`.
 - **Session state.** An optional `stateSchema` lets the agent carry a small, validated state from turn to turn ([Memory](memory.md#session-memory)).
 
-Sessions need a [state store](memory.md#state-stores) (Redis or PostgreSQL) in the agent's namespace. Without one, an agent that enables sessions is not deployed, and a caller can still hold a conversation by sending earlier turns in its own input.
+Sessions need a [state store](memory.md#state-stores) (Redis in v0.3, PostgreSQL from v0.4) in the agent's namespace. Without one, an agent that enables sessions is not deployed, and a caller can still hold a conversation by sending earlier turns in its own input.

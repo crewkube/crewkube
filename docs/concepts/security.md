@@ -104,4 +104,4 @@ interfaces:
         assertsUser: true          # has logged the user in; may name them
 ```
 
-The agent passes the user context unchanged to every tool and peer agent, and each tool decides what that user may see. The username never enters the model prompt, so a prompt injection cannot change it. Verified user tokens are planned as a second, stricter level (v0.3).
+The agent passes the user context unchanged to every tool and peer agent, and each tool decides what that user may see. The username never enters the model prompt, so a prompt injection cannot change it. Verified user tokens are planned as a second, stricter level (v0.3): the caller also sends the user's OIDC token, the destination's gate checks it against the login systems the platform team trusts (set once per cluster in the Helm chart's values), and an interface can require it.

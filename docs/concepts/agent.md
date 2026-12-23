@@ -101,7 +101,7 @@ Deleting the Agent removes these objects. Services and Secrets the agent only re
 | `workload.mode` | Fits |
 |---|---|
 | `Deployment` (default) | Agents called often. At least one replica, scaled on active runs. |
-| `OnDemand` (v0.3) | Agents called rarely. Scales to zero through KEDA or Knative; the first call waits for a cold start. |
+| `OnDemand` (v0.3) | Agents called rarely. Scales to zero through [KEDA](https://keda.sh/), which must be installed in the cluster; without it, such an Agent is not deployed and says why. The first call waits for a cold start. |
 | `Job` (v0.4) | Batch and isolated work: each asynchronous run gets its own Kubernetes Job. |
 
 ## Status
