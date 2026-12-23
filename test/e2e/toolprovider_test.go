@@ -131,6 +131,24 @@ var _ = Describe("ToolProvider", Ordered, Label("tools"), func() {
 		Eventually(func() string { return call("call-reshaped") }, "2m", "5s").Should(ContainSubstring("ToolFailed"))
 	})
 
+	It("Tool search: above its threshold the model sees only the pinned tools and the two search tools", func() {
+		cmd := exec.Command("kubectl", "apply", "-f", "-")
+		cmd.Stdin = strings.NewReader(searcherYAML)
+		_, err := utils.Run(cmd)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(func() { kubectl("delete", "agent", "searcher") })
+		waitAgentReady("searcher")
+		status, body := curlAs("call-search", "", append(userHeaders, "-H", "Authorization: Bearer "+callerToken(),
+			"-H", "Content-Type: application/json", "-d", `{"prompt":"Find the issue"}`, "http://searcher/v1/interfaces/ask/v1")...)
+		Expect(status).To(Equal("200"), body)
+		// The fake model calls every offered tool, then lists them: searchIssues and askBilling stay hidden.
+		for _, shown := range []string{"tool lookupOrder:", "tool tools_search:", "tool tools_call:"} {
+			Expect(body).To(ContainSubstring(shown))
+		}
+		Expect(body).NotTo(ContainSubstring("tool searchIssues:"))
+		Expect(body).NotTo(ContainSubstring("tool askBilling:"))
+	})
+
 	It("ToolProvider: a path change rolls out its users only; an Agent outside access is not rolled out", func() {
 		Eventually(reason("agent", "outsider", "ResolvedRefs"), "1m", "2s").Should(Equal("False/ToolProviderAccessDenied"))
 		_, err := utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "deployment", "outsider"))
@@ -160,3 +178,42 @@ var _ = Describe("ToolProvider", Ordered, Label("tools"), func() {
 
 // userHeaders are the user context of a trusted caller, percent-encoded as 0001 §7.3 says.
 var userHeaders = []string{"-H", "Crewkube-User: J%C3%BCrgen", "-H", "Crewkube-User-Issuer: https://login.example.com"}
+
+// searcherYAML is an Agent of the support team with three tools and tool search from two on, lookupOrder pinned.
+const searcherYAML = `apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: searcher
+  namespace: crewkube-demo
+  labels:
+    team: support
+spec:
+  instructions: Find the right tool.
+  model:
+    provider: tools-model
+    name: fake
+  callers:
+    - serviceAccount: caller
+      assertsUser: true
+  toolSearch:
+    threshold: 2
+    pinned: [lookupOrder]
+  tools:
+    - name: lookupOrder
+      description: Look up an order.
+      target:
+        toolProvider:
+          name: github
+          tool: lookup_order
+    - name: searchIssues
+      description: Search the issues.
+      target:
+        toolProvider:
+          name: github
+          tool: search_issues
+    - name: askBilling
+      description: Ask billing.
+      target:
+        agent:
+          name: billing
+`

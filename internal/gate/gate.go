@@ -100,6 +100,8 @@ type Config struct {
 	TracesURL string
 	// Tools are the agent's tools (0002 §4.3).
 	Tools []Tool
+	// ToolSearch, when set, shows the model only the pinned tools and the search tools (0001 §3).
+	ToolSearch *ToolSearch
 	// Runs stores async runs (0001 §6.2); nil serves every call synchronously.
 	Runs RunStore
 	// Pod is this replica's Pod name, recorded on the runs it claims.
@@ -258,6 +260,7 @@ func (g *Gate) Internal() http.Handler {
 	mux.HandleFunc("POST /internal/otlp/v1/traces", g.otlp)
 	mux.HandleFunc("GET /internal/tools", g.listTools)
 	mux.HandleFunc("POST /internal/tools/{name}/invoke", g.invokeTool)
+	mux.Handle("/internal/mcp", g.mcpRoute())
 	return mux
 }
 

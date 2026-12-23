@@ -140,6 +140,24 @@ func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error 
 		}
 		e.gate.Tools = append(e.gate.Tools, gt)
 	}
+	return e.addToolSearch(a)
+}
+
+// addToolSearch turns tool search on when the Agent declares more tools than its threshold (0001 §3).
+// Pinned tools must be declared.
+func (e *effective) addToolSearch(a *crewkubev1alpha1.Agent) error {
+	s := a.Spec.ToolSearch
+	if s == nil {
+		return nil
+	}
+	for _, name := range s.Pinned {
+		if !slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool { return t.Name == name }) {
+			return &invalidSpec{"InvalidTool", "toolSearch: pinned tool " + name + " is not declared"}
+		}
+	}
+	if len(a.Spec.Tools) > int(s.Threshold) {
+		e.gate.ToolSearch = &gate.ToolSearch{Pinned: s.Pinned}
+	}
 	return nil
 }
 

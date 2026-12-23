@@ -127,6 +127,10 @@ func TestToolsRefused(t *testing.T) {
 				a.Spec.Tools[0].Target.Agent.Name = a.Name
 				r.agents[a.Name] = a
 			}},
+		{"pinned not declared", "InvalidTool", "pinned tool refund is not declared",
+			func(a *crewkubev1alpha1.Agent, _ *references) {
+				a.Spec.ToolSearch = &crewkubev1alpha1.ToolSearch{Threshold: 1, Pinned: []string{"refund"}}
+			}},
 		{"bad schema", "InvalidTool", "tool lookupOrder: input schema",
 			func(a *crewkubev1alpha1.Agent, _ *references) {
 				a.Spec.Tools[1].Target.Service.InputSchema.Raw = []byte(`{"type":"nonsense"}`)
@@ -256,5 +260,20 @@ func TestToolProviderToolRefused(t *testing.T) {
 				t.Errorf("got %v", err)
 			}
 		})
+	}
+}
+
+// Tool search turns on only above the threshold, with the pinned tools (0001 §3, Tool search).
+func TestToolSearch(t *testing.T) {
+	a := toolAgent()
+	a.Spec.ToolSearch = &crewkubev1alpha1.ToolSearch{Threshold: 2, Pinned: []string{"lookupOrder"}}
+	e, err := effectiveConfig(a, testProvider(), toolRefs(), "r")
+	if err != nil || e.gate.ToolSearch != nil {
+		t.Errorf("two tools at threshold 2: no tool search: %v %+v", err, e.gate.ToolSearch)
+	}
+	a.Spec.ToolSearch.Threshold = 1
+	e, err = effectiveConfig(a, testProvider(), toolRefs(), "r")
+	if err != nil || e.gate.ToolSearch == nil || e.gate.ToolSearch.Pinned[0] != "lookupOrder" {
+		t.Errorf("two tools above threshold 1: tool search with the pinned tool: %v %+v", err, e.gate.ToolSearch)
 	}
 }

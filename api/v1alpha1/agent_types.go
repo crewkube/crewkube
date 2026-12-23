@@ -67,6 +67,12 @@ type AgentSpec struct {
 	// +kubebuilder:validation:MaxItems=64
 	Tools []Tool `json:"tools,omitempty"`
 
+	// ToolSearch, for an agent that declares more tools than its threshold, shows the model only the
+	// pinned tools and two tools the gate serves: tools_search finds declared tools by their names and
+	// descriptions, tools_call calls one. Nothing undeclared becomes reachable.
+	// +optional
+	ToolSearch *ToolSearch `json:"toolSearch,omitempty"`
+
 	// Limits are the agent's own limits. Default: 60 s per call, 4 calls at once per replica.
 	// +optional
 	Limits *Limits `json:"limits,omitempty"`
@@ -305,6 +311,20 @@ type Caller struct {
 	// AssertsUser trusts the caller to send a user context; from any other caller, a call with one is refused.
 	// +optional
 	AssertsUser bool `json:"assertsUser,omitempty"`
+}
+
+// ToolSearch lets the model find tools instead of seeing them all.
+type ToolSearch struct {
+	// Threshold is the number of declared tools up to which the model sees them all.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=64
+	Threshold int32 `json:"threshold"`
+
+	// Pinned names declared tools the model always sees, such as the most frequent ones.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=16
+	Pinned []string `json:"pinned,omitempty"`
 }
 
 // Tool is one outbound operation of the agent. The gate validates its arguments, calls the target with

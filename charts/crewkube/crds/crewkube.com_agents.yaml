@@ -540,6 +540,30 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              toolSearch:
+                description: |-
+                  ToolSearch, for an agent that declares more tools than its threshold, shows the model only the
+                  pinned tools and two tools the gate serves: tools_search finds declared tools by their names and
+                  descriptions, tools_call calls one. Nothing undeclared becomes reachable.
+                properties:
+                  pinned:
+                    description: Pinned names declared tools the model always sees,
+                      such as the most frequent ones.
+                    items:
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
+                  threshold:
+                    description: Threshold is the number of declared tools up to which
+                      the model sees them all.
+                    format: int32
+                    maximum: 64
+                    minimum: 1
+                    type: integer
+                required:
+                - threshold
+                type: object
               tools:
                 description: Tools are the outbound operations the agent's model may
                   call, each bound to one target.

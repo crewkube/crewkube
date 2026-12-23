@@ -59,6 +59,8 @@ type File struct {
 	Revision string `json:"revision,omitempty"`
 	// Tools are the agent's tools with their resolved targets (0001 §3, Tools).
 	Tools []Tool `json:"tools,omitempty"`
+	// ToolSearch, when set, shows the model only the pinned tools and the search tools (0001 §3, Tool search).
+	ToolSearch *ToolSearch `json:"toolSearch,omitempty"`
 
 	modelURL *url.URL
 }
@@ -154,6 +156,7 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		Concurrency:         f.Concurrency,
 		Revision:            f.Revision,
 		Tools:               f.Tools,
+		ToolSearch:          f.ToolSearch,
 		TracesURL:           telemetry.TracesURL(),
 	}
 }

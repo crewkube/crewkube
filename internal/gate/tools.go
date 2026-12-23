@@ -114,26 +114,42 @@ func (g *Gate) callChain(incoming string) (string, bool) {
 	return strings.Join(append(chain, self), ","), slices.Contains(chain, self)
 }
 
-// listTools lists the tools the model may see (0002 §4.3).
+// listTools lists the tools the model may see (0002 §4.3): every declared tool, or with tool search
+// the pinned ones and the two search tools.
 func (g *Gate) listTools(w http.ResponseWriter, r *http.Request) {
 	current := g.liveRun(w, r)
 	if current == nil {
 		return
 	}
-	list := protocol.ToolList{Tools: []protocol.ToolDefinition{}}
+	protocol.WriteJSON(w, http.StatusOK, protocol.ToolList{Tools: g.toolDefinitions(r.Context(), current)})
+}
+
+// toolDefinitions are the tools the model may see in a run, in a stable order.
+func (g *Gate) toolDefinitions(ctx context.Context, current *run) []protocol.ToolDefinition {
+	defs := []protocol.ToolDefinition{}
 	for _, t := range g.cfg.Tools {
-		in := t.InputSchema
-		if t.MCP != nil {
-			// The description is always the Agent's: a server cannot instruct the model through it (0001 §3).
-			in = g.mcpInputSchema(r.Context(), g.tools[t.Name])
-			s := g.servers[t.MCP.Provider]
-			s.mu.Lock()
-			current.recordTools(s.provider, s.digest)
-			s.mu.Unlock()
+		if g.shown(t.Name) {
+			defs = append(defs, g.modelTool(ctx, current, t))
 		}
-		list.Tools = append(list.Tools, protocol.ToolDefinition{Name: t.Name, Description: t.Description, InputSchema: in})
 	}
-	protocol.WriteJSON(w, http.StatusOK, list)
+	if g.cfg.ToolSearch != nil {
+		defs = append(defs, searchToolDefinitions...)
+	}
+	return defs
+}
+
+// modelTool is one declared tool as the model sees it. The description is always the Agent's: a server
+// cannot instruct the model through it (0001 §3). An MCP tool's schema is the one its server listed.
+func (g *Gate) modelTool(ctx context.Context, current *run, t Tool) protocol.ToolDefinition {
+	in := t.InputSchema
+	if t.MCP != nil {
+		in = g.mcpInputSchema(ctx, g.tools[t.Name])
+		s := g.servers[t.MCP.Provider]
+		s.mu.Lock()
+		current.recordTools(s.provider, s.digest)
+		s.mu.Unlock()
+	}
+	return protocol.ToolDefinition{Name: t.Name, Description: t.Description, InputSchema: in}
 }
 
 // invokeTool validates, counts, and forwards one tool call (0002 §4.3). What the model can adapt to is a
@@ -143,9 +159,22 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 	if current == nil {
 		return
 	}
-	t, ok := g.tools[r.PathValue("name")]
+	answer := func(code, detail string) {
+		protocol.WriteJSON(w, http.StatusOK, protocol.ToolAnswer{Error: &protocol.ToolError{Code: code, Detail: detail}})
+	}
+	name := r.PathValue("name")
+	var inv protocol.ToolInvocation
+	decoded := json.NewDecoder(io.LimitReader(r.Body, g.cfg.MaxBody)).Decode(&inv) == nil && len(inv.Arguments) > 0
+	if g.cfg.ToolSearch != nil && (name == ToolsSearch || name == ToolsCall) {
+		var answered bool
+		if name, answered = g.searchCall(w, r, current, name, &inv, decoded, answer); answered {
+			return
+		}
+		decoded = len(inv.Arguments) > 0
+	}
+	t, ok := g.tools[name]
 	if !ok {
-		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "the agent has no tool "+r.PathValue("name"))
+		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "the agent has no tool "+name)
 		return
 	}
 	n := current.toolCalls.Add(1)
@@ -153,11 +182,7 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		current.overBudget(w, err)
 		return
 	}
-	answer := func(code, detail string) {
-		protocol.WriteJSON(w, http.StatusOK, protocol.ToolAnswer{Error: &protocol.ToolError{Code: code, Detail: detail}})
-	}
-	var inv protocol.ToolInvocation
-	if err := json.NewDecoder(io.LimitReader(r.Body, g.cfg.MaxBody)).Decode(&inv); err != nil || len(inv.Arguments) == 0 {
+	if !decoded {
 		answer(protocol.InvalidInput, "the request needs arguments")
 		return
 	}
@@ -233,6 +258,36 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g.toolResult(w, t, body, answer)
+}
+
+// searchCall serves tools_search, and turns tools_call into the declared tool it names, whose name it returns
+// with inv holding that tool's arguments, so the call is checked and counted like a direct one (0001 §3).
+// answered reports that it already answered.
+func (g *Gate) searchCall(w http.ResponseWriter, r *http.Request, current *run, name string, inv *protocol.ToolInvocation,
+	decoded bool, answer func(code, detail string)) (target string, answered bool) {
+	var args struct {
+		Query, Name string
+		Arguments   json.RawMessage
+	}
+	if !decoded || json.Unmarshal(inv.Arguments, &args) != nil {
+		answer(protocol.InvalidInput, "the arguments do not match the tool's input schema")
+		return "", true
+	}
+	if name == ToolsSearch {
+		defs := []protocol.ToolDefinition{}
+		for _, t := range g.matchingTools(args.Query) {
+			defs = append(defs, g.modelTool(r.Context(), current, t))
+		}
+		result, _ := json.Marshal(map[string]any{"tools": defs})
+		protocol.WriteJSON(w, http.StatusOK, protocol.ToolAnswer{Result: result})
+		return "", true
+	}
+	if _, ok := g.tools[args.Name]; !ok {
+		answer(protocol.InvalidInput, fmt.Sprintf("the agent has no tool %q; find tools with %s", args.Name, ToolsSearch))
+		return "", true
+	}
+	inv.Arguments = args.Arguments
+	return args.Name, false
 }
 
 // toolResult checks a target's answer against the tool's output schema and passes it to the runner.

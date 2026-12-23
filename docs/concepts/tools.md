@@ -97,7 +97,7 @@ spec:
   <figcaption>Figure 4.2 · One tool route for remote targets</figcaption>
 </figure>
 
-The **tool adapter** is the part of the runner that offers the agent's tools to the model. It reads the tool definitions (name, description, input schema) from the gate, and sends each call the model makes to the gate's one tool route with the run's execution token. It is the same for every target type, so a runner needs no code per target, and new target types need no runner change. A runner whose harness takes tools only from MCP servers needs no tool adapter: the gate offers the same tools, with the same checks, as an MCP server on its loopback port (v0.3).
+The **tool adapter** is the part of the runner that offers the agent's tools to the model. It reads the tool definitions (name, description, input schema) from the gate, and sends each call the model makes to the gate's one tool route with the run's execution token. It is the same for every target type, so a runner needs no code per target, and new target types need no runner change. A runner whose harness takes tools only from MCP servers needs no tool adapter: the gate offers the same tools, with the same checks, as an MCP server on its loopback port (`/internal/mcp`, tools only, the run's execution token on every request).
 
 `local` tools run inside the runner, outside the gate's checks and budget, so keep them deterministic and free of credentials. Tools that need their own credentials run as a separate Service.
 
@@ -125,8 +125,6 @@ The agent waits while the call is held, so approval works in asynchronous runs a
 
 ## Many tools
 
-!!! info "Planned for v0.3"
-
 Every declared tool costs prompt tokens, and a model with dozens of tools to choose from chooses worse, small models most of all. With `toolSearch`, the model sees only the tools you pin and finds the rest when it needs them:
 
 ```yaml
@@ -136,7 +134,7 @@ spec:
     pinned: [lookupOrder]  # always shown
 ```
 
-The gate adds two tools: `tools_search` returns up to five matching tools with their descriptions and input schemas, and `tools_call` calls one of them. Search covers only the agent's declared tools, and every call is checked like a direct call, so nothing new becomes reachable. It works with every runner.
+The gate adds two tools: `tools_search` returns up to five matching tools with their descriptions and input schemas, and `tools_call` calls one of them. Search matches the words of the query against the tools' names and the descriptions from the Agent. It covers only the agent's declared tools, and every call is checked and counted like a direct call, so nothing new becomes reachable. It works with every runner, because the runner's tool list stays fixed. The names `tools_search` and `tools_call` are reserved; a pinned tool must be declared. Pin the tools the agent uses most: each found tool costs the model one extra step, and models fill nested arguments less reliably through `tools_call`.
 
 ## Tools or flows
 
