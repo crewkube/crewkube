@@ -348,11 +348,11 @@ kubectl crewkube catalog [--application <name>] [-n <namespace>]
 
 v0.2 only adds fields and kinds; every v0.1 resource stays valid.
 
-1. **CRDs first.** Helm installs CRDs only on install, never on upgrade. Apply them from the chart before upgrading:
+1. **CRDs first.** Helm installs CRDs only on install, never on upgrade. Apply them from the chart before upgrading; `--force-conflicts` takes over the fields Helm set at install, which Helm itself never updates:
 
     ```sh
     helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 --untar
-    kubectl apply --server-side -f crewkube/crds/
+    kubectl apply --server-side --force-conflicts -f crewkube/crds/
     ```
 
 2. **Then the chart**: `helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 --namespace crewkube-system --reset-then-reuse-values --wait`. Plain `--reuse-values` fails on the new chart. [Upgrade](https://crewkube.com/getting-started/upgrade/) walks through every step.
