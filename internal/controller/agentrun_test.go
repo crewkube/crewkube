@@ -26,6 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/gate"
@@ -75,6 +76,20 @@ var _ = Describe("AgentRuns", func() {
 
 		Expect(k8sClient.Create(ctx, run(ns, "stray", "missing", "Accepted", ""))).To(Succeed())
 		Eventually(func() bool { _, err := get(ns, "stray")(); return apierrors.IsNotFound(err) }).Should(BeTrue())
+	})
+
+	It("keeps a run whose Agent the cache does not have yet", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		Expect(k8sClient.Create(ctx, agent(ns))).To(Succeed())
+		r := run(ns, "early", agent(ns).Name, "Accepted", "")
+		r.CreationTimestamp = metav1.Now() // the fake client sets none, which would put the run past its retention
+		// A cache that has the run but not yet its Agent; the API server has both.
+		cache := fake.NewClientBuilder().WithScheme(k8sClient.Scheme()).WithObjects(r).Build()
+		rec := &AgentRunReconciler{Client: cache, APIReader: k8sClient}
+		_, err := rec.Reconcile(ctx, ctrl.Request{Namespace: ns, Name: "early"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(cache.Get(ctx, types.NamespacedName{Namespace: ns, Name: "early"}, &crewkubev1alpha1.AgentRun{})).To(Succeed())
 	})
 
 	It("deletes a run after the retention time", func() {

@@ -235,7 +235,8 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "modelprovider")
 		os.Exit(1)
 	}
-	if err := (&controller.AgentRunReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+	runs := &controller.AgentRunReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader()}
+	if err := runs.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "agentrun")
 		os.Exit(1)
 	}

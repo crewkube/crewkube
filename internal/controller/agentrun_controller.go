@@ -43,6 +43,9 @@ const runRetention = 7 * 24 * time.Hour
 // It reads only their metadata, never their payloads.
 type AgentRunReconciler struct {
 	client.Client
+	// APIReader reads past the cache: an Agent created a moment ago may not be in it yet, and a run
+	// deleted for a missing Agent loses its result. Nil trusts the cache.
+	APIReader client.Reader
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -61,8 +64,11 @@ func (r *AgentRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		now = r.Now()
 	}
 	expires := run.CreationTimestamp.Add(runRetention)
-	agentGone := apierrors.IsNotFound(r.Get(ctx, types.NamespacedName{Namespace: run.Namespace,
-		Name: run.Labels[crewkubev1alpha1.RunLabelAgent]}, &crewkubev1alpha1.Agent{}))
+	agentKey := types.NamespacedName{Namespace: run.Namespace, Name: run.Labels[crewkubev1alpha1.RunLabelAgent]}
+	agentGone := apierrors.IsNotFound(r.Get(ctx, agentKey, &crewkubev1alpha1.Agent{}))
+	if agentGone && r.APIReader != nil {
+		agentGone = apierrors.IsNotFound(r.APIReader.Get(ctx, agentKey, &crewkubev1alpha1.Agent{}))
+	}
 	if agentGone || !now.Before(expires) {
 		return ctrl.Result{}, client.IgnoreNotFound(r.Delete(ctx, run))
 	}

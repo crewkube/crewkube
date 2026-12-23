@@ -116,7 +116,7 @@ var _ = BeforeSuite(func() {
 	}}
 	Expect((&SkillReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader(),
 		HTTP: &http.Client{Transport: toRegistry}}).SetupWithManager(mgr)).To(Succeed())
-	Expect((&AgentRunReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())
+	Expect((&AgentRunReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader()}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&ToolProviderReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader()}).
 		SetupWithManager(mgr)).To(Succeed())
 	Expect((&ApplicationReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())
