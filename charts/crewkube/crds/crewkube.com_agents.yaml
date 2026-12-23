@@ -57,6 +57,18 @@ spec:
               AgentSpec declares one agent. Defaults are applied in the operator's effective
               configuration, never written back into the spec, so GitOps tools see no drift.
             properties:
+              applicationRef:
+                description: |-
+                  ApplicationRef makes the Agent a member of an Application in its namespace. Optional and
+                  mutable; the Application only reports, it never changes the Agent.
+                properties:
+                  name:
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
               callers:
                 description: Callers are the allowed callers of the default interface.
                   Refused together with interfaces.

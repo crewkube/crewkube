@@ -215,6 +215,10 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "agent")
 		os.Exit(1)
 	}
+	if err := (&controller.ApplicationReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "application")
+		os.Exit(1)
+	}
 	if err := (&controller.ToolProviderReconciler{
 		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader(),
 	}).SetupWithManager(mgr); err != nil {

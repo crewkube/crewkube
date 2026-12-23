@@ -44,11 +44,31 @@ func TestParse(t *testing.T) {
 	if err != nil || o.input != "-" {
 		t.Errorf("flags first, standard input by default: %+v %v", o, err)
 	}
+	o, err = parse(strings.Fields("catalog --application shop -n shop"), io.Discard)
+	if err != nil || o.command != commandCatalog || o.application != "shop" {
+		t.Errorf("catalog: %+v %v", o, err)
+	}
 	for _, bad := range []string{"", "call support", "get support ask/v1 --caller web", "call support ask --caller web",
-		"call support ask/v1", "call support ask/v1 --nope"} {
+		"call support ask/v1", "call support ask/v1 --nope", "catalog shop"} {
 		if _, err := parse(strings.Fields(bad), io.Discard); err == nil {
 			t.Errorf("%q: accepted", bad)
 		}
+	}
+}
+
+func TestPrintCatalog(t *testing.T) {
+	entry := `{"info":{"title":"support","version":"1"},"servers":[{"url":"http://support.shop.svc"}],` +
+		`"paths":{"/v1/interfaces/ask/v1":{"post":{"operationId":"ask_v1"}}},"components":{"schemas":{}}}`
+	var out bytes.Buffer
+	if err := printCatalog("shop", map[string]string{"support.json": entry}, "", &out); err != nil {
+		t.Fatal(err)
+	}
+	s := out.String()
+	if !strings.Contains(s, `"/support/v1/interfaces/ask/v1"`) || !strings.Contains(s, `"support_ask_v1"`) {
+		t.Errorf("catalog: %s", out.String())
+	}
+	if err := printCatalog("shop", map[string]string{"bad.json": "{"}, "", io.Discard); err == nil {
+		t.Error("a broken entry was printed")
 	}
 }
 

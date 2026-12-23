@@ -39,6 +39,9 @@ const (
 	labelConfig      = "crewkube.com/config"
 	annotationDigest = "crewkube.com/config-digest"
 	labelName        = "app.kubernetes.io/name"
+	labelManagedBy   = "app.kubernetes.io/managed-by"
+	kindConfigMap    = "ConfigMap"
+	managedBy        = "crewkube"
 
 	portHTTP           = "http"
 	portMetrics        = "metrics"
@@ -70,10 +73,10 @@ func configMapName(e *effective) string { return e.name + "-" + e.digest }
 
 func labels(e *effective) map[string]string {
 	return map[string]string{
-		labelAgent:                     e.name,
-		labelName:                      "crewkube-agent",
-		"app.kubernetes.io/instance":   e.name,
-		"app.kubernetes.io/managed-by": "crewkube",
+		labelAgent:                   e.name,
+		labelName:                    "crewkube-agent",
+		"app.kubernetes.io/instance": e.name,
+		labelManagedBy:               managedBy,
 	}
 }
 
@@ -88,7 +91,7 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 		return nil, err
 	}
 	cm := &corev1.ConfigMap{
-		APIVersion: "v1", Kind: "ConfigMap",
+		APIVersion: "v1", Kind: kindConfigMap,
 		ObjectMeta: objectMeta(e, configMapName(e)),
 		Immutable:  new(true),
 		Data:       map[string]string{"agent.json": string(agentJSON), "gate.json": string(gateJSON)},

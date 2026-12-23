@@ -81,6 +81,7 @@ rules:
   resources:
   - agentruns/status
   - agents/status
+  - applications/status
   - modelproviders/status
   - skills/status
   - toolproviders/status
@@ -92,6 +93,7 @@ rules:
   - crewkube.com
   resources:
   - agents
+  - applications
   - modelproviders
   - skills
   - toolproviders

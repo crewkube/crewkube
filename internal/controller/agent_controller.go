@@ -92,7 +92,10 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 	var a crewkubev1alpha1.Agent
 	if err := r.Get(ctx, req.NamespacedName, &a); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		if apierrors.IsNotFound(err) {
+			return ctrl.Result{}, r.unpublishCatalog(ctx, req.Namespace, req.Name)
+		}
+		return ctrl.Result{}, err
 	}
 	status := a.Status.DeepCopy()
 	status.ObservedGeneration = a.Generation
@@ -141,6 +144,9 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			}
 			return ctrl.Result{}, err
 		}
+	}
+	if err := r.publishCatalog(ctx, &a, e); err != nil {
+		return ctrl.Result{}, err
 	}
 	if err := r.removeDisruptionBudget(ctx, &a, e); err != nil {
 		return ctrl.Result{}, err
@@ -301,15 +307,24 @@ func applyObject(ctx context.Context, c client.Client, o client.Object) error {
 	if err != nil {
 		return err
 	}
-	u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o)
+	obj, err := toUnstructured(o)
 	if err != nil {
 		return err
 	}
-	obj := &unstructured.Unstructured{Object: u}
 	obj.SetGroupVersionKind(gvk)
+	return c.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.FieldOwner(fieldManager), client.ForceOwnership)
+}
+
+// toUnstructured converts an object for server-side apply, without status and creation time.
+func toUnstructured(o client.Object) (*unstructured.Unstructured, error) {
+	u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o)
+	if err != nil {
+		return nil, err
+	}
+	obj := &unstructured.Unstructured{Object: u}
 	unstructured.RemoveNestedField(obj.Object, "status")
 	unstructured.RemoveNestedField(obj.Object, "metadata", "creationTimestamp")
-	return c.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.FieldOwner(fieldManager), client.ForceOwnership)
+	return obj, nil
 }
 
 // removeOldConfigMaps deletes configuration ConfigMaps that neither the current configuration

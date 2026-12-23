@@ -15,12 +15,14 @@ limitations under the License.
 */
 
 // Command kubectl-crewkube is the kubectl plugin: kubectl crewkube call <agent> <interface>/<version>
-// --caller <serviceaccount> -f <input> calls an agent as one of its allowed callers (0001 §7.2).
+// --caller <serviceaccount> -f <input> calls an agent as one of its allowed callers (0001 §7.2);
+// kubectl crewkube catalog prints the namespace's interface catalog (0001 §3, Discovery).
 package main
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -40,15 +42,21 @@ import (
 	"k8s.io/client-go/tools/portforward"
 	"k8s.io/client-go/transport/spdy"
 	"k8s.io/streaming/pkg/httpstream"
+
+	"github.com/crewkube/crewkube/internal/gate"
 )
 
-const usage = `Call a CrewKube agent as one of its allowed callers.
+const usage = `Call a CrewKube agent as one of its allowed callers, or print the interface catalog.
 
 Usage:
   kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-f <file>|-] [flags]
+  kubectl crewkube catalog [--application <name>] [flags]
 
-The plugin requests a short-lived token for the ServiceAccount (you need permission to create
-tokens for it), port-forwards to one of the agent's Pods, sends the input, and prints the output.
+call requests a short-lived token for the ServiceAccount (you need permission to create tokens
+for it), port-forwards to one of the agent's Pods, sends the input, and prints the output.
+
+catalog prints one OpenAPI 3.1 document with the interfaces of every Agent in the namespace, or of
+one Application's Agents, from the ConfigMap crewkube-catalog (you need permission to read it).
 
 Flags:
 `
@@ -57,8 +65,10 @@ Flags:
 const gatePort = "8080"
 
 type options struct {
+	command                string
 	agent, iface, version  string
 	caller, input          string
+	application            string
 	namespace, kubeContext string
 	kubeconfig             string
 	timeout                time.Duration
@@ -79,7 +89,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), o.timeout)
 	defer cancel()
-	if err := call(ctx, o, stdin, stdout); err != nil {
+	do := call
+	if o.command == commandCatalog {
+		do = func(ctx context.Context, o *options, _ io.Reader, stdout io.Writer) error {
+			return catalog(ctx, o, stdout)
+		}
+	}
+	if err := do(ctx, o, stdin, stdout); err != nil {
 		_, _ = fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
@@ -94,6 +110,7 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	fs.Usage = func() { _, _ = fmt.Fprint(stderr, usage); fs.PrintDefaults() }
 	fs.StringVar(&o.caller, "caller", "", "the ServiceAccount to call as; it must be one of the agent's callers")
 	fs.StringVar(&o.input, "f", "-", "the input as a JSON file, or - for standard input")
+	fs.StringVar(&o.application, "application", "", "catalog: only the Agents of this Application")
 	fs.StringVar(&o.namespace, "n", "", "the namespace (default: the current context's)")
 	fs.StringVar(&o.namespace, "namespace", "", "the namespace (default: the current context's)")
 	fs.StringVar(&o.kubeContext, "context", "", "the kubeconfig context")
@@ -109,11 +126,15 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 		}
 		positional, args = append(positional, fs.Arg(0)), fs.Args()[1:]
 	}
+	if len(positional) == 1 && positional[0] == commandCatalog {
+		o.command = commandCatalog
+		return o, nil
+	}
 	if len(positional) != 3 || positional[0] != "call" {
 		fs.Usage()
-		return nil, errors.New("expected: call <agent> <interface>/<version>")
+		return nil, errors.New("expected: call <agent> <interface>/<version>, or catalog")
 	}
-	o.agent = positional[1]
+	o.command, o.agent = positional[0], positional[1]
 	var ok bool
 	if o.iface, o.version, ok = strings.Cut(positional[2], "/"); !ok || o.iface == "" || o.version == "" {
 		return nil, fmt.Errorf("%q is not <interface>/<version>, for example ask/v1", positional[2])
@@ -124,25 +145,60 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	return o, nil
 }
 
-func call(ctx context.Context, o *options, stdin io.Reader, stdout io.Writer) error {
-	input, err := readInput(o.input, stdin)
-	if err != nil {
-		return err
-	}
+const commandCatalog = "catalog"
+
+// connect loads the kubeconfig and sets the namespace to the context's when none was given.
+func connect(o *options) (*rest.Config, *kubernetes.Clientset, error) {
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
 	rules.ExplicitPath = o.kubeconfig
 	overrides := &clientcmd.ConfigOverrides{CurrentContext: o.kubeContext}
 	loader := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules, overrides)
 	cfg, err := loader.ClientConfig()
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	if o.namespace == "" {
 		if o.namespace, _, err = loader.Namespace(); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	clients, err := kubernetes.NewForConfig(cfg)
+	return cfg, clients, err
+}
+
+// catalog prints the namespace's interface catalog as one OpenAPI document.
+func catalog(ctx context.Context, o *options, stdout io.Writer) error {
+	_, clients, err := connect(o)
+	if err != nil {
+		return err
+	}
+	cm, err := clients.CoreV1().ConfigMaps(o.namespace).Get(ctx, gate.CatalogConfigMap, metav1.GetOptions{})
+	if err != nil {
+		return fmt.Errorf("the interface catalog of namespace %s: %w", o.namespace, err)
+	}
+	return printCatalog(o.namespace, cm.Data, o.application, stdout)
+}
+
+func printCatalog(namespace string, data map[string]string, application string, stdout io.Writer) error {
+	entries := make(map[string][]byte, len(data))
+	for key, v := range data {
+		entries[strings.TrimSuffix(key, ".json")] = []byte(v)
+	}
+	doc, err := gate.MergeCatalog(namespace, entries, application)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(doc)
+}
+
+func call(ctx context.Context, o *options, stdin io.Reader, stdout io.Writer) error {
+	input, err := readInput(o.input, stdin)
+	if err != nil {
+		return err
+	}
+	cfg, clients, err := connect(o)
 	if err != nil {
 		return err
 	}

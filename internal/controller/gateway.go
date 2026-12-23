@@ -107,8 +107,8 @@ func usableBy(secret *metav1.PartialObjectMetadata, user string) bool {
 
 func gatewayLabels() map[string]string {
 	return map[string]string{
-		labelName:                      gatewayName,
-		"app.kubernetes.io/managed-by": "crewkube",
+		labelName:      gatewayName,
+		labelManagedBy: managedBy,
 	}
 }
 
@@ -154,7 +154,7 @@ func renderGateway(namespace string, providers []*crewkubev1alpha1.ModelProvider
 		RoleRef:  rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: kindRole, Name: gatewayName},
 		Subjects: []rbacv1.Subject{{Kind: kindServiceAccount, Name: gatewayName, Namespace: namespace}},
 	}
-	cm := &corev1.ConfigMap{APIVersion: "v1", Kind: "ConfigMap", ObjectMeta: gatewayMeta(namespace),
+	cm := &corev1.ConfigMap{APIVersion: "v1", Kind: kindConfigMap, ObjectMeta: gatewayMeta(namespace),
 		Data: map[string]string{"config.json": string(data)}}
 	svc := &corev1.Service{APIVersion: "v1", Kind: "Service", ObjectMeta: gatewayMeta(namespace),
 		Spec: corev1.ServiceSpec{

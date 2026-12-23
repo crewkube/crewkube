@@ -162,6 +162,7 @@ rules:
       - skills
       - modelproviders
       - toolproviders
+      - applications
     verbs:
       - get
       - list
@@ -177,5 +178,6 @@ rules:
       - skills/status
       - modelproviders/status
       - toolproviders/status
+      - applications/status
     verbs:
       - get

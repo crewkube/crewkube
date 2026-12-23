@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -54,9 +55,43 @@ spec:
     - name: greeting
   callers:
     - serviceAccount: caller
+  applicationRef:
+    name: ordered
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Application
+metadata:
+  name: ordered
+  namespace: crewkube-demo
 `
 
-// applyYAML applies one document of orderedYAML: index 0 is the Skill, 1 the Agent.
+// catalogYAML is a third Agent for the catalog, with two interfaces; it never needs to be Ready.
+const catalogYAML = `apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: cataloged
+  namespace: crewkube-demo
+spec:
+  instructions: Answer in one sentence.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  interfaces:
+    - name: first
+      version: v1
+      inputSchema: {type: object}
+      outputSchema: {type: object}
+      allowedCallers:
+        - serviceAccount: caller
+    - name: second
+      version: v1
+      inputSchema: {type: object}
+      outputSchema: {type: object}
+      allowedCallers:
+        - serviceAccount: caller
+`
+
+// applyYAML applies one document of orderedYAML: index 0 is the Skill, 1 the Agent, 2 the Application.
 func applyYAML(doc int) {
 	cmd := exec.Command("kubectl", "apply", "-f", "-")
 	cmd.Stdin = strings.NewReader(strings.Split(orderedYAML, "---\n")[doc])
@@ -236,7 +271,7 @@ var _ = Describe("Lifecycle", Ordered, func() {
 		Eventually(runPhase(id), "1m", "2s").Should(Equal("Succeeded"))
 	})
 
-	It("Any order: an Agent and its Skill applied in either order converge to the same state", func() {
+	It("Any order: an Agent, its Skill, and its Application applied in any order converge to the same state", func() {
 		By("the Agent first, then its Skill")
 		Eventually(func() error { // the webhook may need a moment after the operator came back
 			cmd := exec.Command("kubectl", "apply", "-f", "-")
@@ -248,14 +283,51 @@ var _ = Describe("Lifecycle", Ordered, func() {
 		applyYAML(0)
 		waitAgentReady("ordered")
 		agentFirst := configDigest("ordered")()
+		applyYAML(2)
+		Eventually(reason("application", "ordered", "Ready"), "1m", "2s").Should(Equal("True/AllReady"))
 
-		By("the Skill first, then the Agent")
+		By("the Application first, then the Skill, then the Agent")
 		kubectl("delete", "agent", "ordered", "--wait")
+		Eventually(reason("application", "ordered", "Ready"), "1m", "2s").Should(Equal("False/NoMembers"))
 		kubectl("delete", "skill", "greeting", "--wait")
+		kubectl("delete", "application", "ordered", "--wait")
+		applyYAML(2)
 		applyYAML(0)
 		applyYAML(1)
 		waitAgentReady("ordered")
 		Expect(configDigest("ordered")()).To(Equal(agentFirst))
+		Eventually(reason("application", "ordered", "Ready"), "1m", "2s").Should(Equal("True/AllReady"))
+		Expect(kubectl("get", "application", "ordered", "-o", "jsonpath={.status.agents}")).To(Equal(`["ordered"]`))
+	})
+
+	It("Interface catalog: one document lists every Agent's interfaces and drops removed ones", func() {
+		_, err := utils.Run(exec.Command("make", "build-plugin"))
+		Expect(err).NotTo(HaveOccurred())
+		dir, _ := utils.GetProjectDir()
+		catalog := func(args ...string) func() string {
+			return func() string {
+				cmd := exec.Command("kubectl", append([]string{"crewkube", "catalog", "-n", agentNS}, args...)...)
+				cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
+				out, _ := cmd.CombinedOutput() // utils.Run replaces the environment
+				return string(out)
+			}
+		}
+		cmd := exec.Command("kubectl", "apply", "-f", "-")
+		cmd.Stdin = strings.NewReader(catalogYAML)
+		_, err = utils.Run(cmd)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(func() { _, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "delete", "agent", "cataloged")) })
+
+		Eventually(catalog(), "1m", "2s").Should(And(
+			ContainSubstring(`"/hello/v1/interfaces/ask/v1"`), ContainSubstring(`"/ordered/v1/interfaces/ask/v1"`),
+			ContainSubstring(`"/cataloged/v1/interfaces/first/v1"`), ContainSubstring(`"/cataloged/v1/interfaces/second/v1"`)))
+		Expect(catalog("--application", "ordered")()).To(And(
+			ContainSubstring(`"/ordered/v1/interfaces/ask/v1"`), Not(ContainSubstring(`"/hello/`))))
+
+		kubectl("patch", "agent", "cataloged", "--type=json", "-p", `[{"op":"remove","path":"/spec/interfaces/1"}]`)
+		Eventually(catalog(), "1m", "2s").Should(And(
+			ContainSubstring(`"/cataloged/v1/interfaces/first/v1"`),
+			Not(ContainSubstring(`"/cataloged/v1/interfaces/second/v1"`))))
 	})
 
 	It("Ownership: deleting an Agent removes what the operator generated and nothing else", func() {

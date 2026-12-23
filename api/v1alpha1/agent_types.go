@@ -74,6 +74,18 @@ type AgentSpec struct {
 	// Workload sets replicas and compute resources.
 	// +optional
 	Workload *Workload `json:"workload,omitempty"`
+
+	// ApplicationRef makes the Agent a member of an Application in its namespace. Optional and
+	// mutable; the Application only reports, it never changes the Agent.
+	// +optional
+	ApplicationRef *ApplicationRef `json:"applicationRef,omitempty"`
+}
+
+// ApplicationRef names an Application of the same namespace.
+type ApplicationRef struct {
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
 }
 
 // ModelRef names the agent's model.
