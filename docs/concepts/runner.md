@@ -71,7 +71,7 @@ Each agent chooses its own runner, so one application can combine them:
 
 ## Runtime contract
 
-The runtime contract is the boundary between CrewKube and a runner. It keeps the `Agent` API independent of any one agent library. Its version 0.2, synchronous execution and the tool route, is specified and tested: the built-in runner passes the contract tests for execution, cancellation, and request isolation. Asynchronous runs, streaming, and resume follow with later versions; the reusable conformance suite for custom runners ships in v0.2.
+The runtime contract is the boundary between CrewKube and a runner. It keeps the `Agent` API independent of any one agent library. Version 0.2 (synchronous execution and the tool route) is implemented and tested. Version 0.3 adds session history and state, streaming, the tool route as an MCP server, and per-model settings; they arrive during v0.3. A gate runs runners of its own contract version and of the version before, so a custom runner keeps working across one CrewKube release; everything a version adds is an optional capability. The built-in runner passes the contract tests on every build. Resume from checkpoints follows in a later version.
 
 ### The CrewKube gate
 

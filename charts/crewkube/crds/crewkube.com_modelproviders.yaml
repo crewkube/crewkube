@@ -150,6 +150,39 @@ spec:
                 - key
                 - name
                 type: object
+              models:
+                description: |-
+                  Models holds settings for single model names of the provider, which runners send with every
+                  request for that model. A model not listed gets the provider's own defaults.
+                items:
+                  description: ModelSettings are the request settings for one model
+                    name.
+                  properties:
+                    maxOutputTokens:
+                      description: MaxOutputTokens caps each answer's output tokens.
+                        The run's token limit caps it further.
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    name:
+                      description: Name is the model name, as Agents give it in spec.model.name.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    temperature:
+                      description: Temperature for every request; leave it out for
+                        models that accept only their default.
+                      maximum: 2
+                      minimum: 0
+                      type: number
+                  required:
+                  - name
+                  type: object
+                maxItems: 64
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               type:
                 description: Type of the model service.
                 enum:

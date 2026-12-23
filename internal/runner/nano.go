@@ -62,6 +62,8 @@ const (
 	loadSkillTool = "load_skill"
 	// functionType is the type of every tool and tool call in the Chat Completions API.
 	functionType = "function"
+	// additionalProperties is the JSON Schema keyword nano sets to false in the schemas it builds.
+	additionalProperties = "additionalProperties"
 )
 
 // readSkills reads the mounted skills once, at startup: a missing file keeps the runner from starting.
@@ -92,7 +94,7 @@ func (n *Nano) readSkills() error {
 	}
 	n.skillsPrompt = prompt.String()
 	params, _ := json.Marshal(map[string]any{
-		"type": "object", "required": []string{"name"}, "additionalProperties": false,
+		"type": "object", "required": []string{"name"}, additionalProperties: false,
 		"properties": map[string]any{"name": map[string]any{"type": "string", "enum": names}},
 	})
 	n.loadSkill = tool{Type: functionType, Function: toolFunction{
@@ -109,6 +111,14 @@ type iface struct {
 	outputRaw    json.RawMessage
 	text         bool // the output is {text: string}: the model answers in plain text
 	decision     *protocol.Decision
+	state        bool // the session has state: the model answers {output, state} (0002 §3.2)
+}
+
+// stateModelSchema is what the model answers for an interface with session state: the output and the new state.
+func stateModelSchema(output, state json.RawMessage) json.RawMessage {
+	out, _ := json.Marshal(map[string]any{"type": "object", "required": []string{"output", "state"},
+		additionalProperties: false, "properties": map[string]json.RawMessage{"output": output, "state": state}})
+	return out
 }
 
 // decisionModelSchema is what the model answers for a decision: the option, and the reason if asked for.
@@ -123,7 +133,7 @@ func decisionModelSchema(d *protocol.Decision) json.RawMessage {
 		props["reason"] = map[string]any{"type": "string"}
 		required = append(required, "reason")
 	}
-	out, _ := json.Marshal(map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false})
+	out, _ := json.Marshal(map[string]any{"type": "object", "properties": props, "required": required, additionalProperties: false})
 	return out
 }
 
@@ -147,13 +157,18 @@ func New(cfg *protocol.AgentConfig) (*Nano, error) {
 		if ic.Decision != nil {
 			modelSchema = decisionModelSchema(ic.Decision)
 		}
+		stateful := ic.Session != nil && len(ic.Session.StateSchema) > 0
+		if stateful {
+			modelSchema = stateModelSchema(modelSchema, ic.Session.StateSchema)
+		}
 		out, err := compiler.Compile(ic.Name+"/"+ic.Version+"/output", modelSchema)
 		if err != nil {
 			return nil, fmt.Errorf("nano: %w", err)
 		}
 		n.interfaces[key] = &iface{
 			name: ic.Name + "_" + ic.Version, instructions: ic.Instructions, decision: ic.Decision,
-			output: out, outputRaw: modelSchema, text: ic.Decision == nil && isTextOutput(ic.OutputSchema),
+			output: out, outputRaw: modelSchema, state: stateful,
+			text: ic.Decision == nil && !stateful && isTextOutput(ic.OutputSchema),
 		}
 	}
 	return n, nil
@@ -176,7 +191,7 @@ func (n *Nano) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, _ *http.Request) {
 		protocol.WriteJSON(w, http.StatusOK, protocol.Capabilities{
 			Contract: protocol.ContractVersion, Harness: "nano", Version: Version,
-			Protocols: []string{protocol.OpenAIChat, protocol.AnthropicMessages}, Capabilities: []string{protocol.TokenProbabilities},
+			Protocols: []string{protocol.OpenAIChat, protocol.AnthropicMessages}, Capabilities: []string{protocol.TokenProbabilities, protocol.History},
 			MaxConcurrency: maxConcurrency,
 		})
 	})
@@ -212,8 +227,9 @@ func (n *Nano) execute(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 	}
 
-	e := &execution{nano: n, iface: ic, token: req.ExecutionToken, limits: req.Limits, loaded: map[string]bool{}}
-	out, err := e.run(ctx, req.Input)
+	e := &execution{nano: n, iface: ic, token: req.ExecutionToken, limits: req.Limits, loaded: map[string]bool{},
+		history: req.History, state: req.State}
+	out, state, err := e.run(ctx, req.Input)
 	if err != nil {
 		var f *failure
 		if !errors.As(err, &f) || f.cancelledByTheGate {
@@ -225,7 +241,8 @@ func (n *Nano) execute(w http.ResponseWriter, r *http.Request) {
 		protocol.WriteProblem(w, f.status, f.code, f.detail)
 		return
 	}
-	protocol.WriteJSON(w, http.StatusOK, protocol.ExecuteResponse{Output: out, SkillsLoaded: slices.Sorted(maps.Keys(e.loaded))})
+	protocol.WriteJSON(w, http.StatusOK, protocol.ExecuteResponse{Output: out, State: state,
+		SkillsLoaded: slices.Sorted(maps.Keys(e.loaded))})
 }
 
 // isTextOutput reports whether an output schema is the plain-text shape {text: string}.

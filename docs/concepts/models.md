@@ -47,6 +47,20 @@ spec:
 | `azure-openai` | set `url` | `api-key` |
 | `openai-compatible` | set `url` | `Authorization: Bearer` |
 
+**Settings per model.** `models` holds request settings for single model names of the provider; every Agent that uses that model name gets them. A model not listed keeps the provider's own defaults.
+
+```yaml
+spec:
+  type: openai-compatible
+  url: http://vllm.models:8000/v1
+  models:
+    - name: qwen3-4b
+      temperature: 0.2        # 0 to 2; leave it out for models that accept only their default
+      maxOutputTokens: 2048   # per answer; an Agent's token limit caps it further
+```
+
+Settings belong to the provider, not the Agent, because they depend on the model: a decision interface wants a low temperature, but some models accept only their default, and output limits differ per model. The runner sends `maxOutputTokens` as `max_tokens`; OpenAI's reasoning models accept only `max_completion_tokens`, so leave it out for them. Without it, the built-in runner asks the Anthropic API for at most 4,096 output tokens, because that API requires a cap.
+
 Switching models changes the agent's `model` field, never its callers. Re-run your evaluation after a switch, because quality changes with the model. An [AgentPolicy](policies.md) can limit which providers and models agents may use.
 
 ## The model gateway

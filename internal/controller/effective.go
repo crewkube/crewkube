@@ -172,6 +172,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	e.agent.Model = protocol.ModelConfig{
 		Provider: p.Name, Type: string(p.Spec.Type), Protocol: protocols[p.Spec.Type], Name: spec.Model.Name,
 		BaseURL: gateInternalURL + "/internal/models/" + p.Name, TokenProbabilities: decisions && tokenProbabilities(p),
+		Settings: modelSettings(p, spec.Model.Name),
 	}
 
 	concurrency := defaultConcurrency
@@ -490,3 +491,17 @@ func compact(raw []byte) json.RawMessage {
 }
 
 func jsonOf(raw json.RawMessage) apiextensionsv1.JSON { return apiextensionsv1.JSON{Raw: raw} }
+
+// modelSettings are the provider's settings for the agent's model name, or nil (0001 §5, models[]).
+func modelSettings(p *crewkubev1alpha1.ModelProvider, model string) *protocol.ModelSettings {
+	i := slices.IndexFunc(p.Spec.Models, func(m crewkubev1alpha1.ModelSettings) bool { return m.Name == model })
+	if i < 0 {
+		return nil
+	}
+	m := p.Spec.Models[i]
+	s := &protocol.ModelSettings{Temperature: m.Temperature}
+	if m.MaxOutputTokens != nil {
+		s.MaxOutputTokens = int(*m.MaxOutputTokens)
+	}
+	return s
+}

@@ -301,6 +301,26 @@ func TestDecisionConfidenceSettings(t *testing.T) {
 	}
 }
 
+// The provider's settings for the agent's model name reach the runner; other names get none (0001 §5).
+func TestModelSettings(t *testing.T) {
+	a, p := testAgent(), testProvider()
+	p.Spec.Models = []crewkubev1alpha1.ModelSettings{
+		{Name: "other", Temperature: new(1.0)},
+		{Name: a.Spec.Model.Name, Temperature: new(0.2), MaxOutputTokens: new(int32(512))},
+	}
+	e, err := effectiveConfig(a, p, nil, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := e.agent.Model.Settings; s == nil || *s.Temperature != 0.2 || s.MaxOutputTokens != 512 {
+		t.Errorf("settings %+v", s)
+	}
+	p.Spec.Models = p.Spec.Models[:1]
+	if e, _ := effectiveConfig(a, p, nil, "r"); e.agent.Model.Settings != nil {
+		t.Errorf("a model not listed keeps the provider's defaults: %+v", e.agent.Model.Settings)
+	}
+}
+
 func TestGuardrailsReachTheGate(t *testing.T) {
 	a := decisionAgent()
 	a.Spec.Interfaces[0].Guardrails = &crewkubev1alpha1.Guardrails{

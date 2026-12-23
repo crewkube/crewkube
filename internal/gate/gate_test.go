@@ -596,6 +596,7 @@ func TestReadinessChecksTheDescriptor(t *testing.T) {
 	}
 	for name, d := range map[string]any{
 		"other contract":   edit(func(d *protocol.Capabilities) { d.Contract = "9.9" }),
+		"two minors older": edit(func(d *protocol.Capabilities) { d.Contract = "0.1" }),
 		"other protocol":   edit(func(d *protocol.Capabilities) { d.Protocols = []string{protocol.AnthropicMessages} }),
 		"no concurrency":   edit(func(d *protocol.Capabilities) { d.MaxConcurrency = 0 }),
 		"not a descriptor": "no",
@@ -606,6 +607,16 @@ func TestReadinessChecksTheDescriptor(t *testing.T) {
 				t.Errorf("ready %d", s)
 			}
 		})
+	}
+}
+
+// A gate runs a runner one minor contract version older (0002 §6, D2).
+func TestReadinessAcceptsThePreviousContract(t *testing.T) {
+	d := goodDescriptor
+	d.Contract = protocol.PreviousContractVersion
+	e := newEnv(t, options{runnerURL: fakeRunner(t, d, nil)})
+	if s := getStatus(t, e.public.URL+"/health/ready"); s != 200 {
+		t.Errorf("ready %d with a contract %s runner", s, d.Contract)
 	}
 }
 

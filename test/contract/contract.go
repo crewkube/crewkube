@@ -36,10 +36,10 @@ import (
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
 
-// Start starts the runner under test with the agent configuration of Config(gateURL): its model
-// calls go to the fake gate's passthrough, its tool calls to the fake gate's tool route. It returns
-// the runner's base URL and stops the runner when the test ends.
-type Start func(t *testing.T, gateURL string) (runnerURL string)
+// Start starts the runner under test with an agent configuration, Config(gateURL) or a variant of it:
+// its model calls go to the fake gate's passthrough, its tool calls to the fake gate's tool route.
+// It returns the runner's base URL and stops the runner when the test ends.
+type Start func(t *testing.T, cfg *protocol.AgentConfig) (runnerURL string)
 
 // Provider is the ModelProvider name in the test configuration; its passthrough is
 // gateURL + "/internal/models/" + Provider.
@@ -73,6 +73,10 @@ func Run(t *testing.T, start Start) {
 	t.Run("tool error", func(t *testing.T) { toolError(t, start) })
 	t.Run("tool budget", func(t *testing.T) { toolBudget(t, start) })
 	t.Run("unknown tool", func(t *testing.T) { unknownTool(t, start) })
+	t.Run("model settings", func(t *testing.T) { modelSettings(t, start) })
+	t.Run("history", func(t *testing.T) { history(t, start) })
+	t.Run("state", func(t *testing.T) { state(t, start) })
+	t.Run("streaming", func(t *testing.T) { streaming(t, start) })
 }
 
 // gate is a fake gate: the internal model passthrough backed by the fake model, and the tool route
@@ -166,19 +170,14 @@ func (g *gate) seen() (calls []call, cancelled []time.Time) {
 	return slices.Clone(g.calls), slices.Clone(g.cancelled)
 }
 
-func executeBody(token, prompt string) []byte {
-	b, _ := json.Marshal(protocol.ExecuteRequest{
-		RunID: "run-" + token, ExecutionToken: token,
-		Interface: protocol.Interface{Name: "ask", Version: "v1"},
-		Input:     json.RawMessage(fmt.Sprintf(`{"prompt":%q}`, prompt)),
-		Deadline:  time.Now().Add(time.Minute),
-	})
-	return b
-}
+func executeBody(token, prompt string) []byte { return sessionRequest(token, prompt, nil, nil) }
 
 func execute(ctx context.Context, runnerURL, token, prompt string) (int, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, runnerURL+"/v1/execute",
-		bytes.NewReader(executeBody(token, prompt)))
+	return post(ctx, runnerURL+"/v1/execute", executeBody(token, prompt))
+}
+
+func post(ctx context.Context, url string, body []byte) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -188,8 +187,8 @@ func execute(ctx context.Context, runnerURL, token, prompt string) (int, []byte,
 		return 0, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	return resp.StatusCode, body, err
+	answer, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, answer, err
 }
 
 func get(t *testing.T, url string) (int, []byte) {
@@ -204,7 +203,7 @@ func get(t *testing.T, url string) (int, []byte) {
 }
 
 func mandatoryRoutes(t *testing.T, start Start) {
-	runner := start(t, newGate(t, fakemodel.Reply{Text: "ok"}).url)
+	runner := start(t, Config(newGate(t, fakemodel.Reply{Text: "ok"}).url))
 	for _, path := range []string{"/health/live", "/health/ready", "/v1/capabilities"} {
 		if status, _ := get(t, runner+path); status != http.StatusOK {
 			t.Errorf("GET %s: %d", path, status)
@@ -216,14 +215,14 @@ func mandatoryRoutes(t *testing.T, start Start) {
 }
 
 func descriptor(t *testing.T, start Start) {
-	runner := start(t, newGate(t).url)
+	runner := start(t, Config(newGate(t).url))
 	_, body := get(t, runner+"/v1/capabilities")
 	var d protocol.Capabilities
 	if err := json.Unmarshal(body, &d); err != nil {
 		t.Fatalf("not a descriptor: %s", body)
 	}
-	if d.Contract != protocol.ContractVersion {
-		t.Errorf("contract %q, want %q", d.Contract, protocol.ContractVersion)
+	if d.Contract != protocol.ContractVersion && d.Contract != protocol.PreviousContractVersion {
+		t.Errorf("contract %q, want %q or %q", d.Contract, protocol.ContractVersion, protocol.PreviousContractVersion)
 	}
 	if d.Harness == "" || d.Version == "" {
 		t.Errorf("harness and version are required: %+v", d)
@@ -243,7 +242,7 @@ func descriptor(t *testing.T, start Start) {
 
 func syncExecution(t *testing.T, start Start) {
 	g := newGate(t, fakemodel.Reply{Text: "Paris"})
-	runner := start(t, g.url)
+	runner := start(t, Config(g.url))
 	status, body, err := execute(t.Context(), runner, "token-sync", "Capital of France?")
 	if err != nil || status != http.StatusOK {
 		t.Fatalf("got %d %s %v", status, body, err)
@@ -267,7 +266,7 @@ func syncExecution(t *testing.T, start Start) {
 
 func cancellation(t *testing.T, start Start) {
 	g := newGate(t, fakemodel.Reply{Text: "late", Delay: 30 * time.Second})
-	runner := start(t, g.url)
+	runner := start(t, Config(g.url))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -304,7 +303,7 @@ func cancellation(t *testing.T, start Start) {
 
 func isolation(t *testing.T, start Start) {
 	g := newGate(t, fakemodel.Reply{Text: "ok", Delay: 50 * time.Millisecond})
-	runner := start(t, g.url)
+	runner := start(t, Config(g.url))
 	const n = 8
 	var wg sync.WaitGroup
 	for i := range n {
@@ -331,7 +330,7 @@ func isolation(t *testing.T, start Start) {
 }
 
 func modelFailure(t *testing.T, start Start) {
-	runner := start(t, newGate(t, fakemodel.Reply{Status: http.StatusServiceUnavailable}).url)
+	runner := start(t, Config(newGate(t, fakemodel.Reply{Status: http.StatusServiceUnavailable}).url))
 	status, body, err := execute(t.Context(), runner, "token-fail", "hi")
 	var p protocol.Problem
 	if err != nil || status != http.StatusServiceUnavailable ||
@@ -378,7 +377,7 @@ func callLookup(id string) fakemodel.Reply {
 func toolDefinitions(t *testing.T, start Start) {
 	g := newGate(t, fakemodel.Reply{Text: "ok"})
 	g.tools = []protocol.ToolDefinition{lookup}
-	runner := start(t, g.url)
+	runner := start(t, Config(g.url))
 	if status, body, err := execute(t.Context(), runner, "token-defs", "hi"); err != nil || status != http.StatusOK {
 		t.Fatalf("got %d %s %v", status, body, err)
 	}
@@ -397,7 +396,7 @@ func toolCall(t *testing.T, start Start) {
 	g.answer = func(string, json.RawMessage) (int, string) {
 		return http.StatusOK, `{"result":{"status":"shipped-4711"}}`
 	}
-	runner := start(t, g.url)
+	runner := start(t, Config(g.url))
 	status, body, err := execute(t.Context(), runner, "token-tool", "Where is 4711?")
 	if err != nil || status != http.StatusOK {
 		t.Fatalf("got %d %s %v", status, body, err)
@@ -423,7 +422,7 @@ func toolError(t *testing.T, start Start) {
 	g.answer = func(string, json.RawMessage) (int, string) {
 		return http.StatusOK, `{"error":{"code":"ToolFailed","detail":"orders service unavailable"}}`
 	}
-	runner := start(t, g.url)
+	runner := start(t, Config(g.url))
 	status, body, err := execute(t.Context(), runner, "token-err", "Where is x?")
 	if err != nil || status != http.StatusOK {
 		t.Fatalf("got %d %s %v, want the execution to go on", status, body, err)
@@ -443,7 +442,7 @@ func toolBudget(t *testing.T, start Start) {
 			g.answer = func(string, json.RawMessage) (int, string) {
 				return http.StatusUnprocessableEntity, `{"title":"` + code + `","status":422,"code":"` + code + `"}`
 			}
-			runner := start(t, g.url)
+			runner := start(t, Config(g.url))
 			status, body, err := execute(t.Context(), runner, "token-budget", "hi")
 			var p protocol.Problem
 			if err != nil || status != http.StatusUnprocessableEntity || json.Unmarshal(body, &p) != nil || p.Code != code {
@@ -457,7 +456,7 @@ func unknownTool(t *testing.T, start Start) {
 	invented := fakemodel.Reply{ToolCalls: []fakemodel.ToolCall{{ID: "c1", Name: "deleteEverything", Arguments: `{}`}}}
 	g := newGate(t, invented, fakemodel.Reply{Text: "ok"})
 	g.tools = []protocol.ToolDefinition{lookup}
-	runner := start(t, g.url)
+	runner := start(t, Config(g.url))
 	if status, body, err := execute(t.Context(), runner, "token-unknown", "hi"); err != nil || status != http.StatusOK {
 		t.Fatalf("got %d %s %v", status, body, err)
 	}
@@ -465,5 +464,150 @@ func unknownTool(t *testing.T, start Start) {
 		if strings.HasPrefix(r.path, "POST") {
 			t.Errorf("the runner called the gate for an invented tool: %s", r.path)
 		}
+	}
+}
+
+// capabilities reads the runner's descriptor; tests of a later contract version or of an optional
+// capability skip runners without them (0002 §11).
+func capabilities(t *testing.T, runnerURL string) protocol.Capabilities {
+	t.Helper()
+	_, body := get(t, runnerURL+"/v1/capabilities")
+	var d protocol.Capabilities
+	if err := json.Unmarshal(body, &d); err != nil {
+		t.Fatalf("not a descriptor: %s", body)
+	}
+	return d
+}
+
+// requires skips a runner of contract 0.2, or one without the capability, when capability is not empty.
+func requires(t *testing.T, runnerURL, capability string) {
+	t.Helper()
+	d := capabilities(t, runnerURL)
+	if d.Contract == protocol.PreviousContractVersion {
+		t.Skipf("contract %s", d.Contract)
+	}
+	if capability != "" && !slices.Contains(d.Capabilities, capability) {
+		t.Skipf("no %s capability", capability)
+	}
+}
+
+// modelBody is the first model request the fake gate saw.
+func (g *gate) modelBody(t *testing.T) map[string]any {
+	t.Helper()
+	reqs := g.model.Requests()
+	if len(reqs) == 0 {
+		t.Fatal("the runner made no model call")
+	}
+	return reqs[0].Body
+}
+
+func modelSettings(t *testing.T, start Start) {
+	g := newGate(t, fakemodel.Reply{Text: "ok"})
+	cfg := Config(g.url)
+	temperature := 0.25
+	cfg.Model.Settings = &protocol.ModelSettings{Temperature: &temperature, MaxOutputTokens: 64}
+	runner := start(t, cfg)
+	requires(t, runner, "")
+	if status, body, err := execute(t.Context(), runner, "token-settings", "hi"); err != nil || status != http.StatusOK {
+		t.Fatalf("got %d %s %v", status, body, err)
+	}
+	if body := g.modelBody(t); body["temperature"] != 0.25 || body["max_tokens"] != float64(64) {
+		t.Errorf("temperature %v and max_tokens %v, want 0.25 and 64", body["temperature"], body["max_tokens"])
+	}
+}
+
+// sessionRequest is an execute request of interface ask/v1, for a session with history and state.
+func sessionRequest(token, prompt string, turns []protocol.Turn, state json.RawMessage) []byte {
+	b, _ := json.Marshal(protocol.ExecuteRequest{
+		RunID: "run-" + token, ExecutionToken: token,
+		Interface: protocol.Interface{Name: "ask", Version: "v1"},
+		Input:     json.RawMessage(fmt.Sprintf(`{"prompt":%q}`, prompt)),
+		Deadline:  time.Now().Add(time.Minute), History: turns, State: state,
+	})
+	return b
+}
+
+func history(t *testing.T, start Start) {
+	g := newGate(t, fakemodel.Reply{Text: "ok"})
+	cfg := Config(g.url)
+	cfg.Interfaces[0].Session = &protocol.Session{}
+	runner := start(t, cfg)
+	requires(t, runner, protocol.History)
+	turns := []protocol.Turn{
+		{Input: json.RawMessage(`{"prompt":"first-question"}`), Output: json.RawMessage(`{"text":"first-answer"}`)},
+		{Input: json.RawMessage(`{"prompt":"second-question"}`), Output: json.RawMessage(`{"text":"second-answer"}`)},
+	}
+	status, body, err := post(t.Context(), runner+"/v1/execute",
+		sessionRequest("token-history", "third-question", turns, nil))
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("got %d %s %v", status, body, err)
+	}
+	sent, _ := json.Marshal(g.modelBody(t)["messages"])
+	last := -1
+	for _, want := range []string{"first-question", "first-answer", "second-question", "second-answer", "third-question"} {
+		i := strings.Index(string(sent), want)
+		if i <= last {
+			t.Fatalf("the model did not get %s after the earlier turns: %s", want, sent)
+		}
+		last = i
+	}
+}
+
+func state(t *testing.T, start Start) {
+	g := newGate(t, fakemodel.Reply{Text: `{"output":{"text":"ok"},"state":{"ticket":"T-90211"}}`})
+	cfg := Config(g.url)
+	cfg.Interfaces[0].Session = &protocol.Session{StateSchema: json.RawMessage(
+		`{"type":"object","properties":{"ticket":{"type":"string"}},"required":["ticket"]}`)}
+	runner := start(t, cfg)
+	requires(t, runner, protocol.History)
+	status, body, err := post(t.Context(), runner+"/v1/execute",
+		sessionRequest("token-state", "next", []protocol.Turn{}, json.RawMessage(`{"ticket":"T-90210"}`)))
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("got %d %s %v", status, body, err)
+	}
+	if sent, _ := json.Marshal(g.modelBody(t)["messages"]); !strings.Contains(string(sent), "T-90210") {
+		t.Errorf("the state did not reach the model: %s", sent)
+	}
+	var res struct {
+		Output struct{ Text string }
+		State  struct{ Ticket string }
+	}
+	if json.Unmarshal(body, &res) != nil || res.Output.Text != "ok" || res.State.Ticket != "T-90211" {
+		t.Errorf("got %s, want the output and the new state apart", body)
+	}
+}
+
+func streaming(t *testing.T, start Start) {
+	g := newGate(t, fakemodel.Reply{Text: "streamed"})
+	runner := start(t, Config(g.url))
+	requires(t, runner, protocol.Streaming)
+	status, body, err := post(t.Context(), runner+"/v1/execute/stream", executeBody("token-stream", "hi"))
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("got %d %s %v", status, body, err)
+	}
+	var events []string
+	var result string
+	for block := range strings.SplitSeq(strings.TrimSpace(string(body)), "\n\n") {
+		var event, data string
+		for line := range strings.SplitSeq(block, "\n") {
+			if v, ok := strings.CutPrefix(line, "event: "); ok {
+				event = v
+			}
+			if v, ok := strings.CutPrefix(line, "data: "); ok {
+				data = v
+			}
+		}
+		events = append(events, event)
+		if event == "result" {
+			result = data
+		}
+	}
+	notDelta := func(e string) bool { return e != "delta" }
+	if n := len(events); n == 0 || events[n-1] != "result" || slices.ContainsFunc(events[:n-1], notDelta) {
+		t.Fatalf("events %v, want deltas and then one result", events)
+	}
+	var res protocol.ExecuteResponse
+	if json.Unmarshal([]byte(result), &res) != nil || !strings.Contains(string(res.Output), "streamed") {
+		t.Errorf("result %s, want the output", result)
 	}
 }

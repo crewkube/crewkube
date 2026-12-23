@@ -731,3 +731,37 @@ func TestDecisionConfidence(t *testing.T) {
 		t.Error("only decisions ask for token probabilities")
 	}
 }
+
+// The model's settings reach the Messages API; the token limit caps the output tokens asked for (0002 §2).
+func TestAnthropicModelSettings(t *testing.T) {
+	for name, tc := range map[string]struct {
+		settings *protocol.ModelSettings
+		extra    string
+		want     float64
+	}{
+		"default cap":   {nil, "", anthropicMaxTokens},
+		"settings":      {&protocol.ModelSettings{MaxOutputTokens: 300}, "", 300},
+		"token limit":   {&protocol.ModelSettings{MaxOutputTokens: 300}, `,"limits":{"tokens":120}`, 120},
+		"limit, no cap": {nil, `,"limits":{"tokens":5000}`, anthropicMaxTokens},
+	} {
+		t.Run(name, func(t *testing.T) {
+			model := fakemodel.New(fakemodel.Reply{Text: "Hello."})
+			modelSrv := httptest.NewServer(model)
+			t.Cleanup(modelSrv.Close)
+			cfg := config(modelSrv.URL)
+			cfg.Model.Protocol, cfg.Model.Settings = protocol.AnthropicMessages, tc.settings
+			n, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(n.Handler())
+			t.Cleanup(srv.Close)
+			if status, _, body := execute(t, srv.URL, "ask/v1", `{"prompt":"hi"}`, tc.extra); status != 200 {
+				t.Fatalf("%d %s", status, body)
+			}
+			if got := model.Requests()[0].Body["max_tokens"]; got != tc.want {
+				t.Errorf("max_tokens %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

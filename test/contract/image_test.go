@@ -45,9 +45,9 @@ func TestImage(t *testing.T) {
 	if tool == "" {
 		tool = "docker"
 	}
-	Run(t, func(t *testing.T, gateURL string) string {
+	Run(t, func(t *testing.T, cfg *protocol.AgentConfig) string {
 		dir := t.TempDir()
-		data, _ := json.Marshal(Config(gateURL))
+		data, _ := json.Marshal(cfg)
 		// The image's user is not the test's, so the mount must be readable by anyone.
 		if err := os.Chmod(dir, 0o755); err != nil {
 			t.Fatal(err)

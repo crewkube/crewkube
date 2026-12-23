@@ -18,6 +18,7 @@ package runner
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -51,7 +52,9 @@ type execution struct {
 	loaded                        map[string]bool // skills loaded in this execution
 	tools                         []tool          // the gate's tools for this execution (0002 §4.3)
 	toolNames                     map[string]bool
-	logprobs                      []tokenLogprob // of the last model answer, when the model returned them
+	logprobs                      []tokenLogprob  // of the last model answer, when the model returned them
+	history                       []protocol.Turn // the session's earlier turns (0002 §3.1)
+	state                         json.RawMessage // the session's state before this turn
 }
 
 // tokenLogprob is one output token's log probability in a Chat Completions answer.
@@ -121,23 +124,33 @@ type toolFunction struct {
 	Parameters  json.RawMessage `json:"parameters"`
 }
 
-// run asks the model and returns the output, repairing a structured answer once (decision 6).
-func (e *execution) run(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
+// run asks the model and returns the output and, for an interface with session state, the new state,
+// repairing a structured answer once (decision 6).
+func (e *execution) run(ctx context.Context, input json.RawMessage) (json.RawMessage, json.RawMessage, error) {
 	if err := e.readTools(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	messages := []message{{Role: roleSystem, Content: e.systemPrompt()}, {Role: roleUser, Content: userPrompt(input)}}
+	messages := []message{{Role: roleSystem, Content: e.systemPrompt()}}
+	messages = append(messages, e.turns()...)
+	messages = append(messages, message{Role: roleUser, Content: userPrompt(input)})
 	for attempt := 0; ; attempt++ {
 		answer, history, err := e.converse(ctx, messages, attempt == 0)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		messages = history
 		if e.iface.text {
-			return json.Marshal(map[string]string{"text": answer})
+			out, err := json.Marshal(map[string]string{"text": answer})
+			return out, nil, err
 		}
 		candidate := stripFences(answer)
 		problem := schema.Validate(e.iface.output, []byte(candidate))
+		var state json.RawMessage
+		if problem == "" && e.iface.state {
+			var both struct{ Output, State json.RawMessage }
+			_ = json.Unmarshal([]byte(candidate), &both)
+			candidate, state = string(both.Output), both.State
+		}
 		if problem == "" && e.iface.decision != nil {
 			var d map[string]any
 			_ = json.Unmarshal([]byte(candidate), &d)
@@ -148,15 +161,16 @@ func (e *execution) run(ctx context.Context, input json.RawMessage) (json.RawMes
 					d["confidence"] = c
 				}
 			}
-			return json.Marshal(d)
+			out, err := json.Marshal(d)
+			return out, state, err
 		}
 		if problem == "" {
 			var compact bytes.Buffer
 			_ = json.Compact(&compact, []byte(candidate))
-			return compact.Bytes(), nil
+			return compact.Bytes(), state, nil
 		}
 		if attempt == 1 {
-			return nil, &failure{status: http.StatusBadGateway, code: protocol.InvalidOutput,
+			return nil, nil, &failure{status: http.StatusBadGateway, code: protocol.InvalidOutput,
 				detail: "the model's answer did not match the output schema after one repair: " + problem}
 		}
 		messages = append(messages,
@@ -178,10 +192,36 @@ func (e *execution) systemPrompt() string {
 	if d := e.iface.decision; d != nil {
 		parts = append(parts, decisionPrompt(d))
 	}
+	if e.iface.state {
+		state := "The session has no state yet."
+		if len(e.state) > 0 {
+			state = "The session's current state is:\n" + string(e.state)
+		}
+		parts = append(parts, state+"\nAnswer with your output and the session's new state.")
+	}
 	if !e.iface.text {
 		parts = append(parts, "Answer only with JSON that matches this JSON Schema:\n"+string(e.iface.outputRaw))
 	}
 	return strings.TrimSpace(strings.Join(parts, "\n\n"))
+}
+
+// turns gives the model the session's earlier turns as user and assistant messages, in the form of a new
+// input and of the model's own answer: plain text for a text interface, otherwise the output as JSON.
+// A stateful interface's stored output lacks the state the model gave then, so its answer is the output alone.
+func (e *execution) turns() []message {
+	messages := make([]message, 0, 2*len(e.history))
+	for _, t := range e.history {
+		answer := string(t.Output)
+		var text struct {
+			Text string `json:"text"`
+		}
+		if e.iface.text && json.Unmarshal(t.Output, &text) == nil {
+			answer = text.Text
+		}
+		messages = append(messages, message{Role: roleUser, Content: userPrompt(t.Input)},
+			message{Role: roleAssistant, Content: answer})
+	}
+	return messages
 }
 
 // decisionPrompt lists the options with their meaning, then the examples (0001 §3, Decision interfaces).
@@ -237,6 +277,8 @@ type chatRequest struct {
 	ResponseFormat *responseFormat `json:"response_format,omitempty"`
 	Tools          []tool          `json:"tools,omitempty"`
 	Logprobs       bool            `json:"logprobs,omitempty"`
+	Temperature    *float64        `json:"temperature,omitempty"`
+	MaxTokens      int             `json:"max_tokens,omitempty"`
 }
 
 type responseFormat struct {
@@ -497,12 +539,19 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 	anthropic := model.Protocol == protocol.AnthropicMessages
 	var body any
 	path := "/chat/completions"
+	var settings protocol.ModelSettings
+	if model.Settings != nil {
+		settings = *model.Settings
+	}
 	if anthropic {
-		body, path = anthropicBody(model.Name, messages, tools), "/v1/messages"
+		req := anthropicBody(model.Name, messages, tools)
+		req.Temperature, req.MaxTokens = settings.Temperature, e.maxTokens(cmp.Or(settings.MaxOutputTokens, anthropicMaxTokens))
+		body, path = req, "/v1/messages"
 	} else {
 		// Token probabilities only for decisions, where they give the confidence (0001 §3).
 		chat := chatRequest{Model: model.Name, Messages: messages, Tools: tools,
-			Logprobs: e.iface.decision != nil && model.TokenProbabilities}
+			Logprobs:    e.iface.decision != nil && model.TokenProbabilities,
+			Temperature: settings.Temperature, MaxTokens: e.maxTokens(settings.MaxOutputTokens)}
 		if structured {
 			chat.ResponseFormat = &responseFormat{Type: "json_schema",
 				JSONSchema: jsonSchema{Name: e.iface.name, Schema: e.iface.outputRaw}}
@@ -563,6 +612,14 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 			detail: "the model's answer has no content"}
 	}
 	return reply, http.StatusOK, u, nil
+}
+
+// maxTokens caps the output tokens asked for at what the run's token limit leaves (0002 §2); 0 stays 0, not asked.
+func (e *execution) maxTokens(want int) int {
+	if l := e.limits; want > 0 && l != nil && l.Tokens > 0 {
+		return min(want, l.Tokens-e.tokens)
+	}
+	return want
 }
 
 // reply turns a completion into its first choice's message; ok is false without content and tool calls.

@@ -23,6 +23,8 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -51,7 +53,20 @@ const (
 )
 
 // ContractVersion is the runtime contract version (0002) this code implements.
-const ContractVersion = "0.2"
+const ContractVersion = "0.3"
+
+// PreviousContractVersion is the older minor version a gate still runs (0002 §6).
+const PreviousContractVersion = "0.2"
+
+// CompatibleConfig reports whether a runner of ContractVersion accepts a configuration of version v:
+// the same major version and its own or the next minor version (0002 §2).
+func CompatibleConfig(v string) bool {
+	major, minor, ok := strings.Cut(v, ".")
+	ownMajor, ownMinor, _ := strings.Cut(ContractVersion, ".")
+	m, err1 := strconv.Atoi(minor)
+	own, err2 := strconv.Atoi(ownMinor)
+	return ok && err1 == nil && err2 == nil && major == ownMajor && (m == own || m == own+1)
+}
 
 // Model protocols a runner can speak to the gate (0002 §5).
 const (
@@ -59,8 +74,17 @@ const (
 	AnthropicMessages = "anthropic-messages"
 )
 
-// TokenProbabilities is the capability of a runner that sets decision confidence from token probabilities (0002 §6).
-const TokenProbabilities = "tokenProbabilities"
+// Runner capabilities (0002 §6).
+const (
+	// TokenProbabilities: the runner sets decision confidence from token probabilities.
+	TokenProbabilities = "tokenProbabilities"
+	// History: the runner takes session history and state (0002 §3.1).
+	History = "history"
+	// Streaming: the runner serves POST /v1/execute/stream (0002 §3.5).
+	Streaming = "streaming"
+	// NativeTools: the runner has local tools and gets the user context (0002 §3.1).
+	NativeTools = "nativeTools"
+)
 
 // Capabilities is the runner's capability descriptor, served at GET /v1/capabilities (0002 §6).
 type Capabilities struct {
@@ -93,6 +117,24 @@ type ExecuteRequest struct {
 	Input          json.RawMessage `json:"input"`
 	Deadline       time.Time       `json:"deadline"`
 	Limits         *Limits         `json:"limits,omitempty"`
+	// History holds a session's earlier turns, oldest first; only for runners with History (0002 §3.1).
+	History []Turn `json:"history,omitempty"`
+	// State is the session's state, for an interface with a stateSchema.
+	State json.RawMessage `json:"state,omitempty"`
+	// UserContext is the call's user, only for runners with NativeTools.
+	UserContext *UserContext `json:"userContext,omitempty"`
+}
+
+// Turn is one earlier turn of a session: its validated input and output.
+type Turn struct {
+	Input  json.RawMessage `json:"input"`
+	Output json.RawMessage `json:"output"`
+}
+
+// UserContext is the end user a call acts for (0001 §7.3).
+type UserContext struct {
+	Username string `json:"username"`
+	Issuer   string `json:"issuer,omitempty"`
 }
 
 // ExecuteResponse is the runner's answer to a successful execution.
@@ -100,6 +142,8 @@ type ExecuteResponse struct {
 	Output json.RawMessage `json:"output"`
 	// SkillsLoaded names the skills the runner loaded in this execution; the gate's audit line records them.
 	SkillsLoaded []string `json:"skillsLoaded,omitempty"`
+	// State is the new session state, for an interface with a stateSchema (0002 §3.2).
+	State json.RawMessage `json:"state,omitempty"`
 }
 
 // ToolDefinition is one tool the model may see in an execution (0002 §4.3).
@@ -199,6 +243,19 @@ type ModelConfig struct {
 	// TokenProbabilities: the provider returns token probabilities, so a runner with that capability
 	// asks for them in decisions (0002 §2). Set only for agents with a decision interface.
 	TokenProbabilities bool `json:"tokenProbabilities,omitempty"`
+	// Settings are the ModelProvider's settings for this model name (0002 §2).
+	Settings *ModelSettings `json:"settings,omitempty"`
+}
+
+// ModelSettings are sent with every model request; absent fields keep the provider's defaults.
+type ModelSettings struct {
+	Temperature     *float64 `json:"temperature,omitempty"`
+	MaxOutputTokens int      `json:"maxOutputTokens,omitempty"`
+}
+
+// Session marks an interface with a session; StateSchema is its optional session state (0002 §2).
+type Session struct {
+	StateSchema json.RawMessage `json:"stateSchema,omitempty"`
 }
 
 // InterfaceConfig is one interface version with its schemas. For a decision interface the
@@ -211,6 +268,7 @@ type InterfaceConfig struct {
 	InputSchema  json.RawMessage `json:"inputSchema"`
 	OutputSchema json.RawMessage `json:"outputSchema"`
 	Decision     *Decision       `json:"decision,omitempty"`
+	Session      *Session        `json:"session,omitempty"`
 }
 
 // Decision is a decision interface's options (sorted by name), reason flag, and examples.
@@ -246,7 +304,7 @@ func ReadAgentConfig(path string) (*AgentConfig, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	switch {
-	case c.Contract != ContractVersion:
+	case !CompatibleConfig(c.Contract):
 		return nil, fmt.Errorf("%s: contract %q, this build implements %q", path, c.Contract, ContractVersion)
 	case c.GateURL == "":
 		return nil, fmt.Errorf("%s: gateURL is required", path)

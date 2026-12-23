@@ -12,6 +12,7 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | `AgentRun` API (asynchronous runs) | v0.2 |
 | Agent HTTP API | v0.2 |
 | Runtime contract `0.2` (synchronous execution, tool route) | v0.2 |
+| Runtime contract `0.3` (history and state, streaming, tool route over MCP, model settings; runs `0.2` runners) | In progress (v0.3) |
 | `Flow` and `FlowRun` APIs | In design (v0.3) |
 | `AgentPolicy` API | In design (v0.3) |
 | `AgentMemory` API | In design (v0.4) |

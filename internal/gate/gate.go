@@ -612,8 +612,9 @@ func (g *Gate) checkDescriptor(ctx context.Context) error {
 		return err
 	}
 	switch {
-	case d.Contract != protocol.ContractVersion:
-		return fmt.Errorf("runner implements contract %q, the gate %q", d.Contract, protocol.ContractVersion)
+	case d.Contract != protocol.ContractVersion && d.Contract != protocol.PreviousContractVersion:
+		return fmt.Errorf("runner implements contract %q, the gate %q or %q",
+			d.Contract, protocol.ContractVersion, protocol.PreviousContractVersion)
 	case !slices.Contains(d.Protocols, g.cfg.Agent.Model.Protocol):
 		return fmt.Errorf("runner does not speak %s", g.cfg.Agent.Model.Protocol)
 	case d.MaxConcurrency < 1:

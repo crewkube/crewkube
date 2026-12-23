@@ -3,7 +3,7 @@ apiVersion: v1
 data:
   agent.json: |-
     {
-      "contract": "0.2",
+      "contract": "0.3",
       "gateURL": "http://127.0.0.1:8082",
       "agent": {
         "namespace": "shop",
@@ -62,7 +62,7 @@ data:
       "timeoutSeconds": 60,
       "maxBodyBytes": 1048576,
       "concurrency": 4,
-      "revision": "50681eab87"
+      "revision": "36398bf48f"
     }
 immutable: true
 kind: ConfigMap
@@ -73,7 +73,7 @@ metadata:
     app.kubernetes.io/name: crewkube-agent
     crewkube.com/agent: helper
     crewkube.com/config: "true"
-  name: helper-50681eab87
+  name: helper-36398bf48f
   namespace: shop
 ---
 apiVersion: v1
@@ -106,7 +106,7 @@ spec:
   template:
     metadata:
       annotations:
-        crewkube.com/config-digest: 50681eab87
+        crewkube.com/config-digest: 36398bf48f
       labels:
         app.kubernetes.io/instance: helper
         app.kubernetes.io/managed-by: crewkube
@@ -207,13 +207,13 @@ spec:
           items:
           - key: agent.json
             path: config.json
-          name: helper-50681eab87
+          name: helper-36398bf48f
         name: agent-config
       - configMap:
           items:
           - key: gate.json
             path: config.json
-          name: helper-50681eab87
+          name: helper-36398bf48f
         name: gate-config
 status: {}
 ---

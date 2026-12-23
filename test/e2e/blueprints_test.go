@@ -161,6 +161,12 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 			if s, ok := served[b.dir]; ok {
 				logs, err := utils.Run(exec.Command("kubectl", "-n", b.namespace, "logs", "deployment/"+s[0]))
 				Expect(err).NotTo(HaveOccurred())
+				if !strings.Contains(logs, s[1]) { // what the agent's gate saw of the stand-in
+					gate, _ := utils.Run(exec.Command("kubectl", "-n", b.namespace, "logs", "deployment/"+b.agent,
+						"-c", "crewkube-gate", "--tail=100"))
+					policy, _ := utils.Run(exec.Command("kubectl", "-n", b.namespace, "get", "networkpolicy", "-o", "yaml"))
+					GinkgoWriter.Println(gate, policy)
+				}
 				Expect(logs).To(ContainSubstring(s[1]))
 			}
 

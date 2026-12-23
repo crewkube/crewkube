@@ -20,13 +20,14 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/runner"
 )
 
 // Nano is the reference implementation of the runtime contract.
 func TestNano(t *testing.T) {
-	Run(t, func(t *testing.T, gateURL string) string {
-		n, err := runner.New(Config(gateURL))
+	Run(t, func(t *testing.T, cfg *protocol.AgentConfig) string {
+		n, err := runner.New(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}

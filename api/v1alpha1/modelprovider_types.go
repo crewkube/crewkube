@@ -65,6 +65,33 @@ type ModelProviderSpec struct {
 	// +listType=set
 	// +kubebuilder:validation:MaxItems=8
 	Capabilities []ModelCapability `json:"capabilities,omitempty"`
+
+	// Models holds settings for single model names of the provider, which runners send with every
+	// request for that model. A model not listed gets the provider's own defaults.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=64
+	Models []ModelSettings `json:"models,omitempty"`
+}
+
+// ModelSettings are the request settings for one model name.
+type ModelSettings struct {
+	// Name is the model name, as Agents give it in spec.model.name.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+
+	// Temperature for every request; leave it out for models that accept only their default.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=2
+	Temperature *float64 `json:"temperature,omitempty"`
+
+	// MaxOutputTokens caps each answer's output tokens. The run's token limit caps it further.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxOutputTokens *int32 `json:"maxOutputTokens,omitempty"`
 }
 
 // ModelCapability is a capability of a provider's models.

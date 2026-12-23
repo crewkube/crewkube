@@ -29,16 +29,16 @@ const (
 	blockText        = "text"
 )
 
-// anthropicMaxTokens caps every answer, which the Messages API requires.
-// shortcut: a fixed cap of 4096 output tokens, derive it from the run's token limit when Agents can set an output limit.
+// anthropicMaxTokens caps an answer when the model's settings give no maxOutputTokens: the Messages API requires a cap.
 const anthropicMaxTokens = 4096
 
 type anthropicRequest struct {
-	Model     string             `json:"model"`
-	MaxTokens int                `json:"max_tokens"`
-	System    string             `json:"system,omitempty"`
-	Messages  []anthropicMessage `json:"messages"`
-	Tools     []anthropicTool    `json:"tools,omitempty"`
+	Model       string             `json:"model"`
+	MaxTokens   int                `json:"max_tokens"`
+	Temperature *float64           `json:"temperature,omitempty"`
+	System      string             `json:"system,omitempty"`
+	Messages    []anthropicMessage `json:"messages"`
+	Tools       []anthropicTool    `json:"tools,omitempty"`
 }
 
 type anthropicMessage struct {
@@ -76,7 +76,7 @@ type anthropicResponse struct {
 // Structured output is asked for in the system prompt, which names the schema; the answer is validated.
 // shortcut: no output_format json_schema, offer it once nano's providers are checked to accept it.
 func anthropicBody(model string, messages []message, tools []tool) anthropicRequest {
-	req := anthropicRequest{Model: model, MaxTokens: anthropicMaxTokens}
+	req := anthropicRequest{Model: model}
 	for _, m := range messages {
 		switch m.Role {
 		case roleSystem:
