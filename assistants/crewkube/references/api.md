@@ -1,4 +1,4 @@
-# CrewKube v0.1 API
+# CrewKube v0.2 API
 
 Generated from docs/reference/ by hack/assistant-reference.sh; do not edit.
 
@@ -14,22 +14,31 @@ kind: Agent
 | `spec.instructions` | string, required | The system prompt handed to the runner. |
 | `spec.model.provider` | string, required | Name of a [ModelProvider](#modelprovider) in the agent's namespace. |
 | `spec.model.name` | string, required | The model's name at the provider, for example `qwen3:0.6b` or `gpt-5`. |
-| `spec.runner.harness` | string | The runner. Only `nano`, the built-in runner, is supported in v0.1 (default). |
+| `spec.runner.harness` | string | The runner. Only `nano`, the built-in runner, is supported (default). |
 | `spec.runner.image` | string | Overrides the runner image. |
 | `spec.skills[].name` | string | A [Skill](#skill) in the agent's namespace. |
 | `spec.skills[].ignoreScripts` | bool | Load only the instructions and files of a skill with scripts. Required for such skills on nano, which cannot run code. |
 | `spec.interfaces[]` | list | The agent's operations; see [Interface](#interface). Without interfaces, the agent has the default interface `ask/v1`: input `{"prompt": string}`, output `{"text": string}`. |
 | `spec.callers[]` | list of [Caller](#caller) | The allowed callers of the default interface. Refused together with `interfaces`. |
-| `spec.limits.concurrency` | int | Calls one replica serves at once. Default 4. More calls get `503 Overloaded` with `Retry-After`. |
+| `spec.tools[]` | list of [Tool](#tool) | Operations the agent's model may call, at most 64. |
+| `spec.applicationRef.name` | string | Makes the agent a member of an [Application](#application) in its namespace. |
+| `spec.limits.concurrency` | int | Calls one replica serves at once, synchronous and asynchronous together. Default 4. More synchronous calls get `503 Overloaded` with `Retry-After`. |
 | `spec.limits.budget.maxDuration` | duration | Deadline of one call, at least `1s`. Default `60s`. |
 | `spec.limits.budget.maxModelCalls` | int | Most model calls one call may make. |
 | `spec.limits.budget.maxTokens` | int | Most tokens one call may use. |
-| `spec.workload.replicas` | int | Replicas. Default 1. |
+| `spec.limits.budget.maxToolCalls` | int | Most tool calls one call may make. |
+| `spec.limits.budget.maxDelegationDepth` | int, 0–32 | How many levels of peer agent calls may follow below this agent; `0` allows none. |
+| `spec.limits.budget.maxAgentInvocations` | int | Most peer agent calls the whole call tree below this agent may make. |
+| `spec.workload.replicas` | int | Replicas. Unset, the agent starts with one replica and the operator leaves the count to a HorizontalPodAutoscaler or `kubectl scale`. Set, the operator keeps it; above 1 it adds a PodDisruptionBudget. |
 | `spec.workload.resources.gate` | ResourceRequirements | Resources of the `crewkube-gate` container. Default requests 50m CPU, 64Mi memory. |
 | `spec.workload.resources.runner` | ResourceRequirements | Resources of the runner container. Default requests 100m CPU, 128Mi memory. |
 | `status.endpoint` | string | The agent's in-cluster address, `http://<name>.<namespace>.svc`. |
 | `status.configDigest` | string | Digest of the effective configuration the agent runs; recorded in every audit line. |
-| `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`; see [condition reasons](#condition-reasons). |
+| `status.revision` | int | Number of the revision the agent runs: a ControllerRevision named `<agent>-<configDigest>`. The newest ten are kept. |
+| `status.images[]` | `{container, imageID}` | The image digests the running Pods report, so a moved tag is visible. |
+| `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`, `Degraded`; see [condition reasons](#condition-reasons). |
+
+A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](#headers)) lowers these limits for that call; it never raises them.
 
 ### Interface
 
@@ -44,9 +53,28 @@ kind: Agent
 | `decision.options` | map of name to description | Makes this a decision interface: the answer is one option. Adding or renaming an option needs a new version. |
 | `decision.reason` | bool | Adds a short `reason` to the answer. |
 | `decision.examples[]` | `{input, decision}` | Example inputs and their decisions for the model. Each input must match `inputSchema`, each decision must be an option. |
+| `decision.minConfidence` | number, 0 < x ≤ 1 | The lowest confidence a decision may have. Needs a provider with token probabilities, else `ConfidenceUnsupported`. |
+| `decision.whenUnsure` | string | The option a decision below `minConfidence`, or without a confidence, becomes. Required with `minConfidence`. |
+| `guardrails.input[]`, `guardrails.output[]` | list of [Guardrail](#guardrail) | Checks on the input before the runner sees it and on the output before the caller does, at most 16 each. |
 | `allowedCallers[]` | list of [Caller](#caller) | Who may call this interface. Without callers, nobody can. |
+| `requireUserContext` | bool | Refuses calls without `Crewkube-User` with `400 UserContextRequired`. |
 
-A decision interface answers `{"decision": <option>, "unsure": false}`, plus `"reason"` when `decision.reason` is set. Its generated schema appears in OpenAPI. Confidence and `unsure: true` follow in v0.2.
+A decision interface answers `{"decision": <option>, "unsure": false}`, plus `"reason"` when `decision.reason` is set and `"confidence"` when the model reports token probabilities. Confidence is the joint probability of the tokens that spell the chosen option. Below `minConfidence`, the answer is `whenUnsure` with `"unsure": true`. Its generated schema appears in OpenAPI.
+
+### Guardrail
+
+Each entry is a built-in `check` or a `cel` rule. Guardrails run in order; input guardrails before an asynchronous run is stored.
+
+| Field | Meaning |
+|---|---|
+| `check` | `secrets` (private keys, cloud, Git host, and model provider tokens, JWTs), `pii` (see `types`), `size`, or `denylist`. Applies to every string of the JSON value. |
+| `cel` | A rule on the JSON value, named `self`, that must be true, such as `self.refund.amount <= 500`. A rule that cannot be evaluated fails. |
+| `action` | `block` (default; input `422 GuardrailViolation`, output `502 OutputBlocked`), `redact` (replaces each match with `[REDACTED:<type>]`, then checks the schema again; for `secrets`, `pii`, `denylist`), or `flag` (only records it). |
+| `types` | For `pii`: any of `email`, `phone`, `iban`, `card`, `ip`. Default all. |
+| `maxBytes`, `maxLength` | For `size`: the whole value in bytes, every string in characters. |
+| `words`, `patterns` | For `denylist`: whole words ignoring case, and RE2 regular expressions. |
+
+The decision of every guardrail that matched is in the audit line and the metric `crewkube_guardrail_decisions_total`, never the matched content.
 
 ### Caller
 
@@ -54,8 +82,26 @@ A decision interface answers `{"decision": <option>, "unsure": false}`, plus `"r
 |---|---|
 | `serviceAccount` | A ServiceAccount of the agent's namespace. |
 | `agent` | An Agent of the agent's namespace; it calls with its own ServiceAccount. |
+| `assertsUser` | Trusts the caller to send a user context (`Crewkube-User`). From any other caller, a call with one is refused with `403 Forbidden`. |
 
 Removing a caller revokes its access as soon as the agent's gate has the new configuration; the caller needs no change.
+
+### Tool
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string, required | The name the model calls the tool by. |
+| `description` | string, required | What the tool does and when to use it. The model sees this description, never a server's. |
+| `target` | required | Exactly one of `agent`, `service`, or `toolProvider`. |
+| `budgetShare` | int, 1–100 | For an `agent` target: the percent of the remaining budget a call gets. Default: an equal share of what remains among the calls in flight and the caller. |
+
+| Target | Fields | Meaning |
+|---|---|---|
+| `agent` | `name`, `interface` (default `ask`), `version` (default `v1`) | An interface of another Agent of the namespace; its input schema is the tool's. The peer must list this agent in the interface's `allowedCallers`. |
+| `service` | `serviceRef {name, port}`, `method` (`POST` default, `PUT`, `PATCH`), `path`, `inputSchema`, `outputSchema` | One HTTP operation of a Service of the namespace; the arguments are its JSON body. A response that does not match `outputSchema` is a failed call. |
+| `toolProvider` | `name`, `tool`, `inputSchema`, `outputSchema` | One tool of a [ToolProvider](#toolprovider). A pinned `inputSchema` refuses calls while the server's differs. |
+
+The gate makes every tool call with the agent's own token (audience `crewkube.com/<namespace>` for peers, `crewkube.com/<namespace>/<service>` for Services), the call chain, an idempotency key, and the user context. A call chain that comes back to an agent ends the call with `422 CallCycle`.
 
 ## ModelProvider
 
@@ -70,11 +116,37 @@ kind: ModelProvider
 | `spec.url` | string | Base URL of the provider's API. Defaults exist for `openai`, `anthropic`, and `gemini`; required for the others. |
 | `spec.credentialRef` | `{name, key}` | The Secret key with the API key. The Secret must name this provider in its annotation `crewkube.com/usable-by: modelprovider/<name>` (comma-separated for several, or `*` for every provider). The admission webhook refuses a reference by a user who cannot read the Secret. |
 | `spec.access[].agentSelector` | LabelSelector | Which Agents of the namespace may use the provider; an Agent matching any entry may. Default: every Agent. |
+| `spec.capabilities[]` | strings | `tokenProbabilities`: an `openai-compatible` provider returns token probabilities (logprobs), which decision confidence needs. `openai` and `azure-openai` have them by type. |
 | `status.gateway` | bool | `true` when Agents reach the provider through the namespace's model gateway. |
 | `status.usedBy` | int | Number of Agents using the provider. |
 | `status.conditions` | list | `Ready`. |
 
 A provider with a key, or with a URL outside the cluster, is reached through a model gateway that CrewKube runs in the namespace. The gateway holds the key and is the only workload with internet access. A provider in the cluster without a key is called directly by each agent's gate.
+
+**Existing gateways.** A gateway such as LiteLLM is a provider of type `openai-compatible`. The gate sends it `Crewkube-Agent`, `Crewkube-Run-Id`, the remaining deadline as `Crewkube-Budget: duration=<ms>ms`, and `traceparent`, and records the model it answered with (`servedModel`), so a model switched behind an alias shows. The gate is the only one that retries a `429`: at most three times, after `Retry-After`, within the call's deadline; the gateway should not retry. `make gateway-contract URL=… MODEL=…` checks a gateway against this contract.
+
+## ToolProvider
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: ToolProvider
+```
+
+One connection to an existing MCP server. Agents use its tools by name with the [`toolProvider` tool target](#tool); the operator never connects to the server, each agent's gate does.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `spec.protocol` | string, required | `mcp`: MCP over Streamable HTTP, version 2026-07-28 with a fallback to 2025-11-25. (`a2a` is refused with `UnsupportedProtocol` until v0.4.) |
+| `spec.serviceRef` | `{name, port}` | A Service of the namespace and its port, by number or name. One of `serviceRef` and `url`. |
+| `spec.path` | string | Path of the MCP endpoint with `serviceRef`. Default `/mcp`. |
+| `spec.url` | string | The server's endpoint in another namespace, such as `http://x.tools.svc/mcp`. An address outside the cluster reports `EgressGatewayRequired`. |
+| `spec.credentialRef` | `{name, key, header}` | A credential the gate sends instead of the agent's token, for servers that cannot verify Kubernetes tokens. Sent in `header` unchanged, default `Authorization: Bearer <credential>`. The Secret must list `toolprovider/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
+| `spec.access[].agentSelector` | LabelSelector | Which Agents of the namespace may use the server. Default: every Agent. |
+| `status.address` | string | The endpoint as the gates call it. |
+| `status.usedBy` | int | Agents with a tool on this server that `access` admits. |
+| `status.conditions` | list | `Ready`, and `Degraded` while Agents report the server failing ("n of m Agents ..."). |
+
+Without a credential, the gate sends a ServiceAccount token of the agent with the audience `crewkube.com/<namespace>/<toolprovider>`, which the server can verify with a TokenReview. Gates discover the granted tools at startup and every 30 seconds; a missing tool or an unreachable server makes the Agent `Degraded`.
 
 ## Skill
 
@@ -83,15 +155,67 @@ apiVersion: crewkube.com/v1alpha1
 kind: Skill
 ```
 
+A skill is inline (`description` and `instructions`) or comes from an OCI artifact (`source`), never both.
+
 | Field | Type | Meaning |
 |---|---|---|
-| `spec.description` | string, required | What the skill is for and when to use it; all the model sees until it loads the skill. |
-| `spec.instructions` | string, required | The steps the agent follows once it loads the skill. Together with the description it becomes `SKILL.md`. |
-| `spec.files` | map of path to text | Other files by clean relative path, such as `references/api.md`. Files under `scripts/` are scripts. |
-| `spec.requires.tools[]` | strings | Tools an Agent must declare to use the skill. Agents declare no tools in v0.1, so a skill with this field cannot be used yet. |
-| `status.source`, `status.digest`, `status.files`, `status.scripts`, `status.usedBy` | | Where the skill comes from (`inline`), its content digest, its files, whether it has scripts, and how many Agents use it. |
+| `spec.description` | string | What the skill is for and when to use it; all the model sees until it loads the skill. Required for an inline skill. |
+| `spec.instructions` | string | The steps the agent follows once it loads the skill. Together with the description it becomes `SKILL.md`. Required for an inline skill. |
+| `spec.files` | map of path to text | Other files by clean relative path, such as `references/api.md`. Files under `scripts/` are scripts. Inline only. |
+| `spec.source.oci.reference` | string | An Agent Skills OCI artifact pinned by digest, `<registry>/<repository>@sha256:<digest>`. Tags are refused. |
+| `spec.source.oci.pullSecretRef.name` | string | A Secret of type `kubernetes.io/dockerconfigjson` for a private registry. It must list `skill/<name>` in its `crewkube.com/usable-by` annotation. |
+| `spec.source.oci.plainHTTP` | bool | The registry speaks HTTP without TLS. |
+| `spec.requires.tools[]` | strings | Tools an Agent must declare to use the skill (`SkillToolMissing`). |
+| `status.source` | string | `inline` or `oci`. |
+| `status.description`, `status.digest`, `status.files`, `status.scripts`, `status.usedBy` | | The description (from `SKILL.md` for OCI), the content or manifest digest, the files, whether it has scripts, and how many Agents use it. |
 
 The skill name has lowercase letters, digits, and single hyphens, at most 64 characters. An inline skill has at most 256 KiB.
+
+**OCI skills.** The artifact uses the Agent Skills OCI format (artifact type `application/vnd.agentskills.skill.v1`): one tar+gzip layer, at most 10 MiB, holding the skill folder or `SKILL.md` at its root. `SKILL.md` needs a `description` in its frontmatter; a `name` there must equal the Skill's. Agent Pods have no internet access, so the registry must run inside the cluster, such as a pull-through mirror at `registry.skills.svc:5000`, until the egress gateway (v0.4). The operator checks the artifact once per digest; each agent Pod that uses it fetches it again in an init container, checks the digests, and gives the runner the files read-only. Only that init container sees the pull secret.
+
+## Application
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: Application
+```
+
+An optional group of Agents with aggregate status. Agents join with `spec.applicationRef.name`; the Application only reports and never creates or changes workloads. Agents and their Application can be applied in any order.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `spec.description` | string | What the application does, for people and the [catalog](#kubectl-crewkube). |
+| `status.agents` | strings | The members' names, sorted. |
+| `status.readyAgents` | int | Members that are `Ready`. |
+| `status.unresolved` | strings | Members whose references do not resolve, as `<agent>: <reason>`, such as a tool target that does not exist. |
+| `status.conditions` | list | `Ready`: `AllReady`, `MembersNotReady`, or `NoMembers`. |
+
+## AgentRun
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: AgentRun
+```
+
+An asynchronous run, stored by the agent's gate when a caller sends `Prefer: respond-async` (see [HTTP API](#asynchronous-runs)). Only gates write AgentRuns; callers read them through the HTTP API, which checks that they started the run. Payloads are user data: grant `agentruns` only to those who may read every input and output of the namespace (the chart's `crewkube-author` role does not include them).
+
+| Field | Meaning |
+|---|---|
+| `spec.agent`, `spec.interface`, `spec.version` | What was called. |
+| `spec.caller` | The caller's token subject; only it can read or cancel the run. |
+| `spec.user`, `spec.userIssuer` | The trusted user context the run acts for. |
+| `spec.callChain`, `spec.budget` | The incoming `Crewkube-Call-Chain` and `Crewkube-Budget`. |
+| `spec.input` | The request body, at most 256 KiB. |
+| `spec.cancelRequested` | Asks the gate that runs it to stop. |
+| `status.phase` | `Accepted`, `Running`, `Succeeded`, `Failed`, `Cancelled`, or `Interrupted` (the Pod or runner was lost; runs are not resumed). |
+| `status.pod`, `status.revision` | The Pod and the agent revision that ran it. |
+| `status.servedModel` | The model that answered the last model call, as the provider or gateway reported it. |
+| `status.startTime`, `status.completionTime` | |
+| `status.output` | Output of a succeeded run. |
+| `status.error` | `{code, detail}` of a failed, cancelled, or interrupted run. |
+| `status.timeline[]` | Phase changes and tool calls (tool, idempotency key, status, duration, peer run ID), never payloads. |
+
+Limits: 100 accepted or running runs per agent and 1,000 per namespace (more get `429 RateLimited`); runs are deleted seven days after acceptance or with their Agent.
 
 ## Condition reasons
 
@@ -103,16 +227,27 @@ Agent:
 | `LastConfiguration` | `Ready` (True) | The agent serves its last valid configuration; `ResolvedRefs` says what is wrong with the current spec. |
 | `NoAllowedCallers` | `Ready` | Deployed, but no interface has an allowed caller. |
 | `RollingOut`, `Available` | `WorkloadReady` | The Deployment is rolling out, or all replicas are available. |
+| `DependencyFailing`, `Healthy` | `Degraded` | A gate reported its model, a tool, or a tool server failing within the last five minutes; the message names them (`model`, `tool/<name>`, `toolprovider/<name>`). `Degraded` never changes readiness or traffic. |
 | `ModelProviderNotFound`, `ModelProviderNotReady`, `ModelProviderAccessDenied` | `ResolvedRefs` | The ModelProvider is missing, not ready, or does not admit this Agent. |
-| `SkillNotFound`, `SkillNotReady`, `SkillsTooLarge` | `ResolvedRefs` | A skill is missing or invalid, or the skills together are too large. |
+| `ConfidenceUnsupported` | `ResolvedRefs` | `minConfidence` is set, but the provider has no token probabilities. |
+| `SkillNotFound`, `SkillNotReady`, `SkillsTooLarge` | `ResolvedRefs` | A skill is missing, invalid, or not fetched yet, or the inline skills together are too large. |
 | `SkillToolMissing` | `ResolvedRefs` | A skill requires a tool the Agent does not declare. |
 | `UnsupportedCapability` | `ResolvedRefs` | A skill has scripts, the runner cannot run code, and `ignoreScripts` is not set. |
+| `ToolTargetNotFound` | `ResolvedRefs` | A tool's peer Agent, its interface version, or its Service or port does not exist. |
+| `InvalidTool` | `ResolvedRefs` | A tool is invalid, for example a schema that does not compile or an agent calling itself. |
+| `ToolProviderNotFound`, `ToolProviderNotReady`, `ToolProviderAccessDenied` | `ResolvedRefs` | The ToolProvider is missing, not ready, or does not admit this Agent. |
 | `UnsupportedRunner` | `ResolvedRefs` | A runner other than `nano`. |
-| `InvalidSchema`, `InvalidLimits` | `ResolvedRefs` | An interface or a limit is invalid. |
+| `InvalidSchema`, `InvalidLimits`, `InvalidGuardrail` | `ResolvedRefs` | An interface, a limit, or a guardrail (CEL rule, pattern) is invalid. |
 | `IncompatibleInterfaceChange` | `ResolvedRefs` | A change would break callers of a deployed version; add a new version instead. |
 | `OwnershipConflict` | `Ready` | An object the operator would create already exists and belongs to someone else. |
 
-ModelProvider: `SecretNotFound`, `SecretKeyMissing`, `SecretNotUsable`, `GatewayUnavailable`. Skill: `InvalidSkill`.
+ModelProvider: `SecretNotFound`, `SecretKeyMissing`, `SecretNotUsable`, `GatewayUnavailable`.
+
+ToolProvider: `ServiceNotFound`, `InvalidURL`, `EgressGatewayRequired` (address outside the cluster), `UnsupportedProtocol`, `SecretNotFound`, `SecretNotUsable`; `Degraded` with `DependencyFailing` or `Healthy`.
+
+Skill: `InvalidSkill`; for OCI skills also `EgressGatewayRequired` (registry outside the cluster), `PullFailed` (retried every minute), `SecretNotFound`, `SecretNotUsable`.
+
+Application: `AllReady`, `MembersNotReady`, `NoMembers`.
 
 ## HTTP API
 
@@ -124,36 +259,106 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `GET /v1/interfaces` | The interfaces the caller may call. |
 | `GET /v1/interfaces/{name}/{version}` | One interface with its input and output schema. |
 | `GET /v1/openapi.json` | An OpenAPI 3.1 document of every interface version the caller may call. |
+| `GET /v1/runs/{id}` | An asynchronous run: its status, and the output or error once it ended. |
+| `POST /v1/runs/{id}:cancel` | Cancels an asynchronous run. |
 | `GET /health/live`, `GET /health/ready` | Probes. |
 
-The response header `Crewkube-Run-Id` carries the run ID, which the audit line and traces record.
+### Headers
+
+| Header | Direction | Meaning |
+|---|---|---|
+| `Crewkube-Run-Id` | response | The run ID, which the audit line and traces record. |
+| `Prefer: respond-async` | request | Runs the call asynchronously; see below. |
+| `Idempotency-Key` | request | With `Prefer: respond-async`: the same caller, interface, and key return the existing run instead of a new one. |
+| `Crewkube-User`, `Crewkube-User-Issuer` | request | The end user the call acts for, percent-encoded. Accepted only from callers with `assertsUser`, passed unchanged to every tool call, never to the model. |
+| `Crewkube-Budget` | request | The remaining budget of the caller's call tree, such as `duration=40s, depth=2, toolCalls=10, modelCalls=5, tokens=20000, agentInvocations=3`. It lowers the agent's limits for this call. Gates send it on peer calls. |
+| `Crewkube-Budget-Used` | response | What the call used, in the same form; the calling gate refunds the rest of the share it reserved. |
+| `Crewkube-Call-Chain` | request | The agents the call passed through, comma-separated. A chain that already holds this agent is refused with `CallCycle`. |
+
+### Asynchronous runs
+
+With `Prefer: respond-async`, the gate checks the call (token, caller, input schema, input guardrails), stores it as an [AgentRun](#agentrun), and answers `202 Accepted` with `{"runId", "status"}`, `Location: /v1/runs/{id}`, and `Crewkube-Run-Id`. Any replica of the agent runs it when a concurrency slot is free. Only the caller (and user) that started a run can read or cancel it; for anyone else it is `404 NotFound`. A run ends `Succeeded`, `Failed`, `Cancelled`, or `Interrupted`; an interrupted run is not resumed.
+
+### Errors
 
 Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with a `code`:
 
 | Status | `code` | Meaning |
 |---|---|---|
-| 400 | `InvalidInput` | The input does not match the interface's schema. |
+| 400 | `InvalidInput` | The input does not match the interface's schema, or a header is invalid. |
+| 400 | `UserContextRequired` | The interface requires `Crewkube-User`. |
 | 401 | `Unauthenticated` | No token, or a token that is invalid, expired, or for another audience. |
-| 403 | `Forbidden` | The caller is not allowed on this interface. |
-| 404 | `NotFound` | Unknown interface or version. |
-| 413 | `PayloadTooLarge` | The body is larger than 1 MiB. |
-| 422 | `BudgetExceeded` | The call reached `maxModelCalls` or `maxTokens`. |
+| 403 | `Forbidden` | The caller is not allowed on this interface, or sent a user context without `assertsUser`. |
+| 404 | `NotFound` | Unknown interface, version, or run. |
+| 413 | `PayloadTooLarge` | The body is larger than 1 MiB, or larger than 256 KiB for an asynchronous run. |
+| 422 | `BudgetExceeded` | The call reached a budget limit, here or in a peer agent below it. |
+| 422 | `CallCycle` | A tool call would come back to an agent already in the call chain. |
+| 422 | `GuardrailViolation` | An input guardrail blocked the call. |
+| 429 | `RateLimited` | The agent's queue of asynchronous runs is full; retry after `Retry-After`. |
 | 502 | `InvalidOutput` | The model's output does not match the schema, also after one repair. |
+| 502 | `OutputBlocked` | An output guardrail blocked the answer. |
+| 502 | `ToolFailed` | A tool failed in a way the runner could not recover from. |
 | 503 | `Overloaded` | The replica is at its concurrency limit; retry after `Retry-After`. |
-| 503 | `ModelUnavailable` | The model provider did not answer or refused. |
+| 503 | `ModelUnavailable` | The model provider did not answer or refused, or the gate's circuit breaker is open after three failures in a row (`Retry-After`). |
 | 504 | `DeadlineExceeded` | The call reached `maxDuration`. |
 | 500 | `Internal` | An unexpected error in the agent. |
 
 ## Telemetry
 
-- **Metrics** on port 9090 at `/metrics`, admitted only from the namespaces in the chart value `agents.metricsNamespaces` (default `monitoring`): `crewkube_gate_calls_total`, `crewkube_gate_call_duration_seconds`, `crewkube_gate_calls_in_flight`; the model gateway adds `crewkube_model_gateway_requests_total` and `crewkube_model_gateway_request_duration_seconds`.
-- **Traces** with OpenTelemetry (GenAI semantic conventions) when the chart value `agents.otlpEndpoint` names an OTLP/HTTP collector.
-- **Audit log**: one line per call from the gate (agent, revision, interface, caller, run ID, status, error code, duration, model calls, skills loaded), never the input or output, never sampled.
+### Metrics
+
+On port 9090 at `/metrics`, admitted only from the namespaces in the chart value `agents.metricsNamespaces` (default `monitoring`). The chart value `agents.podMonitor.enabled` adds a PodMonitor that labels them with `agent`; `dashboards.enabled` adds a Grafana dashboard as a ConfigMap for the Grafana sidecar.
+
+| Metric | Meaning |
+|---|---|
+| `crewkube_gate_calls_total`, `crewkube_gate_call_duration_seconds` | Calls by interface, version, and result. |
+| `crewkube_gate_calls_in_flight`, `crewkube_gate_concurrency_limit` | Calls running now and the replica's limit. `blueprints/hello-agent/autoscaling.yaml` scales on calls in flight (needs a custom metrics adapter). |
+| `crewkube_gate_async_runs_queued` | Asynchronous runs waiting for a replica. |
+| `crewkube_gate_model_retries_total`, `crewkube_gate_model_breaker_open` | Retries after a provider `429`, and whether the circuit breaker is open. |
+| `crewkube_gate_model_answers_total` | Model answers by requested and served model. |
+| `crewkube_decisions_total` | Decisions by interface, version, option, and `unsure`. |
+| `crewkube_guardrail_decisions_total` | Guardrail matches by point, check, and action. |
+| `crewkube_model_gateway_requests_total`, `crewkube_model_gateway_request_duration_seconds` | Requests through the model gateway. |
+
+### Traces
+
+With OpenTelemetry (GenAI semantic conventions) when the chart value `agents.otlpEndpoint` names an OTLP/HTTP collector. Model calls record the requested and the served model.
+
+### Audit log
+
+One line per call from the gate (`"msg":"audit"`): agent, revision, interface, version, caller, run ID, status, error code, duration, model calls, tool calls, skills loaded, the digest of the tool definitions per ToolProvider (`toolDefinitions`), requested and served model, and guardrail decisions. Never the input, output, or user context; never sampled.
 
 ## kubectl crewkube
 
 ```text
 kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-f <file>|-] [-n <namespace>]
+kubectl crewkube catalog [--application <name>] [-n <namespace>]
 ```
 
-Creates a 10-minute token for the caller ServiceAccount, port-forwards to a ready Pod of the agent, sends the input from the file or standard input, and prints the output. An error status is printed with its problem details. You need permission to create tokens for the ServiceAccount and to port-forward to Pods.
+`call` creates a 10-minute token for the caller ServiceAccount, port-forwards to a ready Pod of the agent, sends the input from the file or standard input, and prints the output. An error status is printed with its problem details. You need permission to create tokens for the ServiceAccount and to port-forward to Pods.
+
+`catalog` prints one OpenAPI 3.1 document with the interfaces of every Agent in the namespace, or of one [Application](#application)'s Agents. Paths, operation IDs, and schemas are prefixed with the agent's name. It reads the ConfigMap `crewkube-catalog`, which the operator keeps current; you need permission to read it.
+
+## API versioning
+
+- **v1alpha1**: no compatibility guarantee; fields may change between releases.
+- **v1beta1**: follows the [Kubernetes API deprecation policy](https://kubernetes.io/docs/reference/using-api/deprecation-policy/), with conversion between versions.
+
+### Upgrading from v0.1 to v0.2
+
+v0.2 only adds fields and kinds; every v0.1 resource stays valid.
+
+1. **CRDs first.** Helm installs CRDs only on install, never on upgrade. Apply them from the chart before upgrading:
+
+    ```sh
+    helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 --untar
+    kubectl apply --server-side -f crewkube/crds/
+    ```
+
+2. **Then the chart**: `helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 --namespace crewkube-system`.
+
+3. **Every agent rolls out once.** The runtime contract moved to `0.2`; gate and runner must share it, so the operator replaces each agent's Pods with the v0.2 gate and runner images. A custom `spec.runner.image` must implement contract `0.2`. Synchronous calls in flight finish during the drain; Pods restart one at a time per the Deployment's rolling update.
+
+4. **Replicas.** An Agent without `workload.replicas` now leaves the replica count to a HorizontalPodAutoscaler or `kubectl scale`. Set `workload.replicas` if you relied on the operator resetting it.
+
+5. **RBAC.** The chart adds the ClusterRole `crewkube-author` for the new kinds; bind it to the people and pipelines that write CrewKube resources.

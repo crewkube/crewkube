@@ -8,7 +8,7 @@ hide:
 
 <div class="ck-hero" markdown>
 
-<span class="ck-badge">Alpha · v0.1 · Apache 2.0</span>
+<span class="ck-badge">Alpha · v0.2 · Apache 2.0</span>
 
 # The Kubernetes-Native Framework for Agentic AI Microservices
 
@@ -73,7 +73,7 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 ## A quick look
 
 !!! note "Illustrative only"
-    The API is a draft. The peer tool in this example is planned for v0.2.
+    The API is a draft and can still change.
 
 === "Define"
 
@@ -137,8 +137,8 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 
 | Milestone | Goal |
 |---|---|
-| **v0.1** *(now)* | Operator, `Agent`, `Skill`, and `ModelProvider`, the built-in runner nano, CrewKube gate, model gateway, `kubectl` plugin: a single callable agent with typed output, including decision interfaces. |
-| **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree, backpressure, guardrails. |
+| **v0.1** | Operator, `Agent`, `Skill`, and `ModelProvider`, the built-in runner nano, CrewKube gate, model gateway, `kubectl` plugin: a single callable agent with typed output, including decision interfaces. |
+| **v0.2** *(now)* | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree, backpressure, guardrails, OCI skills, applications. |
 | **v0.3** | Second runner, sessions and streaming, agent evaluation as a deployment gate, flows, events, agent policies, scale to zero. |
 | **v0.4** | Durable runs, long-term memory, artifacts, tool approval and egress rules in policies, A2A and MCP adapters. |
 | **v1beta1** | Stable API with a compatibility guarantee. |

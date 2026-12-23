@@ -116,5 +116,5 @@ To remove CrewKube itself, see [Uninstall](uninstall.md).
 
 - Run a complete use case: the [Blueprints](../blueprints/index.md).
 - Learn the building blocks in [Concepts](../concepts/index.md).
-- See every field of the v0.1 API in the [reference](../reference/index.md).
+- See every field of the v0.2 API in the [reference](../reference/index.md).
 - See what comes next on the [roadmap](../community/roadmap.md).

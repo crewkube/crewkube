@@ -1,11 +1,11 @@
 ---
 name: crewkube
-description: Install or uninstall CrewKube on a Kubernetes cluster and write its resources - ModelProvider (connect a model), Agent (an AI agent served as a typed HTTP service), and Skill. Use when the user wants to install, upgrade, or remove CrewKube, connect a model, create or change an agent, its interfaces or decisions, add a skill, call an agent, or find out why an agent is not ready or a call fails.
+description: Install or uninstall CrewKube on a Kubernetes cluster and write its resources - ModelProvider (connect a model), Agent (an AI agent served as a typed HTTP service), ToolProvider (an MCP server), Skill, and Application. Use when the user wants to install, upgrade, or remove CrewKube, connect a model, create or change an agent, its interfaces, decisions, tools, or guardrails, add a skill, call an agent, or find out why an agent is not ready or a call fails.
 ---
 
 # CrewKube
 
-CrewKube is a Kubernetes operator that runs AI agents as services. Resources are in the API group `crewkube.com/v1alpha1`; this skill covers release v0.1. Every field is in [references/api.md](references/api.md); read it before you write a field this file does not show.
+CrewKube is a Kubernetes operator that runs AI agents as services. Resources are in the API group `crewkube.com/v1alpha1`; this skill covers release v0.2. Every field is in [references/api.md](references/api.md); read it before you write a field this file does not show.
 
 ## Rules
 
@@ -13,37 +13,38 @@ CrewKube is a Kubernetes operator that runs AI agents as services. Resources are
 - Never ask for, read, print, or store an API key. The user creates the Secret themselves, with the command in "Connect a model".
 - Write resources to files (`hello.yaml`, `skill.yaml`), then apply them, so the user keeps them.
 - After every apply, wait for `Ready` and read the conditions when it does not come: `kubectl describe agent <name>`.
-- Use only the fields in references/api.md. v0.1 has no tools, sessions, memory, flows, or policies; say so instead of inventing fields.
+- Use only the fields in references/api.md. v0.2 has no sessions, streaming, memory, flows, or policies; say so instead of inventing fields.
 
 ## Install
 
 ```sh
-helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.1.0 \
+helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 \
   --namespace crewkube-system --create-namespace --wait
 kubectl -n crewkube-system get pods
 ```
 
-The cluster's network plugin must enforce NetworkPolicies (kind's default kindnet does). No cert-manager is needed. Upgrade with `helm upgrade` and the same arguments.
+The cluster's network plugin must enforce NetworkPolicies (kind's default kindnet does). No cert-manager is needed. Upgrade with `helm upgrade` and the same arguments, after applying the chart's CRDs (references/api.md, API versioning).
 
 The `kubectl crewkube` plugin calls agents from the user's machine. Download it for the user's OS and architecture (`uname -sm`) from the release:
 
 ```sh
-curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.1.0/kubectl-crewkube_0.1.0_linux_amd64.tar.gz
-tar -xzf kubectl-crewkube_0.1.0_linux_amd64.tar.gz kubectl-crewkube && sudo mv kubectl-crewkube /usr/local/bin/
+curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.2.0/kubectl-crewkube_0.2.0_linux_amd64.tar.gz
+tar -xzf kubectl-crewkube_0.2.0_linux_amd64.tar.gz kubectl-crewkube && sudo mv kubectl-crewkube /usr/local/bin/
 ```
 
 Archives exist for `linux`, `darwin`, `windows` with `amd64` and `arm64`. The plugin runs where `kubectl` runs, not in the cluster.
 
 ## Uninstall
 
-The order matters: the operator removes a namespace's model gateway only when the last ModelProvider there is deleted. Show the user `kubectl get agents,modelproviders,skills -A` first; this deletes all of them.
+The order matters: the operator removes a namespace's model gateway only when the last ModelProvider there is deleted. Show the user `kubectl get agents,modelproviders,toolproviders,skills,applications -A` first; this deletes all of them.
 
 ```sh
-kubectl delete agents,modelproviders,skills --all --all-namespaces --wait
+kubectl delete agents,modelproviders,toolproviders,skills,applications --all --all-namespaces --wait
 kubectl get deployments -A -l app.kubernetes.io/managed-by=crewkube   # wait until empty
 helm uninstall crewkube --namespace crewkube-system --wait
 kubectl delete namespace crewkube-system
-kubectl delete crd agents.crewkube.com modelproviders.crewkube.com skills.crewkube.com
+kubectl delete crd agents.crewkube.com modelproviders.crewkube.com skills.crewkube.com \
+  toolproviders.crewkube.com applications.crewkube.com agentruns.crewkube.com
 ```
 
 If the operator was removed first, delete the leftover gateways with `-l app.kubernetes.io/name=crewkube-model-gateway` (deployments, services, configmaps, serviceaccounts, roles, rolebindings, networkpolicies). API key Secrets, caller ServiceAccounts, and the user's namespaces stay; ask before deleting them.
@@ -182,6 +183,36 @@ spec:
   workload:
     replicas: 2
 ```
+
+### Tools
+
+Tools are what the agent's model may call. Each has one target: another Agent's interface, one HTTP operation of a Service, or one tool of a ToolProvider (an MCP server). The gate makes every call with the agent's identity; the model never sees URLs or credentials.
+
+```yaml
+spec:
+  tools:
+    - name: lookupOrder
+      description: Look up an order by its ID. Use it before answering about an order.
+      target:
+        service:
+          serviceRef: {name: orders, port: 8080}
+          path: /orders/lookup
+          inputSchema:
+            type: object
+            required: [orderId]
+            properties:
+              orderId: {type: string}
+    - name: askBilling
+      description: Ask the billing specialist about invoices and refunds.
+      target:
+        agent: {name: billing}
+  limits:
+    budget:
+      maxToolCalls: 5
+      maxDelegationDepth: 1
+```
+
+A peer agent must list this agent in its interface's `allowedCallers` (`- agent: <name>`). For an MCP server, create a ToolProvider (`protocol: mcp`, `serviceRef: {name, port}`) and use `target.toolProvider: {name, tool}`.
 
 ## Write a skill
 

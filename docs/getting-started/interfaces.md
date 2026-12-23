@@ -133,6 +133,6 @@ echo '{"subject":"Login fails","body":"Since this morning no one in our team can
 {"decision":"account","reason":"The team cannot log in.","unsure":false}
 ```
 
-The answer is always one of the options; anything else fails the generated schema. Adding or renaming an option changes the contract, so it needs a new version. In v0.1, `unsure` is always `false`; confidence from token probabilities follows in v0.2.
+The answer is always one of the options; anything else fails the generated schema. Adding or renaming an option changes the contract, so it needs a new version. `unsure` stays `false` unless you set `minConfidence`, which needs a provider with token probabilities ([reference](../reference/agent.md#interface)).
 
 The agent serves its whole contract, the decision's generated schema included, as OpenAPI 3.1 at `GET /v1/openapi.json`; step 11 reads it from a Pod.

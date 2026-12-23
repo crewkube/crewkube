@@ -1,7 +1,7 @@
 # Ticket triage
 
 !!! info "Runs on v0.1"
-    Ready to run: the YAML, sample tickets, and a script that routes them are in the repository folder `blueprints/ticket-triage`. The v0.1 version leaves out `minConfidence`, `whenUnsure`, and `capabilities`: confidence and per-option metrics follow in v0.2. In v0.1 the answer has no `confidence`, and `unsure` is always `false`.
+    Ready to run: the YAML, sample tickets, and a script that routes them are in the repository folder `blueprints/ticket-triage`. The repository version leaves out `minConfidence`, `whenUnsure`, and `capabilities`, because Ollama returns no token probabilities; add them for a provider that does (vLLM, OpenAI). Without them the answer has no `confidence`, and `unsure` is always `false`.
 
 A helpdesk receives tickets for billing, technical problems, accounts, and sales. Today someone reads each one and moves it to the right queue. An agent can do the first pass: it picks one team, or says it is unsure so that a person decides.
 
@@ -59,7 +59,7 @@ spec:
           sales: New contracts, upgrades, quotes
           triage: Unclear, or needs several teams
         reason: true
-        minConfidence: 0.8          # from v0.2
+        minConfidence: 0.8          # needs token probabilities
         whenUnsure: triage          # required with minConfidence
       allowedCallers:
         - serviceAccount: helpdesk
@@ -78,7 +78,7 @@ With `minConfidence`, a decision the model is not sure about comes back as `tria
     { "decision": "billing", "reason": "Asks why the invoice shows two charges", "confidence": 0.94, "unsure": false }
     ```
 
-5. The helpdesk moves the ticket to the billing queue; `triage` tickets go to the triage desk. Grafana shows how many tickets went to each team and how many were unsure (v0.2).
+5. The helpdesk moves the ticket to the billing queue; `triage` tickets go to the triage desk. Grafana shows how many tickets went to each team and how many were unsure.
 
 ## Concepts used
 

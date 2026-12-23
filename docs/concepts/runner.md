@@ -18,12 +18,12 @@ CrewKube sits one level above agent frameworks. Which framework runs an agent is
 
 ### Built-in runner
 
-By default, every agent uses the built-in CrewKube runner, **nano**, and in v0.1 it is the only runner. You don't configure it: leave out the `runner` section and name a model. Nano is written in Go without an agent framework: the CrewKube gate already handles identity, schemas, budgets, tool calls, sessions, memory, and guardrails, so the agent loop left to the runner is small, and nano does only that.
+By default, every agent uses the built-in CrewKube runner, **nano**, and it is the only built-in runner. You don't configure it: leave out the `runner` section and name a model. Nano is written in Go without an agent framework: the CrewKube gate already handles identity, schemas, budgets, tool calls, sessions, memory, and guardrails, so the agent loop left to the runner is small, and nano does only that.
 
 - **LLM-agnostic.** It speaks the OpenAI-compatible API, which OpenAI, Azure OpenAI, Gemini, vLLM, Ollama, and model gateways offer, and Anthropic's own API, connected through [model providers](models.md). Switching models changes the `model` field, not your callers; re-run your evaluation, because quality changes with the model.
 - **Typed.** Output must match the interface's output schema, with one repair attempt; a plain `{text}` output is asked for as text. The gate validates the output against full JSON Schema 2020-12 before it is returned. The schema guarantees structure, not correctness.
-- **Tools through the gate** (v0.2). It calls tools until the model answers or a limit is reached.
-- **Decisions.** It runs [decision interfaces](interfaces.md#decisions); confidence from token probabilities follows in v0.2.
+- **Tools through the gate.** It calls tools until the model answers or a limit is reached.
+- **Decisions.** It runs [decision interfaces](interfaces.md#decisions), with confidence from token probabilities.
 - **Skills and sessions.** It loads skills on demand; from v0.3 it gets the conversation of a session from the gate.
 - **Stateless.** Each request runs independently, so replicas scale freely behind one Service.
 - **No code needed.** It builds the agent from your YAML, with one tool per declared tool and the output type from your schema.
@@ -71,7 +71,7 @@ Each agent chooses its own runner, so one application can combine them:
 
 ## Runtime contract
 
-The runtime contract is the boundary between CrewKube and a runner. It keeps the `Agent` API independent of any one agent library. Its v0.1 part, synchronous execution, is specified and tested: the built-in runner passes the contract tests for execution, cancellation, and request isolation. Asynchronous runs, streaming, and resume follow with later versions; the reusable conformance suite for custom runners ships in v0.2.
+The runtime contract is the boundary between CrewKube and a runner. It keeps the `Agent` API independent of any one agent library. Its version 0.2, synchronous execution and the tool route, is specified and tested: the built-in runner passes the contract tests for execution, cancellation, and request isolation. Asynchronous runs, streaming, and resume follow with later versions; the reusable conformance suite for custom runners ships in v0.2.
 
 ### The CrewKube gate
 
@@ -90,7 +90,7 @@ Every agent Pod runs the runner next to the [CrewKube gate](gate.md), a sidecar 
 | Capability descriptor | `GET /v1/capabilities` lists the contract version, harness, its version, the model APIs it speaks, its optional capabilities, and how many calls it serves at once. |
 | Telemetry | OpenTelemetry export through the gate, using the GenAI semantic conventions. Direct network reachability is governed by Pod-level policy, which both containers share. |
 
-Contract tests check a runner image against the contract; the built-in runner passes them on every build. The reusable suite for other runner images ships in v0.2. Candidates for the second runner are Pydantic AI, LangGraph, CrewAI, the OpenAI Agents SDK, and the Claude Agent SDK.
+Contract tests check a runner image against the contract; the built-in runner passes them on every build. `make contract IMAGE=<image>` runs the same suite against any runner image. Candidates for the second runner are Pydantic AI, LangGraph, CrewAI, the OpenAI Agents SDK, and the Claude Agent SDK.
 
 ## Skills
 

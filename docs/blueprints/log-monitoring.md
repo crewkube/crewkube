@@ -1,7 +1,7 @@
 # Log monitoring with Loki and Grafana
 
 !!! info "Planned for v0.3"
-    Events arrive in v0.3; asynchronous runs and service tools in v0.2. The YAML is illustrative.
+    Events arrive in v0.3; asynchronous runs and service tools exist since v0.2. The YAML is illustrative.
 
 An alert tells you *that* something is wrong, rarely *why*. The on-call engineer opens Grafana, searches the logs in Loki, and pieces together what happened. An agent can do that first pass for every alert: read the logs around it, explain the likely cause, rate the severity, and post a summary to the team channel, before anyone has opened a dashboard.
 

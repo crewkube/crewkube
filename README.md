@@ -7,7 +7,7 @@
 
 CrewKube is an open-source, Kubernetes-native platform for defining, deploying, connecting, and governing task-focused AI agents as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface, next to the deterministic microservices you already run. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. A built-in runner works with any major model provider, and teams that need a different agent library can bring their own runner image without changing their application-facing interfaces. CrewKube is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
 
-> **Status: alpha (v0.1).** The `v1alpha1` API can still change between minor versions. See the [roadmap](#roadmap) for what v0.1 contains and what comes next.
+> **Status: alpha (v0.2).** The `v1alpha1` API can still change between minor versions. See the [roadmap](#roadmap) for what each version contains and what comes next.
 
 ## Why CrewKube
 
@@ -25,7 +25,7 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 You need a Kubernetes cluster whose network plugin enforces NetworkPolicies (on kind, the default kindnet does), `kubectl`, and Helm.
 
 ```sh
-helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.1.0   --namespace crewkube-system --create-namespace --wait
+helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0   --namespace crewkube-system --create-namespace --wait
 ```
 
 Connect a model and deploy an agent. This example uses an OpenAI-compatible model already running in the cluster, such as Ollama or vLLM; for a hosted provider, see [model providers](docs/concepts/models.md).
@@ -65,7 +65,7 @@ To try CrewKube from a clone instead, `make demo` creates a kind cluster with th
 
 ## A quick look
 
-> Illustrative v0.2 example. The API is a draft, and peer and MCP targets are planned for v0.2.
+> Runs on v0.2 once `log-summary` and the ToolProvider `incident-tools` exist. The API is `v1alpha1` and can still change.
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -138,10 +138,11 @@ echo '{"title": "Checkout latency above 2s"}' | \
 |---|---|
 | **Agent** | One deployable agent: instructions, model, runner, interfaces, tools, limits, workload. |
 | **Application** | Optional grouping of agents with aggregate status. |
-| **Skill** | Know-how an agent loads when a task needs it: a description, instructions, and files, checked on apply and shared by the agents that name it. |
+| **Skill** | Know-how an agent loads when a task needs it: a description, instructions, and files, inline or as a digest-pinned OCI artifact, checked on apply and shared by the agents that name it. |
+| **ToolProvider** | One connection to an existing MCP server; agents use its tools by name. |
 | **ModelProvider** | One connection to a model service: type, URL, the Secret key that holds its API key, and which Agents may use it. Keys stay in a generated model gateway per namespace, the only workload that reaches providers outside the cluster. A Secret is usable only if its `crewkube.com/usable-by` annotation names the provider. |
 | **Interface** | A named, versioned operation an agent offers to callers. |
-| **Tool** | An operation an agent may use, bound to one target: a peer agent, an HTTP service, an MCP tool, or a local handler. |
+| **Tool** | An operation an agent may use, bound to one target: a peer agent, an HTTP service, or a tool of a ToolProvider (an MCP server). |
 | **Runner** | The container that runs the agent loop. Built in by default (nano, written in Go); custom runner images are an advanced option. |
 | **Runtime contract** | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
 | **CrewKube gate** | A sidecar in every agent Pod that authenticates callers, validates schemas, enforces budgets, records runs, and holds the credentials, whichever runner is used. |
@@ -162,8 +163,8 @@ echo '{"title": "Checkout latency above 2s"}' | \
 
 | Milestone | Goal |
 |---|---|
-| **v0.1** *(now)* | Foundation: operator, `Agent` and `Skill`, model providers with a built-in model gateway, built-in runner (nano, written in Go), CrewKube gate, versioned typed interfaces with OpenAPI, decision interfaces, a `kubectl` plugin to call agents, graceful shutdown, OpenTelemetry, Helm chart. Target: first agent in five minutes on a prepared cluster. |
-| **v0.2** | Distributed agents: support for existing model gateways, peer calls, MCP tools through tool providers, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, decision confidence and metrics, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
+| **v0.1** | Foundation: operator, `Agent` and `Skill`, model providers with a built-in model gateway, built-in runner (nano, written in Go), CrewKube gate, versioned typed interfaces with OpenAPI, decision interfaces, a `kubectl` plugin to call agents, graceful shutdown, OpenTelemetry, Helm chart. Target: first agent in five minutes on a prepared cluster. |
+| **v0.2** *(now)* | Distributed agents: support for existing model gateways, peer calls, MCP tools through tool providers, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, decision confidence and metrics, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
 | **v0.3** | Interoperability and conversation: a runner outside CrewKube passing the contract tests (custom runners supported, with the gate's tool route over MCP for harnesses that need it), sessions and streaming on state stores, scheduled agents, shared interface contracts, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, guard agents, agent policies, scale to zero, a read-only dashboard. |
 | **v0.4** | Governance: durable run store and checkpoints, long-term memory (`AgentMemory`), shared knowledge (`AgentKnowledge`), artifacts by reference, egress gateway, agent profiles, tool approval and egress rules in agent policies, A2A and MCP adapters, cost budgets, sandbox runtimes. |
 | **v1beta1** | Stable API with conversion and a compatibility guarantee. |

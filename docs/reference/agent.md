@@ -10,22 +10,31 @@ kind: Agent
 | `spec.instructions` | string, required | The system prompt handed to the runner. |
 | `spec.model.provider` | string, required | Name of a [ModelProvider](modelprovider.md) in the agent's namespace. |
 | `spec.model.name` | string, required | The model's name at the provider, for example `qwen3:0.6b` or `gpt-5`. |
-| `spec.runner.harness` | string | The runner. Only `nano`, the built-in runner, is supported in v0.1 (default). |
+| `spec.runner.harness` | string | The runner. Only `nano`, the built-in runner, is supported (default). |
 | `spec.runner.image` | string | Overrides the runner image. |
 | `spec.skills[].name` | string | A [Skill](skill.md) in the agent's namespace. |
 | `spec.skills[].ignoreScripts` | bool | Load only the instructions and files of a skill with scripts. Required for such skills on nano, which cannot run code. |
 | `spec.interfaces[]` | list | The agent's operations; see [Interface](#interface). Without interfaces, the agent has the default interface `ask/v1`: input `{"prompt": string}`, output `{"text": string}`. |
 | `spec.callers[]` | list of [Caller](#caller) | The allowed callers of the default interface. Refused together with `interfaces`. |
-| `spec.limits.concurrency` | int | Calls one replica serves at once. Default 4. More calls get `503 Overloaded` with `Retry-After`. |
+| `spec.tools[]` | list of [Tool](#tool) | Operations the agent's model may call, at most 64. |
+| `spec.applicationRef.name` | string | Makes the agent a member of an [Application](application.md) in its namespace. |
+| `spec.limits.concurrency` | int | Calls one replica serves at once, synchronous and asynchronous together. Default 4. More synchronous calls get `503 Overloaded` with `Retry-After`. |
 | `spec.limits.budget.maxDuration` | duration | Deadline of one call, at least `1s`. Default `60s`. |
 | `spec.limits.budget.maxModelCalls` | int | Most model calls one call may make. |
 | `spec.limits.budget.maxTokens` | int | Most tokens one call may use. |
-| `spec.workload.replicas` | int | Replicas. Default 1. |
+| `spec.limits.budget.maxToolCalls` | int | Most tool calls one call may make. |
+| `spec.limits.budget.maxDelegationDepth` | int, 0–32 | How many levels of peer agent calls may follow below this agent; `0` allows none. |
+| `spec.limits.budget.maxAgentInvocations` | int | Most peer agent calls the whole call tree below this agent may make. |
+| `spec.workload.replicas` | int | Replicas. Unset, the agent starts with one replica and the operator leaves the count to a HorizontalPodAutoscaler or `kubectl scale`. Set, the operator keeps it; above 1 it adds a PodDisruptionBudget. |
 | `spec.workload.resources.gate` | ResourceRequirements | Resources of the `crewkube-gate` container. Default requests 50m CPU, 64Mi memory. |
 | `spec.workload.resources.runner` | ResourceRequirements | Resources of the runner container. Default requests 100m CPU, 128Mi memory. |
 | `status.endpoint` | string | The agent's in-cluster address, `http://<name>.<namespace>.svc`. |
 | `status.configDigest` | string | Digest of the effective configuration the agent runs; recorded in every audit line. |
-| `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`; see [condition reasons](conditions.md). |
+| `status.revision` | int | Number of the revision the agent runs: a ControllerRevision named `<agent>-<configDigest>`. The newest ten are kept. |
+| `status.images[]` | `{container, imageID}` | The image digests the running Pods report, so a moved tag is visible. |
+| `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`, `Degraded`; see [condition reasons](conditions.md). |
+
+A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](http-api.md#headers)) lowers these limits for that call; it never raises them.
 
 ## Interface
 
@@ -40,9 +49,28 @@ kind: Agent
 | `decision.options` | map of name to description | Makes this a decision interface: the answer is one option. Adding or renaming an option needs a new version. |
 | `decision.reason` | bool | Adds a short `reason` to the answer. |
 | `decision.examples[]` | `{input, decision}` | Example inputs and their decisions for the model. Each input must match `inputSchema`, each decision must be an option. |
+| `decision.minConfidence` | number, 0 < x ≤ 1 | The lowest confidence a decision may have. Needs a provider with token probabilities, else `ConfidenceUnsupported`. |
+| `decision.whenUnsure` | string | The option a decision below `minConfidence`, or without a confidence, becomes. Required with `minConfidence`. |
+| `guardrails.input[]`, `guardrails.output[]` | list of [Guardrail](#guardrail) | Checks on the input before the runner sees it and on the output before the caller does, at most 16 each. |
 | `allowedCallers[]` | list of [Caller](#caller) | Who may call this interface. Without callers, nobody can. |
+| `requireUserContext` | bool | Refuses calls without `Crewkube-User` with `400 UserContextRequired`. |
 
-A decision interface answers `{"decision": <option>, "unsure": false}`, plus `"reason"` when `decision.reason` is set. Its generated schema appears in OpenAPI. Confidence and `unsure: true` follow in v0.2.
+A decision interface answers `{"decision": <option>, "unsure": false}`, plus `"reason"` when `decision.reason` is set and `"confidence"` when the model reports token probabilities. Confidence is the joint probability of the tokens that spell the chosen option. Below `minConfidence`, the answer is `whenUnsure` with `"unsure": true`. Its generated schema appears in OpenAPI.
+
+## Guardrail
+
+Each entry is a built-in `check` or a `cel` rule. Guardrails run in order; input guardrails before an asynchronous run is stored.
+
+| Field | Meaning |
+|---|---|
+| `check` | `secrets` (private keys, cloud, Git host, and model provider tokens, JWTs), `pii` (see `types`), `size`, or `denylist`. Applies to every string of the JSON value. |
+| `cel` | A rule on the JSON value, named `self`, that must be true, such as `self.refund.amount <= 500`. A rule that cannot be evaluated fails. |
+| `action` | `block` (default; input `422 GuardrailViolation`, output `502 OutputBlocked`), `redact` (replaces each match with `[REDACTED:<type>]`, then checks the schema again; for `secrets`, `pii`, `denylist`), or `flag` (only records it). |
+| `types` | For `pii`: any of `email`, `phone`, `iban`, `card`, `ip`. Default all. |
+| `maxBytes`, `maxLength` | For `size`: the whole value in bytes, every string in characters. |
+| `words`, `patterns` | For `denylist`: whole words ignoring case, and RE2 regular expressions. |
+
+The decision of every guardrail that matched is in the audit line and the metric `crewkube_guardrail_decisions_total`, never the matched content.
 
 ## Caller
 
@@ -50,5 +78,23 @@ A decision interface answers `{"decision": <option>, "unsure": false}`, plus `"r
 |---|---|
 | `serviceAccount` | A ServiceAccount of the agent's namespace. |
 | `agent` | An Agent of the agent's namespace; it calls with its own ServiceAccount. |
+| `assertsUser` | Trusts the caller to send a user context (`Crewkube-User`). From any other caller, a call with one is refused with `403 Forbidden`. |
 
 Removing a caller revokes its access as soon as the agent's gate has the new configuration; the caller needs no change.
+
+## Tool
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string, required | The name the model calls the tool by. |
+| `description` | string, required | What the tool does and when to use it. The model sees this description, never a server's. |
+| `target` | required | Exactly one of `agent`, `service`, or `toolProvider`. |
+| `budgetShare` | int, 1–100 | For an `agent` target: the percent of the remaining budget a call gets. Default: an equal share of what remains among the calls in flight and the caller. |
+
+| Target | Fields | Meaning |
+|---|---|---|
+| `agent` | `name`, `interface` (default `ask`), `version` (default `v1`) | An interface of another Agent of the namespace; its input schema is the tool's. The peer must list this agent in the interface's `allowedCallers`. |
+| `service` | `serviceRef {name, port}`, `method` (`POST` default, `PUT`, `PATCH`), `path`, `inputSchema`, `outputSchema` | One HTTP operation of a Service of the namespace; the arguments are its JSON body. A response that does not match `outputSchema` is a failed call. |
+| `toolProvider` | `name`, `tool`, `inputSchema`, `outputSchema` | One tool of a [ToolProvider](toolprovider.md). A pinned `inputSchema` refuses calls while the server's differs. |
+
+The gate makes every tool call with the agent's own token (audience `crewkube.com/<namespace>` for peers, `crewkube.com/<namespace>/<service>` for Services), the call chain, an idempotency key, and the user context. A call chain that comes back to an agent ends the call with `422 CallCycle`.

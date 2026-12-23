@@ -8,13 +8,24 @@ Agent:
 | `LastConfiguration` | `Ready` (True) | The agent serves its last valid configuration; `ResolvedRefs` says what is wrong with the current spec. |
 | `NoAllowedCallers` | `Ready` | Deployed, but no interface has an allowed caller. |
 | `RollingOut`, `Available` | `WorkloadReady` | The Deployment is rolling out, or all replicas are available. |
+| `DependencyFailing`, `Healthy` | `Degraded` | A gate reported its model, a tool, or a tool server failing within the last five minutes; the message names them (`model`, `tool/<name>`, `toolprovider/<name>`). `Degraded` never changes readiness or traffic. |
 | `ModelProviderNotFound`, `ModelProviderNotReady`, `ModelProviderAccessDenied` | `ResolvedRefs` | The ModelProvider is missing, not ready, or does not admit this Agent. |
-| `SkillNotFound`, `SkillNotReady`, `SkillsTooLarge` | `ResolvedRefs` | A skill is missing or invalid, or the skills together are too large. |
+| `ConfidenceUnsupported` | `ResolvedRefs` | `minConfidence` is set, but the provider has no token probabilities. |
+| `SkillNotFound`, `SkillNotReady`, `SkillsTooLarge` | `ResolvedRefs` | A skill is missing, invalid, or not fetched yet, or the inline skills together are too large. |
 | `SkillToolMissing` | `ResolvedRefs` | A skill requires a tool the Agent does not declare. |
 | `UnsupportedCapability` | `ResolvedRefs` | A skill has scripts, the runner cannot run code, and `ignoreScripts` is not set. |
+| `ToolTargetNotFound` | `ResolvedRefs` | A tool's peer Agent, its interface version, or its Service or port does not exist. |
+| `InvalidTool` | `ResolvedRefs` | A tool is invalid, for example a schema that does not compile or an agent calling itself. |
+| `ToolProviderNotFound`, `ToolProviderNotReady`, `ToolProviderAccessDenied` | `ResolvedRefs` | The ToolProvider is missing, not ready, or does not admit this Agent. |
 | `UnsupportedRunner` | `ResolvedRefs` | A runner other than `nano`. |
-| `InvalidSchema`, `InvalidLimits` | `ResolvedRefs` | An interface or a limit is invalid. |
+| `InvalidSchema`, `InvalidLimits`, `InvalidGuardrail` | `ResolvedRefs` | An interface, a limit, or a guardrail (CEL rule, pattern) is invalid. |
 | `IncompatibleInterfaceChange` | `ResolvedRefs` | A change would break callers of a deployed version; add a new version instead. |
 | `OwnershipConflict` | `Ready` | An object the operator would create already exists and belongs to someone else. |
 
-ModelProvider: `SecretNotFound`, `SecretKeyMissing`, `SecretNotUsable`, `GatewayUnavailable`. Skill: `InvalidSkill`.
+ModelProvider: `SecretNotFound`, `SecretKeyMissing`, `SecretNotUsable`, `GatewayUnavailable`.
+
+ToolProvider: `ServiceNotFound`, `InvalidURL`, `EgressGatewayRequired` (address outside the cluster), `UnsupportedProtocol`, `SecretNotFound`, `SecretNotUsable`; `Degraded` with `DependencyFailing` or `Healthy`.
+
+Skill: `InvalidSkill`; for OCI skills also `EgressGatewayRequired` (registry outside the cluster), `PullFailed` (retried every minute), `SecretNotFound`, `SecretNotUsable`.
+
+Application: `AllReady`, `MembersNotReady`, `NoMembers`.

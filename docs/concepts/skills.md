@@ -50,17 +50,19 @@ incident-triage   Triage an incident. Use when an alert or …   inline   2     
 
 ### Larger or shared skills
 
-!!! info "Planned for v0.2"
+!!! info "In v0.2"
+    Registries inside the cluster, such as a pull-through mirror. Registries outside the cluster need the egress gateway (v0.4), because agent Pods have no internet access.
 
 An inline skill is limited to 256 KiB, because Kubernetes objects must stay small. Package a larger skill, or one with binary files or scripts, as an OCI artifact and pin it by digest:
 
 ```yaml
 spec:
   source:
-    oci: ghcr.io/acme/skills/incident-triage@sha256:4f2a…
+    oci:
+      reference: registry.skills.svc:5000/acme/incident-triage@sha256:4f2a…
 ```
 
-CrewKube reads the `SKILL.md` from the artifact and shows its description like any other skill. A digest, not a tag, is required, so a skill changes only when you change the Skill. The artifact follows the [Agent Skills OCI format](https://github.com/agentskills/agentskills/discussions/292) (draft): one tar+gzip layer holding the skill folder, at most 10 MiB. For a private registry, name a pull Secret in `source.oci.pullSecretRef`; its annotation `crewkube.com/usable-by` must name the Skill (`skill/<name>`).
+CrewKube reads the `SKILL.md` from the artifact and shows its description like any other skill. A digest, not a tag, is required, so a skill changes only when you change the Skill. The artifact follows the [Agent Skills OCI format](https://github.com/agentskills/agentskills/discussions/292) (draft): one tar+gzip layer holding the skill folder, at most 10 MiB. For a private registry, name a pull Secret in `source.oci.pullSecretRef`; its annotation `crewkube.com/usable-by` must name the Skill (`skill/<name>`). Each agent Pod fetches the artifact in an init container that checks the digest; only that container sees the pull Secret, and the runner gets the files read-only.
 
 ## Use it in an agent
 

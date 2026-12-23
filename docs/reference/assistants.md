@@ -1,6 +1,6 @@
 # Coding assistants
 
-CrewKube publishes instructions that teach an AI coding assistant, such as Claude Code or Codex, to install CrewKube and to write ModelProviders, Agents, and Skills that match the v0.1 API. They come in the Agent Skills format that these assistants read: a `SKILL.md` with the workflows and a reference of every field.
+CrewKube publishes instructions that teach an AI coding assistant, such as Claude Code or Codex, to install CrewKube and to write ModelProviders, Agents, and Skills that match the v0.2 API. They come in the Agent Skills format that these assistants read: a `SKILL.md` with the workflows and a reference of every field.
 
 !!! note "Not a CrewKube Skill"
     These files run in your coding assistant on your machine. They are not a CrewKube [Skill](skill.md), the resource that gives instructions to an agent in the cluster.
@@ -34,7 +34,7 @@ Start a new session, so the assistant finds the files. It loads the instructions
 - Check the current `kubectl` context, and show every command that changes the cluster before it runs it.
 - Write resources to files, such as `hello.yaml`, so you keep them, and wait for `Ready` after each apply.
 - Never ask for, read, or print an API key: you create the Secret yourself with a command it gives you.
-- Use only fields that exist in v0.1, and say when something needs a later version.
+- Use only fields that exist in v0.2, and say when something needs a later version.
 
 The assistant runs commands with your permissions. Read what it proposes before you allow it, as you would with any command.
 

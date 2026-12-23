@@ -1,15 +1,17 @@
 # Reference
 
-This page describes the API that v0.1 implements: the resources in `crewkube.com/v1alpha1`, the HTTP API of every agent, and the `kubectl crewkube` plugin. [Concepts](../concepts/index.md) describe the complete design, including what later versions add.
+This page describes the API that v0.2 implements: the resources in `crewkube.com/v1alpha1`, the HTTP API of every agent, and the `kubectl crewkube` plugin. [Concepts](../concepts/index.md) describe the complete design, including what later versions add.
 
 | Reference | Status |
 |---|---|
-| `Agent` API | v0.1 |
-| `ModelProvider` API | v0.1 |
-| `Skill` API (inline skills) | v0.1; OCI sources in v0.2 |
-| Agent HTTP API | v0.1 |
-| Runtime contract (synchronous execution) | v0.1; conformance suite for custom runners in v0.2 |
-| `Application` API | In design (v0.2) |
+| `Agent` API | v0.2 |
+| `ModelProvider` API | v0.2 |
+| `ToolProvider` API (MCP) | v0.2; A2A in v0.4 |
+| `Skill` API (inline and OCI skills) | v0.2 |
+| `Application` API | v0.2 |
+| `AgentRun` API (asynchronous runs) | v0.2 |
+| Agent HTTP API | v0.2 |
+| Runtime contract `0.2` (synchronous execution, tool route) | v0.2 |
 | `Flow` and `FlowRun` APIs | In design (v0.3) |
 | `AgentPolicy` API | In design (v0.3) |
 | `AgentMemory` API | In design (v0.4) |
@@ -21,12 +23,15 @@ This page describes the API that v0.1 implements: the resources in `crewkube.com
 
 | Page | Contents |
 |---|---|
-| [Agent](agent.md) | Agent fields, interfaces, decisions, callers |
-| [ModelProvider](modelprovider.md) | Model connection, credentials, the model gateway |
-| [Skill](skill.md) | Inline skills and their limits |
-| [Condition reasons](conditions.md) | Why an Agent, ModelProvider, or Skill is not ready |
-| [HTTP API](http-api.md) | Routes and error codes of every agent |
-| [Telemetry](telemetry.md) | Metrics, traces, the audit log |
+| [Agent](agent.md) | Agent fields, interfaces, decisions, guardrails, callers, tools |
+| [ModelProvider](modelprovider.md) | Model connection, credentials, the model gateway, existing gateways |
+| [ToolProvider](toolprovider.md) | Connections to MCP servers |
+| [Skill](skill.md) | Inline and OCI skills and their limits |
+| [Application](application.md) | Grouping agents with aggregate status |
+| [AgentRun](agentrun.md) | Stored asynchronous runs |
+| [Condition reasons](conditions.md) | Why a resource is not ready |
+| [HTTP API](http-api.md) | Routes, headers, asynchronous runs, and error codes of every agent |
+| [Telemetry](telemetry.md) | Metrics, dashboards, traces, the audit log |
 | [kubectl crewkube](kubectl-plugin.md) | The plugin |
-| [API versioning](versioning.md) | What v1alpha1 promises |
+| [API versioning](versioning.md) | What v1alpha1 promises, upgrading from v0.1 |
 | [Coding assistants](assistants.md) | Teach Claude Code, Codex, and other coding assistants to use CrewKube |

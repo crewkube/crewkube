@@ -3,7 +3,7 @@
 ## 1. Install CrewKube
 
 ```sh
-helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.1.0 \
+helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.2.0 \
   --namespace crewkube-system --create-namespace --wait
 ```
 
@@ -20,8 +20,8 @@ kubectl -n crewkube-system get pods
 Each [release](https://github.com/crewkube/crewkube/releases) has an archive of the `kubectl crewkube` plugin for Linux, macOS, and Windows, plus `checksums.txt`. For example, on Linux amd64:
 
 ```sh
-curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.1.0/kubectl-crewkube_0.1.0_linux_amd64.tar.gz
-tar -xzf kubectl-crewkube_0.1.0_linux_amd64.tar.gz kubectl-crewkube
+curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.2.0/kubectl-crewkube_0.2.0_linux_amd64.tar.gz
+tar -xzf kubectl-crewkube_0.2.0_linux_amd64.tar.gz kubectl-crewkube
 sudo mv kubectl-crewkube /usr/local/bin/
 kubectl crewkube -h
 ```

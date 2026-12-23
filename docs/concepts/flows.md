@@ -11,7 +11,7 @@ Tools let an agent decide what to call. A **flow** decides for it: steps that mu
     Flows are part of the design and not yet implemented.
 
 !!! tip "You may not need a flow"
-    Any workflow engine can call agents like any other service, and it then owns retries, history, and durability. Examples for Argo Workflows and Temporal are planned for v0.2. Use a `Flow` for small, simple cases.
+    Any workflow engine can call agents like any other service, and it then owns retries, history, and durability. The blueprint `external-engines` shows Argo Workflows and Temporal calling an agent. Use a `Flow` for small, simple cases.
 
 <figure markdown="span" id="figure-6-2">
   ![An external workflow engine owns execution and calls CrewKube agents](../assets/diagrams/external-workflows.svg)

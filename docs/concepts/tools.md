@@ -60,7 +60,8 @@ tools:
 
 ## Tool providers
 
-!!! info "Planned for v0.2"
+!!! info "In v0.2"
+    MCP servers inside the cluster. A2A agents and servers outside the cluster follow in v0.4.
 
 An MCP server is used by many agents, so its connection is written once, in a `ToolProvider`, and agents name it:
 

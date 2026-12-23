@@ -58,11 +58,11 @@ sh blueprints/ticket-triage/triage.sh
 | Hello agent | The smallest agent | One `Agent`, a `ModelProvider`, a call | v0.1, runnable |
 | [Ticket triage](ticket-triage.md) | Route support tickets | A decision interface, a small local model | v0.1, runnable |
 | [Pull request review](pr-review.md) | Review pull requests in CI | Typed findings, a skill, limits | v0.1, runnable |
-| Document extraction | Pull fields from invoices or contracts | Typed output, asynchronous runs | v0.2 |
-| Customer support | Answer questions about orders | Existing services as tools, a peer agent, user context, approval | v0.2 (approval v0.4) |
-| SOC alert triage | Sort security alerts, send unsure ones to an analyst | A decision interface with confidence, events | v0.2 (events v0.3) |
-| Kubernetes troubleshooting | Explain why a workload fails | Read-only tools, a typed diagnosis, a tool budget | v0.2 |
-| Supervisor with specialist agents | One agent asks specialists chosen at run time | Peer agents as tools, a shared budget | v0.2 |
+| Document extraction | Pull fields from invoices or contracts | Typed output, asynchronous runs | v0.2, runnable (`blueprints/document-extraction`) |
+| Customer support | Answer questions about orders | Existing services as tools, user context, an output guardrail; approval later | v0.2, runnable (`blueprints/customer-support`); approval v0.4 |
+| SOC alert triage | Sort security alerts, send unsure ones to an analyst | A decision interface with confidence, input redaction; events later | v0.2, runnable (`blueprints/soc-alert-triage`); events v0.3 |
+| Kubernetes troubleshooting | Explain why a workload fails | An MCP server as a ToolProvider, read-only tools, a typed diagnosis | v0.2, runnable (`blueprints/k8s-troubleshooting`) |
+| Supervisor with specialist agents | One agent asks specialists chosen at run time | Peer agents as tools, a shared budget | v0.2, runnable (`blueprints/supervisor`) |
 | [Log monitoring](log-monitoring.md) | Explain alerts from Loki and Grafana | Events, Loki as a tool, decisions | v0.3 |
 | [Chat assistant](chat-assistant.md) | Chat with an IT assistant | Sessions, streaming, guardrails, memory | v0.3 |
 | Incident flow | Investigate an incident in fixed steps | A `Flow` with parallel steps, routing, and approval | v0.3 |

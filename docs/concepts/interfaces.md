@@ -89,11 +89,11 @@ interfaces:
             title: Disk full on db-1
             errorRate: 0.4
           decision: escalate
-      minConfidence: 0.8            # optional, from v0.2
+      minConfidence: 0.8            # optional
       whenUnsure: escalate          # required with minConfidence
 ```
 
-A successful response contains one of the options. This example includes the optional v0.2 confidence result:
+A successful response contains one of the options. This example includes the optional confidence:
 
 ```json
 { "decision": "escalate", "reason": "Error rate above 30 % on a database host", "confidence": 0.93, "unsure": false }
@@ -101,10 +101,10 @@ A successful response contains one of the options. This example includes the opt
 
 - **Options with descriptions.** The descriptions tell the model what each option means. Keep the list short; small models do best with fewer than 10.
 - **Examples** show the model typical inputs and the right decision. They help small models most.
-- **Confidence (v0.2)** comes from the model's token probabilities, not from asking the model, because models are bad at judging their own certainty. The gate omits `confidence` when the selected provider, model, and structured-output mode do not supply usable token probabilities. For an option of several tokens, it is the probability of the whole option. OpenAI and vLLM return token probabilities; Anthropic and Ollama do not. The full list of supported combinations will be verified before v0.2.
-- **When unsure (v0.2).** With `minConfidence`, a decision below the threshold becomes `whenUnsure`, marked `unsure: true`. On a model without token probabilities, `minConfidence` is refused when you apply the Agent, so a decision is never unsure on every call.
+- **Confidence** comes from the model's token probabilities, not from asking the model, because models are bad at judging their own certainty. The gate omits `confidence` when the selected provider, model, and structured-output mode do not supply usable token probabilities. For an option of several tokens, it is the probability of the whole option. OpenAI and vLLM return token probabilities; Anthropic and Ollama do not. `openai` and `azure-openai` providers have them; declare them on an `openai-compatible` provider with `capabilities: [tokenProbabilities]`.
+- **When unsure.** With `minConfidence`, a decision below the threshold becomes `whenUnsure`, marked `unsure: true`. On a model without token probabilities, `minConfidence` is refused when you apply the Agent, so a decision is never unsure on every call.
 - **Versions.** Adding or renaming an option needs a new interface version, because callers and [flows](flows.md#patterns) may not handle it.
-- **Metrics (v0.2)** count every decision per option, so a dashboard shows how often each outcome happens.
+- **Metrics** count every decision per option, so a dashboard shows how often each outcome happens.
 
 Small models served inside the cluster, such as Qwen3 4B on vLLM or Ollama, are candidates for bounded decisions; `examples` help them most. Verify accuracy and confidence support on your selected configuration. The model request is sent to the configured in-cluster endpoint. Data locality also depends on that endpoint and on tool and telemetry destinations. See [Small and local models](models.md#small-and-local-models).
 
@@ -119,7 +119,8 @@ Adapters for MCP and A2A (planned) expose the same interfaces with the same auth
 
 ## Guardrails
 
-!!! info "Planned for v0.2"
+!!! info "In v0.2"
+    Built-in checks and CEL rules on input and output. Guard agents, guardrails on tool results, and guardrails required by an AgentPolicy follow in v0.3.
 
 Schemas check structure. **Guardrails** check content: personal data in an input, a leaked secret in an output, a business rule on a typed result. The CrewKube gate enforces them, whichever runner the agent uses.
 
@@ -162,7 +163,7 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
 
     The response carries the output. Fits short tasks such as classifying a document.
 
-=== "Asynchronous (v0.2)"
+=== "Asynchronous"
 
     For tasks that take minutes, ask for an asynchronous run:
 

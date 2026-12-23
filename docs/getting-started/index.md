@@ -1,8 +1,8 @@
 # Getting started
 
-This guide installs CrewKube v0.1 and builds one agent step by step. You start with the smallest agent on a small model in your cluster, give it a typed contract and a decision, then connect a hosted model, give the agent a skill, and call it from another Pod.
+This guide installs CrewKube v0.2 and builds one agent step by step. You start with the smallest agent on a small model in your cluster, give it a typed contract and a decision, then connect a hosted model, give the agent a skill, and call it from another Pod.
 
-Everything in this guide works in v0.1. Features of later versions are described in [Concepts](../concepts/index.md) and the [roadmap](../community/roadmap.md).
+Everything in this guide works in v0.2. Features of later versions are described in [Concepts](../concepts/index.md) and the [roadmap](../community/roadmap.md).
 
 ## What you need
 
