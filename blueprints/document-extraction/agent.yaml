@@ -1,0 +1,62 @@
+# The batch job submits documents as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: batch
+---
+# Turns an invoice into structured data. The gate validates every answer against outputSchema, so
+# callers get these fields or an error, never free text.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: extractor
+spec:
+  instructions: |
+    You read invoices and extract their data exactly as written. Dates as YYYY-MM-DD, amounts as
+    numbers without currency signs, the currency as an ISO 4217 code. Never invent a value: use an
+    empty string or 0 if the invoice does not show it.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: extract
+      version: v1
+      description: Extract supplier, number, date, total, and line items from an invoice.
+      inputSchema:
+        type: object
+        required: [document]
+        properties:
+          document:
+            type: string
+            maxLength: 50000
+      outputSchema:
+        type: object
+        required: [supplier, invoiceNumber, date, total, currency, lineItems]
+        additionalProperties: false
+        properties:
+          supplier:
+            type: string
+          invoiceNumber:
+            type: string
+          date:
+            type: string
+          total:
+            type: number
+          currency:
+            type: string
+          lineItems:
+            type: array
+            maxItems: 100
+            items:
+              type: object
+              required: [description, amount]
+              properties:
+                description:
+                  type: string
+                amount:
+                  type: number
+      allowedCallers:
+        - serviceAccount: batch
+  limits:
+    budget:
+      maxDuration: 120s

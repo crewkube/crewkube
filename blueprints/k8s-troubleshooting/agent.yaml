@@ -1,0 +1,67 @@
+# Operators and the chat front end call the agent as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: oncall
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: troubleshooter
+spec:
+  instructions: |
+    You diagnose failing workloads in the namespace troubleshooting. List the pods, read the events
+    and the logs of failing pods, then name the most likely cause, the evidence you saw, and a
+    fix. You can only read; never claim you changed anything.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: diagnose
+      version: v1
+      description: Diagnose why a workload is failing.
+      inputSchema:
+        type: object
+        required: [question]
+        properties:
+          question:
+            type: string
+            maxLength: 2000
+      outputSchema:
+        type: object
+        required: [cause, evidence, suggestedFix]
+        properties:
+          cause:
+            type: string
+          evidence:
+            type: array
+            maxItems: 10
+            items:
+              type: string
+          suggestedFix:
+            type: string
+      allowedCallers:
+        - serviceAccount: oncall
+  tools:
+    - name: listPods
+      description: List the pods of a namespace with their status.
+      target:
+        toolProvider:
+          name: kubernetes
+          tool: pods_list_in_namespace
+    - name: listEvents
+      description: List the recent events of a namespace.
+      target:
+        toolProvider:
+          name: kubernetes
+          tool: events_list
+    - name: podLogs
+      description: Read the last log lines of a pod.
+      target:
+        toolProvider:
+          name: kubernetes
+          tool: pods_log
+  limits:
+    budget:
+      maxDuration: 90s
+      maxModelCalls: 6   # bounds the tool rounds: one question cannot scan everything

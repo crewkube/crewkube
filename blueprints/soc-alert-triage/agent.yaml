@@ -1,0 +1,57 @@
+# The SIEM forwarder posts alerts as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: siem
+---
+# Sorts alerts into three options. Confidence comes from the model's token probabilities, so the
+# ModelProvider must offer them (type openai, azure-openai, or openai-compatible with the
+# tokenProbabilities capability, such as vLLM). Below 0.85 the answer is suspicious, marked unsure:
+# the model never talks an incident away.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: alert-triage
+spec:
+  instructions: |
+    You triage security alerts for a security operations center. Judge by what the evidence
+    shows: known scanners and expected admin activity are benign, unusual but unproven activity is
+    suspicious, and confirmed compromise or data loss is an incident.
+  model:
+    provider: model
+    name: gpt-5-mini
+  interfaces:
+    - name: triage
+      version: v1
+      description: Classify a security alert as benign, suspicious, or incident.
+      inputSchema:
+        type: object
+        required: [source, rule, details]
+        properties:
+          source:
+            type: string
+            maxLength: 200
+          rule:
+            type: string
+            maxLength: 500
+          details:
+            type: string
+            maxLength: 20000
+      decision:
+        options:
+          benign: Expected or harmless activity, no action needed
+          suspicious: Unusual activity an analyst should look at
+          incident: Confirmed compromise, data loss, or active attack
+        reason: true
+        minConfidence: 0.85
+        whenUnsure: suspicious
+      guardrails:
+        input:
+          # Alerts often carry captured credentials: the model never sees them.
+          - check: secrets
+            action: redact
+      allowedCallers:
+        - serviceAccount: siem
+  limits:
+    budget:
+      maxDuration: 30s

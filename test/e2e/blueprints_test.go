@@ -31,16 +31,41 @@ import (
 	"github.com/crewkube/crewkube/test/utils"
 )
 
-// The v0.1 blueprints, applied as their README says, with the fake model as their ModelProvider model.
+// fakeKubernetesMCP stands in for the Kubernetes MCP server with the tools the troubleshooter uses.
+const fakeKubernetesMCP = `[{"op":"replace","path":"/spec/template/spec/containers/0/image",` +
+	`"value":"ghcr.io/crewkube/fakemcp:dev"},` +
+	`{"op":"replace","path":"/spec/template/spec/containers/0/args","value":["-tools",` +
+	`"[{\"name\":\"pods_list_in_namespace\",\"description\":\"List pods.\"},` +
+	`{\"name\":\"events_list\",\"description\":\"List events.\"},` +
+	`{\"name\":\"pods_log\",\"description\":\"Pod logs.\"}]"]}]`
+
+// The blueprints, applied as their README says, with the fake model as their ModelProvider model.
 var _ = Describe("Blueprints", Ordered, func() {
 	blueprints := []struct {
 		dir, namespace, agent, caller, route, input, want, skill string
+		header                                                   string    // an extra request header
+		capabilities                                             string    // of the ModelProvider, as JSON
+		patch                                                    [2]string // a JSON patch for a Deployment
 	}{
-		{"hello-agent", "hello-agent", "hello", "app", "ask/v1", `{"prompt":"Say hello"}`, `"text":`, ""},
+		{"hello-agent", "hello-agent", "hello", "app", "ask/v1", `{"prompt":"Say hello"}`, `"text":`, "",
+			"", "", [2]string{}},
 		{"ticket-triage", "helpdesk", "ticket-triage", "helpdesk", "route/v1",
-			`{"subject":"Charged twice","body":"My card was charged twice."}`, `"decision":`, ""},
+			`{"subject":"Charged twice","body":"My card was charged twice."}`, `"decision":`, "", "", "", [2]string{}},
 		{"pr-review", "pr-review", "pr-review", "ci", "review/v1",
-			`{"title":"Add retry","diff":"--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-x\n+y\n"}`, `"verdict":`, "review-guidelines"},
+			`{"title":"Add retry","diff":"--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-x\n+y\n"}`, `"verdict":`, "review-guidelines",
+			"", "", [2]string{}},
+		{"supervisor", "supervisor", "supervisor", "app", "ask/v1", `{"prompt":"When do I get my refund?"}`, `"text":`, "",
+			"", "", [2]string{}},
+		{"document-extraction", "documents", "extractor", "batch", "extract/v1",
+			`{"document":"Example Supplies Ltd. Invoice 1001. Total EUR 385.50"}`, `"supplier":`, "", "", "", [2]string{}},
+		{"customer-support", "shop", "support", "storefront", "ask/v1", `{"prompt":"Where is my order?"}`, `"text":`, "",
+			"Crewkube-User: jane@example.com", "", [2]string{}},
+		{"soc-alert-triage", "soc", "alert-triage", "siem", "triage/v1",
+			`{"source":"proxy","rule":"Credential","details":"sent AKIAIOSFODNN7EXAMPLE to a paste site"}`,
+			`"decision":"suspicious"`, "", "", `,"capabilities":["tokenProbabilities"]`, [2]string{}},
+		{"k8s-troubleshooting", "troubleshooting", "troubleshooter", "oncall", "diagnose/v1",
+			`{"question":"Why does checkout not start?"}`, `"cause":`, "", "", "",
+			[2]string{"kubernetes-mcp", fakeKubernetesMCP}},
 	}
 
 	BeforeAll(deployAgent) // the fake model in the demo namespace
@@ -59,16 +84,40 @@ var _ = Describe("Blueprints", Ordered, func() {
 			}, "1m", "3s").Should(Succeed())
 			provider := exec.Command("kubectl", "apply", "-n", b.namespace, "-f", "-")
 			provider.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1alpha1","kind":"ModelProvider",` +
-				`"metadata":{"name":"model"},"spec":{"type":"openai-compatible","url":"http://fakemodel.` + agentNS + `/v1"}}`)
+				`"metadata":{"name":"model"},"spec":{"type":"openai-compatible","url":"http://fakemodel.` + agentNS + `/v1"` +
+				b.capabilities + `}}`)
 			_, err := utils.Run(provider)
 			Expect(err).NotTo(HaveOccurred())
+			if b.patch[0] != "" {
+				_, err = utils.Run(exec.Command("kubectl", "-n", b.namespace, "patch", "deployment", b.patch[0],
+					"--type=json", "-p", b.patch[1]))
+				Expect(err).NotTo(HaveOccurred())
+			}
 			waitAgentReadyIn(b.namespace, b.agent)
 
 			bearer, err := utils.Run(exec.Command("kubectl", "-n", b.namespace, "create", "token", b.caller,
 				"--audience", "crewkube.com/"+b.namespace))
 			Expect(err).NotTo(HaveOccurred())
 			url := fmt.Sprintf("http://%s.%s/v1/interfaces/%s", b.agent, b.namespace, b.route)
-			status, body := postBody("call-"+b.dir, url, strings.TrimSpace(bearer), b.input)
+			args := []string{"-H", "Content-Type: application/json", "-H", "Authorization: Bearer " + strings.TrimSpace(bearer),
+				"-d", b.input}
+			if b.header != "" {
+				args = append(args, "-H", b.header)
+			}
+			// 000: nothing answered, as when kindnet has not yet programmed the new Pod's NetworkPolicy.
+			var status, body string
+			Eventually(func() string {
+				status, body = curlAs("call-"+b.dir, "", append(args, url)...)
+				return status
+			}, "2m", "5s").ShouldNot(Equal("000"))
+			if status != "200" { // the suite's failure dump covers only the demo namespace
+				logs, _ := utils.Run(exec.Command("kubectl", "-n", b.namespace, "logs", "deployment/"+b.agent,
+					"--all-containers", "--prefix", "--tail=100"))
+				GinkgoWriter.Println(logs)
+				state, _ := utils.Run(exec.Command("kubectl", "-n", b.namespace, "get", "events,rs,pods,agent",
+					"-o", "wide"))
+				GinkgoWriter.Println(state)
+			}
 			Expect(status).To(Equal("200"), body)
 			Expect(lastLine(body)).To(ContainSubstring(b.want))
 

@@ -1,0 +1,41 @@
+{{- if .Values.dashboards.enabled }}
+# Grafana dashboards, picked up by the Grafana sidecar that watches ConfigMaps with this label
+# (the kube-prometheus-stack default).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: crewkube-dashboards
+  namespace: {{ .Values.dashboards.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+    {{ .Values.dashboards.label }}: "1"
+data:
+  crewkube-agents.json: |-
+{{ .Files.Get "dashboards/agents.json" | indent 4 }}
+{{- end }}
+{{- if .Values.agents.podMonitor.enabled }}
+---
+# Scrapes every agent's gate metrics (port 9090) and adds the labels the dashboards use.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: crewkube-agents
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchExpressions:
+      - key: crewkube.com/agent
+        operator: Exists
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_crewkube_com_agent]
+          targetLabel: agent
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
+{{- end }}

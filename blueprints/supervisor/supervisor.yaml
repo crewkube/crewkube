@@ -1,0 +1,40 @@
+# The application calls the supervisor as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: app
+---
+# The front agent. Its model picks which specialists to ask; each call gets half of what is left of
+# the budget, so the whole answer stays within 60 seconds and 8 model calls.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: supervisor
+spec:
+  instructions: |
+    You answer customer questions about a web shop. Ask the billing specialist about invoices,
+    payments, and refunds, and the shipping specialist about deliveries. Ask only the specialists
+    you need, then answer in two sentences at most.
+  model:
+    provider: model
+    name: qwen3:4b
+  callers:
+    - serviceAccount: app
+  tools:
+    - name: askBilling
+      description: Ask the billing specialist about invoices, payments, and refunds.
+      target:
+        agent:
+          name: billing
+      budgetShare: 50
+    - name: askShipping
+      description: Ask the shipping specialist about deliveries, carriers, and returns.
+      target:
+        agent:
+          name: shipping
+      budgetShare: 50
+  limits:
+    budget:
+      maxDuration: 60s
+      maxModelCalls: 8
+      maxDelegationDepth: 1

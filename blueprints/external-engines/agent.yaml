@@ -1,0 +1,18 @@
+# Workflow steps call the agent as this ServiceAccount: Argo runs its Pods with it, and a Temporal
+# worker runs as it. Callers are always of the agent's namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: workflow
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: summarizer
+spec:
+  instructions: Summarize the text you get in one sentence for an operations report.
+  model:
+    provider: model
+    name: qwen3:4b
+  callers:
+    - serviceAccount: workflow

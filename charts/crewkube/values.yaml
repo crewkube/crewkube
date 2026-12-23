@@ -23,3 +23,15 @@ agents:
   # OTLP/HTTP collector URL for every agent's traces, e.g. http://otel-collector.monitoring:4318.
   # Empty: no traces are exported (the audit log line is written either way).
   otlpEndpoint: ""
+  # A Prometheus Operator PodMonitor for every agent's gate metrics, with the labels agent and
+  # namespace that the dashboards use. Needs the PodMonitor CRD.
+  podMonitor:
+    enabled: false
+
+# Grafana dashboards for the gate metrics, as a ConfigMap for the Grafana sidecar.
+dashboards:
+  enabled: false
+  # The label the sidecar watches, set to "1".
+  label: grafana_dashboard
+  # Where the sidecar looks; default the release namespace.
+  namespace: ""

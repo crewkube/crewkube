@@ -1,0 +1,24 @@
+# Something to diagnose: the container exits at once because a required setting is missing.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout
+spec:
+  selector:
+    matchLabels:
+      app: checkout
+  template:
+    metadata:
+      labels:
+        app: checkout
+    spec:
+      containers:
+        - name: checkout
+          image: busybox:1.37
+          command: [sh, -c, 'echo "fatal: DATABASE_URL is not set" >&2; exit 1']
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]

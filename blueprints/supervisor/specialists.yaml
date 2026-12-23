@@ -1,0 +1,28 @@
+# Each specialist accepts calls only from the supervisor, and has no tools: it cannot call back.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: billing
+spec:
+  instructions: |
+    You are the billing specialist of a web shop. Explain invoices, payment methods, and refunds
+    (refunds take up to 5 working days). Answer in two sentences at most.
+  model:
+    provider: model
+    name: qwen3:4b
+  callers:
+    - agent: supervisor
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: shipping
+spec:
+  instructions: |
+    You are the shipping specialist of a web shop. Orders ship within 2 working days; returns are
+    free within 30 days. Answer in two sentences at most.
+  model:
+    provider: model
+    name: qwen3:4b
+  callers:
+    - agent: supervisor

@@ -1,0 +1,7 @@
+Sample Logistics GmbH
+Rechnung / Invoice 1002, 12 November 2026
+
+Freight Hamburg - Munich                  EUR 1,200.00
+Insurance                                 EUR    60.00
+
+Total amount due                          EUR 1,260.00

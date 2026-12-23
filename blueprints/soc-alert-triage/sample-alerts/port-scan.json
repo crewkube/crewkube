@@ -1,0 +1,1 @@
+{"source":"ids-edge-1","rule":"Port scan detected","details":"192.0.2.10 probed 1,024 ports on 198.51.100.5 within 30 seconds. 192.0.2.10 belongs to the weekly vulnerability scanner."}

@@ -1,0 +1,37 @@
+# One Argo Workflows step that calls the agent's interface like any HTTP service. The step's Pod
+# runs as the ServiceAccount workflow and sends a projected token with the namespace's audience;
+# no CrewKube component is involved. Start it with: kubectl create -f argo/workflow.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: summarize-
+  namespace: engines
+spec:
+  serviceAccountName: workflow
+  entrypoint: summarize
+  volumes:
+    - name: crewkube-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              audience: crewkube.com/engines
+              expirationSeconds: 600
+              path: token
+  templates:
+    - name: summarize
+      retryStrategy:
+        limit: 2   # the agent answers 503 with Retry-After when it is busy
+      container:
+        image: curlimages/curl:8.11.1
+        command: [sh, -c]
+        args:
+          - >-
+            curl -sS --fail-with-body --max-time 90
+            http://summarizer.engines/v1/interfaces/ask/v1
+            -H "Authorization: Bearer $(cat /var/run/crewkube/token)"
+            -H "Content-Type: application/json"
+            -H "Idempotency-Key: {{workflow.uid}}"
+            -d '{"prompt":"Order 1001 left the warehouse two days late because a carrier truck broke down."}'
+        volumeMounts:
+          - name: crewkube-token
+            mountPath: /var/run/crewkube

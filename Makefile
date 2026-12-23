@@ -120,6 +120,8 @@ lint: golangci-lint ## Run golangci-lint linter
 lint-chart: manifests ## Lint the Helm chart and check that it renders.
 	$(HELM) lint --strict charts/crewkube
 	$(HELM) template crewkube charts/crewkube --namespace crewkube-system > /dev/null
+	$(HELM) template crewkube charts/crewkube --namespace crewkube-system \
+		--set dashboards.enabled=true --set agents.podMonitor.enabled=true > /dev/null
 
 .PHONY: lint-fix
 lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes
@@ -137,6 +139,7 @@ check: lint lint-chart test ## Everything that needs no cluster: format, vet, li
 .PHONY: verify
 verify: check vulncheck ## CI: check, known vulnerabilities, and generated files committed.
 	go mod tidy
+	cd blueprints/external-engines/temporal && go mod tidy && go vet .
 	@git diff --exit-code -- . ':(exclude)cover.out' || { echo "Generated or formatted files differ: run 'make check' and commit the result."; exit 1; }
 
 .PHONY: vulncheck

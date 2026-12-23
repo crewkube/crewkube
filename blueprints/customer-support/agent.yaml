@@ -1,0 +1,58 @@
+# The shop's front end calls the agent as this ServiceAccount. It has signed the customer in and
+# passes the username in Crewkube-User; only a caller with assertsUser may do that.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: storefront
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: support
+spec:
+  instructions: |
+    You are the customer support of a web shop. Look up the customer's order before you answer
+    questions about it. Be friendly and answer in three sentences at most.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: ask
+      version: v1
+      description: Answer a signed-in customer's question.
+      requireUserContext: true
+      inputSchema:
+        type: object
+        required: [prompt]
+        properties:
+          prompt:
+            type: string
+            maxLength: 2000
+      outputSchema:
+        type: object
+        required: [text]
+        properties:
+          text:
+            type: string
+      guardrails:
+        output:
+          - check: secrets
+            action: block
+      allowedCallers:
+        - serviceAccount: storefront
+          assertsUser: true
+  tools:
+    - name: lookupOrder
+      description: Look up the signed-in customer's latest order, its status and delivery date.
+      target:
+        service:
+          serviceRef:
+            name: orders
+            port: 80
+          path: /cgi-bin/lookup
+          inputSchema:
+            type: object
+            properties: {}
+          outputSchema:
+            type: object
+            required: [orderId, status]

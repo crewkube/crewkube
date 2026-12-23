@@ -1,0 +1,7 @@
+Example Supplies Ltd.
+Invoice no. 1001                         Date: 2026-11-03
+
+2 x Office chair                          EUR 340.00
+1 x Desk lamp                             EUR  45.50
+
+Total                                     EUR 385.50

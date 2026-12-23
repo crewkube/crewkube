@@ -1,0 +1,370 @@
+{
+  "title": "CrewKube agents",
+  "uid": "crewkube-agents",
+  "tags": [
+    "crewkube"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "description": "Gate metrics of CrewKube agents. Needs the agent label: enable agents.podMonitor in the chart or relabel crewkube.com/agent yourself.",
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "prometheus"
+      },
+      {
+        "name": "namespace",
+        "label": "Namespace",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(crewkube_gate_calls_total, namespace)",
+          "refId": "namespace"
+        },
+        "definition": "label_values(crewkube_gate_calls_total, namespace)",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "refresh": 2,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "agent",
+        "label": "Agent",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(crewkube_gate_calls_total{namespace=~\"$namespace\"}, agent)",
+          "refId": "agent"
+        },
+        "definition": "label_values(crewkube_gate_calls_total{namespace=~\"$namespace\"}, agent)",
+        "includeAll": true,
+        "multi": true,
+        "allValue": ".*",
+        "refresh": 2,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Calls per second by result",
+      "description": "Interface calls; code is OK or the error code.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (namespace, agent, code) (rate(crewkube_gate_calls_total{namespace=~\"$namespace\", agent=~\"$agent\"}[5m]))",
+          "legendFormat": "{{agent}} {{code}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Call latency p50 / p95",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le, namespace, agent) (rate(crewkube_gate_call_duration_seconds_bucket{namespace=~\"$namespace\", agent=~\"$agent\"}[5m])))",
+          "legendFormat": "{{agent}} p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le, namespace, agent) (rate(crewkube_gate_call_duration_seconds_bucket{namespace=~\"$namespace\", agent=~\"$agent\"}[5m])))",
+          "legendFormat": "{{agent}} p95"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Concurrency use",
+      "description": "Calls in flight divided by the limit over all replicas; near 1 the gate answers 429.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (namespace, agent) (crewkube_gate_calls_in_flight{namespace=~\"$namespace\", agent=~\"$agent\"}) / sum by (namespace, agent) (crewkube_gate_concurrency_limit{namespace=~\"$namespace\", agent=~\"$agent\"})",
+          "legendFormat": "{{agent}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Queued async runs",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (namespace, agent) (crewkube_gate_async_runs_queued{namespace=~\"$namespace\", agent=~\"$agent\"})",
+          "legendFormat": "{{agent}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Model retries and open breakers",
+      "description": "Retries after a provider 429; a breaker at 1 fails calls fast with ModelUnavailable.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (namespace, agent) (rate(crewkube_gate_model_retries_total{namespace=~\"$namespace\", agent=~\"$agent\"}[5m]))",
+          "legendFormat": "{{agent}} retries/s"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (namespace, agent) (crewkube_gate_model_breaker_open{namespace=~\"$namespace\", agent=~\"$agent\"})",
+          "legendFormat": "{{agent}} breaker open"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Answers by requested and served model",
+      "description": "A gateway that switches models shows as requested != served.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (requested, served) (rate(crewkube_gate_model_answers_total{namespace=~\"$namespace\", agent=~\"$agent\"}[5m]))",
+          "legendFormat": "{{requested}} -> {{served}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Decisions (last hour)",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (namespace, agent, decision, unsure) (increase(crewkube_decisions_total{namespace=~\"$namespace\", agent=~\"$agent\"}[1h]))",
+          "legendFormat": "{{agent}} {{decision}} unsure={{unsure}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Guardrail matches (last hour)",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (namespace, agent, point, check, action) (increase(crewkube_guardrail_decisions_total{namespace=~\"$namespace\", agent=~\"$agent\"}[1h]))",
+          "legendFormat": "{{agent}} {{point}}/{{check}}:{{action}}"
+        }
+      ]
+    }
+  ]
+}
