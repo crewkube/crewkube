@@ -38,7 +38,13 @@ const codeToolRoute = -32000
 // that of GET /internal/tools and every call goes through POST /internal/tools/{name}/invoke, so the
 // checks, budget, and timeline are the HTTP route's.
 func (g *Gate) mcpRoute() http.Handler {
-	h := mcp.NewStreamableHTTPHandler(g.mcpServer, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	h := ToolRouteMCP(func(r *http.Request) []protocol.ToolDefinition {
+		current := g.liveRun(httptest.NewRecorder(), r)
+		if current == nil { // the token ended between the check and now: no tools
+			return nil
+		}
+		return g.toolDefinitions(r.Context(), current)
+	}, http.HandlerFunc(g.invokeTool))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if g.liveRun(w, r) != nil {
 			h.ServeHTTP(w, r)
@@ -46,29 +52,28 @@ func (g *Gate) mcpRoute() http.Handler {
 	})
 }
 
-// mcpServer is the MCP server for one request: the run's tools, each calling the HTTP route with the
-// request's token.
-func (g *Gate) mcpServer(r *http.Request) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "crewkube-gate", Version: protocol.ContractVersion},
-		&mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}})
-	current := g.liveRun(httptest.NewRecorder(), r)
-	if current == nil { // the token ended between the check and now: no tools
+// ToolRouteMCP serves a tool route as MCP (0002 §4.4): tools lists the request's tools, and invoke is
+// the HTTP route's POST /internal/tools/{name}/invoke handler, called with the request's Authorization.
+// The contract suite's fake gate serves the same form with it.
+func ToolRouteMCP(tools func(*http.Request) []protocol.ToolDefinition, invoke http.Handler) http.Handler {
+	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		s := mcp.NewServer(&mcp.Implementation{Name: "crewkube-gate", Version: protocol.ContractVersion},
+			&mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}})
+		token := r.Header.Get(authorization)
+		for _, d := range tools(r) {
+			s.AddTool(&mcp.Tool{Name: d.Name, Description: d.Description, InputSchema: d.InputSchema},
+				func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+					return mcpCall(ctx, invoke, token, d.Name, req.Params.Arguments)
+				})
+		}
 		return s
-	}
-	token := r.Header.Get(authorization)
-	for _, d := range g.toolDefinitions(r.Context(), current) {
-		s.AddTool(&mcp.Tool{Name: d.Name, Description: d.Description, InputSchema: d.InputSchema},
-			func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-				return g.mcpCall(ctx, token, d.Name, req.Params.Arguments)
-			})
-	}
-	return s
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 }
 
 // mcpCall makes one tool call through the HTTP route and maps its answer (0002 §4.4): a result as JSON
 // text, and as structured content when it is an object; an error the model can act on as isError; a
 // problem that ends the execution as a JSON-RPC error carrying the problem.
-func (g *Gate) mcpCall(ctx context.Context, token, name string, args json.RawMessage) (*mcp.CallToolResult, error) {
+func mcpCall(ctx context.Context, invoke http.Handler, token, name string, args json.RawMessage) (*mcp.CallToolResult, error) {
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
 	}
@@ -81,7 +86,7 @@ func (g *Gate) mcpCall(ctx context.Context, token, name string, args json.RawMes
 	req.Header.Set(authorization, token)
 	req.SetPathValue("name", name)
 	rec := httptest.NewRecorder() // the HTTP route's own handler, so nothing about a call differs between the forms
-	g.invokeTool(rec, req)
+	invoke.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		var p protocol.Problem
 		_ = json.Unmarshal(rec.Body.Bytes(), &p)

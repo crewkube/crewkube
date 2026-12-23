@@ -38,7 +38,7 @@ It is one small binary that starts fast, which suits agents that scale to zero. 
 ### Custom runners
 
 !!! info "Advanced"
-    Custom runners will be documented as supported once a second runner passes the runtime contract tests (planned for v0.3).
+    Custom runners are supported from v0.3. [Custom runners](../reference/custom-runners.md) describes how to write one; the repository has a working example on Pydantic AI.
 
 <figure markdown="span" id="figure-8-4">
   ![Runner ecosystem: every runner implements the runtime contract under the gate](../assets/diagrams/runner-ecosystem.svg)
@@ -50,12 +50,10 @@ It is one small binary that starts fast, which suits agents that scale to zero. 
 ```yaml
 spec:
   runner:
-    harness: claude-agent-sdk
-    image: registry.example.com/crewkube/runner-claude-agent-sdk:0.1.0
-    contractVersion: v1alpha1
+    image: registry.example.com/team/pydantic-ai-runner:1.0.0
 ```
 
-**Tools for any harness.** The adapter gives the harness the agent's tools in one of two ways. Most libraries register them as their own function tools, each sending its calls to the gate's tool route. A harness that takes tools only from MCP servers, such as a coding agent run headless, points its MCP client at the gate instead (v0.3); for each run it connects with that run's execution token. Both ways give the same tools with the same checks, and the harness never connects to a tool server itself.
+**Tools for any harness.** The adapter gives the harness the agent's tools in one of two ways. Most libraries register them as their own function tools, each sending its calls to the gate's tool route. A harness that takes tools only from MCP servers, such as a coding agent run headless, points its MCP client at the gate instead; for each run it connects with that run's execution token. Both ways give the same tools with the same checks, and the harness never connects to a tool server itself.
 
 ### Mix runners per agent
 
@@ -71,7 +69,7 @@ Each agent chooses its own runner, so one application can combine them:
 
 ## Runtime contract
 
-The runtime contract is the boundary between CrewKube and a runner. It keeps the `Agent` API independent of any one agent library. Version 0.2 (synchronous execution and the tool route) is implemented and tested. Version 0.3 adds session history and state, streaming, the tool route as an MCP server, and per-model settings; they arrive during v0.3. A gate runs runners of its own contract version and of the version before, so a custom runner keeps working across one CrewKube release; everything a version adds is an optional capability. The built-in runner passes the contract tests on every build. Resume from checkpoints follows in a later version.
+The runtime contract is the boundary between CrewKube and a runner. It keeps the `Agent` API independent of any one agent library. Version 0.3 is implemented and tested: synchronous execution, the tool route over HTTP and as an MCP server, session history and state, and per-model settings. Streaming follows during v0.3. A gate runs runners of its own contract version and of the version before, so a custom runner keeps working across one CrewKube release; everything a version adds is an optional capability. The built-in runner passes the contract tests on every build. Resume from checkpoints follows in a later version.
 
 ### The CrewKube gate
 
@@ -83,14 +81,14 @@ Every agent Pod runs the runner next to the [CrewKube gate](gate.md), a sidecar 
 |---|---|
 | Configuration | The operator mounts the agent's effective configuration as one file. Credentials go to the gate only. |
 | Inbound | The gate calls `POST /v1/execute` on the runner (`127.0.0.1:8081`) with the run ID, a short-lived execution token, the interface, the validated input, the remaining limits, and, for sessions, the earlier turns. |
-| Outbound | The runner calls models and tools through loopback-only endpoints of the gate, always with the run's execution token. Model calls use each provider's own API with the gate as base URL; the gate swaps the token for the real key. Every tool, whether MCP, HTTP, or a peer agent, uses one route, and the gate validates the arguments. A harness that takes tools only from MCP servers reaches the same route as an MCP server on the gate (v0.3). |
+| Outbound | The runner calls models and tools through loopback-only endpoints of the gate, always with the run's execution token. Model calls use each provider's own API with the gate as base URL; the gate swaps the token for the real key. Every tool, whether MCP, HTTP, or a peer agent, uses one route, and the gate validates the arguments. A harness that takes tools only from MCP servers reaches the same route as an MCP server on the gate. |
 | Isolation | No data carries over between requests, and concurrent requests cannot see each other's data; per-request state never lives in global variables. A runner may process one request at a time if it supports sequential isolation only. It still must clear request-specific state before accepting the next request. |
 | Health | `GET /health/live` and `GET /health/ready`, reached through the gate. Readiness fails on invalid configuration or missing capabilities. |
 | Capabilities | Every runner must support synchronous calls, health checks, cancellation, trace propagation, isolation, and graceful shutdown. Streaming, history for sessions, checkpoints, code execution, skill formats, and native tools are optional and declared. An agent that needs a capability its runner lacks is not deployed, never silently degraded. |
 | Capability descriptor | `GET /v1/capabilities` lists the contract version, harness, its version, the model APIs it speaks, its optional capabilities, and how many calls it serves at once. |
 | Telemetry | OpenTelemetry export through the gate, using the GenAI semantic conventions. Direct network reachability is governed by Pod-level policy, which both containers share. |
 
-Contract tests check a runner image against the contract; the built-in runner passes them on every build. `make contract IMAGE=<image>` runs the same suite against any runner image. Candidates for the second runner are Pydantic AI, LangGraph, CrewAI, the OpenAI Agents SDK, and the Claude Agent SDK.
+Contract tests check a runner image against the contract; the built-in runner and the Pydantic AI example pass them on every build. `make contract IMAGE=<image>` runs the same suite against any runner image; see [Custom runners](../reference/custom-runners.md).
 
 ## Skills
 

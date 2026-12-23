@@ -60,6 +60,11 @@ jobs:
           docker build --build-arg PKG=./cmd/runner -t ghcr.io/crewkube/runner:contract .
           make contract IMAGE=ghcr.io/crewkube/runner:contract
 
+      - name: Runtime contract against the Pydantic AI runner
+        run: |
+          docker build -t localhost/pydantic-ai-runner:contract runners/pydantic-ai
+          make contract IMAGE=localhost/pydantic-ai-runner:contract
+
   e2e:
     name: End-to-end tests on kind (${{ matrix.group.name }})
     needs: verify

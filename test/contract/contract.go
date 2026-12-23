@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	crewgate "github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
@@ -108,6 +109,10 @@ type call struct {
 func newGate(t *testing.T, replies ...fakemodel.Reply) *gate {
 	t.Helper()
 	g := &gate{model: fakemodel.New(replies...), tools: []protocol.ToolDefinition{}}
+	mcp := crewgate.ToolRouteMCP(func(*http.Request) []protocol.ToolDefinition { return g.tools },
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			g.tool(w, r, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		}))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if token == "" {
@@ -115,6 +120,13 @@ func newGate(t *testing.T, replies ...fakemodel.Reply) *gate {
 		}
 		if strings.HasPrefix(r.URL.Path, "/internal/tools") {
 			g.tool(w, r, token)
+			return
+		}
+		if r.URL.Path == "/internal/mcp" { // the tool route over MCP (0002 §4.4), with the gate's own adapter
+			g.mu.Lock()
+			g.toolReqs = append(g.toolReqs, toolReq{token: token, path: "MCP /internal/mcp"})
+			g.mu.Unlock()
+			mcp.ServeHTTP(w, r)
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
@@ -382,8 +394,9 @@ func toolDefinitions(t *testing.T, start Start) {
 		t.Fatalf("got %d %s %v", status, body, err)
 	}
 	reqs := g.seenTools()
-	if len(reqs) == 0 || reqs[0].path != "GET /internal/tools" || reqs[0].token != "token-defs" {
-		t.Fatalf("the runner did not read GET /internal/tools with the execution's token: %+v", reqs)
+	if len(reqs) == 0 || (reqs[0].path != "GET /internal/tools" && reqs[0].path != "MCP /internal/mcp") ||
+		reqs[0].token != "token-defs" {
+		t.Fatalf("the runner did not read its tools from the tool route with the execution's token: %+v", reqs)
 	}
 	if got := offered(g.model.Requests()[0]); !slices.Contains(got, lookup.Name) {
 		t.Errorf("the model was offered %v, want %s", got, lookup.Name)

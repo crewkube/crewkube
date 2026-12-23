@@ -620,6 +620,26 @@ func TestReadinessAcceptsThePreviousContract(t *testing.T) {
 	}
 }
 
+// An Agent's needs are checked against the runner's capabilities (0002 §6).
+func TestMissingCapabilities(t *testing.T) {
+	half := 0.5
+	agent := &protocol.AgentConfig{Interfaces: []protocol.InterfaceConfig{
+		{Name: "ask", Version: "v1"},
+		{Name: "chat", Version: "v1", Session: &protocol.Session{}},
+		{Name: "route", Version: "v1", Decision: &protocol.Decision{MinConfidence: &half}},
+		{Name: "pick", Version: "v1", Decision: &protocol.Decision{}},
+	}}
+	for have, want := range map[string]string{
+		"":                           "UnsupportedCapability: the runner lacks history (interface chat/v1), tokenProbabilities (interface route/v1)",
+		"history":                    "UnsupportedCapability: the runner lacks tokenProbabilities (interface route/v1)",
+		"history,tokenProbabilities": "",
+	} {
+		if got := missingCapabilities(agent, strings.Split(have, ",")); got != want {
+			t.Errorf("with %q: got %q, want %q", have, got, want)
+		}
+	}
+}
+
 func TestMetrics(t *testing.T) {
 	e := newEnv(t, options{}, fakemodel.Reply{Text: "ok"})
 	call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"x"}`)

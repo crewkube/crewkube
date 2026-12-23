@@ -44,6 +44,7 @@ nav = [
     "reference/index.md",
     { "Agent" = "reference/agent.md" },
     { "ModelProvider" = "reference/modelprovider.md" },
+    { "Custom runners" = "reference/custom-runners.md" },
     { "ToolProvider" = "reference/toolprovider.md" },
     { "Skill" = "reference/skill.md" },
     { "Application" = "reference/application.md" },

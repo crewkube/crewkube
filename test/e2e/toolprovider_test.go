@@ -149,6 +149,25 @@ var _ = Describe("ToolProvider", Ordered, Label("tools"), func() {
 		Expect(body).NotTo(ContainSubstring("tool askBilling:"))
 	})
 
+	It("Custom runner: an Agent on the Pydantic AI runner answers and calls a tool over the MCP tool route", func() {
+		_, err := utils.Run(exec.Command("docker", "build", "-t", pydanticRunner, "runners/pydantic-ai"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(utils.LoadImageToKindClusterWithName(pydanticRunner)).To(Succeed())
+		cmd := exec.Command("kubectl", "apply", "-f", "-")
+		cmd.Stdin = strings.NewReader(pydanticYAML)
+		_, err = utils.Run(cmd)
+		Expect(err).NotTo(HaveOccurred())
+		DeferCleanup(func() { kubectl("delete", "agent", "pydantic") })
+		waitAgentReady("pydantic")
+		status, body := curlAs("call-pydantic", "", append(userHeaders, "-H", "Authorization: Bearer "+callerToken(),
+			"-H", "Content-Type: application/json", "-d", `{"prompt":"Where is my order?"}`,
+			"http://pydantic/v1/interfaces/ask/v1")...)
+		Expect(status).To(Equal("200"), body)
+		// The fake model calls every offered tool and answers with the results: the call went through the gate.
+		Expect(body).To(ContainSubstring("lookup_order"))
+		Expect(kubectl("logs", "deployment/pydantic", "-c", "crewkube-gate")).To(ContainSubstring(`"toolCalls":1`))
+	})
+
 	It("ToolProvider: a path change rolls out its users only; an Agent outside access is not rolled out", func() {
 		Eventually(reason("agent", "outsider", "ResolvedRefs"), "1m", "2s").Should(Equal("False/ToolProviderAccessDenied"))
 		_, err := utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "deployment", "outsider"))
@@ -216,4 +235,34 @@ spec:
       target:
         agent:
           name: billing
+`
+
+// pydanticRunner is the example runner's image, built from runners/pydantic-ai and never pushed.
+const pydanticRunner = "localhost/pydantic-ai-runner:dev"
+
+// pydanticYAML is an Agent of the support team on the Pydantic AI runner, with one MCP tool.
+const pydanticYAML = `apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: pydantic
+  namespace: crewkube-demo
+  labels:
+    team: support
+spec:
+  instructions: Help with orders.
+  runner:
+    image: ` + pydanticRunner + `
+  model:
+    provider: tools-model
+    name: fake
+  callers:
+    - serviceAccount: caller
+      assertsUser: true
+  tools:
+    - name: lookupOrder
+      description: Look up an order.
+      target:
+        toolProvider:
+          name: github
+          tool: lookup_order
 `

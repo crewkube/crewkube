@@ -83,7 +83,8 @@ var _ = Describe("Model gateway", Ordered, func() {
 		Expect(kubectl("get", "modelprovider", "keyed", "-o", "jsonpath={.status.gateway}/{.status.usedBy}")).To(Equal("true/1"))
 	})
 
-	It("lets an agent speak the Anthropic Messages API, through the gateway", func() {
+	// The same instructions and interface as gated, on a second provider with the other API shape.
+	It("Portability: the same task and interface pass on a second provider, over the Anthropic Messages API", func() {
 		status, body := post("call-messages", "http://messages/v1/interfaces/ask/v1", token("caller", "crewkube.com/"+agentNS))
 		Expect(status).To(Equal("200"), body)
 		Expect(body).To(ContainSubstring("Hello from the fake model"))

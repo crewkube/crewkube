@@ -103,8 +103,8 @@ gateway-contract: ## Run the gateway contract (0001 §5) against a model gateway
 	GATEWAY_URL=$(URL) GATEWAY_MODEL=$(MODEL) go test -count=1 -run TestGateway -v ./test/gatewaycontract/
 
 .PHONY: contract
-contract: ## Run the runtime contract tests (0002 §11) against nano; with IMAGE=<image> also against that runner image.
-	CONTRACT_IMAGE=$(IMAGE) CONTAINER_TOOL=$(CONTAINER_TOOL) go test -race -count=1 ./test/contract/...
+contract: ## Run the runtime contract tests (0002 §11) against nano; with IMAGE=<image> or COMMAND=<command> also against that runner.
+	CONTRACT_IMAGE=$(IMAGE) CONTRACT_COMMAND='$(COMMAND)' CONTAINER_TOOL=$(CONTAINER_TOOL) go test -race -count=1 ./test/contract/...
 
 .PHONY: smoke
 smoke: setup-test-e2e ## Opt-in: the agent against a real small model (Ollama, Qwen3 0.6B); downloads about 4 GB.

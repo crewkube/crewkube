@@ -10,8 +10,8 @@ kind: Agent
 | `spec.instructions` | string, required | The system prompt handed to the runner. |
 | `spec.model.provider` | string, required | Name of a [ModelProvider](modelprovider.md) in the agent's namespace. |
 | `spec.model.name` | string, required | The model's name at the provider, for example `qwen3:0.6b` or `gpt-5`. |
-| `spec.runner.harness` | string | The runner. Only `nano`, the built-in runner, is supported (default). |
-| `spec.runner.image` | string | Overrides the runner image. |
+| `spec.runner.harness` | string | The built-in runner, `nano` (default). A custom runner leaves it unset. |
+| `spec.runner.image` | string | A runner image: a [custom runner](custom-runners.md) that implements the runtime contract, or another build of nano. |
 | `spec.skills[].name` | string | A [Skill](skill.md) in the agent's namespace. |
 | `spec.skills[].ignoreScripts` | bool | Load only the instructions and files of a skill with scripts. Required for such skills on nano, which cannot run code. |
 | `spec.interfaces[]` | list | The agent's operations; see [Interface](#interface). Without interfaces, the agent has the default interface `ask/v1`: input `{"prompt": string}`, output `{"text": string}`. |

@@ -55,11 +55,7 @@ func TestImage(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, filepath.Base(protocol.AgentConfigPath)), data, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		// A runner still serving would answer instead of the new one; fail rather than test the wrong runner.
-		if resp, err := http.Get(runnerAddress + "/health/live"); err == nil {
-			_ = resp.Body.Close()
-			t.Fatalf("a runner already serves %s; one test may start one runner at a time", runnerAddress)
-		}
+		notServing(t)
 		out, err := exec.Command(tool, "run", "-d", "--rm", "--network", "host",
 			"-v", dir+":"+filepath.Dir(protocol.AgentConfigPath)+":ro", image).CombinedOutput()
 		if err != nil {
@@ -73,15 +69,62 @@ func TestImage(t *testing.T) {
 			}
 			_ = exec.Command(tool, "rm", "-f", id).Run()
 		})
-		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-			if resp, err := http.Get(runnerAddress + "/health/ready"); err == nil {
-				_ = resp.Body.Close()
-				if resp.StatusCode == http.StatusOK {
-					return runnerAddress
-				}
+		return ready(t)
+	})
+}
+
+// TestCommand checks the runner that CONTRACT_COMMAND starts (make contract COMMAND=…) as a local process,
+// with the configuration's path in CREWKUBE_AGENT_CONFIG: a quick check while writing a runner, on any host.
+func TestCommand(t *testing.T) {
+	command := os.Getenv("CONTRACT_COMMAND")
+	if command == "" {
+		t.Skip("set CONTRACT_COMMAND (make contract COMMAND=…) to check a runner started as a command")
+	}
+	Run(t, func(t *testing.T, cfg *protocol.AgentConfig) string {
+		path := filepath.Join(t.TempDir(), filepath.Base(protocol.AgentConfigPath))
+		data, _ := json.Marshal(cfg)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		notServing(t)
+		cmd := exec.Command("sh", "-c", "exec "+command)
+		cmd.Env = append(os.Environ(), "CREWKUBE_AGENT_CONFIG="+path)
+		var out strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			if t.Failed() {
+				t.Logf("runner output:\n%s", out.String())
+			}
+		})
+		return ready(t)
+	})
+}
+
+// notServing fails the test when a runner still serves: it would answer instead of the new one.
+func notServing(t *testing.T) {
+	t.Helper()
+	if resp, err := http.Get(runnerAddress + "/health/live"); err == nil {
+		_ = resp.Body.Close()
+		t.Fatalf("a runner already serves %s; one test may start one runner at a time", runnerAddress)
+	}
+}
+
+// ready waits until the runner on runnerAddress is ready.
+func ready(t *testing.T) string {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if resp, err := http.Get(runnerAddress + "/health/ready"); err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return runnerAddress
 			}
 		}
-		t.Fatalf("the runner image was not ready on %s within 30s", runnerAddress)
-		return ""
-	})
+	}
+	t.Fatalf("the runner was not ready on %s within 30s", runnerAddress)
+	return ""
 }

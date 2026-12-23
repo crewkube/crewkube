@@ -623,8 +623,36 @@ func (g *Gate) checkDescriptor(ctx context.Context) error {
 	case d.MaxConcurrency < 1:
 		return errors.New("runner declares no concurrency")
 	}
+	// A capability the Agent needs and the runner lacks keeps the gate not ready (0002 §6), reported on the Agent.
+	missing := missingCapabilities(g.cfg.Agent, d.Capabilities)
+	g.cfg.Dependencies.Observe("runner", missing)
+	if missing != "" {
+		return errors.New(missing)
+	}
 	g.runnerMax.Store(int64(d.MaxConcurrency))
 	return nil
+}
+
+// missingCapabilities describes the capabilities the agent needs that the runner does not declare (0002 §6):
+// history for an interface with a session, tokenProbabilities for minConfidence. Empty when none is missing.
+func missingCapabilities(agent *protocol.AgentConfig, have []string) string {
+	var missing []string
+	for _, iface := range agent.Interfaces {
+		need := ""
+		switch {
+		case iface.Session != nil:
+			need = protocol.History
+		case iface.Decision != nil && iface.Decision.MinConfidence != nil:
+			need = protocol.TokenProbabilities
+		}
+		if need != "" && !slices.Contains(have, need) {
+			missing = append(missing, fmt.Sprintf("%s (interface %s/%s)", need, iface.Name, iface.Version))
+		}
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	return "UnsupportedCapability: the runner lacks " + strings.Join(missing, ", ")
 }
 
 func (g *Gate) runnerOK(ctx context.Context, path string) error {

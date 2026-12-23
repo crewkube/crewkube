@@ -1,0 +1,70 @@
+# Custom runners
+
+A custom runner runs an agent with another agent library: you build an image that implements the runtime contract, and the Agent names it in `spec.runner.image`. Callers, tools, budgets, and security stay the same, because the [CrewKube gate](../concepts/gate.md) in front of the runner handles all of them. Use a custom runner when the built-in runner's single model loop is not enough: planning, sub-agents, local tools, code execution, or a library your team already uses.
+
+```yaml
+spec:
+  runner:
+    image: registry.example.com/team/pydantic-ai-runner:1.0.0
+```
+
+The repository has a complete example in Python on Pydantic AI, [`runners/pydantic-ai/`](https://github.com/crewkube/crewkube/tree/main/runners/pydantic-ai) (about 250 lines). It passes the contract tests and runs in the end-to-end tests. It is an example to copy, not a supported CrewKube component.
+
+## What the image must do
+
+The runner listens on `127.0.0.1:8081` only; the gate reaches it over loopback.
+
+| Route | Answer |
+|---|---|
+| `GET /health/live` | `200` while the process works. |
+| `GET /health/ready` | `200` once it can take executions. |
+| `GET /v1/capabilities` | The capability descriptor (below). |
+| `POST /v1/execute` | Runs one execution and answers `{"output": …}`, or a problem. |
+
+**Configuration.** The operator mounts the agent's effective configuration at `/etc/crewkube/agent/config.json`: the instructions, the model (`baseURL`, `name`, `protocol`, optional `settings` with `temperature` and `maxOutputTokens`), the interfaces with their input and output schemas, and `gateURL`, the gate's internal base URL. Unknown fields are ignored. A runner accepts a configuration of its own contract minor version or the next one, and refuses to start on any other.
+
+**Execution.** The request carries `runId`, `executionToken`, `interface` (name and version), the validated `input`, a `deadline`, the remaining `limits` (`modelCalls`, `toolCalls`, `tokens`), and for a session `history` (earlier `{input, output}` turns) and `state`. Answer `{"output": …}`, plus `"state": …` for an interface with session state. The gate validates the output against the interface's schema, so a runner may pass the model's answer on as it is. Stop at once when the gate closes the connection: that is how the gate cancels.
+
+**Errors.** Answer with a problem (`application/problem+json`, `{"title", "status", "code", "detail"}`): `ModelUnavailable` (503) when the model fails, `BudgetExceeded` (422) at a limit, `DeadlineExceeded` (504), `InvalidOutput` (502). When the tool route answers with a problem, end the execution and pass that problem on unchanged.
+
+**Isolation.** Keep nothing between executions, and keep concurrent executions apart: no per-request state in globals. A runner that cannot do that declares `maxConcurrency: 1`.
+
+**Image.** Agent Pods run as non-root with a read-only root filesystem: give the image a numeric `USER` and write nothing at run time.
+
+## Models and tools
+
+Every outbound call goes to the gate with the execution token, never to the internet. The runner never holds a credential.
+
+- **Models.** Point the library's provider SDK at the configuration's `model.baseURL` and use the execution token as its API key. The gate swaps it for the real key. `protocol` says which API to speak: `openai-chat` (Chat Completions) or `anthropic-messages`. Turn off the SDK's own retries, so the budget and the deadline count every call.
+- **Tools, over HTTP.** `GET {gateURL}/internal/tools` lists the agent's tools with their JSON Schemas; `POST {gateURL}/internal/tools/{name}/invoke` with `{"arguments": …}` calls one. Register each as a function tool of the library. An answer `{"error": …}` is a result the model should see; a problem ends the execution.
+- **Tools, over MCP.** A library that takes tools from MCP servers connects to `{gateURL}/internal/mcp` (Streamable HTTP) with `Authorization: Bearer <executionToken>`, one connection per execution. It gives the same tools with the same checks. A tool error comes back as an `isError` result; a problem that ends the execution comes back as a JSON-RPC error with code `-32000` and the problem in its data. The Pydantic AI example uses this form.
+
+Either way, every target (MCP server, HTTP service, peer agent) looks the same to the runner, and the gate checks the arguments, the budget, and the caller's permissions.
+
+## Capabilities
+
+```json
+{
+  "contract": "0.3",
+  "harness": "pydantic-ai",
+  "version": "0.3.0",
+  "protocols": ["openai-chat"],
+  "capabilities": ["history"],
+  "maxConcurrency": 16
+}
+```
+
+`capabilities` lists the optional features the runner supports: `history` (sessions: `history` and `state`), `streaming`, `tokenProbabilities` (decision confidence), `nativeTools`, `skills`, `codeExecution`. An Agent that needs one the runner lacks is not served: `history` for an interface with a session, `tokenProbabilities` for `minConfidence`. The gate then stays not ready and reports `UnsupportedCapability` in the Agent's `Degraded` condition, under `runner`. Without `streaming`, the gate still serves streams, with the whole result as the only event.
+
+A gate runs runners of its own contract version and of the one before, so a runner keeps working across one CrewKube release. Everything a contract version adds is a capability.
+
+## Test it
+
+The contract tests check a runner against every rule above with a fake gate and a fake model:
+
+```sh
+make contract IMAGE=registry.example.com/team/pydantic-ai-runner:1.0.0   # the image, on a Linux Docker host
+make contract COMMAND="python runner.py"                                  # a local process, while you write it
+```
+
+With `COMMAND`, the configuration's path is in the environment variable `CREWKUBE_AGENT_CONFIG`; read it there when it is set. The tests skip what a runner does not declare, such as streaming.
