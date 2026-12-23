@@ -105,6 +105,12 @@ func removeAgent() {
 		out, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "logs", "-l",
 			"app.kubernetes.io/name=crewkube-model-gateway", "--prefix", "--tail=50"))
 		_, _ = fmt.Fprintf(GinkgoWriter, "model gateway logs:\n%s", out)
+		out, _ = utils.Run(exec.Command("kubectl", "get", "events", "-A", "--field-selector=type=Warning"))
+		_, _ = fmt.Fprintf(GinkgoWriter, "warning events:\n%s", out)
+		out, _ = utils.Run(exec.Command("kubectl", "describe", "nodes"))
+		if i := strings.Index(out, "Allocated resources:"); i >= 0 {
+			_, _ = fmt.Fprintf(GinkgoWriter, "node %s\n", out[i:min(len(out), i+600)])
+		}
 		out, _ = utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "get", "pods", "-o",
 			"custom-columns=NAME:.metadata.name,RESTARTS:.status.containerStatuses[0].restartCount,"+
 				"LAST:.status.containerStatuses[0].lastState.terminated.reason"))

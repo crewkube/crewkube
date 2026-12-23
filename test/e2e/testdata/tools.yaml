@@ -7,6 +7,15 @@ metadata:
   name: ping
   namespace: crewkube-demo
 spec:
+  # Small requests: CI's kind node has 2 CPUs, and a rollout needs room for one more Pod.
+  workload:
+    resources:
+      gate:
+        requests:
+          cpu: 10m
+      runner:
+        requests:
+          cpu: 10m
   instructions: Ask pong.
   model:
     provider: local
@@ -27,6 +36,15 @@ metadata:
   name: pong
   namespace: crewkube-demo
 spec:
+  # Small requests: CI's kind node has 2 CPUs, and a rollout needs room for one more Pod.
+  workload:
+    resources:
+      gate:
+        requests:
+          cpu: 10m
+      runner:
+        requests:
+          cpu: 10m
   instructions: Ask ping.
   model:
     provider: local
@@ -62,6 +80,15 @@ metadata:
   name: front
   namespace: crewkube-demo
 spec:
+  # Small requests: CI's kind node has 2 CPUs, and a rollout needs room for one more Pod.
+  workload:
+    resources:
+      gate:
+        requests:
+          cpu: 10m
+      runner:
+        requests:
+          cpu: 10m
   instructions: Ask down.
   model:
     provider: local
@@ -86,6 +113,15 @@ metadata:
   name: chief
   namespace: crewkube-demo
 spec:
+  # Small requests: CI's kind node has 2 CPUs, and a rollout needs room for one more Pod.
+  workload:
+    resources:
+      gate:
+        requests:
+          cpu: 10m
+      runner:
+        requests:
+          cpu: 10m
   instructions: Ask the worker.
   model:
     provider: local
@@ -108,6 +144,15 @@ metadata:
   name: worker
   namespace: crewkube-demo
 spec:
+  # Small requests: CI's kind node has 2 CPUs, and a rollout needs room for one more Pod.
+  workload:
+    resources:
+      gate:
+        requests:
+          cpu: 10m
+      runner:
+        requests:
+          cpu: 10m
   instructions: Answer.
   model:
     provider: local
