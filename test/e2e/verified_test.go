@@ -20,7 +20,6 @@ package e2e
 
 import (
 	"os/exec"
-	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -55,7 +54,7 @@ var _ = Describe("Verified user", Ordered, func() {
 	userToken := func(name, query string) string {
 		status, body := curlAs(name, "", "http://issuer/token?"+query)
 		Expect(status).To(Equal("200"), body)
-		return strings.TrimSpace(body)
+		return lastLine(body) // kubectl run may print a line of its own before the output
 	}
 	call := func(name string, headers ...string) (string, string) {
 		args := []string{"-H", "Authorization: Bearer " + callerToken(), "-H", "Content-Type: application/json",
