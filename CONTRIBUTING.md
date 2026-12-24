@@ -15,7 +15,7 @@ You need Go (the version in `go.mod`), Docker, [kind](https://kind.sigs.k8s.io/)
 | Command | What it does |
 |---|---|
 | `make check` | Format, vet, lint, chart lint, unit and envtest tests. Needs no cluster. Run it before every commit. |
-| `make e2e` | Builds the images, creates its own kind cluster, runs the end-to-end tests, and deletes the cluster. |
+| `make e2e` | Builds the images, creates its own kind cluster, runs the end-to-end tests, and deletes the cluster. Run it before pushing a change to cluster behavior: CI runs the end-to-end tests only when started by hand (Actions > CI > Run workflow). |
 | `make smoke` | One end-to-end call against a real small model (Ollama in the cluster). Run it when you change how agents call models. |
 | `make demo` | A kind cluster with the chart, a model, and a sample Agent, for trying things by hand. |
 | `make build-plugin` | Builds the `kubectl crewkube` plugin into `bin/`. |

@@ -17,6 +17,10 @@ on:
       - "**/*.md"
       - "zensical.toml"
       - ".github/workflows/docs.yml"
+  # The end-to-end tests run only when started by hand (Actions > CI > Run workflow): each run takes
+  # about 110 runner minutes, and every change is tested locally with make e2e before it is pushed.
+  # shortcut: on demand only; add a nightly schedule when the repository goes public (free minutes).
+  workflow_dispatch:
 
 permissions: {}
 
@@ -68,6 +72,7 @@ jobs:
   e2e:
     name: End-to-end tests on kind (${{ matrix.group.name }})
     needs: verify
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # Three groups on three runners, each with its own kind cluster, so the suite fits the job limit.
     # The groups are Ginkgo labels on the top-level specs; core is everything not labeled.
