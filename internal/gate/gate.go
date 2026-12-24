@@ -74,6 +74,8 @@ type Config struct {
 	Guardrails map[protocol.Interface]*crewkubev1alpha1.Guardrails
 	// Guards are the guard agents the guardrails call, by GuardKey.
 	Guards map[string]Guard
+	// PolicyPath is the policy file the gate applies and re-reads (0001 §7.4); empty is none.
+	PolicyPath string
 	// Limits bound each call's model calls, tokens, and tool calls across its call tree (0001 §6.4);
 	// the runner gets what remains of them with every execution.
 	Limits *protocol.Limits
@@ -146,6 +148,7 @@ type Gate struct {
 	verifier   Verifier
 	client     *http.Client
 	interfaces map[protocol.Interface]schemas
+	policy     atomic.Pointer[policy]
 	tools      map[string]*tool
 	servers    map[string]*mcpServer // by ToolProvider
 	metrics    *metrics
@@ -226,6 +229,9 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 	g.metrics.gate(g)
 	if g.cfg.Audit == nil {
 		g.cfg.Audit = slog.Default()
+	}
+	if g.cfg.PolicyPath != "" {
+		g.reloadPolicy()
 	}
 	compiler := schema.NewCompiler()
 	for _, ic := range cfg.Agent.Interfaces {
@@ -376,7 +382,7 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	}
 	// Input guardrails, before anything is stored or reaches the runner.
 	var blocked string
-	if body, blocked = g.guard(current, iface, "input", sc.guards.input, body); blocked != "" {
+	if body, blocked = g.guard(current, iface, "input", g.guardsOf(iface, sc).input, body); blocked != "" {
 		fail(http.StatusUnprocessableEntity, protocol.GuardrailViolation, "the input guardrail "+blocked+" blocked the call")
 		return
 	}
@@ -505,7 +511,7 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 	defer cancel()
 	execToken := randomHex(32)
 	current.deadline, _ = ctx.Deadline()
-	current.iface, current.toolGuards = iface, sc.guards.toolResults
+	current.iface, current.toolGuards = iface, g.guardsOf(iface, sc).toolResults
 	g.mu.Lock()
 	g.runs[execToken] = current
 	g.mu.Unlock()
@@ -564,7 +570,7 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 	if sc.decision != nil {
 		output = g.decide(iface, sc.decision, output)
 	}
-	output, blocked := g.guard(current, iface, "output", sc.guards.output, output)
+	output, blocked := g.guard(current, iface, "output", g.guardsOf(iface, sc).output, output)
 	if blocked != "" {
 		return result{status: http.StatusBadGateway, code: protocol.OutputBlocked, detail: "the output guardrail " + blocked + " blocked the output"}
 	}
@@ -592,7 +598,8 @@ func (g *Gate) audit(iface protocol.Interface, subject string, r *run, status in
 		"interface", iface.Name, "version", iface.Version, "caller", subject, "runId", r.id,
 		"status", status, "code", code, "durationMs", took.Milliseconds(), "modelCalls", r.modelCalls.Load(),
 		"toolCalls", r.toolCalls.Load(), "guardCalls", r.guardCalls.Load(), "skillsLoaded", r.skillsLoaded, "toolDefinitions", r.seenTools(),
-		"model", g.cfg.Agent.Model.Name, "servedModel", r.servedModel(), "guardrails", r.guardrailDecisions())
+		"model", g.cfg.Agent.Model.Name, "servedModel", r.servedModel(), "guardrails", r.guardrailDecisions(),
+		"policy", g.currentPolicy().digest)
 }
 
 // maxModelName bounds a served model name from a provider, which ends up in logs, metrics, and run records.
@@ -954,6 +961,9 @@ func randomHex(n int) string {
 // admit applies the caller's headers to the run: the user context (0001 §7.3), the call chain, and the
 // budget (§6.4). It answers the call's timeout, or the problem that refuses it.
 func (g *Gate) admit(r *http.Request, iface protocol.Interface, subject string, current *run) (time.Duration, int, string, string) {
+	if why := g.currentPolicy().Suspended; why != "" {
+		return 0, http.StatusServiceUnavailable, protocol.PolicyViolation, "the agent is suspended: " + why
+	}
 	var status int
 	var c, detail string
 	if current.user, current.userIssuer, current.userToken, status, c, detail = g.requestUser(r); c != "" {
@@ -987,9 +997,9 @@ func (g *Gate) admit(r *http.Request, iface protocol.Interface, subject string, 
 	case in.duration == 0:
 		return 0, http.StatusUnprocessableEntity, protocol.BudgetExceeded, "the caller's budget has no time left"
 	case in.duration > 0:
-		return min(g.cfg.Timeout, in.duration), 0, "", ""
+		return min(g.timeout(), in.duration), 0, "", ""
 	}
-	return g.cfg.Timeout, 0, "", ""
+	return g.timeout(), 0, "", ""
 }
 
 // maxGuardAnswer bounds a guard's answer, and maxGuardReason the reason passed on in a problem or tool error.
@@ -1003,7 +1013,7 @@ const (
 func (g *Gate) askGuard(current *run) askGuard {
 	return func(target string, value json.RawMessage) (bool, string) {
 		current.guardCalls.Add(1)
-		guard, ok := g.cfg.Guards[target]
+		guard, ok := g.guardTarget(target)
 		if !ok {
 			return false, "the guard is not configured"
 		}

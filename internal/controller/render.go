@@ -19,6 +19,7 @@ package controller
 import (
 	"encoding/json"
 	"maps"
+	"path"
 	"slices"
 	"strings"
 
@@ -32,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -123,7 +125,7 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 		},
 	}
 
-	objs := []client.Object{cm, sa, deployment(e, c), svc, ingressPolicy(e, c), egressPolicy(e, c)}
+	objs := []client.Object{cm, policyConfigMap(e), sa, deployment(e, c), svc, ingressPolicy(e, c), egressPolicy(e, c)}
 	objs = append(objs, gateRBAC(e)...)
 	if e.replicas > 1 {
 		objs = append(objs, disruptionBudget(e))
@@ -229,6 +231,7 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 								{Name: "gate-token", MountPath: strings.TrimSuffix(serviceAccountDir, "/"), ReadOnly: true},
 								configMount,
 								{Name: "gate-config", MountPath: "/etc/crewkube/gate", ReadOnly: true},
+								{Name: "gate-policy", MountPath: path.Dir(gate.PolicyFilePath), ReadOnly: true},
 							},
 						},
 						{
@@ -247,6 +250,9 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 						{Name: "gate-token", Projected: &corev1.ProjectedVolumeSource{Sources: append(gateCredentials(e), userIssuerKeys(c)...)}},
 						configVolume("agent-config", configMapName(e), "agent.json"),
 						configVolume("gate-config", configMapName(e), "gate.json"),
+						// Not named by digest and outside the checksum: a policy change reloads, never rolls out (0001 §7.4).
+						{Name: "gate-policy", ConfigMap: &corev1.ConfigMapVolumeSource{
+							Name: policyConfigMapName(e), Optional: new(true)}},
 					}, skillsVolume(e)...),
 				},
 			},
@@ -336,9 +342,9 @@ func fetchSkills(e *effective, c cluster) []corev1.Container {
 	}}
 }
 
-func httpProbe(path string, failureThreshold int32) *corev1.Probe {
+func httpProbe(route string, failureThreshold int32) *corev1.Probe {
 	return &corev1.Probe{
-		HTTPGet:          &corev1.HTTPGetAction{Path: path, Port: intstr.FromString(portHTTP)},
+		HTTPGet:          &corev1.HTTPGetAction{Path: route, Port: intstr.FromString(portHTTP)},
 		PeriodSeconds:    10,
 		FailureThreshold: failureThreshold,
 	}
@@ -448,4 +454,20 @@ func telemetryEnv(name, value string, c cluster) []corev1.EnvVar {
 		return nil
 	}
 	return []corev1.EnvVar{{Name: name, Value: value}}
+}
+
+func policyConfigMapName(e *effective) string { return e.name + "-policy" }
+
+// policyConfigMap holds what the covering AgentPolicies add, read by the gate only (0001 §7.4).
+func policyConfigMap(e *effective) *corev1.ConfigMap {
+	file := gate.PolicyFile{}
+	if e.policy != nil {
+		file = e.policy.file
+	}
+	b, _ := json.Marshal(file)
+	return &corev1.ConfigMap{
+		APIVersion: "v1", Kind: kindConfigMap,
+		ObjectMeta: objectMeta(e, policyConfigMapName(e)),
+		Data:       map[string]string{path.Base(gate.PolicyFilePath): string(b)},
+	}
 }

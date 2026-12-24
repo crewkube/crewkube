@@ -38,7 +38,9 @@ kind: Agent
 | `status.configDigest` | string | Digest of the effective configuration the agent runs; recorded in every audit line. |
 | `status.revision` | int | Number of the revision the agent runs: a ControllerRevision named `<agent>-<configDigest>`. The newest ten are kept. |
 | `status.images[]` | `{container, imageID}` | The image digests the running Pods report, so a moved tag is visible. |
-| `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`, `Degraded`; see [condition reasons](#condition-reasons). |
+| `status.policies[]` | strings | The [AgentPolicies](#agentpolicy) that cover the agent. |
+| `status.effectiveBudget` | Budget | The agent's budget under the policies' ceilings. |
+| `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`, `Degraded`, and `PolicyCompliant` when a policy covers the agent; see [condition reasons](#condition-reasons). |
 
 A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](#headers)) lowers these limits for that call; it never raises them.
 
@@ -93,6 +95,7 @@ The decision of every guardrail that matched is in the audit line and the metric
 | `serviceAccount` | A ServiceAccount of the agent's namespace. |
 | `agent` | An Agent of the agent's namespace; it calls with its own ServiceAccount. |
 | `trigger` | An [AgentTrigger](#agenttrigger) of the agent's namespace; it calls with its ServiceAccount `trigger-<name>` and sends no user context. |
+| `agentSelector` | Every other Agent of the namespace with these labels; `{}` allows them all. For a guard agent that serves every agent a policy covers. Not with `assertsUser`. |
 | `assertsUser` | Trusts the caller to send a user context (`Crewkube-User`). From any other caller, a call with one is refused with `403 Forbidden`. |
 
 Removing a caller revokes its access as soon as the agent's gate has the new configuration; the caller needs no change.
@@ -294,6 +297,8 @@ Agent:
 | `Ready` | `Ready` | The agent accepts calls. |
 | `LastConfiguration` | `Ready` (True) | The agent serves its last valid configuration; `ResolvedRefs` says what is wrong with the current spec. |
 | `NoAllowedCallers` | `Ready` | Deployed, but no interface has an allowed caller. |
+| `PolicyViolation` | `Ready` (False), `PolicyCompliant` (False) | The agent violates an [AgentPolicy](#agentpolicy) rule; the message names the policy, rule, and field. On `Ready`: a new agent is not deployed, or a running one is suspended under a `Hard` rule. |
+| `Compliant` | `PolicyCompliant` (True) | The agent meets every policy that covers it. Without a covering policy the condition is absent. |
 | `RollingOut`, `Available` | `WorkloadReady` | The Deployment is rolling out, or all replicas are available. |
 | `DependencyFailing`, `Healthy` | `Degraded` | A gate reported its model, a tool, or a tool server failing within the last five minutes; the message names them (`model`, `tool/<name>`, `toolprovider/<name>`, or `runner` with `UnsupportedCapability` when the runner lacks a capability the Agent needs; such a gate stays not ready). `Degraded` never changes readiness or traffic. |
 | `ModelProviderNotFound`, `ModelProviderNotReady`, `ModelProviderAccessDenied` | `ResolvedRefs` | The ModelProvider is missing, not ready, or does not admit this Agent. |
@@ -395,6 +400,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 502 | `InvalidOutput` | The model's output does not match the schema, also after one repair. |
 | 502 | `OutputBlocked` | An output guardrail blocked the answer. |
 | 502 | `ToolFailed` | A tool failed in a way the runner could not recover from. |
+| 503 | `PolicyViolation` | The agent is suspended: a policy change made it violate a `Hard` [AgentPolicy](#agentpolicy) rule. Not retryable until the agent or the policy is fixed. |
 | 503 | `Overloaded` | The replica is at its concurrency limit; retry after `Retry-After`. |
 | 503 | `ModelUnavailable` | The model provider did not answer or refused, or the gate's circuit breaker is open after three failures in a row (`Retry-After`). |
 | 503 | `SessionStoreUnavailable` | The session store did not answer; the turn was not added. |

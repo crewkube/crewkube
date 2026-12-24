@@ -34,6 +34,7 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | [StateStore](statestore.md) | The Redis connection for a namespace's sessions, and its checks |
 | [InterfaceContract](interfacecontract.md) | Schemas shared by the interfaces implementing one operation |
 | [AgentTrigger](agenttrigger.md) | Calling an interface on a schedule |
+| [AgentPolicy](agentpolicy.md) | Allowed models, limit ceilings, session bounds, and required guardrails for a namespace's agents |
 | [Custom runners](custom-runners.md) | Writing a runner image for another agent library |
 | [Skill](skill.md) | Inline and OCI skills and their limits |
 | [Application](application.md) | Grouping agents with aggregate status |

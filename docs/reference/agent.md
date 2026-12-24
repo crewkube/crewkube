@@ -34,7 +34,9 @@ kind: Agent
 | `status.configDigest` | string | Digest of the effective configuration the agent runs; recorded in every audit line. |
 | `status.revision` | int | Number of the revision the agent runs: a ControllerRevision named `<agent>-<configDigest>`. The newest ten are kept. |
 | `status.images[]` | `{container, imageID}` | The image digests the running Pods report, so a moved tag is visible. |
-| `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`, `Degraded`; see [condition reasons](conditions.md). |
+| `status.policies[]` | strings | The [AgentPolicies](agentpolicy.md) that cover the agent. |
+| `status.effectiveBudget` | Budget | The agent's budget under the policies' ceilings. |
+| `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`, `Degraded`, and `PolicyCompliant` when a policy covers the agent; see [condition reasons](conditions.md). |
 
 A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](http-api.md#headers)) lowers these limits for that call; it never raises them.
 
@@ -89,6 +91,7 @@ The decision of every guardrail that matched is in the audit line and the metric
 | `serviceAccount` | A ServiceAccount of the agent's namespace. |
 | `agent` | An Agent of the agent's namespace; it calls with its own ServiceAccount. |
 | `trigger` | An [AgentTrigger](agenttrigger.md) of the agent's namespace; it calls with its ServiceAccount `trigger-<name>` and sends no user context. |
+| `agentSelector` | Every other Agent of the namespace with these labels; `{}` allows them all. For a guard agent that serves every agent a policy covers. Not with `assertsUser`. |
 | `assertsUser` | Trusts the caller to send a user context (`Crewkube-User`). From any other caller, a call with one is refused with `403 Forbidden`. |
 
 Removing a caller revokes its access as soon as the agent's gate has the new configuration; the caller needs no change.

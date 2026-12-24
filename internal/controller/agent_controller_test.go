@@ -440,7 +440,7 @@ var _ = Describe("ModelProvider reconciler", func() {
 		Expect(json.Unmarshal([]byte(cfg.Data["gate.json"]), &gateFile)).To(Succeed())
 		Expect(gateFile.ModelURL).To(Equal("http://crewkube-model-gateway." + ns + ".svc/providers/hosted"))
 		sources := deploymentOf(ns)().Spec.Template.Spec.Volumes[0].Projected.Sources
-		Expect(sources).To(HaveLen(3))
+		Expect(sources).To(HaveLen(4))
 		Expect(sources[2].ServiceAccountToken.Audience).To(Equal("crewkube.com/" + ns + "/model-gateway"))
 		var roles rbacv1.RoleList
 		Expect(k8sClient.List(ctx, &roles, client.InNamespace(ns))).To(Succeed())

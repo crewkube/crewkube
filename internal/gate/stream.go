@@ -69,11 +69,9 @@ func (g *Gate) streamsDeltas(iface protocol.Interface, sc schemas) bool {
 	if sc.decision != nil {
 		return false
 	}
-	if gr := g.cfg.Guardrails[iface]; gr != nil {
-		for _, rule := range gr.Output {
-			if rule.Action != "flag" {
-				return false
-			}
+	for _, rule := range g.guardsOf(iface, sc).output {
+		if rule.action != "flag" {
+			return false
 		}
 	}
 	return true

@@ -166,6 +166,7 @@ rules:
       - toolproviders
       - statestores
       - interfacecontracts
+      - agentpolicies
       - agenttriggers
       - applications
     verbs:
@@ -185,6 +186,7 @@ rules:
       - toolproviders/status
       - statestores/status
       - interfacecontracts/status
+      - agentpolicies/status
       - agenttriggers/status
       - applications/status
     verbs:

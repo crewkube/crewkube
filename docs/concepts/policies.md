@@ -1,6 +1,7 @@
 # Policies
 
-!!! info "Planned for v0.3"
+!!! info "In v0.3"
+    Models, limit ceilings, session bounds, and required guardrails. Memory retention, tool approval, and egress rules follow in v0.4. Field reference: [AgentPolicy](../reference/agentpolicy.md).
 
 An **AgentPolicy** sets rules for the agents of a namespace: which models they may use, how far their limits may go, and which guardrails they must have. Agent authors write agents; a namespace admin writes the policy, and authors cannot weaken it.
 
@@ -35,9 +36,9 @@ spec:
       crewkube.com/env: production
   models:
     enforcement: Hard            # every rule says Hard or Soft
-    allowed:                     # only these may be used
-      - provider: anthropic
-      - provider: openai
+    allowed:                     # ModelProviders of the namespace, by name
+      - provider: local
+      - provider: hosted
         name: gpt-5
   limits:                        # ceilings
     enforcement: Soft
@@ -47,7 +48,7 @@ spec:
       maxTokens: 200000
   sessions:
     enforcement: Hard
-    maxTtl: 7d
+    maxTtl: 168h
   guardrails:                    # added to every matching agent
     input:
       - check: pii
@@ -104,17 +105,17 @@ Introduce a new rule as `Soft`, check the policy's status for violations, then s
 
 ## When a policy changes
 
-Policy changes take effect without restarting anything. Activation depends on operator reconciliation, kubelet ConfigMap propagation, and gate reload. Check the applied policy digest on every replica to confirm convergence. Requests already running finish under the old rules. To stop an agent at once, scale it to zero. Each run records which policies applied to it.
+Policy changes take effect without restarting anything. Activation depends on operator reconciliation, kubelet ConfigMap propagation (often a minute), and the gate's reload every 10 seconds. Check the applied policy digest on every replica (`crewkube_gate_policy_applied`) to confirm convergence. Requests already running finish under the old rules. To stop an agent at once, scale it to zero. Each audit line records the policy digest its gate applied.
 
 ## Status
 
 ```console
 $ kubectl get agentpolicies
-NAME         AGENTS   VIOLATIONS   READY
-production   12       1            True
+NAME         AGENTS   VIOLATIONS    AGE
+production   12       ["billing"]   3d
 ```
 
-Each agent shows the condition `PolicyCompliant`, the policies that apply to it, and its effective limits. Every run records which policies applied and every guardrail decision, with its source.
+Each agent shows the condition `PolicyCompliant`, the policies that apply to it (`status.policies`), and its budget under the ceilings (`status.effectiveBudget`). Every audit line records the applied policy digest and every guardrail decision.
 
 ## Permissions
 

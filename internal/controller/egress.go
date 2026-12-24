@@ -31,6 +31,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/crewkube/crewkube/internal/gate"
 )
 
 // An agent Pod may connect only to what its Agent declares (0001 §7.1): the cluster DNS, the API
@@ -60,8 +62,12 @@ func destinations(e *effective, otlpEndpoint string) []destination {
 			out = append(out, destination{url: t.URL})
 		}
 	}
-	for _, key := range slices.Sorted(maps.Keys(e.gate.Guards)) {
-		u := e.gate.Guards[key].URL
+	guards := maps.Clone(e.gate.Guards)
+	if e.policy != nil {
+		guards = gate.MergeGuards(guards, e.policy.file.Guards)
+	}
+	for _, key := range slices.Sorted(maps.Keys(guards)) {
+		u := guards[key].URL
 		out = append(out, destination{url: u, pods: map[string]string{labelAgent: peerName(u)}})
 	}
 	if s := e.gate.SessionStore; s != nil {

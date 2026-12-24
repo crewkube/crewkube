@@ -210,7 +210,7 @@ func TestToolProviderTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	if tl := e.gate.Tools[0]; tl.TokenFile != serviceAccountDir+"toolprovider-credential-github" || tl.MCP.CredentialHeader != "X-Api-Key" ||
-		len(e.toolAudiences) != 0 {
+		len(e.toolAudiences) != 1 { // only the peer token every gate has
 		t.Errorf("credential tool: %+v, audiences %v", tl, e.toolAudiences)
 	}
 	objs, err := render(e, testCluster)

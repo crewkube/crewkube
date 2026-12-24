@@ -1,0 +1,610 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agentpolicies.crewkube.com
+spec:
+  group: crewkube.com
+  names:
+    kind: AgentPolicy
+    listKind: AgentPolicyList
+    plural: agentpolicies
+    singular: agentpolicy
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.matchedAgents
+      name: Agents
+      type: integer
+    - jsonPath: .status.violations[*].agent
+      name: Violations
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          AgentPolicy governs the Agents of its namespace: allowed models, limit ceilings, session bounds,
+          and required guardrails. The operator evaluates it; the gate enforces it.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: AgentPolicySpec constrains the Agents of its namespace. It
+              never grants access.
+            properties:
+              agentSelector:
+                description: AgentSelector picks the Agents the policy covers; empty
+                  covers every Agent of the namespace.
+                properties:
+                  matchExpressions:
+                    description: matchExpressions is a list of label selector requirements.
+                      The requirements are ANDed.
+                    items:
+                      description: |-
+                        A label selector requirement is a selector that contains values, a key, and an operator that
+                        relates the key and values.
+                      properties:
+                        key:
+                          description: key is the label key that the selector applies
+                            to.
+                          type: string
+                        operator:
+                          description: |-
+                            operator represents a key's relationship to a set of values.
+                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                          type: string
+                        values:
+                          description: |-
+                            values is an array of string values. If the operator is In or NotIn,
+                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                            the values array must be empty. This array is replaced during a strategic
+                            merge patch.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - key
+                      - operator
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  matchLabels:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                    type: object
+                type: object
+                x-kubernetes-map-type: atomic
+              guardrails:
+                description: |-
+                  Guardrails are required on every interface of the Agents, always applied: input guardrails before
+                  the Agent's own, output guardrails after them, tool-result guardrails before them.
+                properties:
+                  input:
+                    description: Input guardrails run after input schema validation;
+                      a block answers GuardrailViolation (422).
+                    items:
+                      description: 'Guardrail is one check: a built-in check, a CEL
+                        rule, or a guard agent.'
+                      properties:
+                        action:
+                          description: |-
+                            Action on a match: block (default), redact (replace each match with [REDACTED:<type>]; built-in
+                            checks but size), or flag (only record it).
+                          enum:
+                          - block
+                          - redact
+                          - flag
+                          type: string
+                        agent:
+                          description: |-
+                            Agent is a guard: an Agent of the namespace whose interface answers {"allow": bool, "reason": string}
+                            for the JSON value it gets as input. It must allow this agent as a caller. A guard that does not
+                            answer counts as a block. Its calls are not charged to the run's budget.
+                          maxLength: 253
+                          type: string
+                        cel:
+                          description: |-
+                            CEL is a rule on the JSON value, named self, that must be true, such as "self.refund.amount <= 500".
+                            A rule that cannot be evaluated, for example on a missing field, fails.
+                          maxLength: 2048
+                          type: string
+                        check:
+                          description: |-
+                            Check is a built-in check of every string in the JSON: secrets (private keys, cloud, Git host,
+                            and model provider tokens, JWTs), pii (see types), size, or denylist.
+                          enum:
+                          - secrets
+                          - pii
+                          - size
+                          - denylist
+                          type: string
+                        interface:
+                          description: 'Interface of the guard agent. Default: check.'
+                          maxLength: 63
+                          type: string
+                        maxBytes:
+                          description: MaxBytes bounds the whole JSON value (size
+                            check).
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        maxLength:
+                          description: MaxLength bounds every string, in characters
+                            (size check).
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        patterns:
+                          description: Patterns the denylist check matches, as RE2
+                            regular expressions.
+                          items:
+                            type: string
+                          maxItems: 64
+                          type: array
+                        types:
+                          description: 'Types limits the pii check: email, phone,
+                            iban, card, ip. Default: all.'
+                          items:
+                            enum:
+                            - email
+                            - phone
+                            - iban
+                            - card
+                            - ip
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: set
+                        version:
+                          description: 'Version of the guard agent''s interface. Default:
+                            v1.'
+                          maxLength: 63
+                          type: string
+                        words:
+                          description: Words the denylist check matches as whole words,
+                            ignoring case.
+                          items:
+                            type: string
+                          maxItems: 256
+                          type: array
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a guardrail is exactly one of check, cel, or agent
+                        rule: '[has(self.check), has(self.cel), has(self.agent)].exists_one(x,
+                          x)'
+                      - message: interface and version are for a guard agent
+                        rule: has(self.agent) || (!has(self.interface) && !has(self.version))
+                      - message: redact works only with the secrets, pii, and denylist
+                          checks
+                        rule: '!has(self.action) || self.action != ''redact'' || (has(self.check)
+                          && self.check != ''size'')'
+                      - message: types is for the pii check
+                        rule: '!has(self.types) || (has(self.check) && self.check
+                          == ''pii'')'
+                      - message: maxBytes and maxLength are for the size check
+                        rule: (!has(self.maxBytes) && !has(self.maxLength)) || (has(self.check)
+                          && self.check == 'size')
+                      - message: the size check needs maxBytes or maxLength
+                        rule: '!has(self.check) || self.check != ''size'' || has(self.maxBytes)
+                          || has(self.maxLength)'
+                      - message: words and patterns are for the denylist check
+                        rule: (!has(self.words) && !has(self.patterns)) || (has(self.check)
+                          && self.check == 'denylist')
+                      - message: the denylist check needs words or patterns
+                        rule: '!has(self.check) || self.check != ''denylist'' || has(self.words)
+                          || has(self.patterns)'
+                    maxItems: 16
+                    type: array
+                  output:
+                    description: Output guardrails run after output schema validation;
+                      a block answers OutputBlocked (502).
+                    items:
+                      description: 'Guardrail is one check: a built-in check, a CEL
+                        rule, or a guard agent.'
+                      properties:
+                        action:
+                          description: |-
+                            Action on a match: block (default), redact (replace each match with [REDACTED:<type>]; built-in
+                            checks but size), or flag (only record it).
+                          enum:
+                          - block
+                          - redact
+                          - flag
+                          type: string
+                        agent:
+                          description: |-
+                            Agent is a guard: an Agent of the namespace whose interface answers {"allow": bool, "reason": string}
+                            for the JSON value it gets as input. It must allow this agent as a caller. A guard that does not
+                            answer counts as a block. Its calls are not charged to the run's budget.
+                          maxLength: 253
+                          type: string
+                        cel:
+                          description: |-
+                            CEL is a rule on the JSON value, named self, that must be true, such as "self.refund.amount <= 500".
+                            A rule that cannot be evaluated, for example on a missing field, fails.
+                          maxLength: 2048
+                          type: string
+                        check:
+                          description: |-
+                            Check is a built-in check of every string in the JSON: secrets (private keys, cloud, Git host,
+                            and model provider tokens, JWTs), pii (see types), size, or denylist.
+                          enum:
+                          - secrets
+                          - pii
+                          - size
+                          - denylist
+                          type: string
+                        interface:
+                          description: 'Interface of the guard agent. Default: check.'
+                          maxLength: 63
+                          type: string
+                        maxBytes:
+                          description: MaxBytes bounds the whole JSON value (size
+                            check).
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        maxLength:
+                          description: MaxLength bounds every string, in characters
+                            (size check).
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        patterns:
+                          description: Patterns the denylist check matches, as RE2
+                            regular expressions.
+                          items:
+                            type: string
+                          maxItems: 64
+                          type: array
+                        types:
+                          description: 'Types limits the pii check: email, phone,
+                            iban, card, ip. Default: all.'
+                          items:
+                            enum:
+                            - email
+                            - phone
+                            - iban
+                            - card
+                            - ip
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: set
+                        version:
+                          description: 'Version of the guard agent''s interface. Default:
+                            v1.'
+                          maxLength: 63
+                          type: string
+                        words:
+                          description: Words the denylist check matches as whole words,
+                            ignoring case.
+                          items:
+                            type: string
+                          maxItems: 256
+                          type: array
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a guardrail is exactly one of check, cel, or agent
+                        rule: '[has(self.check), has(self.cel), has(self.agent)].exists_one(x,
+                          x)'
+                      - message: interface and version are for a guard agent
+                        rule: has(self.agent) || (!has(self.interface) && !has(self.version))
+                      - message: redact works only with the secrets, pii, and denylist
+                          checks
+                        rule: '!has(self.action) || self.action != ''redact'' || (has(self.check)
+                          && self.check != ''size'')'
+                      - message: types is for the pii check
+                        rule: '!has(self.types) || (has(self.check) && self.check
+                          == ''pii'')'
+                      - message: maxBytes and maxLength are for the size check
+                        rule: (!has(self.maxBytes) && !has(self.maxLength)) || (has(self.check)
+                          && self.check == 'size')
+                      - message: the size check needs maxBytes or maxLength
+                        rule: '!has(self.check) || self.check != ''size'' || has(self.maxBytes)
+                          || has(self.maxLength)'
+                      - message: words and patterns are for the denylist check
+                        rule: (!has(self.words) && !has(self.patterns)) || (has(self.check)
+                          && self.check == 'denylist')
+                      - message: the denylist check needs words or patterns
+                        rule: '!has(self.check) || self.check != ''denylist'' || has(self.words)
+                          || has(self.patterns)'
+                    maxItems: 16
+                    type: array
+                  toolResults:
+                    description: |-
+                      ToolResults guardrails run on every tool and peer result before the runner sees it, where prompt
+                      injection enters; a block answers the runner with a GuardrailViolation tool error.
+                    items:
+                      description: 'Guardrail is one check: a built-in check, a CEL
+                        rule, or a guard agent.'
+                      properties:
+                        action:
+                          description: |-
+                            Action on a match: block (default), redact (replace each match with [REDACTED:<type>]; built-in
+                            checks but size), or flag (only record it).
+                          enum:
+                          - block
+                          - redact
+                          - flag
+                          type: string
+                        agent:
+                          description: |-
+                            Agent is a guard: an Agent of the namespace whose interface answers {"allow": bool, "reason": string}
+                            for the JSON value it gets as input. It must allow this agent as a caller. A guard that does not
+                            answer counts as a block. Its calls are not charged to the run's budget.
+                          maxLength: 253
+                          type: string
+                        cel:
+                          description: |-
+                            CEL is a rule on the JSON value, named self, that must be true, such as "self.refund.amount <= 500".
+                            A rule that cannot be evaluated, for example on a missing field, fails.
+                          maxLength: 2048
+                          type: string
+                        check:
+                          description: |-
+                            Check is a built-in check of every string in the JSON: secrets (private keys, cloud, Git host,
+                            and model provider tokens, JWTs), pii (see types), size, or denylist.
+                          enum:
+                          - secrets
+                          - pii
+                          - size
+                          - denylist
+                          type: string
+                        interface:
+                          description: 'Interface of the guard agent. Default: check.'
+                          maxLength: 63
+                          type: string
+                        maxBytes:
+                          description: MaxBytes bounds the whole JSON value (size
+                            check).
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        maxLength:
+                          description: MaxLength bounds every string, in characters
+                            (size check).
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        patterns:
+                          description: Patterns the denylist check matches, as RE2
+                            regular expressions.
+                          items:
+                            type: string
+                          maxItems: 64
+                          type: array
+                        types:
+                          description: 'Types limits the pii check: email, phone,
+                            iban, card, ip. Default: all.'
+                          items:
+                            enum:
+                            - email
+                            - phone
+                            - iban
+                            - card
+                            - ip
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: set
+                        version:
+                          description: 'Version of the guard agent''s interface. Default:
+                            v1.'
+                          maxLength: 63
+                          type: string
+                        words:
+                          description: Words the denylist check matches as whole words,
+                            ignoring case.
+                          items:
+                            type: string
+                          maxItems: 256
+                          type: array
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a guardrail is exactly one of check, cel, or agent
+                        rule: '[has(self.check), has(self.cel), has(self.agent)].exists_one(x,
+                          x)'
+                      - message: interface and version are for a guard agent
+                        rule: has(self.agent) || (!has(self.interface) && !has(self.version))
+                      - message: redact works only with the secrets, pii, and denylist
+                          checks
+                        rule: '!has(self.action) || self.action != ''redact'' || (has(self.check)
+                          && self.check != ''size'')'
+                      - message: types is for the pii check
+                        rule: '!has(self.types) || (has(self.check) && self.check
+                          == ''pii'')'
+                      - message: maxBytes and maxLength are for the size check
+                        rule: (!has(self.maxBytes) && !has(self.maxLength)) || (has(self.check)
+                          && self.check == 'size')
+                      - message: the size check needs maxBytes or maxLength
+                        rule: '!has(self.check) || self.check != ''size'' || has(self.maxBytes)
+                          || has(self.maxLength)'
+                      - message: words and patterns are for the denylist check
+                        rule: (!has(self.words) && !has(self.patterns)) || (has(self.check)
+                          && self.check == 'denylist')
+                      - message: the denylist check needs words or patterns
+                        rule: '!has(self.check) || self.check != ''denylist'' || has(self.words)
+                          || has(self.patterns)'
+                    maxItems: 16
+                    type: array
+                type: object
+              limits:
+                description: Limits are ceilings on each Agent's limits. Several matching
+                  policies give the lowest.
+                properties:
+                  budget:
+                    description: Budget ceilings; an Agent value above one is a violation,
+                      an unset one becomes the ceiling.
+                    properties:
+                      maxAgentInvocations:
+                        description: MaxAgentInvocations is the most peer agent calls
+                          the whole call tree below this agent may make.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      maxDelegationDepth:
+                        description: MaxDelegationDepth is how many levels of peer
+                          agent calls may follow below this agent; 0 allows none.
+                        format: int32
+                        maximum: 32
+                        minimum: 0
+                        type: integer
+                      maxDuration:
+                        description: MaxDuration is the call's deadline. Default 60s.
+                        type: string
+                      maxModelCalls:
+                        description: MaxModelCalls is the most model calls one call
+                          may make.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      maxTokens:
+                        description: MaxTokens is the most tokens one call may use.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      maxToolCalls:
+                        description: MaxToolCalls is the most tool calls one call
+                          may make; the gate counts them.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                    type: object
+                  enforcement:
+                    description: Enforcement says what a violated rule does (0001
+                      §7.4).
+                    enum:
+                    - Hard
+                    - Soft
+                    type: string
+                required:
+                - budget
+                - enforcement
+                type: object
+              models:
+                description: Models allowed to the Agents. Several matching policies
+                  allow what all of them allow.
+                properties:
+                  allowed:
+                    description: 'Allowed models: a ModelProvider of the namespace,
+                      and optionally one model name of it.'
+                    items:
+                      description: AllowedModel is a ModelProvider, or one model of
+                        it.
+                      properties:
+                        name:
+                          description: Name of the model; empty allows every model
+                            of the provider.
+                          maxLength: 256
+                          type: string
+                        provider:
+                          description: Provider is a ModelProvider's name.
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                      required:
+                      - provider
+                      type: object
+                    maxItems: 64
+                    minItems: 1
+                    type: array
+                  enforcement:
+                    description: Enforcement says what a violated rule does (0001
+                      §7.4).
+                    enum:
+                    - Hard
+                    - Soft
+                    type: string
+                required:
+                - allowed
+                - enforcement
+                type: object
+              sessions:
+                description: Sessions bounds the session settings of the Agents' interfaces.
+                properties:
+                  enforcement:
+                    description: Enforcement says what a violated rule does (0001
+                      §7.4).
+                    enum:
+                    - Hard
+                    - Soft
+                    type: string
+                  maxTtl:
+                    description: MaxTTL is the longest session ttl an interface may
+                      set.
+                    type: string
+                required:
+                - enforcement
+                - maxTtl
+                type: object
+            type: object
+          status:
+            description: AgentPolicyStatus reports the Agents the policy covers.
+            properties:
+              matchedAgents:
+                description: MatchedAgents is how many Agents the policy covers.
+                format: int32
+                type: integer
+              observedGeneration:
+                description: ObservedGeneration is the generation the status describes.
+                format: int64
+                type: integer
+              violations:
+                description: Violations of this policy by the Agents it covers.
+                items:
+                  description: PolicyViolation is one rule an Agent violates.
+                  properties:
+                    agent:
+                      description: Agent that violates the rule.
+                      type: string
+                    enforcement:
+                      description: Enforcement of the rule.
+                      enum:
+                      - Hard
+                      - Soft
+                      type: string
+                    field:
+                      description: Field of the Agent, such as spec.model.
+                      type: string
+                    rule:
+                      description: Rule is models, limits, or sessions.
+                      type: string
+                  required:
+                  - agent
+                  - enforcement
+                  - field
+                  - rule
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -1,0 +1,167 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package v1alpha1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+)
+
+// Enforcement says what a violated rule does (0001 §7.4).
+// +kubebuilder:validation:Enum=Hard;Soft
+type Enforcement string
+
+const (
+	// EnforcementHard refuses an Agent change that violates the rule, and suspends an Agent that
+	// violates it after a policy change.
+	EnforcementHard Enforcement = "Hard"
+	// EnforcementSoft only reports a violation.
+	EnforcementSoft Enforcement = "Soft"
+)
+
+// AgentPolicySpec constrains the Agents of its namespace. It never grants access.
+type AgentPolicySpec struct {
+	// AgentSelector picks the Agents the policy covers; empty covers every Agent of the namespace.
+	// +optional
+	AgentSelector metav1.LabelSelector `json:"agentSelector,omitzero"`
+
+	// Models allowed to the Agents. Several matching policies allow what all of them allow.
+	// +optional
+	Models *ModelRule `json:"models,omitempty"`
+
+	// Limits are ceilings on each Agent's limits. Several matching policies give the lowest.
+	// +optional
+	Limits *LimitsRule `json:"limits,omitempty"`
+
+	// Sessions bounds the session settings of the Agents' interfaces.
+	// +optional
+	Sessions *SessionsRule `json:"sessions,omitempty"`
+
+	// Guardrails are required on every interface of the Agents, always applied: input guardrails before
+	// the Agent's own, output guardrails after them, tool-result guardrails before them.
+	// +optional
+	Guardrails *Guardrails `json:"guardrails,omitempty"`
+}
+
+// ModelRule is an allowlist of models.
+type ModelRule struct {
+	// +required
+	Enforcement Enforcement `json:"enforcement"`
+
+	// Allowed models: a ModelProvider of the namespace, and optionally one model name of it.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=64
+	Allowed []AllowedModel `json:"allowed"`
+}
+
+// AllowedModel is a ModelProvider, or one model of it.
+type AllowedModel struct {
+	// Provider is a ModelProvider's name.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Provider string `json:"provider"`
+
+	// Name of the model; empty allows every model of the provider.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Name string `json:"name,omitempty"`
+}
+
+// LimitsRule sets ceilings on each Agent's budget. The gate also caps budgets sent by callers at them.
+type LimitsRule struct {
+	// +required
+	Enforcement Enforcement `json:"enforcement"`
+
+	// Budget ceilings; an Agent value above one is a violation, an unset one becomes the ceiling.
+	// +required
+	Budget Budget `json:"budget"`
+}
+
+// SessionsRule bounds the session settings of an Agent's interfaces.
+type SessionsRule struct {
+	// +required
+	Enforcement Enforcement `json:"enforcement"`
+
+	// MaxTTL is the longest session ttl an interface may set.
+	// +required
+	MaxTTL metav1.Duration `json:"maxTtl"`
+}
+
+// AgentPolicyStatus reports the Agents the policy covers.
+type AgentPolicyStatus struct {
+	// ObservedGeneration is the generation the status describes.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// MatchedAgents is how many Agents the policy covers.
+	// +optional
+	MatchedAgents int32 `json:"matchedAgents"`
+
+	// Violations of this policy by the Agents it covers.
+	// +optional
+	// +listType=atomic
+	Violations []PolicyViolation `json:"violations,omitempty"`
+}
+
+// PolicyViolation is one rule an Agent violates.
+type PolicyViolation struct {
+	// Agent that violates the rule.
+	Agent string `json:"agent"`
+	// Rule is models, limits, or sessions.
+	Rule string `json:"rule"`
+	// Field of the Agent, such as spec.model.
+	Field string `json:"field"`
+	// Enforcement of the rule.
+	Enforcement Enforcement `json:"enforcement"`
+}
+
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+// +kubebuilder:printcolumn:name="Agents",type=integer,JSONPath=`.status.matchedAgents`
+// +kubebuilder:printcolumn:name="Violations",type=string,JSONPath=`.status.violations[*].agent`
+// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+
+// AgentPolicy governs the Agents of its namespace: allowed models, limit ceilings, session bounds,
+// and required guardrails. The operator evaluates it; the gate enforces it.
+type AgentPolicy struct {
+	metav1.TypeMeta `json:",inline"`
+
+	// +optional
+	metav1.ObjectMeta `json:"metadata,omitzero"`
+
+	// +required
+	Spec AgentPolicySpec `json:"spec"`
+
+	// +optional
+	Status AgentPolicyStatus `json:"status,omitzero"`
+}
+
+// +kubebuilder:object:root=true
+
+// AgentPolicyList contains a list of AgentPolicy.
+type AgentPolicyList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitzero"`
+	Items           []AgentPolicy `json:"items"`
+}
+
+func init() {
+	SchemeBuilder.Register(func(s *runtime.Scheme) error {
+		s.AddKnownTypes(SchemeGroupVersion, &AgentPolicy{}, &AgentPolicyList{})
+		return nil
+	})
+}

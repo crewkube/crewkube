@@ -77,6 +77,19 @@ metadata:
   namespace: shop
 ---
 apiVersion: v1
+data:
+  policy.json: '{}'
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/instance: helper
+    app.kubernetes.io/managed-by: crewkube
+    app.kubernetes.io/name: crewkube-agent
+    crewkube.com/agent: helper
+  name: helper-policy
+  namespace: shop
+---
+apiVersion: v1
 automountServiceAccountToken: false
 kind: ServiceAccount
 metadata:
@@ -161,6 +174,9 @@ spec:
         - mountPath: /etc/crewkube/gate
           name: gate-config
           readOnly: true
+        - mountPath: /etc/crewkube/policy
+          name: gate-policy
+          readOnly: true
       - image: ghcr.io/crewkube/runner:test
         livenessProbe:
           failureThreshold: 6
@@ -203,6 +219,10 @@ spec:
               - key: ca.crt
                 path: ca.crt
               name: kube-root-ca.crt
+          - serviceAccountToken:
+              audience: crewkube.com/shop
+              expirationSeconds: 3600
+              path: peer-token
       - configMap:
           items:
           - key: agent.json
@@ -215,6 +235,10 @@ spec:
             path: config.json
           name: helper-36398bf48f
         name: gate-config
+      - configMap:
+          name: helper-policy
+          optional: true
+        name: gate-policy
 status: {}
 ---
 apiVersion: v1

@@ -250,12 +250,20 @@ func (b *budget) limit(dim string) int {
 
 // newRunBudget is the budget of one call: the agent's own limits, lowered by the caller's budget.
 func (g *Gate) newRunBudget(in incoming) *budget {
-	own := map[string]int64{dimAgentInvocations: int64(g.cfg.MaxAgentInvocations)}
-	if l := g.cfg.Limits; l != nil {
-		own[dimModelCalls], own[dimTokens], own[dimToolCalls] = int64(l.ModelCalls), int64(l.Tokens), int64(l.ToolCalls)
+	p := g.currentPolicy() // its ceilings cap the agent's limits, so also every budget a caller sends
+	own := map[string]int64{dimAgentInvocations: ceiling(int64(g.cfg.MaxAgentInvocations), int64(p.MaxAgentInvocations))}
+	var l protocol.Limits
+	if g.cfg.Limits != nil {
+		l = *g.cfg.Limits
 	}
+	own[dimModelCalls] = ceiling(int64(l.ModelCalls), int64(p.Limits.ModelCalls))
+	own[dimTokens] = ceiling(int64(l.Tokens), int64(p.Limits.Tokens))
+	own[dimToolCalls] = ceiling(int64(l.ToolCalls), int64(p.Limits.ToolCalls))
 	depth := int64(-1)
 	if d := g.cfg.MaxDelegationDepth; d != nil {
+		depth = int64(*d)
+	}
+	if d := p.MaxDelegationDepth; d != nil && (depth < 0 || int64(*d) < depth) {
 		depth = int64(*d)
 	}
 	return newBudget(own, depth, in)

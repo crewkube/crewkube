@@ -120,6 +120,7 @@ type options struct {
 	stateSchema     string // of ask/v1's session
 	userIssuers     *UserIssuers
 	requireVerified bool // ask/v1 needs a verified user token
+	policyPath      string
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -181,6 +182,7 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		UserIssuers:         o.userIssuers,
 		RequireVerifiedUser: map[protocol.Interface]bool{{Name: "ask", Version: "v1"}: o.requireVerified},
 		SessionConfigs:      map[protocol.Interface]*SessionConfig{{Name: "ask", Version: "v1"}: o.session},
+		PolicyPath:          o.policyPath,
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)

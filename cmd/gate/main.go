@@ -44,6 +44,7 @@ func main() {
 	runnerURL := flag.String("runner", "http://127.0.0.1:8081", "the runner's base URL")
 	agentPath := flag.String("agent-config", protocol.AgentConfigPath, "agent configuration shared with the runner")
 	gatePath := flag.String("gate-config", gate.FilePath, "gate-only configuration")
+	policyPath := flag.String("policy-config", gate.PolicyFilePath, "policy settings, re-read while the gate runs")
 	apiURL := flag.String("api-server", "https://kubernetes.default.svc", "Kubernetes API server for issuer keys")
 	drainDelay := flag.Duration("drain-delay", 5*time.Second,
 		"time between failing readiness and closing the port on shutdown")
@@ -135,6 +136,7 @@ func main() {
 		cfg.Pod = pod
 	}
 	cfg.UserIssuers = gate.NewUserIssuers(saDir + "user-issuers.json") // written by the operator when issuers are trusted
+	cfg.PolicyPath = *policyPath
 	if f.SessionStore != nil {
 		if cfg.Sessions, err = gate.NewSessionStore(f.SessionStore, agent.Agent.Namespace, agent.Agent.Name); err != nil {
 			fail("session store unavailable", err)
@@ -146,6 +148,7 @@ func main() {
 	}
 	go g.Discover(ctx)
 	go g.Work(ctx)
+	go g.WatchPolicy(ctx)
 
 	public := &http.Server{Addr: *listen, Handler: g.Public(), ReadHeaderTimeout: 10 * time.Second}
 	internalSrv := &http.Server{Addr: *internal, Handler: g.Internal(), ReadHeaderTimeout: 10 * time.Second}

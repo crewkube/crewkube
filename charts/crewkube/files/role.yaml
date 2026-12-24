@@ -87,18 +87,23 @@ rules:
 - apiGroups:
   - crewkube.com
   resources:
-  - agentruns
+  - agentpolicies
+  - agents
+  - agenttriggers
+  - applications
+  - interfacecontracts
+  - modelproviders
+  - skills
+  - statestores
+  - toolproviders
   verbs:
-  - create
-  - delete
   - get
   - list
-  - patch
-  - update
   - watch
 - apiGroups:
   - crewkube.com
   resources:
+  - agentpolicies/status
   - agentruns/status
   - agents/status
   - agenttriggers/status
@@ -115,17 +120,14 @@ rules:
 - apiGroups:
   - crewkube.com
   resources:
-  - agents
-  - agenttriggers
-  - applications
-  - interfacecontracts
-  - modelproviders
-  - skills
-  - statestores
-  - toolproviders
+  - agentruns
   verbs:
+  - create
+  - delete
   - get
   - list
+  - patch
+  - update
   - watch
 - apiGroups:
   - crewkube.com

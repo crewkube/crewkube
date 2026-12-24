@@ -294,7 +294,7 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 		return
 	}
 	current.budget = g.newRunBudget(in)
-	timeout := g.cfg.Timeout
+	timeout := g.timeout()
 	if in.duration > 0 {
 		timeout = min(timeout, in.duration)
 	}

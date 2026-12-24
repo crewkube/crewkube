@@ -246,6 +246,10 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "agenttrigger")
 		os.Exit(1)
 	}
+	if err := (&controller.AgentPolicyReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "agentpolicy")
+		os.Exit(1)
+	}
 	if err := (&controller.InterfaceContractReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "interfacecontract")
 		os.Exit(1)

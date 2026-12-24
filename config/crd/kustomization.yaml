@@ -8,6 +8,7 @@ resources:
 - bases/crewkube.com_toolproviders.yaml
 - bases/crewkube.com_statestores.yaml
 - bases/crewkube.com_interfacecontracts.yaml
+- bases/crewkube.com_agentpolicies.yaml
 - bases/crewkube.com_agenttriggers.yaml
 - bases/crewkube.com_agentruns.yaml
 - bases/crewkube.com_applications.yaml

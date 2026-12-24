@@ -194,7 +194,7 @@ func (r *InterfaceContractReconciler) contractsOf(ctx context.Context, o client.
 	return reqs
 }
 
-// agentsOfNamespace maps an InterfaceContract to every Agent of its namespace: those implementing it, and
+// agentsOfNamespace maps an InterfaceContract or an AgentPolicy to every Agent of its namespace: for a contract, those implementing it, and
 // those calling an implementation, whose tool takes the implementation's input schema.
 func (r *AgentReconciler) agentsOfNamespace(ctx context.Context, o client.Object) []reconcile.Request {
 	var agents crewkubev1alpha1.AgentList

@@ -41,6 +41,9 @@ type metrics struct {
 	modelAnswers *prometheus.CounterVec
 	decisions    *prometheus.CounterVec
 	guardrails   *prometheus.CounterVec
+
+	policyApplied *prometheus.GaugeVec
+	policyErrors  prometheus.Counter
 }
 
 func newMetrics() *metrics {
@@ -80,7 +83,16 @@ func newMetrics() *metrics {
 		Name: "crewkube_guardrail_decisions_total",
 		Help: "Guardrail matches by interface, point (input or output), check, and action.",
 	}, []string{labelInterface, "version", "point", "check", "action"})
-	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries, m.modelAnswers, m.decisions, m.guardrails)
+	m.policyApplied = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "crewkube_gate_policy_applied",
+		Help: "1 for the digest of the policy settings this replica applies (empty: none), so a change shows when it reached every replica.",
+	}, []string{"digest"})
+	m.policyErrors = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "crewkube_gate_policy_reload_errors_total",
+		Help: "Policy files the gate refused as invalid; it keeps the last valid one.",
+	})
+	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries, m.modelAnswers, m.decisions, m.guardrails,
+		m.policyApplied, m.policyErrors)
 	return m
 }
 

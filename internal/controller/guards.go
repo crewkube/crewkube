@@ -53,45 +53,53 @@ func guardAgents(spec *crewkubev1alpha1.AgentSpec) []string {
 	return names
 }
 
-// addGuards resolves every guard agent the guardrails name (0001 §3): it must exist, and its interface
-// must answer {allow, reason}. The gate calls it with the peer token, the namespace's audience.
+// addGuards resolves every guard agent the Agent's guardrails name (0001 §3).
 func (e *effective) addGuards(a *crewkubev1alpha1.Agent, refs *references) error {
 	for _, r := range guardrailsOf(&a.Spec) {
 		if r.Agent == "" {
 			continue
 		}
-		key := gate.GuardKey(r)
-		parts := strings.Split(key, "/")
-		name, version := parts[1], parts[2]
-		invalid := func(format string, args ...any) error {
-			return &invalidSpec{reasonInvalidGuardrail, "guard " + r.Agent + ": " + fmt.Sprintf(format, args...)}
-		}
-		if r.Agent == a.Name {
-			return invalid("an agent cannot guard itself")
-		}
-		guard, ok := refs.agents[r.Agent]
-		if !ok {
-			return &invalidSpec{"GuardNotFound", fmt.Sprintf("Agent %s does not exist in namespace %s", r.Agent, a.Namespace)}
-		}
-		i := slices.IndexFunc(interfacesOf(&guard.Spec), func(in crewkubev1alpha1.Interface) bool {
-			return in.Name == name && in.Version == version
-		})
-		if i < 0 {
-			return &invalidSpec{"GuardNotFound", fmt.Sprintf("Agent %s has no interface %s/%s", r.Agent, name, version)}
-		}
-		if !answersVerdict(interfacesOf(&guard.Spec)[i].OutputSchema) {
-			return invalid("interface %s/%s must answer an object with a required boolean allow", name, version)
+		key, target, err := resolveGuard(a, r, refs)
+		if err != nil {
+			return err
 		}
 		if e.gate.Guards == nil {
 			e.gate.Guards = map[string]gate.Guard{}
 		}
-		e.gate.Guards[key] = gate.Guard{
-			URL:       fmt.Sprintf("http://%s.%s.svc/v1/interfaces/%s/%s", r.Agent, a.Namespace, name, version),
-			TokenFile: serviceAccountDir + peerTokenFile,
-		}
-		e.toolAudiences[peerTokenFile] = "crewkube.com/" + a.Namespace
+		e.gate.Guards[key] = target
 	}
 	return nil
+}
+
+// resolveGuard checks a guard agent: it must exist, and its interface must answer {allow, reason}. The
+// gate calls it with the peer token, the namespace's audience, which every agent's gate has.
+func resolveGuard(a *crewkubev1alpha1.Agent, r crewkubev1alpha1.Guardrail, refs *references) (string, gate.Guard, error) {
+	key := gate.GuardKey(r)
+	parts := strings.Split(key, "/")
+	name, version := parts[1], parts[2]
+	invalid := func(format string, args ...any) error {
+		return &invalidSpec{reasonInvalidGuardrail, "guard " + r.Agent + ": " + fmt.Sprintf(format, args...)}
+	}
+	if r.Agent == a.Name {
+		return "", gate.Guard{}, invalid("an agent cannot guard itself")
+	}
+	guard, ok := refs.agents[r.Agent]
+	if !ok {
+		return "", gate.Guard{}, &invalidSpec{"GuardNotFound", fmt.Sprintf("Agent %s does not exist in namespace %s", r.Agent, a.Namespace)}
+	}
+	i := slices.IndexFunc(interfacesOf(&guard.Spec), func(in crewkubev1alpha1.Interface) bool {
+		return in.Name == name && in.Version == version
+	})
+	if i < 0 {
+		return "", gate.Guard{}, &invalidSpec{"GuardNotFound", fmt.Sprintf("Agent %s has no interface %s/%s", r.Agent, name, version)}
+	}
+	if !answersVerdict(interfacesOf(&guard.Spec)[i].OutputSchema) {
+		return "", gate.Guard{}, invalid("interface %s/%s must answer an object with a required boolean allow", name, version)
+	}
+	return key, gate.Guard{
+		URL:       fmt.Sprintf("http://%s.%s.svc/v1/interfaces/%s/%s", r.Agent, a.Namespace, name, version),
+		TokenFile: serviceAccountDir + peerTokenFile,
+	}, nil
 }
 
 // answersVerdict reports whether an output schema is a guard's verdict: an object with a required boolean allow.

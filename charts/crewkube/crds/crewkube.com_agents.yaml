@@ -73,14 +73,63 @@ spec:
                 description: Callers are the allowed callers of the default interface.
                   Refused together with interfaces.
                 items:
-                  description: 'Caller is one identity allowed to call: a ServiceAccount,
-                    or another Agent, of the same namespace.'
+                  description: |-
+                    Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, or an
+                    AgentTrigger, of the same namespace.
                   properties:
                     agent:
                       description: Agent of the agent's namespace; it calls with its
                         own ServiceAccount.
                       maxLength: 253
                       type: string
+                    agentSelector:
+                      description: |-
+                        AgentSelector allows every Agent of the namespace with these labels; empty allows every Agent.
+                        One guard agent can so serve all the Agents a policy covers.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
                     assertsUser:
                       description: AssertsUser trusts the caller to send a user context;
                         from any other caller, a call with one is refused.
@@ -97,11 +146,13 @@ spec:
                   type: object
                   x-kubernetes-validations:
                   - message: a caller names exactly one of serviceAccount, agent,
-                      or trigger
-                    rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger)].exists_one(x,
-                      x)'
+                      agentSelector, or trigger
+                    rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger),
+                      has(self.agentSelector)].exists_one(x, x)'
                   - message: a trigger sends no user context
                     rule: '!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser'
+                  - message: agents chosen by label cannot assert a user context
+                    rule: '!has(self.agentSelector) || !has(self.assertsUser) || !self.assertsUser'
                 maxItems: 64
                 type: array
               instructions:
@@ -120,14 +171,63 @@ spec:
                       description: AllowedCallers may call this interface. Without
                         callers, nobody can.
                       items:
-                        description: 'Caller is one identity allowed to call: a ServiceAccount,
-                          or another Agent, of the same namespace.'
+                        description: |-
+                          Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, or an
+                          AgentTrigger, of the same namespace.
                         properties:
                           agent:
                             description: Agent of the agent's namespace; it calls
                               with its own ServiceAccount.
                             maxLength: 253
                             type: string
+                          agentSelector:
+                            description: |-
+                              AgentSelector allows every Agent of the namespace with these labels; empty allows every Agent.
+                              One guard agent can so serve all the Agents a policy covers.
+                            properties:
+                              matchExpressions:
+                                description: matchExpressions is a list of label selector
+                                  requirements. The requirements are ANDed.
+                                items:
+                                  description: |-
+                                    A label selector requirement is a selector that contains values, a key, and an operator that
+                                    relates the key and values.
+                                  properties:
+                                    key:
+                                      description: key is the label key that the selector
+                                        applies to.
+                                      type: string
+                                    operator:
+                                      description: |-
+                                        operator represents a key's relationship to a set of values.
+                                        Valid operators are In, NotIn, Exists and DoesNotExist.
+                                      type: string
+                                    values:
+                                      description: |-
+                                        values is an array of string values. If the operator is In or NotIn,
+                                        the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                        the values array must be empty. This array is replaced during a strategic
+                                        merge patch.
+                                      items:
+                                        type: string
+                                      type: array
+                                      x-kubernetes-list-type: atomic
+                                  required:
+                                  - key
+                                  - operator
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              matchLabels:
+                                additionalProperties:
+                                  type: string
+                                description: |-
+                                  matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                  map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                  operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                type: object
+                            type: object
+                            x-kubernetes-map-type: atomic
                           assertsUser:
                             description: AssertsUser trusts the caller to send a user
                               context; from any other caller, a call with one is refused.
@@ -144,11 +244,14 @@ spec:
                         type: object
                         x-kubernetes-validations:
                         - message: a caller names exactly one of serviceAccount, agent,
-                            or trigger
-                          rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger)].exists_one(x,
-                            x)'
+                            agentSelector, or trigger
+                          rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger),
+                            has(self.agentSelector)].exists_one(x, x)'
                         - message: a trigger sends no user context
                           rule: '!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser'
+                        - message: agents chosen by label cannot assert a user context
+                          rule: '!has(self.agentSelector) || !has(self.assertsUser)
+                            || !self.assertsUser'
                       maxItems: 64
                       type: array
                     contract:
@@ -1113,7 +1216,8 @@ spec:
             description: AgentStatus is the observed state of an Agent.
             properties:
               conditions:
-                description: 'Conditions: ResolvedRefs, WorkloadReady, and Ready.'
+                description: 'Conditions: ResolvedRefs, WorkloadReady, Ready, Degraded,
+                  and PolicyCompliant when a policy covers the Agent.'
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -1176,6 +1280,44 @@ spec:
                 description: ConfigDigest identifies the effective configuration the
                   agent runs.
                 type: string
+              effectiveBudget:
+                description: EffectiveBudget is the Agent's budget with the policies'
+                  ceilings applied.
+                properties:
+                  maxAgentInvocations:
+                    description: MaxAgentInvocations is the most peer agent calls
+                      the whole call tree below this agent may make.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  maxDelegationDepth:
+                    description: MaxDelegationDepth is how many levels of peer agent
+                      calls may follow below this agent; 0 allows none.
+                    format: int32
+                    maximum: 32
+                    minimum: 0
+                    type: integer
+                  maxDuration:
+                    description: MaxDuration is the call's deadline. Default 60s.
+                    type: string
+                  maxModelCalls:
+                    description: MaxModelCalls is the most model calls one call may
+                      make.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  maxTokens:
+                    description: MaxTokens is the most tokens one call may use.
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  maxToolCalls:
+                    description: MaxToolCalls is the most tool calls one call may
+                      make; the gate counts them.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                type: object
               endpoint:
                 description: Endpoint is the agent's in-cluster address.
                 type: string
@@ -1203,6 +1345,12 @@ spec:
                 description: ObservedGeneration is the generation the status describes.
                 format: int64
                 type: integer
+              policies:
+                description: Policies are the AgentPolicies that cover the Agent.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: set
               revision:
                 description: Revision is the number of the agent revision (a ControllerRevision
                   named <agent>-<configDigest>) the agent runs.

@@ -129,6 +129,11 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 	set(condResolvedRefs, true, "Resolved", "the spec and its references are valid")
+	if suspend, done := r.applyPolicies(ctx, &a, e, status, set); done {
+		return ctrl.Result{}, r.writeStatus(ctx, &a, status)
+	} else if suspend != "" {
+		e.policy.file.Suspended = suspend
+	}
 
 	c, err := r.cluster(ctx)
 	if err != nil {
@@ -175,6 +180,8 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	ready, reason, msg := r.workloadReady(ctx, &a)
 	set(condWorkloadReady, ready, reason, msg)
 	switch {
+	case e.policy.file.Suspended != "":
+		set(condReady, false, reasonPolicyViolation, "suspended, every call is refused: "+e.policy.file.Suspended)
 	case e.callerCount == 0:
 		set(condReady, false, "NoAllowedCallers", "deployed, but no interface has an allowed caller")
 	case !ready:
@@ -233,6 +240,16 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 		skills[ref.Name] = &sk
 	}
 	refs := &references{skills: skills}
+	if refs.policies, err = policiesFor(ctx, r.Client, a); err != nil {
+		return nil, err
+	}
+	if callsByLabel(&a.Spec) {
+		var list crewkubev1alpha1.AgentList
+		if err := r.List(ctx, &list, client.InNamespace(a.Namespace)); err != nil {
+			return nil, err
+		}
+		refs.namespaceAgents = list.Items
+	}
 	if err := r.resolveTargets(ctx, a, refs); err != nil {
 		return nil, err
 	}
@@ -249,6 +266,7 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 	if err != nil {
 		return nil, err
 	}
+	e.policy = e.evaluatePolicies(a, refs.policies, refs)
 	prev, err := r.appliedConfig(ctx, a)
 	if err != nil {
 		return nil, err
@@ -438,6 +456,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Service{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Watches(&crewkubev1alpha1.ToolProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Watches(&crewkubev1alpha1.StateStore{}, handler.EnqueueRequestsFromMapFunc(r.agentsInNamespace)).
+		Watches(&crewkubev1alpha1.AgentPolicy{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Named("agent").
 		Complete(r)

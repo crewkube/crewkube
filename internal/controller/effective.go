@@ -85,6 +85,8 @@ type effective struct {
 	toolSecrets   map[string]corev1.SecretKeySelector
 	// egress are the Pods the agent may connect to, resolved by the reconciler (egress.go).
 	egress []networkingv1.NetworkPolicyPeer
+	// policy is what the covering AgentPolicies add, outside the revision; nil when none was evaluated.
+	policy *policyResult
 }
 
 // invalidSpec is an Agent the operator cannot apply; its message is the condition's message.
@@ -139,19 +141,9 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 			return nil, err
 		}
 		key := ic.Name + "/" + ic.Version
-		subjects := []string{}
-		for _, c := range in.AllowedCallers {
-			sa := c.ServiceAccount
-			switch {
-			case c.Agent != "":
-				sa = c.Agent // an agent calls with its own ServiceAccount, named after it
-			case c.Trigger != "":
-				sa = triggerServiceAccount(c.Trigger)
-			}
-			subjects = append(subjects, "system:serviceaccount:"+a.Namespace+":"+sa)
-			if c.AssertsUser {
-				userCallers[key] = append(userCallers[key], subjects[len(subjects)-1])
-			}
+		subjects, asserting := callerSubjects(a, in.AllowedCallers, refs.namespaceAgents)
+		if len(asserting) > 0 {
+			userCallers[key] = asserting
 		}
 		callers[key] = subjects
 		if in.RequireUserContext || in.RequireVerifiedUser {
@@ -534,4 +526,33 @@ func modelSettings(p *crewkubev1alpha1.ModelProvider, model string) *protocol.Mo
 		s.MaxOutputTokens = int(*m.MaxOutputTokens)
 	}
 	return s
+}
+
+// callerSubjects maps allowed callers to the token subjects of their ServiceAccounts, and lists those
+// trusted to assert a user context. Agents chosen by label come from the namespace's Agents.
+func callerSubjects(a *crewkubev1alpha1.Agent, allowed []crewkubev1alpha1.Caller,
+	namespaceAgents []crewkubev1alpha1.Agent) (subjects, asserting []string) {
+	subjects = []string{}
+	for _, c := range allowed {
+		if c.AgentSelector != nil {
+			for _, other := range namespaceAgents {
+				if other.Name != a.Name && selects(c.AgentSelector, other.Labels) {
+					subjects = append(subjects, "system:serviceaccount:"+a.Namespace+":"+other.Name)
+				}
+			}
+			continue
+		}
+		sa := c.ServiceAccount
+		switch {
+		case c.Agent != "":
+			sa = c.Agent // an agent calls with its own ServiceAccount, named after it
+		case c.Trigger != "":
+			sa = triggerServiceAccount(c.Trigger)
+		}
+		subjects = append(subjects, "system:serviceaccount:"+a.Namespace+":"+sa)
+		if c.AssertsUser {
+			asserting = append(asserting, subjects[len(subjects)-1])
+		}
+	}
+	return subjects, asserting
 }

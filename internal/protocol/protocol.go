@@ -50,6 +50,8 @@ const (
 	GuardrailViolation = "GuardrailViolation"
 	// OutputBlocked (502): an output guardrail blocked the result.
 	OutputBlocked = "OutputBlocked"
+	// PolicyViolation (503, not retryable): the agent is suspended because it violates a Hard AgentPolicy rule.
+	PolicyViolation = "PolicyViolation"
 )
 
 // ContractVersion is the runtime contract version (0002) this code implements.

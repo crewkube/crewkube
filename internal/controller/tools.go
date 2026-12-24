@@ -42,6 +42,10 @@ type references struct {
 	toolProviders map[string]*crewkubev1alpha1.ToolProvider
 	// sessionStore is the namespace's ready StateStore serving sessions, for an Agent with sessions.
 	sessionStore *crewkubev1alpha1.StateStore
+	// policies are the AgentPolicies that cover the Agent; namespaceAgents the namespace's Agents, read
+	// when a caller names Agents by label.
+	policies        []crewkubev1alpha1.AgentPolicy
+	namespaceAgents []crewkubev1alpha1.Agent
 }
 
 // peerTokenFile holds the gate's token for peer agents, whose audience is the namespace's (0001 §7.2).
@@ -64,7 +68,9 @@ func interfacesOf(spec *crewkubev1alpha1.AgentSpec) []crewkubev1alpha1.Interface
 // compile. Addresses come from Service identity; nothing waits for Pods or calls a target.
 func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error {
 	compiler := schema.NewCompiler()
-	e.toolAudiences, e.toolSecrets = map[string]string{}, map[string]corev1.SecretKeySelector{}
+	// Every gate gets the peer token: a policy can require a guard agent without a Pod change (0001 §7.4).
+	e.toolAudiences = map[string]string{peerTokenFile: "crewkube.com/" + a.Namespace}
+	e.toolSecrets = map[string]corev1.SecretKeySelector{}
 	for _, t := range a.Spec.Tools {
 		notFound := func(format string, args ...any) error {
 			return &invalidSpec{"ToolTargetNotFound", "tool " + t.Name + ": " + fmt.Sprintf(format, args...)}
@@ -212,7 +218,7 @@ func (r *AgentReconciler) resolveTargets(ctx context.Context, a *crewkubev1alpha
 	refs.agents, refs.services = map[string]*crewkubev1alpha1.Agent{}, map[string]*corev1.Service{}
 	refs.toolProviders = map[string]*crewkubev1alpha1.ToolProvider{}
 	tools := slices.Clone(a.Spec.Tools)
-	for _, name := range guardAgents(&a.Spec) { // a guard agent is looked up like a peer tool's target
+	for _, name := range slices.Concat(guardAgents(&a.Spec), policyGuardAgents(refs.policies)) { // looked up like a peer
 		tools = append(tools, crewkubev1alpha1.Tool{Name: "guard " + name,
 			Target: crewkubev1alpha1.ToolTarget{Agent: &crewkubev1alpha1.AgentTarget{Name: name}}})
 	}
@@ -271,9 +277,20 @@ func (r *AgentReconciler) agentsCalling(ctx context.Context, o client.Object) []
 	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
 		return nil
 	}
+	_, isAgent := o.(*crewkubev1alpha1.Agent)
+	policyGuard := false // a guard a policy requires reaches every Agent: the policies decide whom it covers
+	if isAgent {
+		var policies crewkubev1alpha1.AgentPolicyList
+		if err := r.List(ctx, &policies, client.InNamespace(o.GetNamespace())); err != nil {
+			return nil
+		}
+		policyGuard = slices.Contains(policyGuardAgents(policies.Items), o.GetName())
+	}
 	var reqs []reconcile.Request
 	for _, a := range agents.Items {
-		if slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool {
+		// Agents that allow callers by label must see an Agent appear, change labels, or go.
+		byLabel := isAgent && a.Name != o.GetName() && callsByLabel(&a.Spec)
+		if policyGuard || byLabel || slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool {
 			switch o.(type) {
 			case *corev1.Service:
 				return t.Target.Service != nil && t.Target.Service.ServiceRef.Name == o.GetName()

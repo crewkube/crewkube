@@ -380,9 +380,11 @@ type Guardrail struct {
 	Patterns []string `json:"patterns,omitempty"`
 }
 
-// Caller is one identity allowed to call: a ServiceAccount, or another Agent, of the same namespace.
-// +kubebuilder:validation:XValidation:rule="[has(self.serviceAccount), has(self.agent), has(self.trigger)].exists_one(x, x)",message="a caller names exactly one of serviceAccount, agent, or trigger"
+// Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, or an
+// AgentTrigger, of the same namespace.
+// +kubebuilder:validation:XValidation:rule="[has(self.serviceAccount), has(self.agent), has(self.trigger), has(self.agentSelector)].exists_one(x, x)",message="a caller names exactly one of serviceAccount, agent, agentSelector, or trigger"
 // +kubebuilder:validation:XValidation:rule="!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser",message="a trigger sends no user context"
+// +kubebuilder:validation:XValidation:rule="!has(self.agentSelector) || !has(self.assertsUser) || !self.assertsUser",message="agents chosen by label cannot assert a user context"
 type Caller struct {
 	// ServiceAccount of the agent's namespace.
 	// +optional
@@ -398,6 +400,11 @@ type Caller struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=52
 	Trigger string `json:"trigger,omitempty"`
+
+	// AgentSelector allows every Agent of the namespace with these labels; empty allows every Agent.
+	// One guard agent can so serve all the Agents a policy covers.
+	// +optional
+	AgentSelector *metav1.LabelSelector `json:"agentSelector,omitempty"`
 
 	// AssertsUser trusts the caller to send a user context; from any other caller, a call with one is refused.
 	// +optional
@@ -657,7 +664,16 @@ type AgentStatus struct {
 	// +optional
 	Images []ContainerImage `json:"images,omitempty"`
 
-	// Conditions: ResolvedRefs, WorkloadReady, and Ready.
+	// Policies are the AgentPolicies that cover the Agent.
+	// +optional
+	// +listType=set
+	Policies []string `json:"policies,omitempty"`
+
+	// EffectiveBudget is the Agent's budget with the policies' ceilings applied.
+	// +optional
+	EffectiveBudget *Budget `json:"effectiveBudget,omitempty"`
+
+	// Conditions: ResolvedRefs, WorkloadReady, Ready, Degraded, and PolicyCompliant when a policy covers the Agent.
 	// +optional
 	// +listType=map
 	// +listMapKey=type
