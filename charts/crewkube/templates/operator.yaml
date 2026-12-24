@@ -47,6 +47,8 @@ spec:
             - --gate-image={{ include "crewkube.image" (dict "root" . "name" "gate") }}
             - --runner-image={{ include "crewkube.image" (dict "root" . "name" "runner") }}
             - --metrics-namespaces={{ join "," .Values.agents.metricsNamespaces }}
+            - --keda-namespace={{ .Values.agents.onDemand.kedaNamespace }}
+            - --run-counts-url=http://crewkube-controller-manager-runs.{{ .Release.Namespace }}.svc:8090
             {{- with .Values.agents.otlpEndpoint }}
             - --otlp-endpoint={{ . }}
             {{- end }}
@@ -62,6 +64,8 @@ spec:
           ports:
             - name: health
               containerPort: 8081
+            - name: run-counts
+              containerPort: 8090
             - name: webhook-server
               containerPort: 9443
             {{- if .Values.operator.metrics.enabled }}
@@ -97,6 +101,22 @@ spec:
         - name: webhook-certs
           secret:
             secretName: crewkube-webhook-cert
+---
+# KEDA reads the queued run counts of OnDemand agents here (counts only).
+apiVersion: v1
+kind: Service
+metadata:
+  name: crewkube-controller-manager-runs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "crewkube.selector" . | nindent 4 }}
+  ports:
+    - name: run-counts
+      port: 8090
+      targetPort: run-counts
 {{- if .Values.operator.metrics.enabled }}
 ---
 apiVersion: v1

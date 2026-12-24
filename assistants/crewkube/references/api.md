@@ -31,7 +31,10 @@ kind: Agent
 | `spec.limits.budget.maxToolCalls` | int | Most tool calls one call may make. |
 | `spec.limits.budget.maxDelegationDepth` | int, 0–32 | How many levels of peer agent calls may follow below this agent; `0` allows none. |
 | `spec.limits.budget.maxAgentInvocations` | int | Most peer agent calls the whole call tree below this agent may make. |
-| `spec.workload.replicas` | int | Replicas. Unset, the agent starts with one replica and the operator leaves the count to a HorizontalPodAutoscaler or `kubectl scale`. Set, the operator keeps it; above 1 it adds a PodDisruptionBudget. |
+| `spec.workload.mode` | string | `Deployment` (default) or `OnDemand`: scaled to zero with KEDA and its HTTP add-on, see [OnDemand](https://crewkube.com/concepts/agent/#ondemand). |
+| `spec.workload.onDemand.maxReplicas` | int | For `OnDemand`: the most replicas KEDA starts. Default 10. |
+| `spec.workload.onDemand.idleTimeout` | duration | For `OnDemand`: how long without calls or runs before the agent scales to zero. Default `5m`. |
+| `spec.workload.replicas` | int | Replicas. Unset, the agent starts with one replica and the operator leaves the count to a HorizontalPodAutoscaler or `kubectl scale`. Set, the operator keeps it; above 1 it adds a PodDisruptionBudget. Not with `OnDemand`. |
 | `spec.workload.resources.gate` | ResourceRequirements | Resources of the `crewkube-gate` container. Default requests 50m CPU, 64Mi memory. |
 | `spec.workload.resources.runner` | ResourceRequirements | Resources of the runner container. Default requests 100m CPU, 128Mi memory. |
 | `status.endpoint` | string | The agent's in-cluster address, `http://<name>.<namespace>.svc`. |
@@ -300,6 +303,8 @@ Agent:
 | `PolicyViolation` | `Ready` (False), `PolicyCompliant` (False) | The agent violates an [AgentPolicy](#agentpolicy) rule; the message names the policy, rule, and field. On `Ready`: a new agent is not deployed, or a running one is suspended under a `Hard` rule. |
 | `Compliant` | `PolicyCompliant` (True) | The agent meets every policy that covers it. Without a covering policy the condition is absent. |
 | `RollingOut`, `Available` | `WorkloadReady` | The Deployment is rolling out, or all replicas are available. |
+| `ScaledToZero` | `WorkloadReady` | An `OnDemand` agent has no replica; the next call or queued run starts one. |
+| `OnDemandUnavailable` | `ResolvedRefs` | `workload.mode: OnDemand`, but KEDA, its HTTP add-on, or the add-on's interceptor is missing. The Agent is not rolled out. |
 | `DependencyFailing`, `Healthy` | `Degraded` | A gate reported its model, a tool, or a tool server failing within the last five minutes; the message names them (`model`, `tool/<name>`, `toolprovider/<name>`, or `runner` with `UnsupportedCapability` when the runner lacks a capability the Agent needs; such a gate stays not ready). `Degraded` never changes readiness or traffic. |
 | `ModelProviderNotFound`, `ModelProviderNotReady`, `ModelProviderAccessDenied` | `ResolvedRefs` | The ModelProvider is missing, not ready, or does not admit this Agent. |
 | `ConfidenceUnsupported` | `ResolvedRefs` | `minConfidence` is set, but the provider has no token probabilities. |

@@ -67,6 +67,9 @@ type AgentReconciler struct {
 	OTLPEndpoint string
 	// UserIssuers, when the cluster trusts issuers of user tokens, writes their keys to agent namespaces.
 	UserIssuers *UserIssuers
+	// KEDANamespace holds KEDA and its HTTP add-on; QueueURL is the operator's run-count endpoint for
+	// KEDA's metrics-api trigger (mode OnDemand).
+	KEDANamespace, QueueURL string
 
 	tokenReview tokenReviewSubjects
 }
@@ -84,7 +87,9 @@ type AgentReconciler struct {
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=get;list;watch;create
 // +kubebuilder:rbac:groups=policy,resources=poddisruptionbudgets,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;watch
+// +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=keda.sh,resources=scaledobjects,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=http.keda.sh,resources=interceptorroutes,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile resolves, renders, and applies one Agent and reports its conditions.
 func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -139,7 +144,7 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if e.egress, err = egressPeers(ctx, r.Client, a.Namespace, destinations(e, c.otlpEndpoint)); err != nil {
+	if e.egress, err = egressPeers(ctx, r.Client, a.Namespace, r.KEDANamespace, destinations(e, c.otlpEndpoint)); err != nil {
 		return ctrl.Result{}, err
 	}
 	if r.UserIssuers != nil {
@@ -157,6 +162,11 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 				set(condReady, false, "OwnershipConflict", conflict.Error())
 				return ctrl.Result{}, r.writeStatus(ctx, &a, status)
 			}
+			return ctrl.Result{}, err
+		}
+	}
+	if e.onDemand == nil {
+		if err := r.removeOnDemand(ctx, &a); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -267,6 +277,11 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 		return nil, err
 	}
 	e.policy = e.evaluatePolicies(a, refs.policies, refs)
+	if e.onDemand != nil {
+		if err := r.resolveOnDemand(ctx, e); err != nil {
+			return nil, err
+		}
+	}
 	prev, err := r.appliedConfig(ctx, a)
 	if err != nil {
 		return nil, err
@@ -431,6 +446,9 @@ func (r *AgentReconciler) workloadReady(ctx context.Context, a *crewkubev1alpha1
 		want = *d.Spec.Replicas
 	}
 	s := d.Status
+	if want == 0 && isOnDemand(a) && s.Replicas == 0 {
+		return true, "ScaledToZero", "no replica runs; the next call or queued run starts one"
+	}
 	if s.ObservedGeneration < d.Generation || s.UpdatedReplicas < want || s.AvailableReplicas < want || s.Replicas > want {
 		return false, "RollingOut", fmt.Sprintf("%d of %d replicas updated and available", min(s.UpdatedReplicas, s.AvailableReplicas), want)
 	}
@@ -457,6 +475,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&crewkubev1alpha1.ToolProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Watches(&crewkubev1alpha1.StateStore{}, handler.EnqueueRequestsFromMapFunc(r.agentsInNamespace)).
 		Watches(&crewkubev1alpha1.AgentPolicy{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
+		Watches(&discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.onDemandAgents)).
 		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Named("agent").
 		Complete(r)

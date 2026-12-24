@@ -125,7 +125,12 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 		},
 	}
 
-	objs := []client.Object{cm, policyConfigMap(e), sa, deployment(e, c), svc, ingressPolicy(e, c), egressPolicy(e, c)}
+	services := []client.Object{svc}
+	if e.onDemand != nil {
+		services = onDemandObjects(e)
+	}
+	objs := append([]client.Object{cm, policyConfigMap(e), sa, deployment(e, c)}, services...)
+	objs = append(objs, ingressPolicy(e, c), egressPolicy(e, c))
 	objs = append(objs, gateRBAC(e)...)
 	if e.replicas > 1 {
 		objs = append(objs, disruptionBudget(e))

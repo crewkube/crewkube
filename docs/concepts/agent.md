@@ -104,6 +104,29 @@ Deleting the Agent removes these objects. Services and Secrets the agent only re
 | `OnDemand` (v0.3) | Agents called rarely. Scales to zero through [KEDA](https://keda.sh/), which must be installed in the cluster; without it, such an Agent is not deployed and says why. The first call waits for a cold start. |
 | `Job` (v0.4) | Batch and isolated work: each asynchronous run gets its own Kubernetes Job. |
 
+### OnDemand
+
+An `OnDemand` agent needs [KEDA](https://keda.sh/) and its [HTTP add-on](https://keda.sh/http-add-on/latest/) (0.16 or later) in the namespace the chart value `agents.onDemand.kedaNamespace` names (default `keda`):
+
+```sh
+helm repo add kedacore https://kedacore.github.io/charts
+helm install keda kedacore/keda --namespace keda --create-namespace
+helm install http-add-on kedacore/keda-add-ons-http --namespace keda
+```
+
+```yaml
+spec:
+  workload:
+    mode: OnDemand
+    onDemand:
+      maxReplicas: 4      # default 10
+      idleTimeout: 10m    # default 5m: scale to zero after this long without calls or runs
+```
+
+Callers keep the agent's address `http://<agent>.<namespace>.svc`. Its Service sends calls to the add-on's interceptor, which holds a call while the first Pod starts and passes it on unchanged, `Authorization` included: the gate checks the caller as always. The cold start counts against the call's deadline. Asynchronous runs keep the agent running while they are queued or running, even with no call open: KEDA reads their count from the operator.
+
+The operator generates a KEDA `ScaledObject` and an `InterceptorRoute` for the agent, and a Service `<agent>-pods` for its Pods. `replicas` is refused with `OnDemand`. While no replica runs, `WorkloadReady` is `True` with reason `ScaledToZero`. Without KEDA or the interceptor, the Agent is not rolled out and `ResolvedRefs` is `False` with reason `OnDemandUnavailable`.
+
 ## Status
 
 Agents report the conditions `ResolvedRefs`, `WorkloadReady`, `Ready`, and `Degraded` (a model, peer, or tool is failing), each with actionable reasons, plus the agent's endpoint and current revision. Readiness and liveness never depend on a model provider, so a provider outage causes errors, not restart storms.

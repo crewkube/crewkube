@@ -95,6 +95,7 @@ func main() {
 		Development: true,
 	}
 	var gateImage, runnerImage, metricsNamespaces, otlpEndpoint, userIssuers string
+	var kedaNamespace, runCountsAddr, runCountsURL string
 	flag.StringVar(&userIssuers, "user-issuers", "",
 		`The OIDC issuers trusted for verified user tokens, as JSON: [{"issuer", "audience", "usernameClaim"}].`)
 	flag.StringVar(&otlpEndpoint, "otlp-endpoint", "",
@@ -105,6 +106,12 @@ func main() {
 	flag.StringVar(&runnerImage, "runner-image", "ghcr.io/crewkube/runner:dev", "The image of the built-in runner nano.")
 	flag.StringVar(&metricsNamespaces, "metrics-namespaces", "monitoring",
 		"Comma-separated namespaces that may scrape the agents' metrics port 9090.")
+	flag.StringVar(&kedaNamespace, "keda-namespace", "keda",
+		"The namespace of KEDA and its HTTP add-on, for agents in mode OnDemand.")
+	flag.StringVar(&runCountsAddr, "run-counts-bind-address", ":8090",
+		"The address KEDA reads OnDemand agents' queued run counts from; empty serves none.")
+	flag.StringVar(&runCountsURL, "run-counts-url", "",
+		"The URL KEDA reaches the run counts at, e.g. http://crewkube-controller-manager-runs.crewkube-system:8090.")
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
@@ -228,6 +235,8 @@ func main() {
 		MetricsNamespaces: scrapers,
 		OTLPEndpoint:      otlpEndpoint,
 		UserIssuers:       issuers,
+		KEDANamespace:     kedaNamespace,
+		QueueURL:          runCountsURL,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "agent")
 		os.Exit(1)
@@ -281,6 +290,12 @@ func main() {
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
+	if runCountsAddr != "" {
+		if err := mgr.Add(&controller.RunCountServer{Addr: runCountsAddr, Reader: mgr.GetCache()}); err != nil {
+			setupLog.Error(err, "Failed to set up the run counts")
+			os.Exit(1)
+		}
+	}
 
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		setupLog.Error(err, "Failed to set up health check")

@@ -49,7 +49,7 @@ No integration is required. Each one serves one feature; install it only when yo
 | Integration | Needed only for | Without it |
 |---|---|---|
 | Redis (v0.3), PostgreSQL (v0.4) | [Sessions](memory.md), long-term memory, the durable run store | Calls without sessions; asynchronous runs use Kubernetes objects |
-| KEDA | Scale to zero (`OnDemand`, v0.3) | Agents run as Deployments with at least one replica |
+| KEDA with its HTTP add-on | Scale to zero (`OnDemand`, v0.3) | Agents run as Deployments with at least one replica |
 | Knative Eventing or Argo Events | Starting agents from events (v0.3) | Call agents over HTTP, or on a schedule with an `AgentTrigger` |
 | Argo Workflows | `Flow` with `engine: argo` (v0.3), or calling agents from existing workflows | The built-in flow engine; agents are plain HTTP services for any engine, Temporal included |
 | Prometheus and Grafana | Metrics and the ready-made dashboards | `kubectl get` columns and status conditions |

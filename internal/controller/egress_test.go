@@ -49,7 +49,7 @@ func TestEgressPeers(t *testing.T) {
 		return &corev1.Service{Namespace: ns, Name: name,
 			Spec: corev1.ServiceSpec{Selector: selector}}
 	}
-	reader := fake.NewClientBuilder().WithObjects(
+	reader := fake.NewClientBuilder().WithScheme(testScheme()).WithObjects(
 		svc("shop", "orders", map[string]string{"app": "orders"}),
 		svc("models", "ollama", map[string]string{"app": "ollama"}),
 		svc("shop", "manual", nil), // endpoints set by hand: no Pods to name
@@ -65,7 +65,7 @@ func TestEgressPeers(t *testing.T) {
 		}},
 		ociSkills: []oci.FetchItem{{Reference: "registry.skills.svc:5000/team/skill@sha256:0123"}},
 	}
-	peers, err := egressPeers(t.Context(), reader, "shop", destinations(e, ""))
+	peers, err := egressPeers(t.Context(), reader, "shop", "keda", destinations(e, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestEgressPeers(t *testing.T) {
 
 	// Through the model gateway, the gateway's own Pods are admitted, not the provider's.
 	e = &effective{viaGateway: true, gate: gate.File{ModelURL: gatewayURL("shop", "openai")}}
-	peers, err = egressPeers(t.Context(), reader, "shop", destinations(e, "http://otel.monitoring:4318"))
+	peers, err = egressPeers(t.Context(), reader, "shop", "keda", destinations(e, "http://otel.monitoring:4318"))
 	if err != nil {
 		t.Fatal(err)
 	}

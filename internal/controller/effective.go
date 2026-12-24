@@ -87,6 +87,8 @@ type effective struct {
 	egress []networkingv1.NetworkPolicyPeer
 	// policy is what the covering AgentPolicies add, outside the revision; nil when none was evaluated.
 	policy *policyResult
+	// onDemand is set for mode OnDemand.
+	onDemand *onDemand
 }
 
 // invalidSpec is an Agent the operator cannot apply; its message is the condition's message.
@@ -237,6 +239,7 @@ func (e *effective) applyWorkload(w *crewkubev1alpha1.Workload) {
 	if w.Replicas != nil {
 		e.replicas, e.replicasSet = *w.Replicas, true
 	}
+	e.applyOnDemand(w)
 	if r := w.Resources; r != nil {
 		if r.Gate != nil {
 			e.gateResources = *r.Gate

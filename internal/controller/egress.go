@@ -120,7 +120,7 @@ func serviceOf(raw, namespace string) (types.NamespacedName, bool) {
 // or has no selector, gives no peer: its endpoints are no Pods a NetworkPolicy can name.
 // shortcut: Services are read at reconcile; a changed selector of a Service in another namespace or
 // behind a ToolProvider reaches the policy at the Agent's next reconcile; watch them when that matters.
-func egressPeers(ctx context.Context, r client.Reader, namespace string,
+func egressPeers(ctx context.Context, r client.Reader, namespace, kedaNamespace string,
 	dests []destination) ([]networkingv1.NetworkPolicyPeer, error) {
 	var peers []networkingv1.NetworkPolicyPeer
 	seen := map[string]bool{}
@@ -143,6 +143,12 @@ func egressPeers(ctx context.Context, r client.Reader, namespace string,
 		}
 		if d.pods != nil {
 			add(name.Namespace, d.pods)
+			// A peer agent in mode OnDemand is reached through the HTTP add-on's interceptor.
+			if pods, err := interceptorOf(ctx, r, name.Namespace, d.pods[labelAgent], kedaNamespace); err != nil {
+				return nil, err
+			} else if pods != nil {
+				add(kedaNamespace, pods)
+			}
 			continue
 		}
 		var svc corev1.Service

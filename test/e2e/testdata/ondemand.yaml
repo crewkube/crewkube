@@ -1,0 +1,73 @@
+# An OnDemand agent whose fake model takes 30 s per answer, longer than the agent's 20 s idle timeout:
+# an asynchronous run only finishes if the queued-run trigger keeps the Pod while no call is open.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fakemodel-lazy
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: fakemodel-lazy
+  template:
+    metadata:
+      labels:
+        app: fakemodel-lazy
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: fakemodel
+          image: ghcr.io/crewkube/fakemodel:dev
+          args: ["-delay", "30s"]
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fakemodel-lazy
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: fakemodel-lazy
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: lazy-model
+  namespace: crewkube-demo
+spec:
+  type: openai-compatible
+  url: http://fakemodel-lazy/v1
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: lazy
+  namespace: crewkube-demo
+spec:
+  instructions: Answer slowly.
+  model:
+    provider: lazy-model
+    name: fake
+  callers:
+    - serviceAccount: caller
+  limits:
+    budget:
+      maxDuration: 120s
+  workload:
+    mode: OnDemand
+    onDemand:
+      maxReplicas: 2
+      idleTimeout: 20s

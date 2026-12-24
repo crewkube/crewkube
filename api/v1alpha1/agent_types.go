@@ -619,8 +619,30 @@ type Budget struct {
 	MaxToolCalls *int32 `json:"maxToolCalls,omitempty"`
 }
 
-// Workload sets replicas and compute resources.
+// WorkloadMode says how the agent's Pods run (0001 §9).
+// +kubebuilder:validation:Enum=Deployment;OnDemand
+type WorkloadMode string
+
+const (
+	// ModeDeployment keeps the agent's replicas running.
+	ModeDeployment WorkloadMode = "Deployment"
+	// ModeOnDemand scales the agent to zero with KEDA and starts it on a call or a queued run.
+	ModeOnDemand WorkloadMode = "OnDemand"
+)
+
+// Workload sets the mode, replicas, and compute resources.
+// +kubebuilder:validation:XValidation:rule="!has(self.mode) || self.mode != 'OnDemand' || !has(self.replicas)",message="an OnDemand agent's replicas are set by KEDA; use onDemand.maxReplicas"
+// +kubebuilder:validation:XValidation:rule="!has(self.onDemand) || (has(self.mode) && self.mode == 'OnDemand')",message="onDemand is for mode OnDemand"
 type Workload struct {
+	// Mode is Deployment (default) or OnDemand: scaled to zero by KEDA and its HTTP add-on, which hold
+	// a call while the first Pod starts; queued asynchronous runs start it too. Needs KEDA installed.
+	// +optional
+	Mode WorkloadMode `json:"mode,omitempty"`
+
+	// OnDemand settings, for mode OnDemand.
+	// +optional
+	OnDemand *OnDemand `json:"onDemand,omitempty"`
+
 	// Replicas of the agent. Unset, the agent starts with one replica and the operator leaves the count
 	// to a HorizontalPodAutoscaler (or kubectl scale) on its Deployment.
 	// +optional
@@ -631,6 +653,19 @@ type Workload struct {
 	// Resources of the gate and the runner containers.
 	// +optional
 	Resources *WorkloadResources `json:"resources,omitempty"`
+}
+
+// OnDemand bounds an OnDemand agent's scaling.
+type OnDemand struct {
+	// MaxReplicas KEDA may start. Default 10.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	MaxReplicas *int32 `json:"maxReplicas,omitempty"`
+
+	// IdleTimeout after the last call or run before the agent scales to zero. Default 5m.
+	// +optional
+	IdleTimeout *metav1.Duration `json:"idleTimeout,omitempty"`
 }
 
 // WorkloadResources are the compute resources of the two containers.

@@ -1071,6 +1071,28 @@ spec:
               workload:
                 description: Workload sets replicas and compute resources.
                 properties:
+                  mode:
+                    description: |-
+                      Mode is Deployment (default) or OnDemand: scaled to zero by KEDA and its HTTP add-on, which hold
+                      a call while the first Pod starts; queued asynchronous runs start it too. Needs KEDA installed.
+                    enum:
+                    - Deployment
+                    - OnDemand
+                    type: string
+                  onDemand:
+                    description: OnDemand settings, for mode OnDemand.
+                    properties:
+                      idleTimeout:
+                        description: IdleTimeout after the last call or run before
+                          the agent scales to zero. Default 5m.
+                        type: string
+                      maxReplicas:
+                        description: MaxReplicas KEDA may start. Default 10.
+                        format: int32
+                        maximum: 100
+                        minimum: 1
+                        type: integer
+                    type: object
                   replicas:
                     description: |-
                       Replicas of the agent. Unset, the agent starts with one replica and the operator leaves the count
@@ -1204,6 +1226,11 @@ spec:
                         type: object
                     type: object
                 type: object
+                x-kubernetes-validations:
+                - message: an OnDemand agent's replicas are set by KEDA; use onDemand.maxReplicas
+                  rule: '!has(self.mode) || self.mode != ''OnDemand'' || !has(self.replicas)'
+                - message: onDemand is for mode OnDemand
+                  rule: '!has(self.onDemand) || (has(self.mode) && self.mode == ''OnDemand'')'
             required:
             - instructions
             - model
