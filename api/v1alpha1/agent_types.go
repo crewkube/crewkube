@@ -708,11 +708,28 @@ type AgentStatus struct {
 	// +optional
 	EffectiveBudget *Budget `json:"effectiveBudget,omitempty"`
 
+	// Evaluations are the AgentEvaluations of the Agent and the result of each one's last run.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Evaluations []AgentEvaluationResult `json:"evaluations,omitempty"`
+
 	// Conditions: ResolvedRefs, WorkloadReady, Ready, Degraded, and PolicyCompliant when a policy covers the Agent.
 	// +optional
 	// +listType=map
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// AgentEvaluationResult is one AgentEvaluation's last run.
+type AgentEvaluationResult struct {
+	Name string `json:"name"`
+	// Revision the run evaluated.
+	// +optional
+	Revision int64 `json:"revision,omitempty"`
+	// Phase of the run.
+	// +optional
+	Phase EvaluationPhase `json:"phase,omitempty"`
 }
 
 // ContainerImage is the image a container of the agent's Pods runs, by digest.

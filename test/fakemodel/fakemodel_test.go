@@ -289,6 +289,15 @@ func TestFromSchema(t *testing.T) {
 	if got := get(t, out, "choices", 0, "message", "content"); got != "plain" {
 		t.Errorf("without a schema: %v", got)
 	}
+
+	chosen := httptest.NewServer(New(Reply{FromSchema: true, Choose: "ignore"}))
+	defer chosen.Close()
+	_, _, out = post(t, chosen, "/v1/chat/completions",
+		`{"model":"m","messages":[],"response_format":{"type":"json_schema","json_schema":{"name":"x","schema":`+schema+`}}}`)
+	if got, _ := get(t, out, "choices", 0, "message", "content").(string); !strings.Contains(got, `"decision":"ignore"`) ||
+		!strings.Contains(got, `"kind":"k"`) {
+		t.Errorf("Choose picks the enum value: %v", got)
+	}
 }
 
 func TestCallTools(t *testing.T) {

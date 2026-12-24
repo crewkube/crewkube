@@ -43,3 +43,5 @@ Application: `AllReady`, `MembersNotReady`, `NoMembers`.
 InterfaceContract: `InvalidSchema`.
 
 AgentTrigger: `TargetNotFound`, `CallerNotAllowed`, `InvalidInput`, `InputSchemaMismatch`, `OwnershipConflict` ([checks](agenttrigger.md#checks)).
+
+AgentEvaluation (condition `Passed`): `ThresholdsMet`, `ThresholdNotMet`, `Running`, `TargetNotReady`, `EvaluationError`, `TargetNotFound`, `InvalidCase`, `CasesNotFound`, `OwnershipConflict` ([status](agentevaluation.md#status)).

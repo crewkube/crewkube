@@ -31,7 +31,7 @@ concurrency:
 jobs:
   verify:
     name: Lint, test, vulnerabilities, generated files
-    runs-on: ubuntu-latest
+    runs-on: self-hosted # shortcut: the organization's own runner while GitHub-hosted minutes are unpaid
     permissions:
       contents: read
     steps:
@@ -53,7 +53,8 @@ jobs:
           HELM_VERSION: v4.3.3
         run: |
           curl -sSfL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz linux-amd64/helm
-          sudo mv linux-amd64/helm /usr/local/bin/helm
+          mkdir -p "$RUNNER_TEMP/bin" && mv linux-amd64/helm "$RUNNER_TEMP/bin/helm"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Verify
         run: make verify
@@ -73,7 +74,7 @@ jobs:
     name: End-to-end tests on kind (${{ matrix.group.name }})
     needs: verify
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted # shortcut: the organization's own runner while GitHub-hosted minutes are unpaid
     # Three groups on three runners, each with its own kind cluster, so the suite fits the job limit.
     # The groups are Ginkgo labels on the top-level specs; core is everything not labeled.
     strategy:
@@ -99,27 +100,22 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # The kind node holds every image the tests load (the Pydantic AI runner among them); the
-      # runner's preinstalled SDKs, unused here, leave it too little disk.
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
-
       - name: Install kind
         env:
           KIND_VERSION: v0.33.0
         run: |
           curl -sSfLo ./kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
           chmod +x ./kind
-          sudo mv ./kind /usr/local/bin/kind
+          mkdir -p "$RUNNER_TEMP/bin" && mv ./kind "$RUNNER_TEMP/bin/kind"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Install Helm
         env:
           HELM_VERSION: v4.3.3
         run: |
           curl -sSfL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz linux-amd64/helm
-          sudo mv linux-amd64/helm /usr/local/bin/helm
+          mkdir -p "$RUNNER_TEMP/bin" && mv linux-amd64/helm "$RUNNER_TEMP/bin/helm"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Run the end-to-end tests
         env:

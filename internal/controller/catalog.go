@@ -36,6 +36,9 @@ func catalogKey(agent string) string { return agent + ".json" }
 
 // publishCatalog writes the Agent's entry into its namespace's catalog.
 func (r *AgentReconciler) publishCatalog(ctx context.Context, a *crewkubev1alpha1.Agent, e *effective) error {
+	if a.Labels[labelEvaluation] != "" {
+		return nil // an evaluation's candidate is no interface for callers
+	}
 	application := ""
 	if a.Spec.ApplicationRef != nil {
 		application = a.Spec.ApplicationRef.Name

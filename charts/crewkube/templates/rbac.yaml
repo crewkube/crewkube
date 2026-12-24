@@ -168,6 +168,7 @@ rules:
       - interfacecontracts
       - agentpolicies
       - agenttriggers
+      - agentevaluations
       - applications
     verbs:
       - get
@@ -188,6 +189,7 @@ rules:
       - interfacecontracts/status
       - agentpolicies/status
       - agenttriggers/status
+      - agentevaluations/status
       - applications/status
     verbs:
       - get

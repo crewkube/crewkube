@@ -39,6 +39,7 @@ kind: Agent
 | `status.images[]` | `{container, imageID}` | The image digests the running Pods report, so a moved tag is visible. |
 | `status.policies[]` | strings | The [AgentPolicies](agentpolicy.md) that cover the agent. |
 | `status.effectiveBudget` | Budget | The agent's budget under the policies' ceilings. |
+| `status.evaluations[]` | `{name, revision, phase}` | The [AgentEvaluations](agentevaluation.md) of the agent and the result of each one's last run. |
 | `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`, `Degraded`, and `PolicyCompliant` when a policy covers the agent; see [condition reasons](conditions.md). |
 
 A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](http-api.md#headers)) lowers these limits for that call; it never raises them.

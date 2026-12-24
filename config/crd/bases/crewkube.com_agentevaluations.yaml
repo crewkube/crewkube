@@ -1,0 +1,423 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agentevaluations.crewkube.com
+spec:
+  group: crewkube.com
+  names:
+    kind: AgentEvaluation
+    listKind: AgentEvaluationList
+    plural: agentevaluations
+    shortNames:
+    - agenteval
+    singular: agentevaluation
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.target.agent
+      name: Agent
+      type: string
+    - jsonPath: .status.revision
+      name: Revision
+      type: integer
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.metrics.passRate
+      name: Pass rate
+      type: number
+    - jsonPath: .status.conditions[?(@.type=="Passed")].reason
+      name: Reason
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AgentEvaluation checks an Agent's interface against a dataset
+          of cases, the way tests check code.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              AgentEvaluationSpec runs a dataset of cases against one interface of one Agent and checks every answer
+              (proposal 0004). The cases call a candidate copy of the Agent with mocked tools, never the live Agent.
+            properties:
+              cases:
+                description: Cases are the dataset, inline.
+                items:
+                  description: EvaluationCase is one input and what its answer must
+                    be.
+                  properties:
+                    expect:
+                      description: Expect holds the assertions; the answer is always
+                        checked against the output schema.
+                      properties:
+                        cel:
+                          description: CEL must be true over input, output, and run
+                            (toolCalls[]{name, input}, latency, tokens).
+                          maxLength: 2048
+                          type: string
+                        decision:
+                          description: Decision is the option a decision interface
+                            must answer.
+                          maxLength: 64
+                          type: string
+                        error:
+                          description: Error is the problem code the call must fail
+                            with, such as GuardrailViolation.
+                          maxLength: 64
+                          type: string
+                        judge:
+                          description: Judge is the criterion the judge must say the
+                            answer meets.
+                          maxLength: 2048
+                          type: string
+                        output:
+                          description: 'Output must be contained in the answer: objects
+                            by key, arrays and scalars equal.'
+                          x-kubernetes-preserve-unknown-fields: true
+                      type: object
+                    input:
+                      description: Input of the call.
+                      x-kubernetes-preserve-unknown-fields: true
+                    name:
+                      pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$
+                      type: string
+                    user:
+                      description: User is sent as the call's user context, for interfaces
+                        with requireUserContext.
+                      maxLength: 256
+                      type: string
+                  required:
+                  - input
+                  - name
+                  type: object
+                maxItems: 500
+                type: array
+              casesFrom:
+                description: CasesFrom reads more cases from a ConfigMap's key cases.yaml,
+                  a YAML list of cases.
+                properties:
+                  configMapRef:
+                    description: |-
+                      LocalObjectReference contains enough information to let you locate the
+                      referenced object inside the same namespace.
+                    properties:
+                      name:
+                        default: ""
+                        description: |-
+                          Name of the referent.
+                          This field is effectively required, but due to backwards compatibility is
+                          allowed to be empty. Instances of this type with an empty value here are
+                          almost certainly wrong.
+                          More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                        type: string
+                    type: object
+                    x-kubernetes-map-type: atomic
+                required:
+                - configMapRef
+                type: object
+              judge:
+                description: 'Judge answers judge assertions: an interface returning
+                  {pass, reason} for {criterion, input, output}.'
+                properties:
+                  agent:
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                  interface:
+                    description: Interface name. Default ask.
+                    pattern: ^[a-z][a-z0-9-]{0,62}$
+                    type: string
+                  version:
+                    description: Version of the interface. Default v1.
+                    pattern: ^v[0-9]{1,4}$
+                    type: string
+                required:
+                - agent
+                type: object
+              parallelism:
+                description: Parallelism is how many cases are called at a time. Default
+                  2.
+                format: int32
+                maximum: 16
+                minimum: 1
+                type: integer
+              repeat:
+                description: Repeat runs every case this many times; a case passes
+                  only if every repetition does. Default 1.
+                format: int32
+                maximum: 10
+                minimum: 1
+                type: integer
+              rerun:
+                default: OnRevision
+                description: |-
+                  Rerun: OnRevision (default) runs again whenever the Agent's revision changes; Manual only on creation,
+                  on a spec change, or on request (annotation crewkube.com/run-requested).
+                enum:
+                - OnRevision
+                - Manual
+                type: string
+              target:
+                description: Target is the interface evaluated.
+                properties:
+                  agent:
+                    maxLength: 63
+                    minLength: 1
+                    type: string
+                  interface:
+                    description: Interface name. Default ask.
+                    pattern: ^[a-z][a-z0-9-]{0,62}$
+                    type: string
+                  version:
+                    description: Version of the interface. Default v1.
+                    pattern: ^v[0-9]{1,4}$
+                    type: string
+                required:
+                - agent
+                type: object
+              thresholds:
+                description: Thresholds the run must meet to pass. With none, every
+                  case must pass.
+                properties:
+                  accuracy:
+                    description: Accuracy is the least share of right decisions, for
+                      decision interfaces.
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                  maxTokens:
+                    description: MaxTokens is the most model tokens all cases together
+                      may use.
+                    format: int64
+                    minimum: 1
+                    type: integer
+                  p95Latency:
+                    description: P95Latency is the most the 95th percentile of call
+                      latencies may be.
+                    type: string
+                  passRate:
+                    description: PassRate is the least share of passed cases, 0 to
+                      1.
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                  schemaCompliance:
+                    description: SchemaCompliance is the least share of answers valid
+                      against the output schema.
+                    maximum: 1
+                    minimum: 0
+                    type: number
+                type: object
+              timeout:
+                description: Timeout of a whole run. Default 30m.
+                type: string
+              tools:
+                description: Tools are the mocked tool answers. A tool call without
+                  a mock fails the case with ToolNotMocked.
+                items:
+                  description: ToolMock is the answer every call of one tool gets.
+                  properties:
+                    name:
+                      description: Name of the Agent's tool.
+                      maxLength: 64
+                      minLength: 1
+                      type: string
+                    output:
+                      description: Output is the tool's answer, as JSON.
+                      x-kubernetes-preserve-unknown-fields: true
+                  required:
+                  - name
+                  - output
+                  type: object
+                maxItems: 64
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+            required:
+            - target
+            type: object
+            x-kubernetes-validations:
+            - message: give cases or casesFrom
+              rule: has(self.cases) || has(self.casesFrom)
+          status:
+            description: AgentEvaluationStatus is the result of the last run.
+            properties:
+              cases:
+                description: Cases counts the cases of the last run.
+                properties:
+                  failed:
+                    format: int32
+                    type: integer
+                  passed:
+                    format: int32
+                    type: integer
+                  total:
+                    format: int32
+                    type: integer
+                required:
+                - failed
+                - passed
+                - total
+                type: object
+              completionTime:
+                format: date-time
+                type: string
+              conditions:
+                description: 'Conditions: Passed once the last run met every threshold.'
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              confusion:
+                additionalProperties:
+                  additionalProperties:
+                    format: int32
+                    type: integer
+                  type: object
+                description: Confusion counts, for decision interfaces, expected option
+                  -> answered option -> cases.
+                type: object
+              failed:
+                description: Failed lists at most 20 failed cases, name and reason,
+                  never payloads.
+                items:
+                  description: EvaluationFailure is one failed case.
+                  properties:
+                    case:
+                      type: string
+                    reason:
+                      type: string
+                  required:
+                  - case
+                  - reason
+                  type: object
+                maxItems: 20
+                type: array
+              job:
+                description: Job is the last run's Job; its log holds every case's
+                  input, output, and verdict.
+                type: string
+              metrics:
+                description: Metrics of the last run.
+                properties:
+                  accuracy:
+                    type: number
+                  p95Latency:
+                    type: string
+                  passRate:
+                    type: number
+                  schemaCompliance:
+                    type: number
+                  tokens:
+                    format: int64
+                    type: integer
+                type: object
+              observedGeneration:
+                format: int64
+                type: integer
+              phase:
+                description: Phase of the last run.
+                enum:
+                - Running
+                - Passed
+                - Failed
+                - Error
+                type: string
+              revision:
+                description: Revision is the Agent revision the last run evaluated.
+                format: int64
+                type: integer
+              startTime:
+                description: StartTime and CompletionTime of the last run.
+                format: date-time
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: 'an AgentEvaluation name has at most 40 characters: its candidate
+            Agent is named <name>-candidate'
+          rule: self.metadata.name.size() <= 40
+    served: true
+    storage: true
+    subresources:
+      status: {}

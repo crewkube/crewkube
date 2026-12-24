@@ -16,7 +16,8 @@ limitations under the License.
 
 // Command kubectl-crewkube is the kubectl plugin: kubectl crewkube call <agent> <interface>/<version>
 // --caller <serviceaccount> -f <input> calls an agent as one of its allowed callers (0001 §7.2);
-// kubectl crewkube catalog prints the namespace's interface catalog (0001 §3, Discovery).
+// kubectl crewkube catalog prints the namespace's interface catalog (0001 §3, Discovery);
+// kubectl crewkube eval run <evaluation> [--wait] runs an AgentEvaluation again (proposal 0004).
 package main
 
 import (
@@ -46,17 +47,22 @@ import (
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
-const usage = `Call a CrewKube agent as one of its allowed callers, or print the interface catalog.
+const usage = `Call a CrewKube agent as one of its allowed callers, print the interface catalog, or run an evaluation.
 
 Usage:
   kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-f <file>|-] [flags]
   kubectl crewkube catalog [--application <name>] [flags]
+  kubectl crewkube eval run <evaluation> [--wait] [flags]
 
 call requests a short-lived token for the ServiceAccount (you need permission to create tokens
 for it), port-forwards to one of the agent's Pods, sends the input, and prints the output.
 
 catalog prints one OpenAPI 3.1 document with the interfaces of every Agent in the namespace, or of
 one Application's Agents, from the ConfigMap crewkube-catalog (you need permission to read it).
+
+eval run starts a new run of an AgentEvaluation (you need permission to update it). With --wait it
+waits for the result, prints the failed cases, and exits 0 when it passed, 1 when it failed, and 2
+when it could not run.
 
 Flags:
 `
@@ -72,6 +78,8 @@ type options struct {
 	namespace, kubeContext string
 	kubeconfig             string
 	timeout                time.Duration
+	wait                   bool
+	evaluation             string
 }
 
 func main() {
@@ -89,6 +97,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), o.timeout)
 	defer cancel()
+	if o.command == commandEval {
+		code, err := evalRun(ctx, o, stdout)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "error:", err)
+		}
+		return code
+	}
 	do := call
 	if o.command == commandCatalog {
 		do = func(ctx context.Context, o *options, _ io.Reader, stdout io.Writer) error {
@@ -115,7 +130,8 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	fs.StringVar(&o.namespace, "namespace", "", "the namespace (default: the current context's)")
 	fs.StringVar(&o.kubeContext, "context", "", "the kubeconfig context")
 	fs.StringVar(&o.kubeconfig, "kubeconfig", "", "the kubeconfig file")
-	fs.DurationVar(&o.timeout, "timeout", 2*time.Minute, "how long to wait for the answer")
+	fs.DurationVar(&o.timeout, "timeout", 0, "how long to wait for the answer (default 2m, eval run 35m)")
+	fs.BoolVar(&o.wait, "wait", false, "eval run: wait for the result")
 	var positional []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -126,13 +142,23 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 		}
 		positional, args = append(positional, fs.Arg(0)), fs.Args()[1:]
 	}
+	if len(positional) == 3 && positional[0] == commandEval && positional[1] == "run" {
+		if o.timeout == 0 {
+			o.timeout = 35 * time.Minute // an evaluation's default timeout is 30m, plus the wait for its start
+		}
+		o.command, o.evaluation = commandEval, positional[2]
+		return o, nil
+	}
+	if o.timeout == 0 {
+		o.timeout = 2 * time.Minute
+	}
 	if len(positional) == 1 && positional[0] == commandCatalog {
 		o.command = commandCatalog
 		return o, nil
 	}
 	if len(positional) != 3 || positional[0] != "call" {
 		fs.Usage()
-		return nil, errors.New("expected: call <agent> <interface>/<version>, or catalog")
+		return nil, errors.New("expected: call <agent> <interface>/<version>, catalog, or eval run <evaluation>")
 	}
 	o.command, o.agent = positional[0], positional[1]
 	var ok bool

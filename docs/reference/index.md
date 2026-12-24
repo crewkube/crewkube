@@ -18,7 +18,8 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | Runtime contract `0.3` (history and state, streaming, tool route over MCP, model settings; runs `0.2` runners) | v0.3 |
 | Custom runners | v0.3 |
 | `Flow` and `FlowRun` APIs | In design (v0.3) |
-| `AgentPolicy` API | In design (v0.3) |
+| `AgentPolicy` API | v0.3 |
+| `AgentEvaluation` API | v0.3; OCI datasets and promotion gating in v0.4 |
 | `AgentMemory` API | In design (v0.4) |
 | `AgentKnowledge` API | In design (v0.4) |
 
@@ -35,6 +36,7 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | [InterfaceContract](interfacecontract.md) | Schemas shared by the interfaces implementing one operation |
 | [AgentTrigger](agenttrigger.md) | Calling an interface on a schedule |
 | [AgentPolicy](agentpolicy.md) | Allowed models, limit ceilings, session bounds, and required guardrails for a namespace's agents |
+| [AgentEvaluation](agentevaluation.md) | Checking an interface against a dataset of cases, with mocked tools and thresholds |
 | [Custom runners](custom-runners.md) | Writing a runner image for another agent library |
 | [Skill](skill.md) | Inline and OCI skills and their limits |
 | [Application](application.md) | Grouping agents with aggregate status |

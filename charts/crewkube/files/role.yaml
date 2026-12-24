@@ -81,14 +81,17 @@ rules:
   resources:
   - jobs
   verbs:
+  - create
+  - delete
   - get
   - list
+  - patch
   - watch
 - apiGroups:
   - crewkube.com
   resources:
+  - agentevaluations
   - agentpolicies
-  - agents
   - agenttriggers
   - applications
   - interfacecontracts
@@ -103,6 +106,7 @@ rules:
 - apiGroups:
   - crewkube.com
   resources:
+  - agentevaluations/status
   - agentpolicies/status
   - agentruns/status
   - agents/status
@@ -121,6 +125,7 @@ rules:
   - crewkube.com
   resources:
   - agentruns
+  - agents
   verbs:
   - create
   - delete

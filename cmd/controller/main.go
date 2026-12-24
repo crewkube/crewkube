@@ -255,6 +255,11 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "agenttrigger")
 		os.Exit(1)
 	}
+	if err := (&controller.AgentEvaluationReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
+		GateImage: gateImage}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "agentevaluation")
+		os.Exit(1)
+	}
 	if err := (&controller.AgentPolicyReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "agentpolicy")
 		os.Exit(1)

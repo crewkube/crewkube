@@ -43,6 +43,7 @@ kind: Agent
 | `status.images[]` | `{container, imageID}` | The image digests the running Pods report, so a moved tag is visible. |
 | `status.policies[]` | strings | The [AgentPolicies](#agentpolicy) that cover the agent. |
 | `status.effectiveBudget` | Budget | The agent's budget under the policies' ceilings. |
+| `status.evaluations[]` | `{name, revision, phase}` | The [AgentEvaluations](#agentevaluation) of the agent and the result of each one's last run. |
 | `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`, `Degraded`, and `PolicyCompliant` when a policy covers the agent; see [condition reasons](#condition-reasons). |
 
 A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](#headers)) lowers these limits for that call; it never raises them.
@@ -337,6 +338,8 @@ InterfaceContract: `InvalidSchema`.
 
 AgentTrigger: `TargetNotFound`, `CallerNotAllowed`, `InvalidInput`, `InputSchemaMismatch`, `OwnershipConflict` ([checks](#checks)).
 
+AgentEvaluation (condition `Passed`): `ThresholdsMet`, `ThresholdNotMet`, `Running`, `TargetNotReady`, `EvaluationError`, `TargetNotFound`, `InvalidCase`, `CasesNotFound`, `OwnershipConflict` ([status](#status)).
+
 ## HTTP API
 
 Every agent's Service listens on port 80. Every route except `/health/*` needs `Authorization: Bearer <ServiceAccount token>` with the audience `crewkube.com/<namespace of the agent>`.
@@ -442,11 +445,14 @@ One line per call from the gate (`"msg":"audit"`): agent, revision, interface, v
 ```text
 kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-f <file>|-] [-n <namespace>]
 kubectl crewkube catalog [--application <name>] [-n <namespace>]
+kubectl crewkube eval run <evaluation> [--wait] [--timeout <duration>] [-n <namespace>]
 ```
 
 `call` creates a 10-minute token for the caller ServiceAccount, port-forwards to a ready Pod of the agent, sends the input from the file or standard input, and prints the output. An error status is printed with its problem details. You need permission to create tokens for the ServiceAccount and to port-forward to Pods.
 
 `catalog` prints one OpenAPI 3.1 document with the interfaces of every Agent in the namespace, or of one [Application](#application)'s Agents. Paths, operation IDs, and schemas are prefixed with the agent's name. It reads the ConfigMap `crewkube-catalog`, which the operator keeps current; you need permission to read it.
+
+`eval run` starts a new run of an [AgentEvaluation](#agentevaluation) by setting its annotation `crewkube.com/run-requested`; you need permission to patch it. With `--wait` it waits for the run's result (default timeout 35 minutes), prints the phase and the failed cases, and exits `0` when it passed, `1` when it failed, and `2` when it could not run.
 
 ## API versioning
 

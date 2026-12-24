@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted # shortcut: the organization's own runner while GitHub-hosted minutes are unpaid
     steps:
       - uses: actions/checkout@v4
 

@@ -214,6 +214,17 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 }
 
 func (r *AgentReconciler) writeStatus(ctx context.Context, a *crewkubev1alpha1.Agent, status *crewkubev1alpha1.AgentStatus) error {
+	var evaluations crewkubev1alpha1.AgentEvaluationList
+	if err := r.List(ctx, &evaluations, client.InNamespace(a.Namespace)); err != nil {
+		return err
+	}
+	status.Evaluations = nil
+	for _, ev := range evaluations.Items {
+		if ev.Spec.Target.Agent == a.Name {
+			status.Evaluations = append(status.Evaluations, crewkubev1alpha1.AgentEvaluationResult{Name: ev.Name,
+				Revision: ev.Status.Revision, Phase: ev.Status.Phase})
+		}
+	}
 	a.Status = *status
 	return r.Status().Update(ctx, a)
 }
@@ -477,8 +488,18 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&crewkubev1alpha1.AgentPolicy{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Watches(&discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.onDemandAgents)).
 		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
+		Watches(&crewkubev1alpha1.AgentEvaluation{}, handler.EnqueueRequestsFromMapFunc(evaluatedAgent)).
 		Named("agent").
 		Complete(r)
+}
+
+// evaluatedAgent maps an AgentEvaluation to its target, whose status lists it.
+func evaluatedAgent(_ context.Context, o client.Object) []reconcile.Request {
+	ev, ok := o.(*crewkubev1alpha1.AgentEvaluation)
+	if !ok {
+		return nil
+	}
+	return []reconcile.Request{{Namespace: ev.Namespace, Name: ev.Spec.Target.Agent}}
 }
 
 // agentsUsingSkill maps a Skill to the Agents of its namespace that name it.

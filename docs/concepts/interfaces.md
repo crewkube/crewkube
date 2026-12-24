@@ -60,7 +60,7 @@ interfaces:
 - **Errors** use RFC 9457 problem details with stable codes such as `InvalidInput`, `Forbidden`, `DeadlineExceeded`, and `BudgetExceeded`. `Interrupted` and `Cancelled` are states of stored asynchronous runs. When an agent is busy it answers `503` or `429` with `Retry-After` at once, instead of timing out.
 
 !!! note "Structure, not truth"
-    A schema guarantees that a response has the expected structure. It does not guarantee that the content is correct. Measure correctness with evaluation datasets.
+    A schema guarantees that a response has the expected structure. It does not guarantee that the content is correct. Measure correctness with an [AgentEvaluation](../reference/agentevaluation.md): a dataset of cases with mocked tools and thresholds, run again on every new revision.
 
 ## Decisions
 
@@ -105,6 +105,7 @@ A successful response contains one of the options. This example includes the opt
 - **When unsure.** With `minConfidence`, a decision below the threshold becomes `whenUnsure`, marked `unsure: true`. On a model without token probabilities, `minConfidence` is refused when you apply the Agent, so a decision is never unsure on every call.
 - **Versions.** Adding or renaming an option needs a new interface version, because callers and [flows](flows.md#patterns) may not handle it.
 - **Metrics** count every decision per option, so a dashboard shows how often each outcome happens.
+- **Accuracy.** An [AgentEvaluation](../reference/agentevaluation.md) with `decision` assertions reports the share of right decisions and a confusion matrix per option.
 
 Small models served inside the cluster, such as Qwen3 4B on vLLM or Ollama, are candidates for bounded decisions; `examples` help them most. Verify accuracy and confidence support on your selected configuration. The model request is sent to the configured in-cluster endpoint. Data locality also depends on that endpoint and on tool and telemetry destinations. See [Small and local models](models.md#small-and-local-models).
 

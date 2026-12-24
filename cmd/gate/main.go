@@ -59,6 +59,8 @@ func main() {
 	callTrigger := flag.String("call-trigger", "", "the AgentTrigger's name")
 	callKey := flag.String("call-key", "", "the AgentTrigger's UID, part of the idempotency key")
 	callToken := flag.String("call-token", "/var/run/secrets/crewkube/token", "the caller token, re-read for each request")
+	evaluate := flag.String("evaluate", "",
+		"run the AgentEvaluation in this file and serve its mocked tools on -listen (0004)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -71,6 +73,9 @@ func main() {
 		runCall(log, gate.CallOptions{URL: *call, Input: json.RawMessage(*callInput), Trigger: *callTrigger, Key: *callKey,
 			Scheduled: gate.ScheduledTime(os.Getenv("JOB_NAME"), time.Now()), TokenFile: *callToken,
 			HTTP: &http.Client{Timeout: time.Minute}, Poll: 5 * time.Second})
+	}
+	if *evaluate != "" {
+		runEvaluation(log, fail, *evaluate, *listen, *callToken)
 	}
 	if *fetchSkills != "" {
 		var items []oci.FetchItem
@@ -196,6 +201,36 @@ func runCall(log *slog.Logger, o gate.CallOptions) {
 	if res.Status != crewkubev1alpha1.RunSucceeded {
 		os.Exit(1)
 	}
+	os.Exit(0)
+}
+
+// runEvaluation serves the mocks, runs the cases, and writes the counts as the termination message; it exits 1
+// when the run could not be made (phase Error), 0 otherwise, whether the cases passed or not.
+func runEvaluation(log *slog.Logger, fail func(string, error), path, listen, tokenFile string) {
+	f, err := gate.ReadEvaluationFile(path)
+	if err != nil {
+		fail("invalid evaluation file", err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	mocks := gate.NewMocks(f.Mocks)
+	srv := &http.Server{Addr: listen, Handler: mocks, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+			fail("mock server stopped", err)
+		}
+	}()
+	e := &gate.Evaluator{File: f, Mocks: mocks, TokenFile: tokenFile, HTTP: &http.Client{Timeout: 10 * time.Minute},
+		Log: log, Ready: 5 * time.Minute}
+	res := e.Run(ctx)
+	if b, err := json.Marshal(res); err == nil {
+		_ = os.WriteFile("/dev/termination-log", b, 0o600)
+	}
+	if res.Error != "" {
+		log.Error("evaluation failed to run", "error", res.Error)
+		os.Exit(1)
+	}
+	log.Info("evaluation finished", "cases", res.Total, "passed", res.Passed)
 	os.Exit(0)
 }
 

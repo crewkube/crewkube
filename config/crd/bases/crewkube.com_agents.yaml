@@ -1348,6 +1348,34 @@ spec:
               endpoint:
                 description: Endpoint is the agent's in-cluster address.
                 type: string
+              evaluations:
+                description: Evaluations are the AgentEvaluations of the Agent and
+                  the result of each one's last run.
+                items:
+                  description: AgentEvaluationResult is one AgentEvaluation's last
+                    run.
+                  properties:
+                    name:
+                      type: string
+                    phase:
+                      description: Phase of the run.
+                      enum:
+                      - Running
+                      - Passed
+                      - Failed
+                      - Error
+                      type: string
+                    revision:
+                      description: Revision the run evaluated.
+                      format: int64
+                      type: integer
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               images:
                 description: |-
                   Images are the image digests the running Pods of the current revision report, per container,
