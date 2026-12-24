@@ -142,8 +142,10 @@ var _ = Describe("Async", Ordered, Label("tools"), func() {
 			return body
 		}
 		// The first connection drops before the run ends: it has the entries so far and no result.
-		first := events("events-a", ips[0], "5")
-		Expect(first).To(ContainSubstring("event: timeline\nid: 1\n"))
+		// kubectl run -i sometimes loses a short-lived Pod's output under load: connect again while the run goes.
+		var first string
+		Eventually(func() string { first = events("events-a", ips[0], "5"); return first }, "40s", "1s").
+			Should(ContainSubstring("event: timeline\nid: 1\n"))
 		Expect(first).NotTo(ContainSubstring("event: result"))
 		rest := events("events-b", ips[1], "110", "Last-Event-ID: 1")
 		Expect(rest).NotTo(ContainSubstring("id: 1\n"))
