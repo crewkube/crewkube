@@ -358,7 +358,8 @@ type Guardrail struct {
 }
 
 // Caller is one identity allowed to call: a ServiceAccount, or another Agent, of the same namespace.
-// +kubebuilder:validation:XValidation:rule="has(self.serviceAccount) != has(self.agent)",message="a caller names exactly one of serviceAccount or agent"
+// +kubebuilder:validation:XValidation:rule="[has(self.serviceAccount), has(self.agent), has(self.trigger)].exists_one(x, x)",message="a caller names exactly one of serviceAccount, agent, or trigger"
+// +kubebuilder:validation:XValidation:rule="!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser",message="a trigger sends no user context"
 type Caller struct {
 	// ServiceAccount of the agent's namespace.
 	// +optional
@@ -369,6 +370,11 @@ type Caller struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=253
 	Agent string `json:"agent,omitempty"`
+
+	// Trigger is an AgentTrigger of the agent's namespace; it calls with its own ServiceAccount.
+	// +optional
+	// +kubebuilder:validation:MaxLength=52
+	Trigger string `json:"trigger,omitempty"`
 
 	// AssertsUser trusts the caller to send a user context; from any other caller, a call with one is refused.
 	// +optional

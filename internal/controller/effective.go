@@ -142,8 +142,11 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 		subjects := []string{}
 		for _, c := range in.AllowedCallers {
 			sa := c.ServiceAccount
-			if c.Agent != "" {
+			switch {
+			case c.Agent != "":
 				sa = c.Agent // an agent calls with its own ServiceAccount, named after it
+			case c.Trigger != "":
+				sa = triggerServiceAccount(c.Trigger)
 			}
 			subjects = append(subjects, "system:serviceaccount:"+a.Namespace+":"+sa)
 			if c.AssertsUser {

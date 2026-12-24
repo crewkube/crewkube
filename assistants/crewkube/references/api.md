@@ -91,6 +91,7 @@ The decision of every guardrail that matched is in the audit line and the metric
 |---|---|
 | `serviceAccount` | A ServiceAccount of the agent's namespace. |
 | `agent` | An Agent of the agent's namespace; it calls with its own ServiceAccount. |
+| `trigger` | An [AgentTrigger](#agenttrigger) of the agent's namespace; it calls with its ServiceAccount `trigger-<name>` and sends no user context. |
 | `assertsUser` | Trusts the caller to send a user context (`Crewkube-User`). From any other caller, a call with one is refused with `403 Forbidden`. |
 
 Removing a caller revokes its access as soon as the agent's gate has the new configuration; the caller needs no change.
@@ -319,6 +320,10 @@ ToolProvider: `ServiceNotFound`, `InvalidURL`, `EgressGatewayRequired` (address 
 Skill: `InvalidSkill`; for OCI skills also `EgressGatewayRequired` (registry outside the cluster), `PullFailed` (retried every minute), `SecretNotFound`, `SecretNotUsable`.
 
 Application: `AllReady`, `MembersNotReady`, `NoMembers`.
+
+InterfaceContract: `InvalidSchema`.
+
+AgentTrigger: `TargetNotFound`, `CallerNotAllowed`, `InvalidInput`, `InputSchemaMismatch`, `OwnershipConflict` ([checks](#checks)).
 
 ## HTTP API
 

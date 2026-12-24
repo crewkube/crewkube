@@ -241,6 +241,11 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "statestore")
 		os.Exit(1)
 	}
+	if err := (&controller.AgentTriggerReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
+		GateImage: gateImage}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "agenttrigger")
+		os.Exit(1)
+	}
 	if err := (&controller.InterfaceContractReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "interfacecontract")
 		os.Exit(1)

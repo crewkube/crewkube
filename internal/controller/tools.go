@@ -54,7 +54,7 @@ func interfacesOf(spec *crewkubev1alpha1.AgentSpec) []crewkubev1alpha1.Interface
 	}
 	out := jsonOf(askOutput)
 	return []crewkubev1alpha1.Interface{{
-		Name: "ask", Version: "v1", Description: "Answer a prompt with text.", AllowedCallers: spec.Callers,
+		Name: defaultInterface, Version: "v1", Description: "Answer a prompt with text.", AllowedCallers: spec.Callers,
 		InputSchema: jsonOf(askInput), OutputSchema: &out,
 	}}
 }
@@ -78,7 +78,7 @@ func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error 
 			target := t.Target.Agent
 			name, version := target.Interface, target.Version
 			if name == "" {
-				name = "ask"
+				name = defaultInterface
 			}
 			if version == "" {
 				version = "v1"

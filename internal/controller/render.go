@@ -258,7 +258,7 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 // through the model gateway, a token for the gateway's audience.
 func gateCredentials(e *effective) []corev1.VolumeProjection {
 	sources := []corev1.VolumeProjection{
-		{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token", ExpirationSeconds: new(int64(3600))}},
+		{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: tokenFile, ExpirationSeconds: new(int64(3600))}},
 		{ConfigMap: &corev1.ConfigMapProjection{
 			Name:  "kube-root-ca.crt",
 			Items: []corev1.KeyToPath{{Key: "ca.crt", Path: "ca.crt"}},

@@ -65,6 +65,26 @@ rules:
   verbs:
   - create
 - apiGroups:
+  - batch
+  resources:
+  - cronjobs
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - batch
+  resources:
+  - jobs
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
   - crewkube.com
   resources:
   - agentruns
@@ -81,6 +101,7 @@ rules:
   resources:
   - agentruns/status
   - agents/status
+  - agenttriggers/status
   - applications/status
   - interfacecontracts/status
   - modelproviders/status
@@ -95,6 +116,7 @@ rules:
   - crewkube.com
   resources:
   - agents
+  - agenttriggers
   - applications
   - interfacecontracts
   - modelproviders

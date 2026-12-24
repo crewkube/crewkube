@@ -89,10 +89,19 @@ spec:
                       description: ServiceAccount of the agent's namespace.
                       maxLength: 253
                       type: string
+                    trigger:
+                      description: Trigger is an AgentTrigger of the agent's namespace;
+                        it calls with its own ServiceAccount.
+                      maxLength: 52
+                      type: string
                   type: object
                   x-kubernetes-validations:
-                  - message: a caller names exactly one of serviceAccount or agent
-                    rule: has(self.serviceAccount) != has(self.agent)
+                  - message: a caller names exactly one of serviceAccount, agent,
+                      or trigger
+                    rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger)].exists_one(x,
+                      x)'
+                  - message: a trigger sends no user context
+                    rule: '!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser'
                 maxItems: 64
                 type: array
               instructions:
@@ -127,11 +136,19 @@ spec:
                             description: ServiceAccount of the agent's namespace.
                             maxLength: 253
                             type: string
+                          trigger:
+                            description: Trigger is an AgentTrigger of the agent's
+                              namespace; it calls with its own ServiceAccount.
+                            maxLength: 52
+                            type: string
                         type: object
                         x-kubernetes-validations:
-                        - message: a caller names exactly one of serviceAccount or
-                            agent
-                          rule: has(self.serviceAccount) != has(self.agent)
+                        - message: a caller names exactly one of serviceAccount, agent,
+                            or trigger
+                          rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger)].exists_one(x,
+                            x)'
+                        - message: a trigger sends no user context
+                          rule: '!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser'
                       maxItems: 64
                       type: array
                     contract:

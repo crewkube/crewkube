@@ -77,7 +77,7 @@ GitOps tools such as Argo CD or Flux work with CrewKube like with any Kubernetes
 | Application | Optional grouping of agents with aggregate status. |
 | [ToolProvider](tools.md#tool-providers) | One connection to an MCP server: its address, an optional credential, and which agents may use it. Agent tools pick one of its tools. |
 | [StateStore](memory.md#state-stores) | The Redis or PostgreSQL a namespace uses for sessions, memory, and knowledge. |
-| [AgentTrigger](interfaces.md#runs) | Calls an agent interface on a schedule. |
+| [AgentTrigger](../reference/agenttrigger.md) | Calls an agent interface on a schedule. |
 | [InterfaceContract](interfaces.md#define-an-interface) | An interface's schemas, shared by every agent or service that implements it. |
 | AgentProfile | Shared defaults for agents: model, runner, limits, resources. |
 | [Interface](interfaces.md) | A named, versioned operation an agent offers to callers. |

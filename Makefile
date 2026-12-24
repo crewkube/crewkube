@@ -95,7 +95,8 @@ test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expect
 	@# The cluster goes away even when a test fails (recipes run with -e, so the failure is caught),
 	@# and the next run never reuses a dirty one.
 	@# E2E_LABELS selects specs by Ginkgo label, so CI runs the groups tools and blueprints in parallel.
-	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 75m ./test/e2e/ -v -ginkgo.v \
+	@# The whole suite runs longer than Ginkgo's default hour, so its timeout is set explicitly.
+	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 120m ./test/e2e/ -v -ginkgo.v -ginkgo.timeout=115m \
 		-ginkgo.label-filter='$(E2E_LABELS)' || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
 .PHONY: gateway-contract

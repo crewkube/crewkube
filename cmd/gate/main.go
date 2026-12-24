@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/oci"
 	"github.com/crewkube/crewkube/internal/protocol"
@@ -52,6 +53,11 @@ func main() {
 		"fetch these OCI skills (a JSON list) into -skills-dir and exit: the agent Pod's init container")
 	skillsDir := flag.String("skills-dir", "/skills", "where -fetch-skills writes the skills")
 	inlineDir := flag.String("inline-skills", "", "a mounted ConfigMap with inline skills to copy into -skills-dir")
+	call := flag.String("call", "", "make one AgentTrigger call to this interface route and follow the run (0003 §5)")
+	callInput := flag.String("call-input", "{}", "the call's input, with \"${expr}\" CEL values (0003 §5)")
+	callTrigger := flag.String("call-trigger", "", "the AgentTrigger's name")
+	callKey := flag.String("call-key", "", "the AgentTrigger's UID, part of the idempotency key")
+	callToken := flag.String("call-token", "/var/run/secrets/crewkube/token", "the caller token, re-read for each request")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -59,6 +65,11 @@ func main() {
 	fail := func(msg string, err error) {
 		log.Error(msg, "error", err)
 		os.Exit(1)
+	}
+	if *call != "" {
+		runCall(log, gate.CallOptions{URL: *call, Input: json.RawMessage(*callInput), Trigger: *callTrigger, Key: *callKey,
+			Scheduled: gate.ScheduledTime(os.Getenv("JOB_NAME"), time.Now()), TokenFile: *callToken,
+			HTTP: &http.Client{Timeout: time.Minute}, Poll: 5 * time.Second})
 	}
 	if *fetchSkills != "" {
 		var items []oci.FetchItem
@@ -163,6 +174,26 @@ func main() {
 	_ = metricsSrv.Shutdown(shutdown)
 	_ = flush(shutdown)
 	log.Info("gate stopped")
+}
+
+// runCall makes the call, writes its result as the termination message, and exits 1 unless the run succeeded,
+// so the Job fails with it.
+func runCall(log *slog.Logger, o gate.CallOptions) {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	res, err := gate.Call(ctx, o)
+	if b, merr := json.Marshal(res); merr == nil {
+		_ = os.WriteFile("/dev/termination-log", b, 0o600)
+	}
+	if err != nil {
+		log.Error("call failed", "trigger", o.Trigger, "run", res.RunID, "error", err)
+		os.Exit(1)
+	}
+	log.Info("call finished", "trigger", o.Trigger, "scheduledTime", o.Scheduled, "run", res.RunID, "status", res.Status)
+	if res.Status != crewkubev1alpha1.RunSucceeded {
+		os.Exit(1)
+	}
+	os.Exit(0)
 }
 
 // runGateway serves the model gateway until SIGTERM, then drains like the gate.

@@ -34,3 +34,7 @@ ToolProvider: `ServiceNotFound`, `InvalidURL`, `EgressGatewayRequired` (address 
 Skill: `InvalidSkill`; for OCI skills also `EgressGatewayRequired` (registry outside the cluster), `PullFailed` (retried every minute), `SecretNotFound`, `SecretNotUsable`.
 
 Application: `AllReady`, `MembersNotReady`, `NoMembers`.
+
+InterfaceContract: `InvalidSchema`.
+
+AgentTrigger: `TargetNotFound`, `CallerNotAllowed`, `InvalidInput`, `InputSchemaMismatch`, `OwnershipConflict` ([checks](agenttrigger.md#checks)).

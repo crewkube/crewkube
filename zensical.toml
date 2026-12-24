@@ -48,6 +48,7 @@ nav = [
     { "ToolProvider" = "reference/toolprovider.md" },
     { "StateStore" = "reference/statestore.md" },
     { "InterfaceContract" = "reference/interfacecontract.md" },
+    { "AgentTrigger" = "reference/agenttrigger.md" },
     { "Skill" = "reference/skill.md" },
     { "Application" = "reference/application.md" },
     { "AgentRun" = "reference/agentrun.md" },

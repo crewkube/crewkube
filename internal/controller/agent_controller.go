@@ -297,28 +297,33 @@ func discoverCluster(ctx context.Context, r client.Reader, gateImage string, met
 	return c, nil
 }
 
-type ownershipConflict struct{ kind, name string }
+type ownershipConflict struct{ kind, name, owner string }
 
 func (e *ownershipConflict) Error() string {
-	return fmt.Sprintf("%s %s exists and is not owned by this Agent; remove or rename it", e.kind, e.name)
+	return fmt.Sprintf("%s %s exists and is not owned by this %s; remove or rename it", e.kind, e.name, e.owner)
 }
 
-// apply server-side applies one generated object, owned by the Agent. It never adopts an object it does not own.
+// apply server-side applies one generated object, owned by the Agent.
 func (r *AgentReconciler) apply(ctx context.Context, a *crewkubev1alpha1.Agent, o client.Object) error {
+	return applyOwned(ctx, r.Client, a, "Agent", o)
+}
+
+// applyOwned server-side applies one generated object, controlled by owner. It never adopts an object it does not own.
+func applyOwned(ctx context.Context, c client.Client, owner client.Object, ownerKind string, o client.Object) error {
 	gvk := o.GetObjectKind().GroupVersionKind()
 	existing := &unstructured.Unstructured{}
 	existing.SetGroupVersionKind(gvk)
-	err := r.Get(ctx, client.ObjectKeyFromObject(o), existing)
+	err := c.Get(ctx, client.ObjectKeyFromObject(o), existing)
 	switch {
-	case err == nil && !metav1.IsControlledBy(existing, a):
-		return &ownershipConflict{kind: gvk.Kind, name: o.GetName()}
+	case err == nil && !metav1.IsControlledBy(existing, owner):
+		return &ownershipConflict{kind: gvk.Kind, name: o.GetName(), owner: ownerKind}
 	case err != nil && !apierrors.IsNotFound(err):
 		return err
 	}
-	if err := controllerutil.SetControllerReference(a, o, r.Scheme); err != nil {
+	if err := controllerutil.SetControllerReference(owner, o, c.Scheme()); err != nil {
 		return err
 	}
-	return applyObject(ctx, r.Client, o)
+	return applyObject(ctx, c, o)
 }
 
 // applyObject server-side applies a generated object as the operator.

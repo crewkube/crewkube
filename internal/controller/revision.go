@@ -23,6 +23,7 @@ import (
 	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -39,12 +40,16 @@ import (
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
-// CacheOptions keeps only agent Pods and the gates' Events in the operator's cache: it reads Pods for
+// CacheOptions keeps only agent Pods, the gates' Events, and the triggers' CronJobs and Jobs in the operator's cache: it reads Pods for
 // their image digests and must not hold every Pod of the cluster.
 func CacheOptions() cache.Options {
 	agentPods, _ := k8slabels.NewRequirement(labelAgent, selection.Exists, nil)
+	triggers, _ := k8slabels.NewRequirement(labelTrigger, selection.Exists, nil)
 	return cache.Options{ByObject: map[client.Object]cache.ByObject{
-		&corev1.Pod{}: {Label: k8slabels.NewSelector().Add(*agentPods)},
+		// Only the CronJobs and Jobs of AgentTriggers.
+		&batchv1.CronJob{}: {Label: k8slabels.NewSelector().Add(*triggers)},
+		&batchv1.Job{}:     {Label: k8slabels.NewSelector().Add(*triggers)},
+		&corev1.Pod{}:      {Label: k8slabels.NewSelector().Add(*agentPods)},
 		// The gates' dependency reports; other Events of the cluster stay out of the cache.
 		&eventsv1.Event{}: {Label: k8slabels.NewSelector().Add(*agentPods)},
 	}}
