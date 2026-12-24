@@ -241,7 +241,11 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 			return nil, err
 		}
 	}
-	e, err := effectiveConfig(a, &p, refs, r.RunnerImage)
+	resolved, err := withContracts(ctx, r.Client, a)
+	if err != nil {
+		return nil, err
+	}
+	e, err := effectiveConfig(resolved, &p, refs, r.RunnerImage)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +255,7 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 	}
 	if prev != nil {
 		if why := breakingChange(prev, &e.agent); why != "" {
-			return nil, &invalidSpec{"IncompatibleInterfaceChange", why}
+			return nil, &invalidSpec{reasonIncompatible, why}
 		}
 	}
 	return e, nil
@@ -429,6 +433,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.Service{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Watches(&crewkubev1alpha1.ToolProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Watches(&crewkubev1alpha1.StateStore{}, handler.EnqueueRequestsFromMapFunc(r.agentsInNamespace)).
+		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Named("agent").
 		Complete(r)
 }

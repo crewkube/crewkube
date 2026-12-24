@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -69,7 +70,7 @@ func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error 
 			return &invalidSpec{"ToolTargetNotFound", "tool " + t.Name + ": " + fmt.Sprintf(format, args...)}
 		}
 		invalid := func(format string, args ...any) error {
-			return &invalidSpec{"InvalidTool", "tool " + t.Name + ": " + fmt.Sprintf(format, args...)}
+			return &invalidSpec{reasonInvalidTool, "tool " + t.Name + ": " + fmt.Sprintf(format, args...)}
 		}
 		gt := gate.Tool{Name: t.Name, Description: t.Description}
 		switch {
@@ -154,7 +155,7 @@ func (e *effective) addToolSearch(a *crewkubev1alpha1.Agent) error {
 	}
 	for _, name := range s.Pinned {
 		if !slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool { return t.Name == name }) {
-			return &invalidSpec{"InvalidTool", "toolSearch: pinned tool " + name + " is not declared"}
+			return &invalidSpec{reasonInvalidTool, "toolSearch: pinned tool " + name + " is not declared"}
 		}
 	}
 	if len(a.Spec.Tools) > int(s.Threshold) {
@@ -229,7 +230,19 @@ func (r *AgentReconciler) resolveTargets(ctx context.Context, a *crewkubev1alpha
 		default:
 			continue
 		}
-		if err := r.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: name}, obj); err != nil {
+		err := r.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: name}, obj)
+		if err == nil && t.Target.Agent != nil {
+			// The tool takes the peer's input schema, which may come from a contract.
+			resolved, cerr := withContracts(ctx, r.Client, refs.agents[name])
+			if invalid, ok := errors.AsType[*invalidSpec](cerr); ok {
+				return &invalidSpec{"ToolTargetNotFound", "tool " + t.Name + ": Agent " + name + ": " + invalid.message}
+			}
+			if cerr != nil {
+				return cerr
+			}
+			refs.agents[name] = resolved
+		}
+		if err != nil {
 			if client.IgnoreNotFound(err) != nil {
 				return err
 			}

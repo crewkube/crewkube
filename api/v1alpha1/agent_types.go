@@ -134,7 +134,9 @@ type Runner struct {
 }
 
 // Interface is one version of an inbound operation.
-// +kubebuilder:validation:XValidation:rule="has(self.outputSchema) != has(self.decision)",message="an interface has exactly one of outputSchema or decision"
+// +kubebuilder:validation:XValidation:rule="has(self.contract) != has(self.inputSchema)",message="an interface has exactly one of contract or inputSchema"
+// +kubebuilder:validation:XValidation:rule="has(self.contract) || has(self.outputSchema) != has(self.decision)",message="an interface has exactly one of outputSchema or decision"
+// +kubebuilder:validation:XValidation:rule="!has(self.contract) || !(has(self.outputSchema) || has(self.decision) || has(self.description))",message="with contract, the description and schemas come from the InterfaceContract"
 type Interface struct {
 	// Name of the interface, part of its route /v1/interfaces/{name}/{version}.
 	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9-]{0,62}$`
@@ -154,11 +156,18 @@ type Interface struct {
 	// +kubebuilder:validation:MaxLength=16384
 	Instructions string `json:"instructions,omitempty"`
 
-	// InputSchema is the JSON Schema 2020-12 of the request body.
+	// Contract names an InterfaceContract of the namespace; its version named like this interface's
+	// gives the description and schemas. Not with inputSchema, outputSchema, decision, or description.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	Contract string `json:"contract,omitempty"`
+
+	// InputSchema is the JSON Schema 2020-12 of the request body. Required without contract.
+	// +optional
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:validation:Type=object
-	InputSchema apiextensionsv1.JSON `json:"inputSchema"`
+	InputSchema apiextensionsv1.JSON `json:"inputSchema,omitzero"`
 
 	// OutputSchema is the JSON Schema 2020-12 of the response body. Not with decision.
 	// +optional
@@ -470,6 +479,8 @@ type AgentTarget struct {
 
 // ServiceTarget is one HTTP operation of a Service: the gate sends the tool's arguments as the JSON
 // body and returns the JSON response to the model.
+// +kubebuilder:validation:XValidation:rule="has(self.contract) != has(self.inputSchema)",message="a service target has exactly one of contract or inputSchema"
+// +kubebuilder:validation:XValidation:rule="!has(self.contract) || !has(self.outputSchema)",message="with contract, the schemas come from the InterfaceContract"
 type ServiceTarget struct {
 	// ServiceRef names the Service and its port.
 	ServiceRef ServiceRef `json:"serviceRef"`
@@ -484,11 +495,17 @@ type ServiceTarget struct {
 	// +kubebuilder:validation:MaxLength=1024
 	Path string `json:"path"`
 
-	// InputSchema is the JSON Schema 2020-12 of the tool's arguments, the request body.
+	// Contract names an InterfaceContract version the operation implements; it gives the input and output
+	// schemas. Not with inputSchema or outputSchema.
+	// +optional
+	Contract *ContractRef `json:"contract,omitempty"`
+
+	// InputSchema is the JSON Schema 2020-12 of the tool's arguments, the request body. Required without contract.
+	// +optional
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:validation:Type=object
-	InputSchema apiextensionsv1.JSON `json:"inputSchema"`
+	InputSchema apiextensionsv1.JSON `json:"inputSchema,omitzero"`
 
 	// OutputSchema is the JSON Schema 2020-12 the response must match; a response that does not is a failed call.
 	// +optional
@@ -496,6 +513,16 @@ type ServiceTarget struct {
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:validation:Type=object
 	OutputSchema *apiextensionsv1.JSON `json:"outputSchema,omitempty"`
+}
+
+// ContractRef names one version of an InterfaceContract of the agent's namespace.
+type ContractRef struct {
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+
+	// +kubebuilder:validation:Pattern=`^v[0-9]{1,4}$`
+	Version string `json:"version"`
 }
 
 // ServiceRef names a Service of the agent's namespace and one of its ports.

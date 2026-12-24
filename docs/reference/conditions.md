@@ -20,7 +20,9 @@ Agent:
 | `ToolProviderNotFound`, `ToolProviderNotReady`, `ToolProviderAccessDenied` | `ResolvedRefs` | The ToolProvider is missing, not ready, or does not admit this Agent. |
 | `UnsupportedRunner` | `ResolvedRefs` | A runner other than `nano`. |
 | `InvalidSchema`, `InvalidLimits`, `InvalidGuardrail` | `ResolvedRefs` | An interface, a limit, or a guardrail (CEL rule, pattern) is invalid. |
-| `IncompatibleInterfaceChange` | `ResolvedRefs` | A change would break callers of a deployed version; add a new version instead. |
+| `IncompatibleInterfaceChange` | `ResolvedRefs` | A change, of the Agent or of an InterfaceContract it implements, would break callers of a deployed version; add a new version instead. |
+| `ContractNotFound` | `ResolvedRefs` | An interface's InterfaceContract does not exist. |
+| `ContractVersionMissing` | `ResolvedRefs` | The InterfaceContract has no version named like the interface's. |
 | `OwnershipConflict` | `Ready` | An object the operator would create already exists and belongs to someone else. |
 
 ModelProvider: `SecretNotFound`, `SecretKeyMissing`, `SecretNotUsable`, `GatewayUnavailable`.

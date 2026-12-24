@@ -9,6 +9,7 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | `ToolProvider` API (MCP) | v0.2; A2A in v0.4 |
 | `Skill` API (inline and OCI skills) | v0.2 |
 | `StateStore` API (Redis) | v0.3; sessions use it in v0.3, PostgreSQL in v0.4 |
+| `InterfaceContract` API | v0.3 |
 | `Application` API | v0.2 |
 | `AgentRun` API (asynchronous runs) | v0.2 |
 | Agent HTTP API | v0.2 |
@@ -30,6 +31,7 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | [ModelProvider](modelprovider.md) | Model connection, credentials, the model gateway, existing gateways |
 | [ToolProvider](toolprovider.md) | Connections to MCP servers |
 | [StateStore](statestore.md) | The Redis connection for a namespace's sessions, and its checks |
+| [InterfaceContract](interfacecontract.md) | Schemas shared by the interfaces implementing one operation |
 | [Custom runners](custom-runners.md) | Writing a runner image for another agent library |
 | [Skill](skill.md) | Inline and OCI skills and their limits |
 | [Application](application.md) | Grouping agents with aggregate status |

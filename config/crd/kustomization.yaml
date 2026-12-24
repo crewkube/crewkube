@@ -7,6 +7,7 @@ resources:
 - bases/crewkube.com_skills.yaml
 - bases/crewkube.com_toolproviders.yaml
 - bases/crewkube.com_statestores.yaml
+- bases/crewkube.com_interfacecontracts.yaml
 - bases/crewkube.com_agentruns.yaml
 - bases/crewkube.com_applications.yaml
 # +kubebuilder:scaffold:crdkustomizeresource

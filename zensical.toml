@@ -47,6 +47,7 @@ nav = [
     { "Custom runners" = "reference/custom-runners.md" },
     { "ToolProvider" = "reference/toolprovider.md" },
     { "StateStore" = "reference/statestore.md" },
+    { "InterfaceContract" = "reference/interfacecontract.md" },
     { "Skill" = "reference/skill.md" },
     { "Application" = "reference/application.md" },
     { "AgentRun" = "reference/agentrun.md" },

@@ -165,6 +165,7 @@ rules:
       - modelproviders
       - toolproviders
       - statestores
+      - interfacecontracts
       - applications
     verbs:
       - get
@@ -182,6 +183,7 @@ rules:
       - modelproviders/status
       - toolproviders/status
       - statestores/status
+      - interfacecontracts/status
       - applications/status
     verbs:
       - get

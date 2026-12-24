@@ -50,7 +50,8 @@ A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](#he
 | `version` | string, required | Such as `v1`. A deployed version cannot change incompatibly. |
 | `description` | string | Shown in discovery and OpenAPI. |
 | `instructions` | string | Added to the agent's instructions for this interface. |
-| `inputSchema` | JSON Schema 2020-12, required | Schema of the request body. |
+| `contract` | string | An [InterfaceContract](#interfacecontract) of the namespace whose version named like this interface's gives `description`, `inputSchema`, and `outputSchema` or `decision`; those are then not set here. |
+| `inputSchema` | JSON Schema 2020-12, required without `contract` | Schema of the request body. |
 | `outputSchema` | JSON Schema 2020-12 | Schema of the response body. Not with `decision`. |
 | `decision.options` | map of name to description | Makes this a decision interface: the answer is one option. Adding or renaming an option needs a new version. |
 | `decision.reason` | bool | Adds a short `reason` to the answer. |
@@ -106,7 +107,7 @@ Removing a caller revokes its access as soon as the agent's gate has the new con
 | Target | Fields | Meaning |
 |---|---|---|
 | `agent` | `name`, `interface` (default `ask`), `version` (default `v1`) | An interface of another Agent of the namespace; its input schema is the tool's. The peer must list this agent in the interface's `allowedCallers`. |
-| `service` | `serviceRef {name, port}`, `method` (`POST` default, `PUT`, `PATCH`), `path`, `inputSchema`, `outputSchema` | One HTTP operation of a Service of the namespace; the arguments are its JSON body. A response that does not match `outputSchema` is a failed call. |
+| `service` | `serviceRef {name, port}`, `method` (`POST` default, `PUT`, `PATCH`), `path`, `inputSchema`, `outputSchema`, or `contract {name, version}` instead of the schemas | One HTTP operation of a Service of the namespace; the arguments are its JSON body. A response that does not match `outputSchema` is a failed call. With `contract`, an [InterfaceContract](#interfacecontract) version gives both schemas. |
 | `toolProvider` | `name`, `tool`, `inputSchema`, `outputSchema` | One tool of a [ToolProvider](#toolprovider). A pinned `inputSchema` refuses calls while the server's differs. |
 
 The gate makes every tool call with the agent's own token (audience `crewkube.com/<namespace>` for peers, `crewkube.com/<namespace>/<service>` for Services), the call chain, an idempotency key, and the user context. A call chain that comes back to an agent ends the call with `422 CallCycle`.
@@ -304,7 +305,9 @@ Agent:
 | `ToolProviderNotFound`, `ToolProviderNotReady`, `ToolProviderAccessDenied` | `ResolvedRefs` | The ToolProvider is missing, not ready, or does not admit this Agent. |
 | `UnsupportedRunner` | `ResolvedRefs` | A runner other than `nano`. |
 | `InvalidSchema`, `InvalidLimits`, `InvalidGuardrail` | `ResolvedRefs` | An interface, a limit, or a guardrail (CEL rule, pattern) is invalid. |
-| `IncompatibleInterfaceChange` | `ResolvedRefs` | A change would break callers of a deployed version; add a new version instead. |
+| `IncompatibleInterfaceChange` | `ResolvedRefs` | A change, of the Agent or of an InterfaceContract it implements, would break callers of a deployed version; add a new version instead. |
+| `ContractNotFound` | `ResolvedRefs` | An interface's InterfaceContract does not exist. |
+| `ContractVersionMissing` | `ResolvedRefs` | The InterfaceContract has no version named like the interface's. |
 | `OwnershipConflict` | `Ready` | An object the operator would create already exists and belongs to someone else. |
 
 ModelProvider: `SecretNotFound`, `SecretKeyMissing`, `SecretNotUsable`, `GatewayUnavailable`.

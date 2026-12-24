@@ -82,6 +82,7 @@ rules:
   - agentruns/status
   - agents/status
   - applications/status
+  - interfacecontracts/status
   - modelproviders/status
   - skills/status
   - statestores/status
@@ -95,6 +96,7 @@ rules:
   resources:
   - agents
   - applications
+  - interfacecontracts
   - modelproviders
   - skills
   - statestores

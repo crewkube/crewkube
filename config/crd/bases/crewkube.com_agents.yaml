@@ -134,6 +134,12 @@ spec:
                           rule: has(self.serviceAccount) != has(self.agent)
                       maxItems: 64
                       type: array
+                    contract:
+                      description: |-
+                        Contract names an InterfaceContract of the namespace; its version named like this interface's
+                        gives the description and schemas. Not with inputSchema, outputSchema, decision, or description.
+                      maxLength: 253
+                      type: string
                     decision:
                       description: |-
                         Decision makes the interface answer with one option from a fixed set; the operator
@@ -394,7 +400,7 @@ spec:
                       type: object
                     inputSchema:
                       description: InputSchema is the JSON Schema 2020-12 of the request
-                        body.
+                        body. Required without contract.
                       type: object
                       x-kubernetes-preserve-unknown-fields: true
                     instructions:
@@ -461,13 +467,18 @@ spec:
                       pattern: ^v[0-9]{1,4}$
                       type: string
                   required:
-                  - inputSchema
                   - name
                   - version
                   type: object
                   x-kubernetes-validations:
+                  - message: an interface has exactly one of contract or inputSchema
+                    rule: has(self.contract) != has(self.inputSchema)
                   - message: an interface has exactly one of outputSchema or decision
-                    rule: has(self.outputSchema) != has(self.decision)
+                    rule: has(self.contract) || has(self.outputSchema) != has(self.decision)
+                  - message: with contract, the description and schemas come from
+                      the InterfaceContract
+                    rule: '!has(self.contract) || !(has(self.outputSchema) || has(self.decision)
+                      || has(self.description))'
                 maxItems: 32
                 type: array
                 x-kubernetes-list-map-keys:
@@ -660,9 +671,26 @@ spec:
                           description: Service is one HTTP operation of a Service
                             of the namespace; the arguments are its JSON body.
                           properties:
+                            contract:
+                              description: |-
+                                Contract names an InterfaceContract version the operation implements; it gives the input and output
+                                schemas. Not with inputSchema or outputSchema.
+                              properties:
+                                name:
+                                  maxLength: 253
+                                  minLength: 1
+                                  type: string
+                                version:
+                                  pattern: ^v[0-9]{1,4}$
+                                  type: string
+                              required:
+                              - name
+                              - version
+                              type: object
                             inputSchema:
                               description: InputSchema is the JSON Schema 2020-12
-                                of the tool's arguments, the request body.
+                                of the tool's arguments, the request body. Required
+                                without contract.
                               type: object
                               x-kubernetes-preserve-unknown-fields: true
                             method:
@@ -700,10 +728,15 @@ spec:
                               - port
                               type: object
                           required:
-                          - inputSchema
                           - path
                           - serviceRef
                           type: object
+                          x-kubernetes-validations:
+                          - message: a service target has exactly one of contract
+                              or inputSchema
+                            rule: has(self.contract) != has(self.inputSchema)
+                          - message: with contract, the schemas come from the InterfaceContract
+                            rule: '!has(self.contract) || !has(self.outputSchema)'
                         toolProvider:
                           description: |-
                             ToolProvider is one tool of a ToolProvider of the namespace. The model sees the description from
