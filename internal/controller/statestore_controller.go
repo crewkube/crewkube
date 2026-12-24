@@ -44,6 +44,11 @@ import (
 // noticed (0001 §14.2 D9).
 const storeCheckEvery = 10 * time.Minute
 
+// storeRetry is how soon an unreachable store is checked again: it may only be starting.
+const storeRetry = 15 * time.Second
+
+const reasonStoreUnreachable = "StoreUnreachable"
+
 // StoreProbe connects to a store with its password and returns why it cannot hold the namespace's state,
 // or empty reason when it can.
 type StoreProbe func(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string)
@@ -90,6 +95,9 @@ func (r *StateStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	s.Status = *status
 	if err := r.Status().Update(ctx, &s); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if reason == reasonStoreUnreachable {
+		return ctrl.Result{RequeueAfter: storeRetry}, nil
 	}
 	return ctrl.Result{RequeueAfter: storeCheckEvery}, nil
 }
@@ -168,7 +176,7 @@ func ProbeRedis(ctx context.Context, s *crewkubev1alpha1.StateStore, password st
 		if isNoPerm(err) || strings.Contains(err.Error(), "WRONGPASS") || strings.Contains(err.Error(), "NOAUTH") {
 			return "StoreAccessDenied", "the credential cannot write keys under crewkube:" + s.Namespace + ": " + err.Error()
 		}
-		return "StoreUnreachable", err.Error()
+		return reasonStoreUnreachable, err.Error()
 	}
 	outside := []string{"crewkube:" + s.Namespace + "-:store-check", "store-check"}
 	for _, key := range outside {

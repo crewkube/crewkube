@@ -26,6 +26,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 )
@@ -86,6 +87,21 @@ var _ = Describe("StateStores", func() {
 		Eventually(ready(other, "stranger")).Should(Equal("False/StoreConflict"))
 		Expect(k8sClient.Delete(ctx, store(other, "open", ""))).To(Succeed())
 		Eventually(ready(other, "stranger")).Should(Equal("False/" + reasonSecretNotUsable))
+	})
+
+	It("checks an unreachable store again soon: its server may only be starting", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, secret(ns, "statestore/down"))).To(Succeed())
+		Expect(k8sClient.Create(ctx, store(ns, "down", "redis://down.data.svc:6379"))).To(Succeed())
+		r := &StateStoreReconciler{Client: k8sClient, APIReader: k8sClient,
+			Probe: func(context.Context, *crewkubev1alpha1.StateStore, string) (string, string) {
+				return reasonStoreUnreachable, "connection refused"
+			}}
+		// The running manager updates the same status, so a call may meet a conflict.
+		Eventually(func() (time.Duration, error) {
+			res, err := r.Reconcile(ctx, ctrl.Request{Namespace: ns, Name: "down"})
+			return res.RequeueAfter, err
+		}).Should(Equal(storeRetry))
 	})
 
 	It("lets the older store keep a purpose; the newer one reports StoreConflict until the older one goes", func() {
