@@ -10,6 +10,8 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `GET /v1/openapi.json` | An OpenAPI 3.1 document of every interface version the caller may call. |
 | `GET /v1/runs/{id}` | An asynchronous run: its status, and the output or error once it ended. |
 | `POST /v1/runs/{id}:cancel` | Cancels an asynchronous run. |
+| `GET /v1/sessions/{id}` | A [session](#sessions) of the caller (and user): its turns, turn count, and state. |
+| `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |
 | `GET /health/live`, `GET /health/ready` | Probes. |
 
 ## Headers
@@ -23,10 +25,17 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `Crewkube-Budget` | request | The remaining budget of the caller's call tree, such as `duration=40s, depth=2, toolCalls=10, modelCalls=5, tokens=20000, agentInvocations=3`. It lowers the agent's limits for this call. Gates send it on peer calls. |
 | `Crewkube-Budget-Used` | response | What the call used, in the same form; the calling gate refunds the rest of the share it reserved. |
 | `Crewkube-Call-Chain` | request | The agents the call passed through, comma-separated. A chain that already holds this agent is refused with `CallCycle`. |
+| `Crewkube-Session-Id` | request, response | The [session](#sessions) of a turn. Leave it out to start one; the response names it. |
+| `If-Match` | request | On a session turn: the turn count the caller expects, such as `"4"`. Another count is refused with `SessionConflict`. |
+| `ETag` | response | On a session turn: the session's turn count after it, such as `"5"`. |
 
 ## Asynchronous runs
 
 With `Prefer: respond-async`, the gate checks the call (token, caller, input schema, input guardrails), stores it as an [AgentRun](agentrun.md), and answers `202 Accepted` with `{"runId", "status"}`, `Location: /v1/runs/{id}`, and `Crewkube-Run-Id`. Any replica of the agent runs it when a concurrency slot is free. Only the caller (and user) that started a run can read or cancel it; for anyone else it is `404 NotFound`. A run ends `Succeeded`, `Failed`, `Cancelled`, or `Interrupted`; an interrupted run is not resumed.
+
+## Sessions
+
+An interface with a `session` keeps a conversation ([Sessions](../concepts/interfaces.md#sessions)). Every successful turn returns `Crewkube-Session-Id` and `ETag`; the next turn sends the ID, and `If-Match` with the ETag for safe retries. A session belongs to the user in the user context, or to the caller with `owner: caller` or without a user; for anyone else, and for another interface or version, it is `404 SessionNotFound`. Session turns are synchronous: `Prefer: respond-async` is refused with `InvalidInput`.
 
 ## Errors
 
@@ -39,6 +48,9 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 401 | `Unauthenticated` | No token, or a token that is invalid, expired, or for another audience. |
 | 403 | `Forbidden` | The caller is not allowed on this interface, or sent a user context without `assertsUser`. |
 | 404 | `NotFound` | Unknown interface, version, or run. |
+| 404 | `SessionNotFound` | Unknown or expired session, or one of another owner or interface version. |
+| 409 | `SessionBusy` | Another turn of the session is running. |
+| 412 | `SessionConflict` | `If-Match` names another turn count, or the session changed during the turn; the turn was not added. |
 | 413 | `PayloadTooLarge` | The body is larger than 1 MiB, or larger than 256 KiB for an asynchronous run. |
 | 422 | `BudgetExceeded` | The call reached a budget limit, here or in a peer agent below it. |
 | 422 | `CallCycle` | A tool call would come back to an agent already in the call chain. |
@@ -49,5 +61,6 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 502 | `ToolFailed` | A tool failed in a way the runner could not recover from. |
 | 503 | `Overloaded` | The replica is at its concurrency limit; retry after `Retry-After`. |
 | 503 | `ModelUnavailable` | The model provider did not answer or refused, or the gate's circuit breaker is open after three failures in a row (`Retry-After`). |
+| 503 | `SessionStoreUnavailable` | The session store did not answer; the turn was not added. |
 | 504 | `DeadlineExceeded` | The call reached `maxDuration`. |
 | 500 | `Internal` | An unexpected error in the agent. |

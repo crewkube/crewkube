@@ -142,6 +142,16 @@ func TestChatCompletionsUnderPrefix(t *testing.T) {
 	}
 }
 
+func TestEchoUserMessages(t *testing.T) {
+	srv := httptest.NewServer(New(Reply{Text: "ok", EchoUserMessages: true}))
+	defer srv.Close()
+	_, _, out := post(t, srv, chatPath, `{"messages":[{"role":"system","content":"s"},{"role":"user","content":"one"},`+
+		`{"role":"assistant","content":"a"},{"role":"user","content":[{"type":"text","text":"two"}]}]}`)
+	if got := get(t, out, "choices", 0, "message", "content"); got != "ok one | two" {
+		t.Errorf("answer %q", got)
+	}
+}
+
 func TestMessages(t *testing.T) {
 	srv := httptest.NewServer(New(
 		Reply{Text: "hello"},

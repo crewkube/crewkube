@@ -61,8 +61,27 @@ type File struct {
 	Tools []Tool `json:"tools,omitempty"`
 	// ToolSearch, when set, shows the model only the pinned tools and the search tools (0001 §3, Tool search).
 	ToolSearch *ToolSearch `json:"toolSearch,omitempty"`
+	// Sessions by "name/version" of each session-enabled interface (0001 §6.8).
+	Sessions map[string]*SessionConfig `json:"sessions,omitempty"`
+	// SessionStore is the namespace's StateStore serving sessions; set with Sessions.
+	SessionStore *StoreConfig `json:"sessionStore,omitempty"`
 
 	modelURL *url.URL
+}
+
+// SessionConfig is one interface's session settings.
+type SessionConfig struct {
+	TTLSeconds       int    `json:"ttlSeconds"`
+	MaxTurns         int    `json:"maxTurns"`
+	MaxHistoryTokens int    `json:"maxHistoryTokens,omitempty"`
+	Owner            string `json:"owner"` // user or caller
+}
+
+// StoreConfig is a Redis connection; the password is read from PasswordFile.
+type StoreConfig struct {
+	URL          string `json:"url"`
+	Username     string `json:"username,omitempty"`
+	PasswordFile string `json:"passwordFile"`
 }
 
 // Tool is one tool the gate offers the runner and calls for it.
@@ -135,6 +154,10 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 	for _, key := range f.RequireUser {
 		requireUser[interfaceOf(key)] = true
 	}
+	sessions := map[protocol.Interface]*SessionConfig{}
+	for key, s := range f.Sessions {
+		sessions[interfaceOf(key)] = s
+	}
 	guardrails := map[protocol.Interface]*crewkubev1alpha1.Guardrails{}
 	for key, g := range f.Guardrails {
 		guardrails[interfaceOf(key)] = g
@@ -157,6 +180,7 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		Revision:            f.Revision,
 		Tools:               f.Tools,
 		ToolSearch:          f.ToolSearch,
+		SessionConfigs:      sessions,
 		TracesURL:           telemetry.TracesURL(),
 	}
 }

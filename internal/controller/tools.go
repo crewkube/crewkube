@@ -39,6 +39,8 @@ type references struct {
 	agents        map[string]*crewkubev1alpha1.Agent
 	services      map[string]*corev1.Service
 	toolProviders map[string]*crewkubev1alpha1.ToolProvider
+	// sessionStore is the namespace's ready StateStore serving sessions, for an Agent with sessions.
+	sessionStore *crewkubev1alpha1.StateStore
 }
 
 // peerTokenFile holds the gate's token for peer agents, whose audience is the namespace's (0001 §7.2).

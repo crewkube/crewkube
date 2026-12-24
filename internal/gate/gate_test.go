@@ -76,11 +76,17 @@ func agentConfig() *protocol.AgentConfig {
 // the gate's tool route there.
 func newNano(t testing.TB, baseURL, gateURL string) *runner.Nano {
 	t.Helper()
-	cfg := agentConfig()
+	return newNanoFor(t, agentConfig(), baseURL, gateURL)
+}
+
+// newNanoFor returns nano for a copy of cfg, calling its model at baseURL and the gate at gateURL.
+func newNanoFor(t testing.TB, agent *protocol.AgentConfig, baseURL, gateURL string) *runner.Nano {
+	t.Helper()
+	cfg := *agent
 	cfg.Instructions = "Be brief."
 	cfg.Model.BaseURL = baseURL
 	cfg.GateURL = gateURL
-	n, err := runner.New(cfg)
+	n, err := runner.New(&cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +115,9 @@ type options struct {
 	pod         string
 	requireUser bool                         // ask/v1 needs a user context
 	guardrails  *crewkubev1alpha1.Guardrails // of ask/v1
+	session     *SessionConfig               // of ask/v1, with its store in sessions
+	sessions    *SessionStore
+	stateSchema string // of ask/v1's session
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -125,8 +134,15 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 	t.Cleanup(modelSrv.Close)
 	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.gate.Internal().ServeHTTP(w, r) }))
 	t.Cleanup(internal.Close)
+	agent := agentConfig()
+	if o.session != nil {
+		agent.Interfaces[0].Session = &protocol.Session{}
+		if o.stateSchema != "" {
+			agent.Interfaces[0].Session.StateSchema = json.RawMessage(o.stateSchema)
+		}
+	}
 	if o.runnerURL == "" {
-		nano := httptest.NewServer(newNano(t, internal.URL+"/internal/models/local", internal.URL).Handler())
+		nano := httptest.NewServer(newNanoFor(t, agent, internal.URL+"/internal/models/local", internal.URL).Handler())
 		t.Cleanup(nano.Close)
 		o.runnerURL = nano.URL
 	}
@@ -140,25 +156,27 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		&oidc.Config{ClientID: audience, SupportedSigningAlgs: []string{oidc.ES256}})
 	modelURL, _ := url.Parse(modelSrv.URL + "/v1")
 	e.gate, err = New(Config{
-		Agent: agentConfig(),
+		Agent: agent,
 		Callers: map[protocol.Interface][]string{
 			{Name: "ask", Version: "v1"}: {caller}, {Name: "classify", Version: "v1"}: {caller},
 		},
-		Limits:      o.limits,
-		RunnerURL:   o.runnerURL,
-		ModelURL:    modelURL,
-		ModelToken:  o.modelToken,
-		Timeout:     o.timeout,
-		MaxBody:     64,
-		Concurrency: o.concurrency,
-		Revision:    "abc1234567",
-		Audit:       auditLogger(o.audit),
-		Tools:       o.tools,
-		UserCallers: map[protocol.Interface][]string{{Name: "ask", Version: "v1"}: callerIf(o.asserts)},
-		RequireUser: map[protocol.Interface]bool{{Name: "ask", Version: "v1"}: o.requireUser},
-		Guardrails:  map[protocol.Interface]*crewkubev1alpha1.Guardrails{{Name: "ask", Version: "v1"}: o.guardrails},
-		Runs:        o.runs,
-		Pod:         o.pod,
+		Limits:         o.limits,
+		RunnerURL:      o.runnerURL,
+		ModelURL:       modelURL,
+		ModelToken:     o.modelToken,
+		Timeout:        o.timeout,
+		MaxBody:        64,
+		Concurrency:    o.concurrency,
+		Revision:       "abc1234567",
+		Audit:          auditLogger(o.audit),
+		Tools:          o.tools,
+		UserCallers:    map[protocol.Interface][]string{{Name: "ask", Version: "v1"}: callerIf(o.asserts)},
+		RequireUser:    map[protocol.Interface]bool{{Name: "ask", Version: "v1"}: o.requireUser},
+		Guardrails:     map[protocol.Interface]*crewkubev1alpha1.Guardrails{{Name: "ask", Version: "v1"}: o.guardrails},
+		Runs:           o.runs,
+		Pod:            o.pod,
+		Sessions:       o.sessions,
+		SessionConfigs: map[protocol.Interface]*SessionConfig{{Name: "ask", Version: "v1"}: o.session},
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)

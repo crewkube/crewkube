@@ -1,6 +1,6 @@
 # Memory
 
-!!! info "Planned: sessions in v0.3, long-term memory and knowledge in v0.4"
+!!! info "Planned: long-term memory and knowledge in v0.4"
 
 Agents remember on four layers: within one run, within one conversation, about one user across conversations, and what every user shares. The runner keeps none of them from one request to the next. The CrewKube gate loads the other three and decides whose memory a run may see, so the model can never reach another user's memory, even when a prompt injection asks it to.
 
@@ -153,8 +153,6 @@ The agent sees one tool, `billing_search`, and no tool to save or forget. Result
 Editors write records at `/v1/knowledge/billing/records/{key}` on any agent that uses it. Each record has a key chosen by the editor, a text of at most 8 KiB, and an optional source such as a document link. Repeating an import with the same keys updates records instead of adding duplicates. Every write records who made it and when.
 
 ## State stores
-
-!!! info "Planned for v0.3"
 
 Sessions, long-term memory, and knowledge live in a database you already run: Redis for sessions from v0.3, PostgreSQL from v0.4. A `StateStore` tells CrewKube where it is for one namespace, and what it holds:
 

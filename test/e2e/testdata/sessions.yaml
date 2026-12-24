@@ -1,0 +1,94 @@
+# A fake model that answers with the user messages it got, so tests see which earlier turns reached it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echo-model
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: echo-model
+  template:
+    metadata:
+      labels:
+        app: echo-model
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: fakemodel
+          image: ghcr.io/crewkube/fakemodel:dev
+          args: ["-echo-user-messages", "-text", "Echo:"]
+          resources:
+            requests:
+              cpu: 10m
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: echo-model
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: echo-model
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: echo-model
+  namespace: crewkube-demo
+spec:
+  type: openai-compatible
+  url: http://echo-model/v1
+---
+# Three session interfaces: chat (owned by the user), group (owned by the trusted front end), and
+# state (with session state). Two replicas: the turns of one session reach both.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: chat
+  namespace: crewkube-demo
+spec:
+  instructions: Talk.
+  model:
+    provider: echo-model
+    name: fake
+  workload:
+    replicas: 2
+  interfaces:
+    - name: chat
+      version: v1
+      inputSchema: {type: object, properties: {prompt: {type: string}}, required: [prompt]}
+      outputSchema: {type: object, properties: {text: {type: string}}, required: [text]}
+      allowedCallers:
+        - serviceAccount: caller
+          assertsUser: true
+      requireUserContext: true
+      session:
+        maxTurns: 20
+    - name: group
+      version: v1
+      inputSchema: {type: object, properties: {prompt: {type: string}}, required: [prompt]}
+      outputSchema: {type: object, properties: {text: {type: string}}, required: [text]}
+      allowedCallers:
+        - serviceAccount: caller
+          assertsUser: true
+      session:
+        owner: caller
+    - name: state
+      version: v1
+      inputSchema: {type: object, properties: {prompt: {type: string}}, required: [prompt]}
+      outputSchema: {type: object, properties: {text: {type: string}}, required: [text]}
+      allowedCallers:
+        - serviceAccount: caller
+      session:
+        stateSchema: {type: object, properties: {ticket: {type: string}}, required: [ticket]}

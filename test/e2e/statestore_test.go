@@ -21,6 +21,7 @@ package e2e
 
 import (
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -55,7 +56,35 @@ func applyStdin(yaml string) {
 	Expect(err).NotTo(HaveOccurred())
 }
 
-// Acceptance row State store (0001 §13); its session part comes with sessions.
+var sessionIDHeader = regexp.MustCompile(`(?im)^Crewkube-Session-Id: *([0-9a-f]+)`)
+
+// turn sends one session turn and answers its status, its session ID, and the response with its headers.
+func turn(name, path, user, session, prompt string) (string, string, string) {
+	args := []string{"-D", "-", "-H", "Content-Type: application/json", "-H", "Authorization: Bearer " + callerToken(),
+		"-d", `{"prompt":"` + prompt + `"}`}
+	if user != "" {
+		args = append(args, "-H", "Crewkube-User: "+user)
+	}
+	if session != "" {
+		args = append(args, "-H", "Crewkube-Session-Id: "+session)
+	}
+	status, out := curlAs(name, "", append(args, "http://chat"+path)...)
+	id := ""
+	if m := sessionIDHeader.FindStringSubmatch(out); m != nil {
+		id = m[1]
+	}
+	return status, id, out
+}
+
+// redisCLI runs a command in the test Redis as the user.
+func redisCLI(user, password string, args ...string) string {
+	out, _ := utils.Run(exec.Command("kubectl", append([]string{"-n", agentNS, "exec", "deploy/redis", "--",
+		"redis-cli", "--no-auth-warning", "--user", user, "--pass", password}, args...)...))
+	return out
+}
+
+// Acceptance rows State store, Sessions, Session store missing, Group session, Session state, and
+// Store partitioning (0001 §13).
 var _ = Describe("StateStore", Ordered, func() {
 	BeforeAll(func() {
 		deployAgent()
@@ -78,5 +107,73 @@ var _ = Describe("StateStore", Ordered, func() {
 		Expect(message("statestore", "second", "Ready")).To(ContainSubstring("sessions is served by StateStore sessions"))
 		Expect(reason("statestore", "sessions", "Ready")()).To(Equal("True/Ready"))
 		Expect(kubectl("get", "statestore", "sessions", "-o", "jsonpath={.status.serves}")).To(Equal(`["sessions"]`))
+	})
+
+	It("Session store missing: a session-enabled Agent is not rolled out without a ready store", func() {
+		kubectl("delete", "statestore", "second", "sessions")
+		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/sessions.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		Eventually(reason("agent", "chat", "ResolvedRefs"), "1m", "2s").Should(Equal("False/SessionStoreUnavailable"))
+		Expect(kubectl("get", "deployment", "-l", "crewkube.com/agent=chat", "-o", "name")).To(BeEmpty())
+
+		applyStdin(stateStore("sessions", "crewkube-demo-sessions", "redis-sessions"))
+		kubectl("rollout", "status", "deployment/echo-model", "--timeout=3m")
+		waitAgentReady("chat")
+	})
+
+	var session string
+	It("Sessions: a turn sees the earlier turns; a busy or another user's session is refused", func() {
+		status, id, out := turn("turn-1", "/v1/interfaces/chat/v1", "alice", "", "first-question")
+		Expect(status).To(Equal("200"), out)
+		Expect(id).To(HaveLen(32), out)
+		Expect(out).To(MatchRegexp(`(?i)etag: "1"`))
+		session = id
+
+		status, _, out = turn("turn-2", "/v1/interfaces/chat/v1", "alice", session, "second-question")
+		Expect(status).To(Equal("200"), out)
+		Expect(out).To(ContainSubstring("first-question"))
+		Expect(out).To(ContainSubstring("second-question"))
+		Expect(out).To(MatchRegexp(`(?i)etag: "2"`))
+
+		status, _, out = turn("turn-bob", "/v1/interfaces/chat/v1", "bob", session, "hijack")
+		Expect(status).To(Equal("404"), out)
+		Expect(out).To(ContainSubstring("SessionNotFound"))
+
+		// A turn in progress holds the session's lock; here the test holds it.
+		lock := "crewkube:crewkube-demo:session:chat:" + session + ":lock"
+		Expect(redisCLI("wide", "wide-test-password", "SET", lock, "test", "PX", "60000")).To(ContainSubstring("OK"))
+		status, _, out = turn("turn-busy", "/v1/interfaces/chat/v1", "alice", session, "concurrent")
+		Expect(status).To(Equal("409"), out)
+		Expect(out).To(ContainSubstring("SessionBusy"))
+		redisCLI("wide", "wide-test-password", "DEL", lock)
+	})
+
+	It("Store partitioning: the namespace's store credential reaches no other namespace's sessions", func() {
+		key := "crewkube:crewkube-demo:session:chat:" + session
+		Expect(redisCLI("wide", "wide-test-password", "EXISTS", key)).To(ContainSubstring("1"))
+		Expect(redisCLI("crewkube-demo-sessions", "sessions-test-password", "GET", key)).NotTo(ContainSubstring("NOPERM"))
+		for _, other := range []string{"crewkube:other:session:chat:" + session, "crewkube:crewkube-demo-x:session:chat:1"} {
+			Expect(redisCLI("crewkube-demo-sessions", "sessions-test-password", "GET", other)).To(ContainSubstring("NOPERM"))
+		}
+		Expect(redisCLI("crewkube-demo-sessions", "sessions-test-password", "KEYS", "*")).To(ContainSubstring("NOPERM"))
+	})
+
+	It("Group session: with owner caller, users of the same front end continue one session", func() {
+		status, id, out := turn("group-1", "/v1/interfaces/group/v1", "alice", "", "alice-says")
+		Expect(status).To(Equal("200"), out)
+		status, _, out = turn("group-2", "/v1/interfaces/group/v1", "bob", id, "bob-says")
+		Expect(status).To(Equal("200"), out)
+		Expect(out).To(ContainSubstring("alice-says"))
+	})
+
+	It("Session state: the runner's state is validated, kept, and never returned to the caller", func() {
+		status, id, out := turn("state-1", "/v1/interfaces/state/v1", "", "", "open")
+		Expect(status).To(Equal("200"), out)
+		Expect(out).NotTo(ContainSubstring("ticket"))
+		stored := redisCLI("wide", "wide-test-password", "GET", "crewkube:crewkube-demo:session:chat:"+id)
+		Expect(stored).To(ContainSubstring(`"state":{"ticket":`))
+		status, _, out = turn("state-2", "/v1/interfaces/state/v1", "", id, "next")
+		Expect(status).To(Equal("200"), out)
+		Expect(out).To(MatchRegexp(`(?i)etag: "2"`))
 	})
 })

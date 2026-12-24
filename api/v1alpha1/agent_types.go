@@ -185,6 +185,54 @@ type Interface struct {
 	// RequireUserContext rejects calls without a user context (Crewkube-User) with UserContextRequired.
 	// +optional
 	RequireUserContext bool `json:"requireUserContext,omitempty"`
+
+	// Session makes the interface conversational: the gate keeps each session's turns in the namespace's
+	// StateStore serving sessions and gives the runner the earlier turns with every new one.
+	// +optional
+	Session *Session `json:"session,omitempty"`
+}
+
+// SessionOwner decides whose a session is.
+// +kubebuilder:validation:Enum=user;caller
+type SessionOwner string
+
+// Session owners.
+const (
+	// SessionOwnerUser is the user context's issuer and username, or without one the caller.
+	SessionOwnerUser SessionOwner = "user"
+	// SessionOwnerCaller is always the caller, for group conversations through a trusted front end.
+	SessionOwnerCaller SessionOwner = "caller"
+)
+
+// Session configures the sessions of one interface version (0001 §6.8).
+type Session struct {
+	// TTL is how long a session lives after its last turn. Default 24h.
+	// +optional
+	TTL *metav1.Duration `json:"ttl,omitempty"`
+
+	// MaxTurns is how many turns the history keeps; older ones drop out. Default 50.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=1000
+	MaxTurns *int32 `json:"maxTurns,omitempty"`
+
+	// MaxHistoryTokens bounds the history sent with a turn, estimated at four bytes a token; the oldest
+	// turns are left out first. Default: no bound beyond maxTurns.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxHistoryTokens *int32 `json:"maxHistoryTokens,omitempty"`
+
+	// Owner is user (default) or caller.
+	// +optional
+	Owner SessionOwner `json:"owner,omitempty"`
+
+	// StateSchema is the JSON Schema of state the agent carries from turn to turn, at most 8 KiB; the
+	// caller never sees it in responses.
+	// +optional
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +kubebuilder:validation:Schemaless
+	// +kubebuilder:validation:Type=object
+	StateSchema *apiextensionsv1.JSON `json:"stateSchema,omitempty"`
 }
 
 // Decision is the output of a decision interface: one of its options.

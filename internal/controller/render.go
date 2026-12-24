@@ -273,7 +273,7 @@ func gateCredentials(e *effective) []corev1.VolumeProjection {
 			Path: file, Audience: e.toolAudiences[file], ExpirationSeconds: new(int64(3600)),
 		}})
 	}
-	// A ToolProvider's credential reaches only the gate container, which alone mounts this volume (0003 §3).
+	// ToolProvider and StateStore credentials reach only the gate container, which alone mounts this volume (0003 §3, §4).
 	for _, file := range slices.Sorted(maps.Keys(e.toolSecrets)) {
 		ref := e.toolSecrets[file]
 		sources = append(sources, corev1.VolumeProjection{Secret: &corev1.SecretProjection{

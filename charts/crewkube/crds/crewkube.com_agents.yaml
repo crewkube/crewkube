@@ -415,6 +415,42 @@ spec:
                       description: RequireUserContext rejects calls without a user
                         context (Crewkube-User) with UserContextRequired.
                       type: boolean
+                    session:
+                      description: |-
+                        Session makes the interface conversational: the gate keeps each session's turns in the namespace's
+                        StateStore serving sessions and gives the runner the earlier turns with every new one.
+                      properties:
+                        maxHistoryTokens:
+                          description: |-
+                            MaxHistoryTokens bounds the history sent with a turn, estimated at four bytes a token; the oldest
+                            turns are left out first. Default: no bound beyond maxTurns.
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        maxTurns:
+                          description: MaxTurns is how many turns the history keeps;
+                            older ones drop out. Default 50.
+                          format: int32
+                          maximum: 1000
+                          minimum: 1
+                          type: integer
+                        owner:
+                          description: Owner is user (default) or caller.
+                          enum:
+                          - user
+                          - caller
+                          type: string
+                        stateSchema:
+                          description: |-
+                            StateSchema is the JSON Schema of state the agent carries from turn to turn, at most 8 KiB; the
+                            caller never sees it in responses.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        ttl:
+                          description: TTL is how long a session lives after its last
+                            turn. Default 24h.
+                          type: string
+                      type: object
                     version:
                       description: Version of the interface, such as v1.
                       pattern: ^v[0-9]{1,4}$

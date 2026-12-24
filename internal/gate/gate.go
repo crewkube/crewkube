@@ -104,6 +104,10 @@ type Config struct {
 	ToolSearch *ToolSearch
 	// Runs stores async runs (0001 §6.2); nil serves every call synchronously.
 	Runs RunStore
+	// SessionConfigs are the session settings of each session-enabled interface (0001 §6.8).
+	SessionConfigs map[protocol.Interface]*SessionConfig
+	// Sessions is the store of those interfaces' sessions; nil fails their calls with SessionStoreUnavailable.
+	Sessions *SessionStore
 	// Pod is this replica's Pod name, recorded on the runs it claims.
 	Pod string
 }
@@ -125,6 +129,7 @@ var modelRoutes = map[string]string{
 
 type schemas struct {
 	input, output *schema.Schema
+	state         *schema.Schema     // of an interface with session state
 	decision      *protocol.Decision // of a decision interface
 	guards        *guards
 }
@@ -169,6 +174,9 @@ type run struct {
 	budget   *budget
 	// stored is set for an async run: its timeline is written to the run store as it grows.
 	stored *asyncRun
+	// history and state are a session turn's earlier turns and session state, sent to the runner.
+	history []protocol.Turn
+	state   json.RawMessage
 
 	mu        sync.Mutex
 	toolsSeen map[string]string // ToolProvider -> digest of the definitions the run saw, for the audit line
@@ -225,7 +233,13 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 		if gs == nil {
 			gs = &guards{}
 		}
-		g.interfaces[key] = schemas{input: in, output: out, decision: ic.Decision, guards: gs}
+		var state *schema.Schema
+		if ic.Session != nil && len(ic.Session.StateSchema) > 0 {
+			if state, err = compiler.Compile(ic.Name+"/"+ic.Version+"/state", ic.Session.StateSchema); err != nil {
+				return nil, fmt.Errorf("gate: %w", err)
+			}
+		}
+		g.interfaces[key] = schemas{input: in, output: out, state: state, decision: ic.Decision, guards: gs}
 	}
 	if err := g.compileTools(compiler); err != nil {
 		return nil, err
@@ -243,6 +257,8 @@ func (g *Gate) Public() http.Handler {
 	mux.HandleFunc("POST /v1/interfaces/{name}/{version}", g.invoke)
 	mux.HandleFunc("GET /v1/runs/{id}", g.getRun)
 	mux.HandleFunc("POST /v1/runs/{op}", g.cancelRun)
+	mux.HandleFunc("GET /v1/sessions/{id}", g.getSession)
+	mux.HandleFunc("DELETE /v1/sessions/{id}", g.deleteSession)
 	g.discovery(mux)
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /health/ready", g.ready)
@@ -347,6 +363,12 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusUnprocessableEntity, protocol.GuardrailViolation, "the redacted input no longer matches the input schema")
 		return
 	}
+	session := g.cfg.SessionConfigs[iface]
+	if session != nil && preferAsync(r) {
+		// shortcut: session turns are synchronous; async turns need the worker to take the turn lock.
+		fail(http.StatusBadRequest, protocol.InvalidInput, "a session turn is synchronous; send it without Prefer: respond-async")
+		return
+	}
 	if g.cfg.Runs != nil && preferAsync(r) {
 		answered, code = g.accept(w, r, iface, subject, current, body)
 		return
@@ -359,6 +381,22 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	}
 	defer g.release()
 
+	var t *turn
+	if session != nil {
+		if g.cfg.Sessions == nil {
+			fail(http.StatusServiceUnavailable, SessionStoreUnavailable, "no session store is configured")
+			return
+		}
+		var c, detail string
+		var status int
+		// The lease outlives the turn's deadline a little, so a crashed gate frees the session soon after.
+		if t, status, c, detail = g.beginTurn(r, iface, session, subject, current, timeout+5*time.Second); c != "" {
+			fail(status, c, detail)
+			return
+		}
+		defer t.end()
+	}
+
 	current.id = randomHex(16)
 	w.Header().Set("Crewkube-Run-Id", current.id)
 	res := g.runOnce(traced, current, iface, sc, body, timeout)
@@ -368,6 +406,14 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		}
 		fail(res.status, res.code, res.detail)
 		return
+	}
+	if t != nil {
+		if status, c, detail := t.commit(traced, current, g.cfg.Revision, body, res.output, res.state); c != "" {
+			fail(status, c, detail)
+			return
+		}
+		w.Header().Set(sessionHeader, t.id)
+		w.Header().Set("ETag", `"`+strconv.Itoa(t.rec.Count)+`"`)
 	}
 	reportUsed()
 	w.Header().Set("Content-Type", "application/json")
@@ -402,7 +448,7 @@ func (g *Gate) release() {
 type result struct {
 	status                   int
 	code, detail, retryAfter string
-	output                   json.RawMessage
+	output, state            json.RawMessage
 	broken                   bool
 	// notStarted marks a runner that could not be reached at all: it never saw the run.
 	notStarted bool
@@ -426,7 +472,7 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 
 	req, _ := json.Marshal(protocol.ExecuteRequest{
 		RunID: current.id, ExecutionToken: execToken, Interface: iface, Input: body, Deadline: current.deadline,
-		Limits: current.budget.runnerLimits(),
+		Limits: current.budget.runnerLimits(), History: current.history, State: current.state,
 	})
 	resp, out, err := g.execute(ctx, req)
 	switch {
@@ -472,6 +518,16 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 	}
 	if detail := schema.Validate(sc.output, output); detail != "" {
 		return result{status: http.StatusBadGateway, code: protocol.OutputBlocked, detail: "the redacted output no longer matches the output schema"}
+	}
+	if sc.state != nil {
+		// The session state is validated like the output and never reaches the caller (0001 §6.8).
+		if len(res.State) > maxState {
+			return result{status: http.StatusBadGateway, code: protocol.InvalidOutput, detail: "the session state is larger than 8 KiB"}
+		}
+		if detail := schema.Validate(sc.state, res.State); detail != "" {
+			return result{status: http.StatusBadGateway, code: protocol.InvalidOutput, detail: "the session state does not match stateSchema: " + detail}
+		}
+		return result{output: output, state: res.State}
 	}
 	return result{output: output}
 }

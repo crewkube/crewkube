@@ -222,8 +222,6 @@ Each new entry arrives as an event, and the last event carries the status and ou
 
 ## Sessions
 
-!!! info "Planned for v0.3"
-
 Many agents are talked to, not just called. With a **session**, each turn sees the earlier turns. The CrewKube gate keeps the conversation in a session store, so the runner stays stateless and any replica can answer any turn.
 
 <figure markdown="span" id="figure-3-5">
@@ -247,7 +245,7 @@ Leave out the session ID on the first turn; the response returns one. Send it on
 
 ```http
 POST /v1/interfaces/chat/v1
-Crewkube-Session-Id: s-7f3a9c
+Crewkube-Session-Id: 3f9c0a6e1b7d4c25a8e2f0b9d6c1e473
 If-Match: "4"
 ```
 
@@ -260,8 +258,7 @@ If-Match: "4"
 - **One turn at a time.** A concurrent turn gets `SessionBusy`. `If-Match` with the expected turn count makes retries safe: a turn is never added twice.
 - **Only successful turns count.** A failed, cancelled, or interrupted turn leaves the history unchanged.
 - **Inputs and outputs only.** Raw tool results are omitted. An injection can still influence stored input, output, or session state and affect later turns.
-- **Streaming.** With `Accept: text/event-stream`, text arrives as it is written, followed by the validated output.
 - **Retention.** Sessions expire after their TTL and can be read or deleted through `/v1/sessions`.
 - **Session state.** An optional `stateSchema` lets the agent carry a small, validated state from turn to turn ([Memory](memory.md#session-memory)).
 
-Sessions need a [state store](memory.md#state-stores) (Redis in v0.3, PostgreSQL from v0.4) in the agent's namespace. Without one, an agent that enables sessions is not deployed, and a caller can still hold a conversation by sending earlier turns in its own input.
+Sessions need a [StateStore](../reference/statestore.md) serving `sessions` (Redis in v0.3, PostgreSQL from v0.4) in the agent's namespace. Without a ready one, an agent that enables sessions is not deployed (`SessionStoreUnavailable`), and a caller can still hold a conversation by sending earlier turns in its own input. Session turns are synchronous. Headers, routes, and errors: [HTTP API](../reference/http-api.md#sessions).

@@ -196,21 +196,12 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	e.gate.Concurrency = concurrency
 	e.gate.TimeoutSeconds = int(e.timeout.Round(time.Second) / time.Second)
 
-	if w := spec.Workload; w != nil {
-		if w.Replicas != nil {
-			e.replicas, e.replicasSet = *w.Replicas, true
-		}
-		if r := w.Resources; r != nil {
-			if r.Gate != nil {
-				e.gateResources = *r.Gate
-			}
-			if r.Runner != nil {
-				e.runnerResources = *r.Runner
-			}
-		}
-	}
+	e.applyWorkload(spec.Workload)
 
 	if err := e.addTools(a, refs); err != nil {
+		return nil, err
+	}
+	if err := e.addSessions(a, refs.sessionStore); err != nil {
 		return nil, err
 	}
 	if err := e.addSkills(a, refs.skills); err != nil {
@@ -235,6 +226,24 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	e.digest = hex.EncodeToString(sum.Sum(nil))[:10]
 	e.gate.Revision = e.digest // after the digest, which it cannot be part of
 	return e, nil
+}
+
+// applyWorkload applies the replicas and compute resources the Agent sets.
+func (e *effective) applyWorkload(w *crewkubev1alpha1.Workload) {
+	if w == nil {
+		return
+	}
+	if w.Replicas != nil {
+		e.replicas, e.replicasSet = *w.Replicas, true
+	}
+	if r := w.Resources; r != nil {
+		if r.Gate != nil {
+			e.gateResources = *r.Gate
+		}
+		if r.Runner != nil {
+			e.runnerResources = *r.Runner
+		}
+	}
 }
 
 // applyBudget applies limits.budget: the deadline, and the limits the gate sends to the runner.
@@ -455,6 +464,18 @@ func interfaceConfig(compiler *schema.Compiler, in crewkubev1alpha1.Interface) (
 	}
 	if _, err := compiler.Compile(id+"/output", ic.OutputSchema); err != nil {
 		return ic, invalid("%v", err)
+	}
+	if s := in.Session; s != nil {
+		ic.Session = &protocol.Session{}
+		if s.StateSchema != nil {
+			ic.Session.StateSchema = compact(s.StateSchema.Raw)
+			if len(ic.Session.StateSchema) > maxStateSchema {
+				return ic, invalid("stateSchema has %d bytes; at most %d", len(ic.Session.StateSchema), maxStateSchema)
+			}
+			if _, err := compiler.Compile(id+"/state", ic.Session.StateSchema); err != nil {
+				return ic, invalid("stateSchema: %v", err)
+			}
+		}
 	}
 	return ic, nil
 }

@@ -38,10 +38,11 @@ func main() {
 	describe := flag.Bool("describe-tools", false, "append the offered tools' descriptions to answers after a tool call")
 	logprob := flag.Float64("token-logprob", 0,
 		"the log probability of every answer token, when a request asks for logprobs")
+	echo := flag.Bool("echo-user-messages", false, "append the request's user messages to every answer")
 	flag.Parse()
 
 	handler := fakemodel.New(fakemodel.Reply{Text: *text, FromSchema: true, CallTools: true, Delay: *delay,
-		DescribeTools: *describe, CallAllTools: *callAll, TokenLogprob: *logprob})
+		DescribeTools: *describe, CallAllTools: *callAll, TokenLogprob: *logprob, EchoUserMessages: *echo})
 	// A key, like a hosted provider's, so tests can tell that only the model gateway holds it.
 	handler.APIKey = os.Getenv("FAKEMODEL_API_KEY")
 	s := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}

@@ -229,6 +229,11 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 	if err := r.resolveTargets(ctx, a, refs); err != nil {
 		return nil, err
 	}
+	if needsSessions(a) {
+		if refs.sessionStore, err = sessionStore(ctx, r.Client, a.Namespace); err != nil {
+			return nil, err
+		}
+	}
 	e, err := effectiveConfig(a, &p, refs, r.RunnerImage)
 	if err != nil {
 		return nil, err
@@ -415,6 +420,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Watches(&corev1.Service{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Watches(&crewkubev1alpha1.ToolProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
+		Watches(&crewkubev1alpha1.StateStore{}, handler.EnqueueRequestsFromMapFunc(r.agentsInNamespace)).
 		Named("agent").
 		Complete(r)
 }

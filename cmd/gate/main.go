@@ -123,6 +123,11 @@ func main() {
 		}
 		cfg.Pod = pod
 	}
+	if f.SessionStore != nil {
+		if cfg.Sessions, err = gate.NewSessionStore(f.SessionStore, agent.Agent.Namespace, agent.Agent.Name); err != nil {
+			fail("session store unavailable", err)
+		}
+	}
 	g, err := gate.New(cfg, verifier)
 	if err != nil {
 		fail("invalid configuration", err)

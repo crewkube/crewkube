@@ -59,6 +59,9 @@ func destinations(e *effective, otlpEndpoint string) []destination {
 			out = append(out, destination{url: t.URL})
 		}
 	}
+	if s := e.gate.SessionStore; s != nil {
+		out = append(out, destination{url: s.URL})
+	}
 	for _, s := range e.ociSkills {
 		out = append(out, destination{url: "oci://" + s.Reference})
 	}

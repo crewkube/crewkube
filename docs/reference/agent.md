@@ -54,6 +54,11 @@ A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](htt
 | `decision.minConfidence` | number, 0 < x ≤ 1 | The lowest confidence a decision may have. Needs a provider with token probabilities, else `ConfidenceUnsupported`. |
 | `decision.whenUnsure` | string | The option a decision below `minConfidence`, or without a confidence, becomes. Required with `minConfidence`. |
 | `guardrails.input[]`, `guardrails.output[]` | list of [Guardrail](#guardrail) | Checks on the input before the runner sees it and on the output before the caller does, at most 16 each. |
+| `session.ttl` | duration | How long a session is kept after its last turn. Default `24h`. Needs a [StateStore](statestore.md) serving `sessions`, else `SessionStoreUnavailable` ([Sessions](../concepts/interfaces.md#sessions)). |
+| `session.maxTurns` | int, 1–1000 | The newest turns kept and sent to the runner. Default 50. |
+| `session.maxHistoryTokens` | int | Sends the runner only the newest turns that fit, estimated at four bytes a token. |
+| `session.owner` | `user` \| `caller` | Whose session it is: the user in the user context (default; the caller without one), or the caller, for group conversations through a trusted front end. |
+| `session.stateSchema` | JSON Schema 2020-12, ≤ 8 KiB | A small state the runner carries from turn to turn, validated by the gate and never returned to the caller. Needs a runner with `history`. |
 | `allowedCallers[]` | list of [Caller](#caller) | Who may call this interface. Without callers, nobody can. |
 | `requireUserContext` | bool | Refuses calls without `Crewkube-User` with `400 UserContextRequired`. |
 

@@ -61,6 +61,9 @@ type Reply struct {
 	// TokenLogprob, when not zero, answers a request that asks for logprobs with the text split into
 	// tokens of up to four bytes, each with this log probability (Chat Completions only).
 	TokenLogprob float64
+	// EchoUserMessages appends the request's user messages, in order and joined by " | ", to the
+	// final answer, so tests can see which earlier turns of a session the model got.
+	EchoUserMessages bool
 }
 
 // ToolCall is one tool call requested by the model. Arguments is JSON.
@@ -160,6 +163,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if reply.CallTools {
 		reply = withTools(reply, body)
 	}
+	reply = withEcho(reply, body)
 	if reply.FromSchema && len(reply.ToolCalls) == 0 {
 		if sch, ok := requestedSchema(body); ok {
 			b, _ := json.Marshal(instanceOf(sch))
@@ -461,4 +465,35 @@ func writeStream(w http.ResponseWriter, text, model string, n int) {
 		}
 	}
 	_, _ = io.WriteString(w, "data: [DONE]\n\n")
+}
+
+// withEcho appends the request's user messages to a final answer, with EchoUserMessages.
+func withEcho(reply Reply, body map[string]any) Reply {
+	if reply.EchoUserMessages && len(reply.ToolCalls) == 0 {
+		reply.Text += " " + strings.Join(userMessages(body), " | ")
+	}
+	return reply
+}
+
+// userMessages returns the text of a request's user messages, in order.
+func userMessages(body map[string]any) []string {
+	var out []string
+	messages, _ := body["messages"].([]any)
+	for _, m := range messages {
+		msg, _ := m.(map[string]any)
+		if msg["role"] != "user" {
+			continue
+		}
+		if text, ok := msg["content"].(string); ok {
+			out = append(out, text)
+		}
+		blocks, _ := msg["content"].([]any)
+		for _, b := range blocks {
+			if block, _ := b.(map[string]any); block["type"] == "text" {
+				text, _ := block["text"].(string)
+				out = append(out, text)
+			}
+		}
+	}
+	return out
 }
