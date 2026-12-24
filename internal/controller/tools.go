@@ -211,7 +211,12 @@ func (e *effective) addToolProviderTool(a *crewkubev1alpha1.Agent, t crewkubev1a
 func (r *AgentReconciler) resolveTargets(ctx context.Context, a *crewkubev1alpha1.Agent, refs *references) error {
 	refs.agents, refs.services = map[string]*crewkubev1alpha1.Agent{}, map[string]*corev1.Service{}
 	refs.toolProviders = map[string]*crewkubev1alpha1.ToolProvider{}
-	for _, t := range a.Spec.Tools {
+	tools := slices.Clone(a.Spec.Tools)
+	for _, name := range guardAgents(&a.Spec) { // a guard agent is looked up like a peer tool's target
+		tools = append(tools, crewkubev1alpha1.Tool{Name: "guard " + name,
+			Target: crewkubev1alpha1.ToolTarget{Agent: &crewkubev1alpha1.AgentTarget{Name: name}}})
+	}
+	for _, t := range tools {
 		var obj client.Object
 		var name string
 		switch {
@@ -276,7 +281,7 @@ func (r *AgentReconciler) agentsCalling(ctx context.Context, o client.Object) []
 				return t.Target.ToolProvider != nil && t.Target.ToolProvider.Name == o.GetName()
 			}
 			return t.Target.Agent != nil && t.Target.Agent.Name == o.GetName()
-		}) {
+		}) || slices.Contains(guardAgents(&a.Spec), o.GetName()) {
 			reqs = append(reqs, reconcile.Request{Namespace: a.Namespace, Name: a.Name})
 		}
 	}

@@ -45,7 +45,9 @@ type File struct {
 	RequireVerifiedUser []string `json:"requireVerifiedUser,omitempty"`
 	// Guardrails by "name/version" of the interface (0001 §3).
 	Guardrails map[string]*crewkubev1alpha1.Guardrails `json:"guardrails,omitempty"`
-	ModelURL   string                                  `json:"modelURL"`
+	// Guards are the guard agents the guardrails name, by GuardKey.
+	Guards   map[string]Guard `json:"guards,omitempty"`
+	ModelURL string           `json:"modelURL"`
 	// ModelTokenFile holds the gate's token for the namespace's model gateway; empty when the
 	// provider is called directly.
 	ModelTokenFile string `json:"modelTokenFile,omitempty"`
@@ -87,6 +89,12 @@ type StoreConfig struct {
 }
 
 // Tool is one tool the gate offers the runner and calls for it.
+// Guard is a guard agent's interface route and the gate's token for it.
+type Guard struct {
+	URL       string `json:"url"`
+	TokenFile string `json:"tokenFile"`
+}
+
 type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
@@ -175,6 +183,7 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		RequireUser:         requireUser,
 		RequireVerifiedUser: requireVerified,
 		Guardrails:          guardrails,
+		Guards:              f.Guards,
 		Limits:              f.Limits,
 		MaxDelegationDepth:  f.MaxDelegationDepth,
 		MaxAgentInvocations: f.MaxAgentInvocations,

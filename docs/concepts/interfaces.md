@@ -119,8 +119,8 @@ Adapters for MCP and A2A (planned) expose the same interfaces with the same auth
 
 ## Guardrails
 
-!!! info "In v0.2"
-    Built-in checks and CEL rules on input and output. Guard agents, guardrails on tool results, and guardrails required by an AgentPolicy follow in v0.3.
+!!! info "In v0.3"
+    Built-in checks, CEL rules, and guard agents, on input, output, and tool results. Guardrails required by an AgentPolicy follow with policies.
 
 Schemas check structure. **Guardrails** check content: personal data in an input, a leaked secret in an output, a business rule on a typed result. The CrewKube gate enforces them, whichever runner the agent uses.
 
@@ -132,6 +132,9 @@ interfaces:
       input:
         - check: pii                 # built in
           action: redact
+        - agent: prompt-guard        # a guard agent; interface check/v1 by default
+      toolResults:
+        - agent: prompt-guard        # where prompt injection enters
       output:
         - check: secrets
           action: block
@@ -140,7 +143,8 @@ interfaces:
 
 - **Built-in checks** (`check`) need no model call: `secrets` (private keys, tokens, API keys), `pii` (email addresses, phone numbers, IBANs, card numbers, IP addresses), `size`, and `denylist`. `redact` replaces a match with `[REDACTED:<type>]`.
 - **CEL rules** (`cel`) state business rules on typed input or output, which free-text guardrails cannot do exactly.
-- **Guard agents** (v0.3) handle model-based checks such as prompt injection: any agent or service whose interface returns `{allow, reason}`.
+- **Guard agents** (`agent`) handle model-based checks such as prompt injection: any agent whose interface returns `{allow, reason}`. The gate posts the checked value to it as the agent, so the guard admits it in `allowedCallers`. A guard blocks or flags, never redacts; one that does not answer blocks. Its calls are counted apart from the call's budget.
+- **Tool results** (`toolResults`) are checked before the runner sees them. A blocked result reaches the runner as a `GuardrailViolation` tool error, so the model can go on without it.
 - **Actions.** `block` (the default) stops the call with `GuardrailViolation` for an input or `OutputBlocked` for an output. `redact` replaces matches for built-in checks. The gate revalidates the transformed payload before passing it on. `flag` only records it. Every decision is recorded with the run.
 
 !!! warning "Guardrails lower risk; they are not a security boundary"

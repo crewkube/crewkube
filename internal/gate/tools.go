@@ -208,7 +208,7 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		case code != "":
 			answer(code, detail)
 		default:
-			g.toolResult(w, t, body, answer)
+			g.toolResult(w, current, t, body, answer)
 		}
 		return
 	}
@@ -257,7 +257,7 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	g.toolResult(w, t, body, answer)
+	g.toolResult(w, current, t, body, answer)
 }
 
 // searchCall serves tools_search, and turns tools_call into the declared tool it names, whose name it returns
@@ -290,8 +290,9 @@ func (g *Gate) searchCall(w http.ResponseWriter, r *http.Request, current *run, 
 	return args.Name, false
 }
 
-// toolResult checks a target's answer against the tool's output schema and passes it to the runner.
-func (g *Gate) toolResult(w http.ResponseWriter, t *tool, body []byte, answer func(code, detail string)) {
+// toolResult checks a target's answer against the tool's output schema and the run's tool-result
+// guardrails, and passes it to the runner.
+func (g *Gate) toolResult(w http.ResponseWriter, current *run, t *tool, body []byte, answer func(code, detail string)) {
 	if !json.Valid(body) {
 		answer(protocol.ToolFailed, "the tool's target did not answer with JSON")
 		return
@@ -299,6 +300,17 @@ func (g *Gate) toolResult(w http.ResponseWriter, t *tool, body []byte, answer fu
 	if t.output != nil {
 		if detail := schema.Validate(t.output, body); detail != "" {
 			answer(protocol.ToolFailed, "the tool's answer does not match its output schema: "+detail)
+			return
+		}
+	}
+	body, blocked := g.guard(current, current.iface, "toolResults", current.toolGuards, body)
+	if blocked != "" {
+		answer(protocol.GuardrailViolation, "the tool result guardrail "+blocked+" blocked the result")
+		return
+	}
+	if t.output != nil {
+		if detail := schema.Validate(t.output, body); detail != "" {
+			answer(protocol.GuardrailViolation, "the redacted tool result no longer matches its output schema")
 			return
 		}
 	}

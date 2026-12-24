@@ -72,6 +72,8 @@ type Config struct {
 	RequireUser map[protocol.Interface]bool
 	// Guardrails of each interface's input and output (0001 §3).
 	Guardrails map[protocol.Interface]*crewkubev1alpha1.Guardrails
+	// Guards are the guard agents the guardrails call, by GuardKey.
+	Guards map[string]Guard
 	// Limits bound each call's model calls, tokens, and tool calls across its call tree (0001 §6.4);
 	// the runner gets what remains of them with every execution.
 	Limits *protocol.Limits
@@ -171,6 +173,7 @@ type run struct {
 	user, userIssuer string
 	modelCalls       atomic.Int64
 	toolCalls        atomic.Int64
+	guardCalls       atomic.Int64 // counted apart from the budget, so the cost of guarding is visible
 	skillsLoaded     []string
 	// cycle is set when a peer refused a tool call as a call cycle; the call then fails with CallCycle.
 	cycle atomic.Bool
@@ -186,6 +189,9 @@ type run struct {
 	onDelta func(string)
 	// userToken is the verified user token of the call, passed on only to peer agents, which verify it.
 	userToken string
+	// iface and toolGuards are the run's interface and its tool-result guardrails.
+	iface      protocol.Interface
+	toolGuards []guard
 
 	mu        sync.Mutex
 	toolsSeen map[string]string // ToolProvider -> digest of the definitions the run saw, for the audit line
@@ -499,6 +505,7 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 	defer cancel()
 	execToken := randomHex(32)
 	current.deadline, _ = ctx.Deadline()
+	current.iface, current.toolGuards = iface, sc.guards.toolResults
 	g.mu.Lock()
 	g.runs[execToken] = current
 	g.mu.Unlock()
@@ -584,7 +591,7 @@ func (g *Gate) audit(iface protocol.Interface, subject string, r *run, status in
 		"agent", g.cfg.Agent.Agent.Namespace+"/"+g.cfg.Agent.Agent.Name, "revision", g.cfg.Revision,
 		"interface", iface.Name, "version", iface.Version, "caller", subject, "runId", r.id,
 		"status", status, "code", code, "durationMs", took.Milliseconds(), "modelCalls", r.modelCalls.Load(),
-		"toolCalls", r.toolCalls.Load(), "skillsLoaded", r.skillsLoaded, "toolDefinitions", r.seenTools(),
+		"toolCalls", r.toolCalls.Load(), "guardCalls", r.guardCalls.Load(), "skillsLoaded", r.skillsLoaded, "toolDefinitions", r.seenTools(),
 		"model", g.cfg.Agent.Model.Name, "servedModel", r.servedModel(), "guardrails", r.guardrailDecisions())
 }
 
@@ -611,7 +618,7 @@ func (r *run) guardrailDecisions() []string {
 
 // guard runs one point's guardrails and records their decisions with the run and in the metrics.
 func (g *Gate) guard(r *run, iface protocol.Interface, point string, list []guard, value json.RawMessage) (json.RawMessage, string) {
-	out, blocked, decisions := apply(list, value)
+	out, blocked, decisions := apply(list, value, g.askGuard(r))
 	for _, d := range decisions {
 		check, action, _ := strings.Cut(d, ":")
 		g.metrics.guardrails.WithLabelValues(iface.Name, iface.Version, point, check, action).Inc()
@@ -983,4 +990,58 @@ func (g *Gate) admit(r *http.Request, iface protocol.Interface, subject string, 
 		return min(g.cfg.Timeout, in.duration), 0, "", ""
 	}
 	return g.cfg.Timeout, 0, "", ""
+}
+
+// maxGuardAnswer bounds a guard's answer, and maxGuardReason the reason passed on in a problem or tool error.
+const (
+	maxGuardAnswer = 64 << 10
+	maxGuardReason = 256
+)
+
+// askGuard calls guard agents with a value as their input (0001 §3). A guard that cannot be reached or
+// does not answer {allow, reason} blocks: a guardrail fails closed.
+func (g *Gate) askGuard(current *run) askGuard {
+	return func(target string, value json.RawMessage) (bool, string) {
+		current.guardCalls.Add(1)
+		guard, ok := g.cfg.Guards[target]
+		if !ok {
+			return false, "the guard is not configured"
+		}
+		token, err := os.ReadFile(guard.TokenFile)
+		if err != nil {
+			return false, "no token for the guard"
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), g.cfg.Timeout)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, guard.URL, bytes.NewReader(value))
+		if err != nil {
+			return false, "the guard's address is invalid"
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(authorization, "Bearer "+strings.TrimSpace(string(token)))
+		if current.chain != "" {
+			req.Header.Set(callChainHeader, current.chain)
+		}
+		otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+		resp, err := (&http.Client{Transport: toolTransport}).Do(req)
+		if err != nil {
+			return false, "the guard did not answer"
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var verdict struct {
+			Allow  *bool  `json:"allow"`
+			Reason string `json:"reason"`
+		}
+		if resp.StatusCode != http.StatusOK {
+			return false, fmt.Sprintf("the guard answered %d", resp.StatusCode)
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, maxGuardAnswer)).Decode(&verdict) != nil || verdict.Allow == nil {
+			return false, "the guard's answer has no allow"
+		}
+		reason := verdict.Reason
+		if len(reason) > maxGuardReason {
+			reason = strings.ToValidUTF8(reason[:maxGuardReason], "")
+		}
+		return *verdict.Allow, reason
+	}
 }

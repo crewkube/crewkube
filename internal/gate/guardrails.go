@@ -126,10 +126,26 @@ type guard struct {
 	maxBytes  int
 	maxLength int
 	program   cel.Program
+	target    string // a guard agent's "agent/interface/version", the key of File.Guards
 }
 
 // guards are an interface's compiled guardrails per point.
-type guards struct{ input, output []guard }
+type guards struct{ input, output, toolResults []guard }
+
+// GuardKey is how a guardrail names its guard agent in File.Guards: "agent/interface/version".
+func GuardKey(r crewkubev1alpha1.Guardrail) string {
+	name, version := r.Interface, r.Version
+	if name == "" {
+		name = "check"
+	}
+	if version == "" {
+		version = "v1"
+	}
+	return r.Agent + "/" + name + "/" + version
+}
+
+// askGuard asks a guard agent about a value; it answers whether the guard allows it, and why not.
+type askGuard func(target string, value json.RawMessage) (allow bool, reason string)
 
 var celEnv, _ = cel.NewEnv(cel.Variable("self", cel.DynType))
 
@@ -144,6 +160,14 @@ func compileGuardrails(g *crewkubev1alpha1.Guardrails) (*guards, error) {
 			c := guard{name: r.Check, action: r.Action}
 			if c.action == "" {
 				c.action = actionBlock
+			}
+			if r.Agent != "" {
+				if c.action == actionRedact {
+					return nil, fmt.Errorf("%s guardrail %d: a guard agent blocks or flags, it cannot redact", point, i+1)
+				}
+				c.name, c.target = "agent/"+r.Agent, GuardKey(r)
+				out = append(out, c)
+				continue
 			}
 			switch r.Check {
 			case "secrets":
@@ -213,7 +237,11 @@ func compileGuardrails(g *crewkubev1alpha1.Guardrails) (*guards, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &guards{input: in, output: out}, nil
+	results, err := compile("toolResults", g.ToolResults)
+	if err != nil {
+		return nil, err
+	}
+	return &guards{input: in, output: out, toolResults: results}, nil
 }
 
 // CheckGuardrails reports why an interface's guardrails are invalid, if they are.
@@ -253,9 +281,9 @@ func (d detector) redact(s string) (string, bool) {
 }
 
 // apply runs guardrails on a JSON value in order. It answers the value, redacted where a guardrail
-// says so, the first guardrail that blocks (empty if none), and the decisions as "<check>:<action>",
-// never the matched content.
-func apply(list []guard, value json.RawMessage) (json.RawMessage, string, []string) {
+// says so, the first guardrail that blocks (empty if none; with a guard's reason after a colon), and
+// the decisions as "<check>:<action>", never the matched content. ask calls guard agents.
+func apply(list []guard, value json.RawMessage, ask askGuard) (json.RawMessage, string, []string) {
 	if len(list) == 0 {
 		return value, "", nil
 	}
@@ -266,8 +294,13 @@ func apply(list []guard, value json.RawMessage) (json.RawMessage, string, []stri
 	var decisions []string
 	changed := false
 	for _, g := range list {
-		hit := false
+		hit, reason := false, ""
 		switch {
+		case g.target != "":
+			current, _ := json.Marshal(v) // what the guard sees includes earlier redactions
+			var allow bool
+			allow, reason = ask(g.target, current)
+			hit = !allow
 		case g.program != nil:
 			out, _, err := g.program.Eval(map[string]any{"self": v})
 			ok, _ := out.Value().(bool)
@@ -303,6 +336,9 @@ func apply(list []guard, value json.RawMessage) (json.RawMessage, string, []stri
 		decisions = append(decisions, g.name+":"+g.action)
 		switch g.action {
 		case actionBlock:
+			if reason != "" {
+				return value, g.name + ": " + reason, decisions
+			}
 			return value, g.name, decisions
 		case actionRedact:
 			changed = true

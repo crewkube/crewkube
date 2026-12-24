@@ -58,7 +58,7 @@ func TestBuiltInChecksFindTheirTypes(t *testing.T) {
 		list := mustGuards(t, crewkubev1alpha1.Guardrail{Check: "secrets", Action: actionRedact},
 			crewkubev1alpha1.Guardrail{Check: "pii", Action: actionRedact})
 		in, _ := json.Marshal(map[string]string{"text": text})
-		out, blocked, _ := apply(list, in)
+		out, blocked, _ := apply(list, in, nil)
 		var got map[string]string
 		_ = json.Unmarshal(out, &got)
 		if blocked != "" || got["text"] != want {
@@ -89,7 +89,7 @@ func TestGuardrailActionsAndOrder(t *testing.T) {
 		"cel on a missing field": {[]crewkubev1alpha1.Guardrail{{CEL: "self.discount < 10"}}, checkCEL, []string{"cel:block"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			out, blocked, decisions := apply(mustGuards(t, tc.guards...), in)
+			out, blocked, decisions := apply(mustGuards(t, tc.guards...), in, nil)
 			if blocked != tc.blocked || !slices.Equal(decisions, tc.decisions) || !strings.Contains(string(out), tc.contains) {
 				t.Errorf("got blocked %q, decisions %v, %s", blocked, decisions, out)
 			}

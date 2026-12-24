@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"slices"
@@ -58,6 +59,10 @@ func destinations(e *effective, otlpEndpoint string) []destination {
 		} else {
 			out = append(out, destination{url: t.URL})
 		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(e.gate.Guards)) {
+		u := e.gate.Guards[key].URL
+		out = append(out, destination{url: u, pods: map[string]string{labelAgent: peerName(u)}})
 	}
 	if s := e.gate.SessionStore; s != nil {
 		out = append(out, destination{url: s.URL})

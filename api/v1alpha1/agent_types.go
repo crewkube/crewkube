@@ -301,10 +301,16 @@ type Guardrails struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	Output []Guardrail `json:"output,omitempty"`
+	// ToolResults guardrails run on every tool and peer result before the runner sees it, where prompt
+	// injection enters; a block answers the runner with a GuardrailViolation tool error.
+	// +optional
+	// +kubebuilder:validation:MaxItems=16
+	ToolResults []Guardrail `json:"toolResults,omitempty"`
 }
 
-// Guardrail is one check: a built-in check or a CEL rule.
-// +kubebuilder:validation:XValidation:rule="has(self.check) != has(self.cel)",message="a guardrail is exactly one of check or cel"
+// Guardrail is one check: a built-in check, a CEL rule, or a guard agent.
+// +kubebuilder:validation:XValidation:rule="[has(self.check), has(self.cel), has(self.agent)].exists_one(x, x)",message="a guardrail is exactly one of check, cel, or agent"
+// +kubebuilder:validation:XValidation:rule="has(self.agent) || (!has(self.interface) && !has(self.version))",message="interface and version are for a guard agent"
 // +kubebuilder:validation:XValidation:rule="!has(self.action) || self.action != 'redact' || (has(self.check) && self.check != 'size')",message="redact works only with the secrets, pii, and denylist checks"
 // +kubebuilder:validation:XValidation:rule="!has(self.types) || (has(self.check) && self.check == 'pii')",message="types is for the pii check"
 // +kubebuilder:validation:XValidation:rule="(!has(self.maxBytes) && !has(self.maxLength)) || (has(self.check) && self.check == 'size')",message="maxBytes and maxLength are for the size check"
@@ -323,6 +329,23 @@ type Guardrail struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=2048
 	CEL string `json:"cel,omitempty"`
+
+	// Agent is a guard: an Agent of the namespace whose interface answers {"allow": bool, "reason": string}
+	// for the JSON value it gets as input. It must allow this agent as a caller. A guard that does not
+	// answer counts as a block. Its calls are not charged to the run's budget.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	Agent string `json:"agent,omitempty"`
+
+	// Interface of the guard agent. Default: check.
+	// +optional
+	// +kubebuilder:validation:MaxLength=63
+	Interface string `json:"interface,omitempty"`
+
+	// Version of the guard agent's interface. Default: v1.
+	// +optional
+	// +kubebuilder:validation:MaxLength=63
+	Version string `json:"version,omitempty"`
 
 	// Action on a match: block (default), redact (replace each match with [REDACTED:<type>]; built-in
 	// checks but size), or flag (only record it).

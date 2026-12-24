@@ -226,8 +226,8 @@ spec:
                           description: Input guardrails run after input schema validation;
                             a block answers GuardrailViolation (422).
                           items:
-                            description: 'Guardrail is one check: a built-in check
-                              or a CEL rule.'
+                            description: 'Guardrail is one check: a built-in check,
+                              a CEL rule, or a guard agent.'
                             properties:
                               action:
                                 description: |-
@@ -237,6 +237,13 @@ spec:
                                 - block
                                 - redact
                                 - flag
+                                type: string
+                              agent:
+                                description: |-
+                                  Agent is a guard: an Agent of the namespace whose interface answers {"allow": bool, "reason": string}
+                                  for the JSON value it gets as input. It must allow this agent as a caller. A guard that does not
+                                  answer counts as a block. Its calls are not charged to the run's budget.
+                                maxLength: 253
                                 type: string
                               cel:
                                 description: |-
@@ -253,6 +260,11 @@ spec:
                                 - pii
                                 - size
                                 - denylist
+                                type: string
+                              interface:
+                                description: 'Interface of the guard agent. Default:
+                                  check.'
+                                maxLength: 63
                                 type: string
                               maxBytes:
                                 description: MaxBytes bounds the whole JSON value
@@ -286,6 +298,11 @@ spec:
                                   type: string
                                 type: array
                                 x-kubernetes-list-type: set
+                              version:
+                                description: 'Version of the guard agent''s interface.
+                                  Default: v1.'
+                                maxLength: 63
+                                type: string
                               words:
                                 description: Words the denylist check matches as whole
                                   words, ignoring case.
@@ -295,8 +312,12 @@ spec:
                                 type: array
                             type: object
                             x-kubernetes-validations:
-                            - message: a guardrail is exactly one of check or cel
-                              rule: has(self.check) != has(self.cel)
+                            - message: a guardrail is exactly one of check, cel, or
+                                agent
+                              rule: '[has(self.check), has(self.cel), has(self.agent)].exists_one(x,
+                                x)'
+                            - message: interface and version are for a guard agent
+                              rule: has(self.agent) || (!has(self.interface) && !has(self.version))
                             - message: redact works only with the secrets, pii, and
                                 denylist checks
                               rule: '!has(self.action) || self.action != ''redact''
@@ -322,8 +343,8 @@ spec:
                           description: Output guardrails run after output schema validation;
                             a block answers OutputBlocked (502).
                           items:
-                            description: 'Guardrail is one check: a built-in check
-                              or a CEL rule.'
+                            description: 'Guardrail is one check: a built-in check,
+                              a CEL rule, or a guard agent.'
                             properties:
                               action:
                                 description: |-
@@ -333,6 +354,13 @@ spec:
                                 - block
                                 - redact
                                 - flag
+                                type: string
+                              agent:
+                                description: |-
+                                  Agent is a guard: an Agent of the namespace whose interface answers {"allow": bool, "reason": string}
+                                  for the JSON value it gets as input. It must allow this agent as a caller. A guard that does not
+                                  answer counts as a block. Its calls are not charged to the run's budget.
+                                maxLength: 253
                                 type: string
                               cel:
                                 description: |-
@@ -349,6 +377,11 @@ spec:
                                 - pii
                                 - size
                                 - denylist
+                                type: string
+                              interface:
+                                description: 'Interface of the guard agent. Default:
+                                  check.'
+                                maxLength: 63
                                 type: string
                               maxBytes:
                                 description: MaxBytes bounds the whole JSON value
@@ -382,6 +415,11 @@ spec:
                                   type: string
                                 type: array
                                 x-kubernetes-list-type: set
+                              version:
+                                description: 'Version of the guard agent''s interface.
+                                  Default: v1.'
+                                maxLength: 63
+                                type: string
                               words:
                                 description: Words the denylist check matches as whole
                                   words, ignoring case.
@@ -391,8 +429,130 @@ spec:
                                 type: array
                             type: object
                             x-kubernetes-validations:
-                            - message: a guardrail is exactly one of check or cel
-                              rule: has(self.check) != has(self.cel)
+                            - message: a guardrail is exactly one of check, cel, or
+                                agent
+                              rule: '[has(self.check), has(self.cel), has(self.agent)].exists_one(x,
+                                x)'
+                            - message: interface and version are for a guard agent
+                              rule: has(self.agent) || (!has(self.interface) && !has(self.version))
+                            - message: redact works only with the secrets, pii, and
+                                denylist checks
+                              rule: '!has(self.action) || self.action != ''redact''
+                                || (has(self.check) && self.check != ''size'')'
+                            - message: types is for the pii check
+                              rule: '!has(self.types) || (has(self.check) && self.check
+                                == ''pii'')'
+                            - message: maxBytes and maxLength are for the size check
+                              rule: (!has(self.maxBytes) && !has(self.maxLength))
+                                || (has(self.check) && self.check == 'size')
+                            - message: the size check needs maxBytes or maxLength
+                              rule: '!has(self.check) || self.check != ''size'' ||
+                                has(self.maxBytes) || has(self.maxLength)'
+                            - message: words and patterns are for the denylist check
+                              rule: (!has(self.words) && !has(self.patterns)) || (has(self.check)
+                                && self.check == 'denylist')
+                            - message: the denylist check needs words or patterns
+                              rule: '!has(self.check) || self.check != ''denylist''
+                                || has(self.words) || has(self.patterns)'
+                          maxItems: 16
+                          type: array
+                        toolResults:
+                          description: |-
+                            ToolResults guardrails run on every tool and peer result before the runner sees it, where prompt
+                            injection enters; a block answers the runner with a GuardrailViolation tool error.
+                          items:
+                            description: 'Guardrail is one check: a built-in check,
+                              a CEL rule, or a guard agent.'
+                            properties:
+                              action:
+                                description: |-
+                                  Action on a match: block (default), redact (replace each match with [REDACTED:<type>]; built-in
+                                  checks but size), or flag (only record it).
+                                enum:
+                                - block
+                                - redact
+                                - flag
+                                type: string
+                              agent:
+                                description: |-
+                                  Agent is a guard: an Agent of the namespace whose interface answers {"allow": bool, "reason": string}
+                                  for the JSON value it gets as input. It must allow this agent as a caller. A guard that does not
+                                  answer counts as a block. Its calls are not charged to the run's budget.
+                                maxLength: 253
+                                type: string
+                              cel:
+                                description: |-
+                                  CEL is a rule on the JSON value, named self, that must be true, such as "self.refund.amount <= 500".
+                                  A rule that cannot be evaluated, for example on a missing field, fails.
+                                maxLength: 2048
+                                type: string
+                              check:
+                                description: |-
+                                  Check is a built-in check of every string in the JSON: secrets (private keys, cloud, Git host,
+                                  and model provider tokens, JWTs), pii (see types), size, or denylist.
+                                enum:
+                                - secrets
+                                - pii
+                                - size
+                                - denylist
+                                type: string
+                              interface:
+                                description: 'Interface of the guard agent. Default:
+                                  check.'
+                                maxLength: 63
+                                type: string
+                              maxBytes:
+                                description: MaxBytes bounds the whole JSON value
+                                  (size check).
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              maxLength:
+                                description: MaxLength bounds every string, in characters
+                                  (size check).
+                                format: int32
+                                minimum: 1
+                                type: integer
+                              patterns:
+                                description: Patterns the denylist check matches,
+                                  as RE2 regular expressions.
+                                items:
+                                  type: string
+                                maxItems: 64
+                                type: array
+                              types:
+                                description: 'Types limits the pii check: email, phone,
+                                  iban, card, ip. Default: all.'
+                                items:
+                                  enum:
+                                  - email
+                                  - phone
+                                  - iban
+                                  - card
+                                  - ip
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: set
+                              version:
+                                description: 'Version of the guard agent''s interface.
+                                  Default: v1.'
+                                maxLength: 63
+                                type: string
+                              words:
+                                description: Words the denylist check matches as whole
+                                  words, ignoring case.
+                                items:
+                                  type: string
+                                maxItems: 256
+                                type: array
+                            type: object
+                            x-kubernetes-validations:
+                            - message: a guardrail is exactly one of check, cel, or
+                                agent
+                              rule: '[has(self.check), has(self.cel), has(self.agent)].exists_one(x,
+                                x)'
+                            - message: interface and version are for a guard agent
+                              rule: has(self.agent) || (!has(self.interface) && !has(self.version))
                             - message: redact works only with the secrets, pii, and
                                 denylist checks
                               rule: '!has(self.action) || self.action != ''redact''

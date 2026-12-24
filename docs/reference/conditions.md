@@ -19,7 +19,8 @@ Agent:
 | `InvalidTool` | `ResolvedRefs` | A tool is invalid, for example a schema that does not compile or an agent calling itself. |
 | `ToolProviderNotFound`, `ToolProviderNotReady`, `ToolProviderAccessDenied` | `ResolvedRefs` | The ToolProvider is missing, not ready, or does not admit this Agent. |
 | `UnsupportedRunner` | `ResolvedRefs` | A runner other than `nano`. |
-| `InvalidSchema`, `InvalidLimits`, `InvalidGuardrail` | `ResolvedRefs` | An interface, a limit, or a guardrail (CEL rule, pattern) is invalid. |
+| `InvalidSchema`, `InvalidLimits`, `InvalidGuardrail` | `ResolvedRefs` | An interface, a limit, or a guardrail (CEL rule, pattern, a guard whose interface does not answer `allow`) is invalid. |
+| `GuardNotFound` | `ResolvedRefs` | A guardrail's guard agent, or its interface, does not exist. |
 | `IncompatibleInterfaceChange` | `ResolvedRefs` | A change, of the Agent or of an InterfaceContract it implements, would break callers of a deployed version; add a new version instead. |
 | `ContractNotFound` | `ResolvedRefs` | An interface's InterfaceContract does not exist. |
 | `ContractVersionMissing` | `ResolvedRefs` | The InterfaceContract has no version named like the interface's. |

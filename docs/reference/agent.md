@@ -54,7 +54,7 @@ A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](htt
 | `decision.examples[]` | `{input, decision}` | Example inputs and their decisions for the model. Each input must match `inputSchema`, each decision must be an option. |
 | `decision.minConfidence` | number, 0 < x ≤ 1 | The lowest confidence a decision may have. Needs a provider with token probabilities, else `ConfidenceUnsupported`. |
 | `decision.whenUnsure` | string | The option a decision below `minConfidence`, or without a confidence, becomes. Required with `minConfidence`. |
-| `guardrails.input[]`, `guardrails.output[]` | list of [Guardrail](#guardrail) | Checks on the input before the runner sees it and on the output before the caller does, at most 16 each. |
+| `guardrails.input[]`, `guardrails.output[]`, `guardrails.toolResults[]` | list of [Guardrail](#guardrail) | Checks on the input before the runner sees it, on the output before the caller does, and on every tool and peer result before the runner sees it; at most 16 each. |
 | `session.ttl` | duration | How long a session is kept after its last turn. Default `24h`. Needs a [StateStore](statestore.md) serving `sessions`, else `SessionStoreUnavailable` ([Sessions](../concepts/interfaces.md#sessions)). |
 | `session.maxTurns` | int, 1–1000 | The newest turns kept and sent to the runner. Default 50. |
 | `session.maxHistoryTokens` | int | Sends the runner only the newest turns that fit, estimated at four bytes a token. |
@@ -68,13 +68,14 @@ A decision interface answers `{"decision": <option>, "unsure": false}`, plus `"r
 
 ## Guardrail
 
-Each entry is a built-in `check` or a `cel` rule. Guardrails run in order; input guardrails before an asynchronous run is stored.
+Each entry is a built-in `check`, a `cel` rule, or a guard `agent`. Guardrails run in order; input guardrails before an asynchronous run is stored.
 
 | Field | Meaning |
 |---|---|
 | `check` | `secrets` (private keys, cloud, Git host, and model provider tokens, JWTs), `pii` (see `types`), `size`, or `denylist`. Applies to every string of the JSON value. |
 | `cel` | A rule on the JSON value, named `self`, that must be true, such as `self.refund.amount <= 500`. A rule that cannot be evaluated fails. |
-| `action` | `block` (default; input `422 GuardrailViolation`, output `502 OutputBlocked`), `redact` (replaces each match with `[REDACTED:<type>]`, then checks the schema again; for `secrets`, `pii`, `denylist`), or `flag` (only records it). |
+| `agent`, `interface` (default `check`), `version` (default `v1`) | A guard: an Agent of the namespace whose interface answers an object with a required boolean `allow` and a `reason`. The gate posts the JSON value to it with the agent's own token, so the guard must list this agent in `allowedCallers`. A guard that does not answer blocks. Guard calls are not charged to the call's budget; the audit line counts them as `guardCalls`. |
+| `action` | `block` (default; input `422 GuardrailViolation`, output `502 OutputBlocked`, tool result: the runner gets a `GuardrailViolation` tool error), `redact` (not for a guard agent) (replaces each match with `[REDACTED:<type>]`, then checks the schema again; for `secrets`, `pii`, `denylist`), or `flag` (only records it). |
 | `types` | For `pii`: any of `email`, `phone`, `iban`, `card`, `ip`. Default all. |
 | `maxBytes`, `maxLength` | For `size`: the whole value in bytes, every string in characters. |
 | `words`, `patterns` | For `denylist`: whole words ignoring case, and RE2 regular expressions. |

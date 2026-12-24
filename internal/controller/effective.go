@@ -207,6 +207,9 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	if err := e.addTools(a, refs); err != nil {
 		return nil, err
 	}
+	if err := e.addGuards(a, refs); err != nil {
+		return nil, err
+	}
 	if err := e.addSessions(a, refs.sessionStore); err != nil {
 		return nil, err
 	}
@@ -300,11 +303,11 @@ func tokenProbabilities(p *crewkubev1alpha1.ModelProvider) bool {
 
 // addGuardrails checks an interface's guardrails and hands them to the gate, which enforces them.
 func addGuardrails(all map[string]*crewkubev1alpha1.Guardrails, key string, g *crewkubev1alpha1.Guardrails) error {
-	if g == nil || len(g.Input)+len(g.Output) == 0 {
+	if g == nil || len(g.Input)+len(g.Output)+len(g.ToolResults) == 0 {
 		return nil
 	}
 	if err := gate.CheckGuardrails(g); err != nil {
-		return &invalidSpec{"InvalidGuardrail", fmt.Sprintf("interface %s: %v", key, err)}
+		return &invalidSpec{reasonInvalidGuardrail, fmt.Sprintf("interface %s: %v", key, err)}
 	}
 	all[key] = g
 	return nil
