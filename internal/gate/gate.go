@@ -259,6 +259,7 @@ func (g *Gate) Public() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/interfaces/{name}/{version}", g.invoke)
 	mux.HandleFunc("GET /v1/runs/{id}", g.getRun)
+	mux.HandleFunc("GET /v1/runs/{id}/events", g.runEvents)
 	mux.HandleFunc("POST /v1/runs/{op}", g.cancelRun)
 	mux.HandleFunc("GET /v1/sessions/{id}", g.getSession)
 	mux.HandleFunc("DELETE /v1/sessions/{id}", g.deleteSession)

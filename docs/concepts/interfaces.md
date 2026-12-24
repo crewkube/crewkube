@@ -211,14 +211,14 @@ If a Pod dies during a synchronous run, the caller can receive a connection erro
 
 Every run has a **timeline**: what happened, in order and with times. It lists status changes, each tool call with its target, status, and duration, [approvals](tools.md#approval), and the run IDs of calls to peer agents. Payloads never appear in it. An asynchronous run keeps its timeline in the run store; a synchronous run's timeline is its trace.
 
-To follow a long run as it happens (v0.3), stream its timeline:
+To follow a long run as it happens, stream its timeline:
 
 ```http
 GET /v1/runs/{id}/events
 Accept: text/event-stream
 ```
 
-Each new entry arrives as an event, and the last event carries the status and output. After a dropped connection, `Last-Event-ID` continues where the stream stopped, from any replica. A progress view in a UI or a waiting Flow step needs no polling.
+Each entry arrives as a `timeline` event whose `id` is its position, and a final `result` event carries the status and the output or error. After a dropped connection, `Last-Event-ID` continues where the stream stopped, from any replica. A progress view in a UI or a waiting Flow step needs no polling.
 
 ## Sessions
 

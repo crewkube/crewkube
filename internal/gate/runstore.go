@@ -63,6 +63,9 @@ type RunStore interface {
 	PatchStatus(ctx context.Context, name string, status map[string]any) error
 	// RequestCancel asks the replica that runs it to stop.
 	RequestCancel(ctx context.Context, name string) error
+	// Watch calls changed with every version of the run after resourceVersion until changed answers
+	// true (done), the run is deleted (done), or the watch ends, as watches do after a while.
+	Watch(ctx context.Context, name, resourceVersion string, changed func(*crewkubev1alpha1.AgentRun) bool) (bool, error)
 }
 
 // kubeRunStore keeps runs as AgentRun objects through the API server, as the gate.
@@ -176,6 +179,48 @@ func (s *kubeRunStore) PatchStatus(ctx context.Context, name string, status map[
 func (s *kubeRunStore) RequestCancel(ctx context.Context, name string) error {
 	return s.do(ctx, http.MethodPatch, "/"+url.PathEscape(name), mergePatch,
 		map[string]any{"spec": map[string]bool{"cancelRequested": true}}, "", nil)
+}
+
+func (s *kubeRunStore) Watch(ctx context.Context, name, resourceVersion string,
+	changed func(*crewkubev1alpha1.AgentRun) bool) (bool, error) {
+	q := url.Values{"watch": {"1"}, "fieldSelector": {"metadata.name=" + name}, "resourceVersion": {resourceVersion},
+		"timeoutSeconds": {"300"}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+"?"+q.Encode(), nil)
+	if err != nil {
+		return false, err
+	}
+	// The store's client times out after 10 s; a watch lasts until timeoutSeconds or ctx.
+	resp, err := (&http.Client{Transport: s.client.Transport}).Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("run store: watch %s", resp.Status)
+	}
+	events := json.NewDecoder(resp.Body)
+	for {
+		var e struct {
+			Type   string                    `json:"type"`
+			Object crewkubev1alpha1.AgentRun `json:"object"`
+		}
+		switch err := events.Decode(&e); {
+		case errors.Is(err, io.EOF):
+			return false, nil
+		case err != nil:
+			return false, err
+		}
+		switch e.Type {
+		case "DELETED":
+			return true, nil
+		case "ERROR": // such as 410 Gone: the version is too old; start again from a fresh read
+			return false, errors.New("run store: the watch ended with an error")
+		case "ADDED", "MODIFIED":
+			if changed(&e.Object) {
+				return true, nil
+			}
+		}
+	}
 }
 
 // metaTime reads a Kubernetes timestamp as Unix nanoseconds.

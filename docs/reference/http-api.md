@@ -9,6 +9,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `GET /v1/interfaces/{name}/{version}` | One interface with its input and output schema. |
 | `GET /v1/openapi.json` | An OpenAPI 3.1 document of every interface version the caller may call. |
 | `GET /v1/runs/{id}` | An asynchronous run: its status, and the output or error once it ended. |
+| `GET /v1/runs/{id}/events` | The run's timeline as `text/event-stream`: one `timeline` event per entry (its `id` is the entry's position), then a `result` event with the status and output or error. `Last-Event-ID` continues after that entry. |
 | `POST /v1/runs/{id}:cancel` | Cancels an asynchronous run. |
 | `GET /v1/sessions/{id}` | A [session](#sessions) of the caller (and user): its turns, turn count, and state. |
 | `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |

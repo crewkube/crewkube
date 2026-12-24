@@ -86,13 +86,22 @@ type callerStream struct {
 	started bool
 }
 
-func (s *callerStream) event(name, id string, data []byte) {
-	if !s.started {
-		s.started = true
-		s.w.Header().Set("Content-Type", eventStreamType)
-		s.w.Header().Set("Cache-Control", "no-store")
-		s.w.WriteHeader(http.StatusOK)
+// open sends the stream's headers, once.
+func (s *callerStream) open() {
+	if s.started {
+		return
 	}
+	s.started = true
+	s.w.Header().Set("Content-Type", eventStreamType)
+	s.w.Header().Set("Cache-Control", "no-store")
+	s.w.WriteHeader(http.StatusOK)
+	if f, ok := s.w.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (s *callerStream) event(name, id string, data []byte) {
+	s.open()
 	var b bytes.Buffer
 	b.WriteString("event: " + name + "\n")
 	if id != "" {

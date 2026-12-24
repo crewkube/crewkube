@@ -45,13 +45,42 @@ type memStore struct {
 	runs    map[string]*crewkubev1alpha1.AgentRun
 	version int
 	created int64
+	changed chan struct{} // closed and replaced on every write, for Watch
 }
 
-func newMemStore() *memStore { return &memStore{runs: map[string]*crewkubev1alpha1.AgentRun{}} }
+func newMemStore() *memStore {
+	return &memStore{runs: map[string]*crewkubev1alpha1.AgentRun{}, changed: make(chan struct{})}
+}
 
 func (s *memStore) bump(r *crewkubev1alpha1.AgentRun) {
 	s.version++
 	r.ResourceVersion = fmt.Sprint(s.version)
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+func (s *memStore) Watch(ctx context.Context, name, rv string, changed func(*crewkubev1alpha1.AgentRun) bool) (bool, error) {
+	for {
+		s.mu.Lock()
+		r, ok := s.runs[name]
+		wait := s.changed
+		var c *crewkubev1alpha1.AgentRun
+		if ok && r.ResourceVersion != rv {
+			c, rv = r.DeepCopy(), r.ResourceVersion
+		}
+		s.mu.Unlock()
+		switch {
+		case !ok:
+			return true, nil
+		case c != nil && changed(c):
+			return true, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-wait:
+		}
+	}
 }
 
 func (s *memStore) Create(_ context.Context, run *crewkubev1alpha1.AgentRun) error {
@@ -402,5 +431,58 @@ func TestAsyncRunRequeuedWhenTheRunnerIsGone(t *testing.T) {
 	}
 	if e.gate.claim(ctx) {
 		t.Error("a gate whose runner is not ready claims nothing")
+	}
+}
+
+// runEventsCall opens a run's event stream as bearer; it returns once the headers arrived.
+func runEventsCall(t *testing.T, e *env, bearer, id, lastEventID string) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, e.public.URL+"/v1/runs/"+id+"/events", nil)
+	req.Header.Set("Authorization", "Bearer "+bearer)
+	req.Header.Set("Accept", "text/event-stream")
+	if lastEventID != "" {
+		req.Header.Set("Last-Event-ID", lastEventID)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
+func TestRunEvents(t *testing.T) {
+	store := newMemStore()
+	e := newEnv(t, options{runs: store, pod: "pod-a"}, fakemodel.Reply{Text: "done"})
+	tok := token(t, e.key, nil)
+	_, id, _ := asyncCall(t, e, tok, nil)
+
+	// The stream opens while the run is queued and follows it to its end.
+	resp := runEventsCall(t, e, tok, id, "")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("events: %d %v", resp.StatusCode, resp.Header)
+	}
+	work(t, e.gate)
+	b, _ := io.ReadAll(resp.Body)
+	body := string(b)
+	for _, want := range []string{"event: timeline\nid: 1\ndata: {", `"phase":"Running"`, "event: timeline\nid: 2\n",
+		`"phase":"Succeeded"`, "event: result\ndata: {\"runId\":\"" + id + "\",\"status\":\"Succeeded\""} {
+		if !strings.Contains(body, want) {
+			t.Errorf("events lack %q: %s", want, body)
+		}
+	}
+	if !strings.Contains(body[strings.Index(body, "event: result"):], `"output":{"text":"done"}`) {
+		t.Errorf("result: %s", body)
+	}
+
+	// Last-Event-ID continues after the entry it names.
+	b, _ = io.ReadAll(runEventsCall(t, e, tok, id, "1").Body)
+	if body := string(b); strings.Contains(body, "id: 1\n") || !strings.HasPrefix(body, "event: timeline\nid: 2\n") ||
+		!strings.Contains(body, "event: result") {
+		t.Errorf("resumed: %s", body)
+	}
+	other := token(t, e.key, func(c *jwt.Claims) { c.Subject = "system:serviceaccount:shop:other" })
+	if resp := runEventsCall(t, e, other, id, ""); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("another caller's run: %d", resp.StatusCode)
 	}
 }

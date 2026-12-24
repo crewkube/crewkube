@@ -99,7 +99,7 @@ func runTools(id string) func() string {
 	}
 }
 
-// Acceptance row Async (0001 §13), and the v0.2 part of Upgrade during a run.
+// Acceptance rows Async and Run events (0001 §13), and the v0.2 part of Upgrade during a run.
 var _ = Describe("Async", Ordered, Label("tools"), func() {
 	BeforeAll(func() {
 		deployAgent()
@@ -125,6 +125,31 @@ var _ = Describe("Async", Ordered, Label("tools"), func() {
 		}
 		status, _ := readRun("async-stranger", "slow", "stranger", id)
 		Expect(status).To(Equal("404"))
+	})
+
+	It("Run events: the timeline streams as the run goes; another replica continues after Last-Event-ID", func() {
+		ips := strings.Fields(kubectl("get", "pods", "-l", "crewkube.com/agent=slow", "-o", "jsonpath={.items[*].status.podIP}"))
+		Expect(ips).To(HaveLen(2))
+		id := startRun("events-start", slowURL)
+		Eventually(runPhase(id), "1m", "1s").Should(Equal("Running"))
+		events := func(name, ip, maxTime string, headers ...string) string {
+			args := []string{"-N", "--max-time", maxTime, "-H", "Authorization: Bearer " + callerToken(),
+				"-H", "Accept: text/event-stream"}
+			for _, h := range headers {
+				args = append(args, "-H", h)
+			}
+			_, body := curlAs(name, "", append(args, "http://"+ip+":8080/v1/runs/"+id+"/events")...)
+			return body
+		}
+		// The first connection drops before the run ends: it has the entries so far and no result.
+		first := events("events-a", ips[0], "5")
+		Expect(first).To(ContainSubstring("event: timeline\nid: 1\n"))
+		Expect(first).NotTo(ContainSubstring("event: result"))
+		rest := events("events-b", ips[1], "110", "Last-Event-ID: 1")
+		Expect(rest).NotTo(ContainSubstring("id: 1\n"))
+		Expect(rest).To(ContainSubstring("event: timeline\nid: 2\n"))
+		Expect(rest).To(ContainSubstring(`"phase":"Succeeded"`))
+		Expect(rest).To(ContainSubstring("event: result\ndata: {\"runId\":\"" + id + "\",\"status\":\"Succeeded\""))
 	})
 
 	It("Async: cancel stops the runner", func() {

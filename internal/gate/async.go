@@ -26,6 +26,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -43,7 +44,7 @@ const (
 	maxQueuedRuns   = 100       // accepted or running runs per agent
 	maxStoredRuns   = 1000      // runs per namespace
 	claimInterval   = 2 * time.Second
-	cancelInterval  = 2 * time.Second
+	watchRetry      = 2 * time.Second // after a failed read or watch of a run
 	errCodeRunStore = "the run store is unavailable"
 )
 
@@ -314,18 +315,36 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 }
 
 // watchCancel stops the run when its caller requests cancellation, which may arrive at any replica.
-// shortcut: polls the run every cancelInterval; watch it when runs grow long or many.
 func (g *Gate) watchCancel(ctx context.Context, name string, cancel context.CancelCauseFunc) {
-	tick := time.NewTicker(cancelInterval)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
+	g.followRun(ctx, name, func(r *crewkubev1alpha1.AgentRun) bool {
+		if r.Spec.CancelRequested {
+			cancel(errCancelled)
+		}
+		return r.Spec.CancelRequested
+	})
+}
+
+// followRun calls changed with the stored run and then with every change to it, until changed answers
+// true, the run is gone, or ctx ends. A watch that ends or fails starts again from a fresh read.
+func (g *Gate) followRun(ctx context.Context, name string, changed func(*crewkubev1alpha1.AgentRun) bool) {
+	for ctx.Err() == nil {
+		r, err := g.cfg.Runs.Get(ctx, name)
+		if errors.Is(err, errRunNotFound) {
 			return
-		case <-tick.C:
-			if r, err := g.cfg.Runs.Get(ctx, name); err == nil && r.Spec.CancelRequested {
-				cancel(errCancelled)
+		}
+		if err == nil {
+			if changed(r) {
 				return
+			}
+			var done bool
+			if done, err = g.cfg.Runs.Watch(ctx, name, r.ResourceVersion, changed); done {
+				return
+			}
+		}
+		if err != nil {
+			select {
+			case <-ctx.Done():
+			case <-time.After(watchRetry):
 			}
 		}
 	}
@@ -440,19 +459,50 @@ func phaseOf(run *crewkubev1alpha1.AgentRun) crewkubev1alpha1.RunPhase {
 	return crewkubev1alpha1.RunAccepted
 }
 
-// getRun serves GET /v1/runs/{id}: status, output or error, and timeline.
-func (g *Gate) getRun(w http.ResponseWriter, r *http.Request) {
-	run := g.ownRun(w, r, r.PathValue("id"))
-	if run == nil {
-		return
-	}
+func viewOf(run *crewkubev1alpha1.AgentRun) runView {
 	v := runView{RunID: run.Name, Status: phaseOf(run), Interface: run.Spec.Interface,
 		Version: run.Spec.Version, Error: run.Status.Error, Timeline: run.Status.Timeline,
 		CreatedAt: run.CreationTimestamp, CompletionTime: run.Status.CompletionTime}
 	if run.Status.Output != nil {
 		v.Output = run.Status.Output.Raw
 	}
-	protocol.WriteJSON(w, http.StatusOK, v)
+	return v
+}
+
+// getRun serves GET /v1/runs/{id}: status, output or error, and timeline.
+func (g *Gate) getRun(w http.ResponseWriter, r *http.Request) {
+	if run := g.ownRun(w, r, r.PathValue("id")); run != nil {
+		protocol.WriteJSON(w, http.StatusOK, viewOf(run))
+	}
+}
+
+// runEvents serves GET /v1/runs/{id}/events (0001 §6.1): the run's timeline as a stream, one timeline
+// event per entry with its position as id, then one result event with the run's status and output or
+// error. Last-Event-ID continues after that entry. Any replica serves it by watching the stored run.
+func (g *Gate) runEvents(w http.ResponseWriter, r *http.Request) {
+	first := g.ownRun(w, r, r.PathValue("id"))
+	if first == nil {
+		return
+	}
+	sent, _ := strconv.Atoi(r.Header.Get("Last-Event-ID"))
+	sent = max(sent, 0)
+	stream := &callerStream{w: w}
+	emit := func(run *crewkubev1alpha1.AgentRun) bool {
+		for ; sent < len(run.Status.Timeline); sent++ {
+			b, _ := json.Marshal(run.Status.Timeline[sent])
+			stream.event("timeline", strconv.Itoa(sent+1), b)
+		}
+		if !phaseOf(run).Finished() {
+			stream.open() // the caller sees the stream begin before the run's next change
+			return false
+		}
+		v := viewOf(run)
+		v.Timeline = nil
+		b, _ := json.Marshal(v)
+		stream.event("result", "", b)
+		return true
+	}
+	g.followRun(r.Context(), first.Name, emit)
 }
 
 // cancelRun serves POST /v1/runs/{id}:cancel. A queued run is cancelled at once; a running one is
