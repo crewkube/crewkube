@@ -55,6 +55,7 @@ type execution struct {
 	logprobs                      []tokenLogprob  // of the last model answer, when the model returned them
 	history                       []protocol.Turn // the session's earlier turns (0002 §3.1)
 	state                         json.RawMessage // the session's state before this turn
+	onDelta                       func(string)    // set on /v1/execute/stream: receives the model's text as it arrives
 }
 
 // tokenLogprob is one output token's log probability in a Chat Completions answer.
@@ -279,6 +280,8 @@ type chatRequest struct {
 	Logprobs       bool            `json:"logprobs,omitempty"`
 	Temperature    *float64        `json:"temperature,omitempty"`
 	MaxTokens      int             `json:"max_tokens,omitempty"`
+	Stream         bool            `json:"stream,omitempty"`
+	StreamOptions  *streamOptions  `json:"stream_options,omitempty"`
 }
 
 type responseFormat struct {
@@ -292,20 +295,24 @@ type jsonSchema struct {
 }
 
 type chatResponse struct {
-	Choices []struct {
-		Message struct {
-			Content   *string    `json:"content"`
-			ToolCalls []toolCall `json:"tool_calls"`
-		} `json:"message"`
-		Logprobs *struct {
-			Content []tokenLogprob `json:"content"`
-		} `json:"logprobs"`
-	} `json:"choices"`
-	Usage struct {
+	Choices []chatChoice `json:"choices"`
+	Usage   struct {
 		PromptTokens     int `json:"prompt_tokens"`
 		CompletionTokens int `json:"completion_tokens"`
 		TotalTokens      int `json:"total_tokens"`
 	} `json:"usage"`
+}
+
+type chatChoice struct {
+	Message struct {
+		Content   *string    `json:"content"`
+		ToolCalls []toolCall `json:"tool_calls"`
+	} `json:"message"`
+	Logprobs *chatLogprobs `json:"logprobs"`
+}
+
+type chatLogprobs struct {
+	Content []tokenLogprob `json:"content"`
 }
 
 // converse asks the model until it answers, serving its tool calls: the gate's tools, and load_skill
@@ -556,6 +563,9 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 			chat.ResponseFormat = &responseFormat{Type: "json_schema",
 				JSONSchema: jsonSchema{Name: e.iface.name, Schema: e.iface.outputRaw}}
 		}
+		if e.onDelta != nil {
+			chat.Stream, chat.StreamOptions = true, &streamOptions{IncludeUsage: true}
+		}
 		body = chat
 	}
 	data, _ := json.Marshal(body)
@@ -597,7 +607,13 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 		reply, u, ok = answer.reply()
 	} else {
 		var completion chatResponse
-		if err := json.NewDecoder(resp.Body).Decode(&completion); err != nil {
+		var err error
+		if e.onDelta != nil {
+			completion, err = readChatStream(resp.Body, e.onDelta)
+		} else {
+			err = json.NewDecoder(resp.Body).Decode(&completion)
+		}
+		if err != nil {
 			return message{}, 0, usage{}, contextFailure(ctx, "the model's answer could not be read")
 		}
 		reply, u, ok = completion.reply()

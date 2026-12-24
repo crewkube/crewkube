@@ -111,8 +111,8 @@ var _ = Describe("Model gateway", Ordered, func() {
 		stream := strings.Replace(chatBody, `{"model"`, `{"stream":true,"model"`, 1)
 		status, body = curlAs("gw-stream", agentPod, "-N", "-H", "Content-Type: application/json", "-d", stream, "-H", bearer, gatewayURL)
 		Expect(status).To(Equal("200"), body)
-		Expect(strings.Count(body, "data: ")).To(Equal(3), body)
-		// The fake model sends its text in two halves.
+		Expect(strings.Count(body, "data: ")).To(Equal(4), body)
+		// The fake model sends its text in two halves, then the finish reason.
 		Expect(body).To(ContainSubstring(`"delta":{"content":"Hello from t"}`))
 		Expect(body).To(ContainSubstring(`"delta":{"content":"he fake model"}`))
 		Expect(body).To(HaveSuffix("data: [DONE]"))

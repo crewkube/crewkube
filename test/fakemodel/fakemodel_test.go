@@ -361,18 +361,29 @@ func TestAPIKey(t *testing.T) {
 }
 
 func TestStream(t *testing.T) {
-	srv := httptest.NewServer(New(Reply{Text: "Hello"}))
+	srv := httptest.NewServer(New(Reply{Text: "Hello"},
+		Reply{ToolCalls: []ToolCall{{ID: "call_1", Name: "lookupOrder", Arguments: `{"id":"42"}`}}}))
 	defer srv.Close()
-	resp, err := http.Post(srv.URL+"/v1/chat/completions", "application/json",
-		strings.NewReader(`{"model":"m","stream":true,"messages":[]}`))
-	if err != nil {
-		t.Fatal(err)
+	stream := func(req string) (string, string) {
+		resp, err := http.Post(srv.URL+"/v1/chat/completions", "application/json", strings.NewReader(req))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.Header.Get("Content-Type"), string(body)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.Header.Get("Content-Type") != "text/event-stream" || strings.Count(string(body), "data: ") != 3 ||
-		!strings.Contains(string(body), `"delta":{"content":"He"}`) || !strings.HasSuffix(string(body), "data: [DONE]\n\n") {
-		t.Errorf("stream: %s", body)
+	kind, body := stream(`{"model":"m","stream":true,"messages":[]}`)
+	if kind != "text/event-stream" || strings.Count(body, "data: ") != 4 || strings.Contains(body, "usage") ||
+		!strings.Contains(body, `"delta":{"content":"He"}`) || !strings.Contains(body, `"finish_reason":"stop"`) ||
+		!strings.HasSuffix(body, "data: [DONE]\n\n") {
+		t.Errorf("text stream: %s", body)
+	}
+	_, body = stream(`{"model":"m","stream":true,"stream_options":{"include_usage":true},"messages":[]}`)
+	call := `"tool_calls":[{"function":{"arguments":"{\"id\":\"42\"}","name":"lookupOrder"},"id":"call_1","index":0`
+	if !strings.Contains(body, call) ||
+		!strings.Contains(body, `"finish_reason":"tool_calls"`) || !strings.Contains(body, `"total_tokens":15`) {
+		t.Errorf("tool call stream: %s", body)
 	}
 }
 

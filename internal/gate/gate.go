@@ -145,9 +145,10 @@ type Gate struct {
 	metrics    *metrics
 	breaker    breaker
 
-	inflight  atomic.Int64
-	runnerMax atomic.Int64 // the runner's maxConcurrency, once its descriptor was read
-	draining  atomic.Bool
+	inflight      atomic.Int64
+	runnerMax     atomic.Int64 // the runner's maxConcurrency, once its descriptor was read
+	runnerStreams atomic.Bool  // the runner declares streaming (0002 §3.5)
+	draining      atomic.Bool
 
 	mu   sync.Mutex
 	runs map[string]*run // live execution token -> its run
@@ -177,6 +178,8 @@ type run struct {
 	// history and state are a session turn's earlier turns and session state, sent to the runner.
 	history []protocol.Turn
 	state   json.RawMessage
+	// onDelta, set for a caller's stream, receives the runner's text deltas (0001 §6.8).
+	onDelta func(string)
 
 	mu        sync.Mutex
 	toolsSeen map[string]string // ToolProvider -> digest of the definitions the run saw, for the audit line
@@ -293,8 +296,13 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(budgetUsedHeader, current.budget.usedHeader())
 		}
 	}
+	var stream *callerStream // set for a caller that asks for a stream
 	fail := func(s int, c, detail string) {
 		code, answered = c, s
+		if stream != nil && stream.started {
+			stream.fail(s, c, detail) // the response has begun: the error is the stream's last event
+			return
+		}
 		reportUsed()
 		protocol.WriteProblem(w, s, c, detail)
 	}
@@ -369,6 +377,10 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, protocol.InvalidInput, "a session turn is synchronous; send it without Prefer: respond-async")
 		return
 	}
+	if wantsStream(r) && preferAsync(r) {
+		fail(http.StatusBadRequest, protocol.InvalidInput, "a stream is synchronous; ask for text/event-stream or Prefer: respond-async")
+		return
+	}
 	if g.cfg.Runs != nil && preferAsync(r) {
 		answered, code = g.accept(w, r, iface, subject, current, body)
 		return
@@ -399,6 +411,10 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 
 	current.id = randomHex(16)
 	w.Header().Set("Crewkube-Run-Id", current.id)
+	if t != nil {
+		w.Header().Set(sessionHeader, t.id)
+	}
+	stream = g.openStream(w, r, iface, sc, current)
 	res := g.runOnce(traced, current, iface, sc, body, timeout)
 	if res.code != "" {
 		if res.retryAfter != "" {
@@ -407,17 +423,32 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(res.status, res.code, res.detail)
 		return
 	}
+	turns := ""
 	if t != nil {
 		if status, c, detail := t.commit(traced, current, g.cfg.Revision, body, res.output, res.state); c != "" {
 			fail(status, c, detail)
 			return
 		}
-		w.Header().Set(sessionHeader, t.id)
-		w.Header().Set("ETag", `"`+strconv.Itoa(t.rec.Count)+`"`)
+		turns = strconv.Itoa(t.rec.Count)
 	}
-	reportUsed()
+	if stream == nil {
+		reportUsed()
+	}
+	answer(w, stream, turns, res.output)
+}
+
+// answer writes the output: as the stream's output event, whose id is the session's turn count, or as
+// the response body, with the turn count as its ETag.
+func answer(w http.ResponseWriter, stream *callerStream, turns string, output []byte) {
+	if stream != nil {
+		stream.event("output", turns, output)
+		return
+	}
+	if turns != "" {
+		w.Header().Set("ETag", `"`+turns+`"`)
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(res.output)
+	_, _ = w.Write(output)
 }
 
 // slot takes one of the replica's concurrency slots, if one is free; release gives it back.
@@ -474,7 +505,14 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 		RunID: current.id, ExecutionToken: execToken, Interface: iface, Input: body, Deadline: current.deadline,
 		Limits: current.budget.runnerLimits(), History: current.history, State: current.state,
 	})
-	resp, out, err := g.execute(ctx, req)
+	var resp *http.Response
+	var out []byte
+	var err error
+	if current.onDelta != nil && g.runnerStreams.Load() {
+		resp, out, err = g.executeStream(ctx, req, current.onDelta)
+	} else {
+		resp, out, err = g.execute(ctx, req)
+	}
 	switch {
 	case current.cycle.Load():
 		// A peer refused a tool call as a cycle: the whole call fails, whatever the runner made of it.
@@ -686,6 +724,7 @@ func (g *Gate) checkDescriptor(ctx context.Context) error {
 		return errors.New(missing)
 	}
 	g.runnerMax.Store(int64(d.MaxConcurrency))
+	g.runnerStreams.Store(slices.Contains(d.Capabilities, protocol.Streaming))
 	return nil
 }
 
@@ -823,7 +862,7 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 			if resp.StatusCode == http.StatusOK {
 				served := current.servedModel()
 				if served == "" {
-					served = unknown // a streamed answer: the gate does not read it
+					served = unknown // a streamed answer: its model is known only once it has passed
 				}
 				g.metrics.modelAnswers.WithLabelValues(g.cfg.Agent.Model.Name, served).Inc()
 			}

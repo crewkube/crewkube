@@ -20,10 +20,13 @@ The runner listens on `127.0.0.1:8081` only; the gate reaches it over loopback.
 | `GET /health/ready` | `200` once it can take executions. |
 | `GET /v1/capabilities` | The capability descriptor (below). |
 | `POST /v1/execute` | Runs one execution and answers `{"output": …}`, or a problem. |
+| `POST /v1/execute/stream` | Optional, with `streaming`: the same execution as `text/event-stream`, see below. |
 
 **Configuration.** The operator mounts the agent's effective configuration at `/etc/crewkube/agent/config.json`: the instructions, the model (`baseURL`, `name`, `protocol`, optional `settings` with `temperature` and `maxOutputTokens`), the interfaces with their input and output schemas, and `gateURL`, the gate's internal base URL. Unknown fields are ignored. A runner accepts a configuration of its own contract minor version or the next one, and refuses to start on any other.
 
 **Execution.** The request carries `runId`, `executionToken`, `interface` (name and version), the validated `input`, a `deadline`, the remaining `limits` (`modelCalls`, `toolCalls`, `tokens`), and for a session `history` (earlier `{input, output}` turns) and `state`. Answer `{"output": …}`, plus `"state": …` for an interface with session state. The gate validates the output against the interface's schema, so a runner may pass the model's answer on as it is. Stop at once when the gate closes the connection: that is how the gate cancels.
+
+**Streaming.** A runner that declares `streaming` also serves `POST /v1/execute/stream` with the same request. It answers `200` with `text/event-stream`: `delta` events `{"text": …}` as the model writes, for display only, then exactly one `result` event with the execute answer or one `error` event with a problem. A failure before the first event may be a plain problem. The gate calls it only when a caller asks for a stream; without the capability, the caller's stream carries the final output alone.
 
 **Errors.** Answer with a problem (`application/problem+json`, `{"title", "status", "code", "detail"}`): `ModelUnavailable` (503) when the model fails, `BudgetExceeded` (422) at a limit, `DeadlineExceeded` (504), `InvalidOutput` (502). When the tool route answers with a problem, end the execution and pass that problem on unchanged.
 

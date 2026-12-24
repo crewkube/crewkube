@@ -258,7 +258,26 @@ If-Match: "4"
 - **One turn at a time.** A concurrent turn gets `SessionBusy`. `If-Match` with the expected turn count makes retries safe: a turn is never added twice.
 - **Only successful turns count.** A failed, cancelled, or interrupted turn leaves the history unchanged.
 - **Inputs and outputs only.** Raw tool results are omitted. An injection can still influence stored input, output, or session state and affect later turns.
+- **Streaming.** With `Accept: text/event-stream`, text arrives as it is written, followed by the validated output ([below](#streaming)).
 - **Retention.** Sessions expire after their TTL and can be read or deleted through `/v1/sessions`.
 - **Session state.** An optional `stateSchema` lets the agent carry a small, validated state from turn to turn ([Memory](memory.md#session-memory)).
 
 Sessions need a [StateStore](../reference/statestore.md) serving `sessions` (Redis in v0.3, PostgreSQL from v0.4) in the agent's namespace. Without a ready one, an agent that enables sessions is not deployed (`SessionStoreUnavailable`), and a caller can still hold a conversation by sending earlier turns in its own input. Session turns are synchronous. Headers, routes, and errors: [HTTP API](../reference/http-api.md#sessions).
+
+### Streaming
+
+A caller that sends `Accept: text/event-stream` gets the answer as a stream, on any synchronous interface:
+
+```text
+event: delta
+data: {"text":"Your VPN client "}
+
+event: delta
+data: {"text":"needs a restart."}
+
+event: output
+id: 5
+data: {"text":"Your VPN client needs a restart."}
+```
+
+Deltas are for display only: the `output` event carries the output, checked against the schema and the guardrails, and only it counts. On a session, its `id` is the turn count, like the `ETag`. A failure after the first delta ends the stream with an `error` event (a problem), and a session turn is then not added. A failure before it is a plain error response. Deltas need a runner with the `streaming` capability (the built-in runner streams over Chat Completions); a decision interface, an interface with a `block` or `redact` output guardrail, and a runner without the capability send only the `output` event.

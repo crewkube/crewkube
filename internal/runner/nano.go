@@ -191,11 +191,12 @@ func (n *Nano) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/capabilities", func(w http.ResponseWriter, _ *http.Request) {
 		protocol.WriteJSON(w, http.StatusOK, protocol.Capabilities{
 			Contract: protocol.ContractVersion, Harness: "nano", Version: Version,
-			Protocols: []string{protocol.OpenAIChat, protocol.AnthropicMessages}, Capabilities: []string{protocol.TokenProbabilities, protocol.History},
+			Protocols: []string{protocol.OpenAIChat, protocol.AnthropicMessages}, Capabilities: n.capabilities(),
 			MaxConcurrency: maxConcurrency,
 		})
 	})
-	mux.HandleFunc("POST /v1/execute", n.execute)
+	mux.HandleFunc("POST /v1/execute", func(w http.ResponseWriter, r *http.Request) { n.execute(w, r, false) })
+	mux.HandleFunc("POST /v1/execute/stream", func(w http.ResponseWriter, r *http.Request) { n.execute(w, r, true) })
 	return mux
 }
 
@@ -209,7 +210,17 @@ type failure struct {
 
 func (f *failure) Error() string { return f.code + ": " + f.detail }
 
-func (n *Nano) execute(w http.ResponseWriter, r *http.Request) {
+// capabilities are the optional features nano offers for its configuration (0002 §6).
+// shortcut: no streaming over the Anthropic Messages API yet; its answers arrive as the final event only.
+func (n *Nano) capabilities() []string {
+	if n.cfg.Model.Protocol == protocol.OpenAIChat {
+		return []string{protocol.TokenProbabilities, protocol.History, protocol.Streaming}
+	}
+	return []string{protocol.TokenProbabilities, protocol.History}
+}
+
+// execute serves /v1/execute and, with stream, /v1/execute/stream (0002 §3.5).
+func (n *Nano) execute(w http.ResponseWriter, r *http.Request, stream bool) {
 	var req protocol.ExecuteRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		protocol.WriteProblem(w, http.StatusBadRequest, protocol.InvalidInput, "not an execute request")
@@ -229,20 +240,25 @@ func (n *Nano) execute(w http.ResponseWriter, r *http.Request) {
 
 	e := &execution{nano: n, iface: ic, token: req.ExecutionToken, limits: req.Limits, loaded: map[string]bool{},
 		history: req.History, state: req.State}
+	events := &eventStream{w: w}
+	if stream {
+		e.onDelta = func(text string) { events.event("delta", map[string]string{"text": text}) }
+	}
 	out, state, err := e.run(ctx, req.Input)
 	if err != nil {
 		var f *failure
 		if !errors.As(err, &f) || f.cancelledByTheGate {
 			return // the gate closed the connection: nobody waits for an answer (0002 §3.3)
 		}
-		if f.retryAfter != "" {
-			w.Header().Set("Retry-After", f.retryAfter)
-		}
-		protocol.WriteProblem(w, f.status, f.code, f.detail)
+		events.fail(f)
 		return
 	}
-	protocol.WriteJSON(w, http.StatusOK, protocol.ExecuteResponse{Output: out, State: state,
-		SkillsLoaded: slices.Sorted(maps.Keys(e.loaded))})
+	res := protocol.ExecuteResponse{Output: out, State: state, SkillsLoaded: slices.Sorted(maps.Keys(e.loaded))}
+	if stream {
+		events.event("result", res)
+		return
+	}
+	protocol.WriteJSON(w, http.StatusOK, res)
 }
 
 // isTextOutput reports whether an output schema is the plain-text shape {text: string}.

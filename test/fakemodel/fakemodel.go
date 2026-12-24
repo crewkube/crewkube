@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -182,7 +183,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		model = s.ServedModel
 	}
 	if stream, _ := body["stream"].(bool); stream && !anthropic {
-		writeStream(w, reply.Text, model, n)
+		options, _ := body["stream_options"].(map[string]any)
+		withUsage, _ := options["include_usage"].(bool)
+		writeStream(w, reply, model, n, withUsage)
 		return
 	}
 	if anthropic {
@@ -450,19 +453,49 @@ func withTools(reply Reply, body map[string]any) Reply {
 	return reply
 }
 
-// writeStream answers a streaming Chat Completions request: the text in two deltas, flushed one by one, then [DONE].
-func writeStream(w http.ResponseWriter, text, model string, n int) {
+// writeStream answers a streaming Chat Completions request: the text in two deltas, each tool call in
+// one delta, the finish reason with any token probabilities, the usage when stream_options asks for it,
+// then [DONE]; every chunk is flushed on its own.
+// Chat Completions names used more than once.
+const (
+	typeFunction    = "function"
+	finishToolCalls = "tool_calls"
+	fieldIndex      = "index"
+)
+
+func writeStream(w http.ResponseWriter, reply Reply, model string, n int, withUsage bool) {
 	w.Header().Set("Content-Type", "text/event-stream")
-	half := len(text) / 2
-	for _, part := range []string{text[:half], text[half:]} {
-		chunk, _ := json.Marshal(map[string]any{
-			"id": fmt.Sprintf("chatcmpl-fake-%d", n), "object": "chat.completion.chunk", "model": model,
-			"choices": []map[string]any{{"index": 0, "delta": map[string]string{"content": part}}},
-		})
-		_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
+	send := func(choices []map[string]any, extra map[string]any) {
+		chunk := map[string]any{"id": fmt.Sprintf("chatcmpl-fake-%d", n), "object": "chat.completion.chunk", "model": model,
+			"choices": choices}
+		maps.Copy(chunk, extra)
+		b, _ := json.Marshal(chunk)
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
+	}
+	delta := func(d map[string]any) []map[string]any { return []map[string]any{{fieldIndex: 0, "delta": d}} }
+	half := len(reply.Text) / 2
+	for _, part := range []string{reply.Text[:half], reply.Text[half:]} {
+		if part != "" {
+			send(delta(map[string]any{"content": part}), nil)
+		}
+	}
+	for i, c := range reply.ToolCalls {
+		send(delta(map[string]any{finishToolCalls: []map[string]any{{fieldIndex: i, "id": c.ID, "type": typeFunction,
+			"function": map[string]string{"name": c.Name, "arguments": c.Arguments}}}}), nil)
+	}
+	finish := map[string]any{fieldIndex: 0, "delta": map[string]any{}, "finish_reason": "stop"}
+	if len(reply.ToolCalls) > 0 {
+		finish["finish_reason"] = finishToolCalls
+	}
+	if len(reply.Logprobs) > 0 {
+		finish["logprobs"] = chatLogprobs{Content: reply.Logprobs}
+	}
+	send([]map[string]any{finish}, nil)
+	if withUsage {
+		send([]map[string]any{}, map[string]any{"usage": chatUsage{PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15}})
 	}
 	_, _ = io.WriteString(w, "data: [DONE]\n\n")
 }

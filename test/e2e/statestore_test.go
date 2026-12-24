@@ -83,8 +83,8 @@ func redisCLI(user, password string, args ...string) string {
 	return out
 }
 
-// Acceptance rows State store, Sessions, Session store missing, Group session, Session state, and
-// Store partitioning (0001 §13).
+// Acceptance rows State store, Sessions, Session store missing, Group session, Session state,
+// Streaming, and Store partitioning (0001 §13).
 var _ = Describe("StateStore", Ordered, func() {
 	BeforeAll(func() {
 		deployAgent()
@@ -164,6 +164,19 @@ var _ = Describe("StateStore", Ordered, func() {
 		status, _, out = turn("group-2", "/v1/interfaces/group/v1", "bob", id, "bob-says")
 		Expect(status).To(Equal("200"), out)
 		Expect(out).To(ContainSubstring("alice-says"))
+	})
+
+	It("Streaming: text deltas arrive before the validated output, and the streamed turn is appended", func() {
+		status, out := curlAs("stream", "", "-N", "-D", "-", "-H", "Accept: text/event-stream", "-H", "Content-Type: application/json",
+			"-H", "Authorization: Bearer "+callerToken(), "-H", "Crewkube-User: alice", "-H", "Crewkube-Session-Id: "+session,
+			"-d", `{"prompt":"third-question"}`, "http://chat/v1/interfaces/chat/v1")
+		Expect(status).To(Equal("200"), out)
+		Expect(out).To(MatchRegexp(`(?i)content-type: text/event-stream`))
+		delta, output := strings.Index(out, "event: delta\n"), strings.Index(out, "event: output\nid: 3\n")
+		Expect(delta).To(BeNumerically(">=", 0), out)
+		Expect(output).To(BeNumerically(">", delta), out)
+		Expect(out[output:]).To(ContainSubstring("first-question"))
+		Expect(out[output:]).To(ContainSubstring("third-question"))
 	})
 
 	It("Session state: the runner's state is validated, kept, and never returned to the caller", func() {
