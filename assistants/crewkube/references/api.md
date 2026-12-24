@@ -351,6 +351,10 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 
 With `Prefer: respond-async`, the gate checks the call (token, caller, input schema, input guardrails), stores it as an [AgentRun](#agentrun), and answers `202 Accepted` with `{"runId", "status"}`, `Location: /v1/runs/{id}`, and `Crewkube-Run-Id`. Any replica of the agent runs it when a concurrency slot is free. Only the caller (and user) that started a run can read or cancel it; for anyone else it is `404 NotFound`. A run ends `Succeeded`, `Failed`, `Cancelled`, or `Interrupted`; an interrupted run is not resumed.
 
+### Streaming
+
+With `Accept: text/event-stream`, a synchronous call answers `200` with `text/event-stream`: `delta` events `{"text"}` for display, then one `output` event with the validated output, or one `error` event with a problem ([Streaming](https://crewkube.com/concepts/interfaces/#streaming)). A failure before the first event is a plain problem response. The `Crewkube-Run-Id` and `Crewkube-Session-Id` headers come with the stream; `Crewkube-Budget-Used` and `ETag` do not: the `output` event's `id` is the session's turn count. `Prefer: respond-async` with a stream is refused with `InvalidInput`.
+
 ### Sessions
 
 An interface with a `session` keeps a conversation ([Sessions](https://crewkube.com/concepts/interfaces/#sessions)). Every successful turn returns `Crewkube-Session-Id` and `ETag`; the next turn sends the ID, and `If-Match` with the ETag for safe retries. A session belongs to the user in the user context, or to the caller with `owner: caller` or without a user; for anyone else, and for another interface or version, it is `404 SessionNotFound`. Session turns are synchronous: `Prefer: respond-async` is refused with `InvalidInput`.
