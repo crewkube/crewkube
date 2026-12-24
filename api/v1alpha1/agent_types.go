@@ -186,6 +186,11 @@ type Interface struct {
 	// +optional
 	RequireUserContext bool `json:"requireUserContext,omitempty"`
 
+	// RequireVerifiedUser rejects calls without a user token (Crewkube-User-Token) that the gate verified
+	// against an issuer the cluster trusts, with UserContextRequired.
+	// +optional
+	RequireVerifiedUser bool `json:"requireVerifiedUser,omitempty"`
+
 	// Session makes the interface conversational: the gate keeps each session's turns in the namespace's
 	// StateStore serving sessions and gives the runner the earlier turns with every new one.
 	// +optional

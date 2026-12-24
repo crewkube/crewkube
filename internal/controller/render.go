@@ -66,6 +66,8 @@ type cluster struct {
 	metricsNamespaces []string
 	// otlpEndpoint is the collector the gate sends traces to; the runner sends its spans through the gate.
 	otlpEndpoint string
+	// userIssuers is set when the cluster trusts issuers of user tokens: gates mount their keys (0001 §7.3).
+	userIssuers bool
 }
 
 type apiAddress struct {
@@ -242,7 +244,7 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 						},
 					},
 					Volumes: append([]corev1.Volume{
-						{Name: "gate-token", Projected: &corev1.ProjectedVolumeSource{Sources: gateCredentials(e)}},
+						{Name: "gate-token", Projected: &corev1.ProjectedVolumeSource{Sources: append(gateCredentials(e), userIssuerKeys(c)...)}},
 						configVolume("agent-config", configMapName(e), "agent.json"),
 						configVolume("gate-config", configMapName(e), "gate.json"),
 					}, skillsVolume(e)...),

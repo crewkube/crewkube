@@ -131,7 +131,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 
 	interfaces := interfacesOf(&spec)
 	compiler := schema.NewCompiler()
-	callers, userCallers, requireUser := map[string][]string{}, map[string][]string{}, []string{}
+	callers, userCallers, requireUser, requireVerified := map[string][]string{}, map[string][]string{}, []string{}, []string{}
 	guardrails := map[string]*crewkubev1alpha1.Guardrails{}
 	for _, in := range interfaces {
 		ic, err := interfaceConfig(compiler, in)
@@ -151,8 +151,11 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 			}
 		}
 		callers[key] = subjects
-		if in.RequireUserContext {
+		if in.RequireUserContext || in.RequireVerifiedUser {
 			requireUser = append(requireUser, key)
+		}
+		if in.RequireVerifiedUser {
+			requireVerified = append(requireVerified, key)
 		}
 		e.callerCount += len(subjects)
 		e.agent.Interfaces = append(e.agent.Interfaces, ic)
@@ -178,7 +181,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	concurrency := defaultConcurrency
 	e.gate = gate.File{
 		Audience: "crewkube.com/" + a.Namespace, Callers: callers, ModelURL: providerURL(p),
-		UserCallers: userCallers, RequireUser: requireUser, Guardrails: guardrails,
+		UserCallers: userCallers, RequireUser: requireUser, RequireVerifiedUser: requireVerified, Guardrails: guardrails,
 		MaxBodyBytes: defaultMaxBody,
 	}
 	if e.viaGateway = viaGateway(p); e.viaGateway {

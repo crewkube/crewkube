@@ -324,6 +324,9 @@ func (g *Gate) callTarget(ctx context.Context, t *tool, current *run, n int64, a
 	req.Header.Set(authorization, "Bearer "+strings.TrimSpace(string(token)))
 	req.Header.Set(callChainHeader, current.chain)
 	current.setUser(req.Header)
+	if t.Peer && current.userToken != "" {
+		req.Header.Set(userTokenHeader, current.userToken) // a peer's gate verifies it again; other targets never see it
+	}
 	req.Header.Set("Idempotency-Key", fmt.Sprintf("%s-%d", current.id, n))
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 	resp, err := (&http.Client{Transport: toolTransport}).Do(req)

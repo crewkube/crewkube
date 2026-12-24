@@ -65,6 +65,7 @@ A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](#he
 | `session.stateSchema` | JSON Schema 2020-12, ≤ 8 KiB | A small state the runner carries from turn to turn, validated by the gate and never returned to the caller. Needs a runner with `history`. |
 | `allowedCallers[]` | list of [Caller](#caller) | Who may call this interface. Without callers, nobody can. |
 | `requireUserContext` | bool | Refuses calls without `Crewkube-User` with `400 UserContextRequired`. |
+| `requireVerifiedUser` | bool | Refuses calls without a `Crewkube-User-Token` that the gate verified against an issuer in the chart's `userIssuers`, with `400 UserContextRequired` ([Verified users](https://crewkube.com/concepts/security/)). Implies `requireUserContext`. |
 
 A decision interface answers `{"decision": <option>, "unsure": false}`, plus `"reason"` when `decision.reason` is set and `"confidence"` when the model reports token probabilities. Confidence is the joint probability of the tokens that spell the chosen option. Below `minConfidence`, the answer is `whenUnsure` with `"unsure": true`. Its generated schema appears in OpenAPI.
 
@@ -341,6 +342,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `Prefer: respond-async` | request | Runs the call asynchronously; see below. |
 | `Idempotency-Key` | request | With `Prefer: respond-async`: the same caller, interface, and key return the existing run instead of a new one. |
 | `Crewkube-User`, `Crewkube-User-Issuer` | request | The end user the call acts for, percent-encoded. Accepted only from callers with `assertsUser`, passed unchanged to every tool call, never to the model. |
+| `Crewkube-User-Token` | request | The end user's OIDC token. The gate verifies it against the chart's `userIssuers` and takes the user from it (no `assertsUser` needed); `Crewkube-User` and `-Issuer`, if sent, must match it. Passed on only to peer agents. An invalid token is `401 Unauthenticated`. |
 | `Crewkube-Budget` | request | The remaining budget of the caller's call tree, such as `duration=40s, depth=2, toolCalls=10, modelCalls=5, tokens=20000, agentInvocations=3`. It lowers the agent's limits for this call. Gates send it on peer calls. |
 | `Crewkube-Budget-Used` | response | What the call used, in the same form; the calling gate refunds the rest of the share it reserved. |
 | `Crewkube-Call-Chain` | request | The agents the call passed through, comma-separated. A chain that already holds this agent is refused with `CallCycle`. |
@@ -367,8 +369,8 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | Status | `code` | Meaning |
 |---|---|---|
 | 400 | `InvalidInput` | The input does not match the interface's schema, or a header is invalid. |
-| 400 | `UserContextRequired` | The interface requires `Crewkube-User`. |
-| 401 | `Unauthenticated` | No token, or a token that is invalid, expired, or for another audience. |
+| 400 | `UserContextRequired` | The interface requires `Crewkube-User`, or with `requireVerifiedUser` a verified `Crewkube-User-Token`. |
+| 401 | `Unauthenticated` | No token, or a token that is invalid, expired, or for another audience; also an invalid `Crewkube-User-Token`. |
 | 403 | `Forbidden` | The caller is not allowed on this interface, or sent a user context without `assertsUser`. |
 | 404 | `NotFound` | Unknown interface, version, or run. |
 | 404 | `SessionNotFound` | Unknown or expired session, or one of another owner or interface version. |

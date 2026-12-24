@@ -61,6 +61,7 @@ A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](htt
 | `session.stateSchema` | JSON Schema 2020-12, ≤ 8 KiB | A small state the runner carries from turn to turn, validated by the gate and never returned to the caller. Needs a runner with `history`. |
 | `allowedCallers[]` | list of [Caller](#caller) | Who may call this interface. Without callers, nobody can. |
 | `requireUserContext` | bool | Refuses calls without `Crewkube-User` with `400 UserContextRequired`. |
+| `requireVerifiedUser` | bool | Refuses calls without a `Crewkube-User-Token` that the gate verified against an issuer in the chart's `userIssuers`, with `400 UserContextRequired` ([Verified users](../concepts/security.md)). Implies `requireUserContext`. |
 
 A decision interface answers `{"decision": <option>, "unsure": false}`, plus `"reason"` when `decision.reason` is set and `"confidence"` when the model reports token probabilities. Confidence is the joint probability of the tokens that spell the chosen option. Below `minConfidence`, the answer is `whenUnsure` with `"unsure": true`. Its generated schema appears in OpenAPI.
 

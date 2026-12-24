@@ -102,22 +102,24 @@ type env struct {
 }
 
 type options struct {
-	limits      *protocol.Limits
-	runnerURL   string
-	timeout     time.Duration
-	concurrency int
-	modelToken  string // file with the gate's model gateway token
-	modelKey    string // the key the fake model requires
-	audit       io.Writer
-	tools       []Tool
-	asserts     bool // the caller may assert a user context to ask/v1
-	runs        RunStore
-	pod         string
-	requireUser bool                         // ask/v1 needs a user context
-	guardrails  *crewkubev1alpha1.Guardrails // of ask/v1
-	session     *SessionConfig               // of ask/v1, with its store in sessions
-	sessions    *SessionStore
-	stateSchema string // of ask/v1's session
+	limits          *protocol.Limits
+	runnerURL       string
+	timeout         time.Duration
+	concurrency     int
+	modelToken      string // file with the gate's model gateway token
+	modelKey        string // the key the fake model requires
+	audit           io.Writer
+	tools           []Tool
+	asserts         bool // the caller may assert a user context to ask/v1
+	runs            RunStore
+	pod             string
+	requireUser     bool                         // ask/v1 needs a user context
+	guardrails      *crewkubev1alpha1.Guardrails // of ask/v1
+	session         *SessionConfig               // of ask/v1, with its store in sessions
+	sessions        *SessionStore
+	stateSchema     string // of ask/v1's session
+	userIssuers     *UserIssuers
+	requireVerified bool // ask/v1 needs a verified user token
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -160,23 +162,25 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		Callers: map[protocol.Interface][]string{
 			{Name: "ask", Version: "v1"}: {caller}, {Name: "classify", Version: "v1"}: {caller},
 		},
-		Limits:         o.limits,
-		RunnerURL:      o.runnerURL,
-		ModelURL:       modelURL,
-		ModelToken:     o.modelToken,
-		Timeout:        o.timeout,
-		MaxBody:        64,
-		Concurrency:    o.concurrency,
-		Revision:       "abc1234567",
-		Audit:          auditLogger(o.audit),
-		Tools:          o.tools,
-		UserCallers:    map[protocol.Interface][]string{{Name: "ask", Version: "v1"}: callerIf(o.asserts)},
-		RequireUser:    map[protocol.Interface]bool{{Name: "ask", Version: "v1"}: o.requireUser},
-		Guardrails:     map[protocol.Interface]*crewkubev1alpha1.Guardrails{{Name: "ask", Version: "v1"}: o.guardrails},
-		Runs:           o.runs,
-		Pod:            o.pod,
-		Sessions:       o.sessions,
-		SessionConfigs: map[protocol.Interface]*SessionConfig{{Name: "ask", Version: "v1"}: o.session},
+		Limits:              o.limits,
+		RunnerURL:           o.runnerURL,
+		ModelURL:            modelURL,
+		ModelToken:          o.modelToken,
+		Timeout:             o.timeout,
+		MaxBody:             64,
+		Concurrency:         o.concurrency,
+		Revision:            "abc1234567",
+		Audit:               auditLogger(o.audit),
+		Tools:               o.tools,
+		UserCallers:         map[protocol.Interface][]string{{Name: "ask", Version: "v1"}: callerIf(o.asserts)},
+		RequireUser:         map[protocol.Interface]bool{{Name: "ask", Version: "v1"}: o.requireUser},
+		Guardrails:          map[protocol.Interface]*crewkubev1alpha1.Guardrails{{Name: "ask", Version: "v1"}: o.guardrails},
+		Runs:                o.runs,
+		Pod:                 o.pod,
+		Sessions:            o.sessions,
+		UserIssuers:         o.userIssuers,
+		RequireVerifiedUser: map[protocol.Interface]bool{{Name: "ask", Version: "v1"}: o.requireVerified},
+		SessionConfigs:      map[protocol.Interface]*SessionConfig{{Name: "ask", Version: "v1"}: o.session},
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)

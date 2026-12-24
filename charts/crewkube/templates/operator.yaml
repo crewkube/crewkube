@@ -50,6 +50,9 @@ spec:
             {{- with .Values.agents.otlpEndpoint }}
             - --otlp-endpoint={{ . }}
             {{- end }}
+            {{- with .Values.userIssuers }}
+            - --user-issuers={{ toJson . }}
+            {{- end }}
           env:
             # The operator keeps the webhook's certificate in a Secret of its own namespace.
             - name: POD_NAMESPACE

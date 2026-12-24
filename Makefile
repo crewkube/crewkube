@@ -209,9 +209,10 @@ uninstall: manifests kustomize ## Uninstall the CRDs. Call with ignore-not-found
 	"$(KUSTOMIZE)" build config/crd | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
 
 .PHONY: deploy
+# DEPLOY_ARGS adds Helm flags, such as --set-json for userIssuers.
 deploy: manifests ## Install or upgrade the Helm chart (operator, CRDs, RBAC) with the images tagged $(TAG).
 	$(HELM) upgrade --install crewkube charts/crewkube --namespace $(RELEASE_NAMESPACE) --create-namespace \
-		--set images.registry=$(REGISTRY) --set images.tag=$(TAG) --wait --timeout 3m
+		--set images.registry=$(REGISTRY) --set images.tag=$(TAG) --wait --timeout 3m $(DEPLOY_ARGS)
 
 .PHONY: undeploy
 undeploy: ## Uninstall the Helm chart; CRDs stay (Helm never deletes them), make uninstall removes them.

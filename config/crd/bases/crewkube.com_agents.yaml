@@ -415,6 +415,11 @@ spec:
                       description: RequireUserContext rejects calls without a user
                         context (Crewkube-User) with UserContextRequired.
                       type: boolean
+                    requireVerifiedUser:
+                      description: |-
+                        RequireVerifiedUser rejects calls without a user token (Crewkube-User-Token) that the gate verified
+                        against an issuer the cluster trusts, with UserContextRequired.
+                      type: boolean
                     session:
                       description: |-
                         Session makes the interface conversational: the gate keeps each session's turns in the namespace's

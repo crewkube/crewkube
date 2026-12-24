@@ -104,6 +104,10 @@ type Config struct {
 	ToolSearch *ToolSearch
 	// Runs stores async runs (0001 §6.2); nil serves every call synchronously.
 	Runs RunStore
+	// RequireVerifiedUser marks the interfaces that need a verified user token (0001 §7.3).
+	RequireVerifiedUser map[protocol.Interface]bool
+	// UserIssuers verifies user tokens; nil trusts none.
+	UserIssuers *UserIssuers
 	// SessionConfigs are the session settings of each session-enabled interface (0001 §6.8).
 	SessionConfigs map[protocol.Interface]*SessionConfig
 	// Sessions is the store of those interfaces' sessions; nil fails their calls with SessionStoreUnavailable.
@@ -180,6 +184,8 @@ type run struct {
 	state   json.RawMessage
 	// onDelta, set for a caller's stream, receives the runner's text deltas (0001 §6.8).
 	onDelta func(string)
+	// userToken is the verified user token of the call, passed on only to peer agents, which verify it.
+	userToken string
 
 	mu        sync.Mutex
 	toolsSeen map[string]string // ToolProvider -> digest of the definitions the run saw, for the audit line
@@ -941,9 +947,16 @@ func randomHex(n int) string {
 // admit applies the caller's headers to the run: the user context (0001 §7.3), the call chain, and the
 // budget (§6.4). It answers the call's timeout, or the problem that refuses it.
 func (g *Gate) admit(r *http.Request, iface protocol.Interface, subject string, current *run) (time.Duration, int, string, string) {
-	current.user, current.userIssuer = r.Header.Get(userHeader), r.Header.Get(userIssuerHeader)
+	var status int
+	var c, detail string
+	if current.user, current.userIssuer, current.userToken, status, c, detail = g.requestUser(r); c != "" {
+		return 0, status, c, detail
+	}
 	switch {
-	case (current.user != "" || current.userIssuer != "") && !slices.Contains(g.cfg.UserCallers[iface], subject):
+	case current.userToken == "" && g.cfg.RequireVerifiedUser[iface]:
+		return 0, http.StatusBadRequest, protocol.UserContextRequired, "the interface needs a verified user token in " + userTokenHeader
+	// A verified token proves the user itself; a user named only in headers needs a caller trusted to assert it.
+	case current.userToken == "" && (current.user != "" || current.userIssuer != "") && !slices.Contains(g.cfg.UserCallers[iface], subject):
 		return 0, http.StatusForbidden, protocol.Forbidden, "the caller may not assert a user context"
 	case current.user == "" && current.userIssuer != "":
 		return 0, http.StatusBadRequest, protocol.InvalidInput, userIssuerHeader + " needs " + userHeader

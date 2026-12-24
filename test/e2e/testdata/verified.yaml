@@ -1,0 +1,61 @@
+# A test OIDC issuer (the fake model image with -issuer) and an Agent that needs verified users.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: issuer
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: issuer
+  template:
+    metadata:
+      labels:
+        app: issuer
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: issuer
+          image: ghcr.io/crewkube/fakemodel:dev
+          args: ["-issuer", "http://issuer.crewkube-demo.svc"]
+          resources:
+            requests:
+              cpu: 10m
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: issuer
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: issuer
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: verified
+  namespace: crewkube-demo
+spec:
+  instructions: Answer in one sentence.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  interfaces:
+    - name: ask
+      version: v1
+      inputSchema: {type: object, properties: {prompt: {type: string}}, required: [prompt]}
+      outputSchema: {type: object, properties: {text: {type: string}}, required: [text]}
+      allowedCallers:
+        - serviceAccount: caller
+      requireVerifiedUser: true

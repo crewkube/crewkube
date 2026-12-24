@@ -41,6 +41,8 @@ type File struct {
 	UserCallers map[string][]string `json:"userCallers,omitempty"`
 	// RequireUser lists the "name/version" of interfaces that reject calls without a user context.
 	RequireUser []string `json:"requireUserContext,omitempty"`
+	// RequireVerifiedUser lists the "name/version" of interfaces that need a verified user token.
+	RequireVerifiedUser []string `json:"requireVerifiedUser,omitempty"`
 	// Guardrails by "name/version" of the interface (0001 §3).
 	Guardrails map[string]*crewkubev1alpha1.Guardrails `json:"guardrails,omitempty"`
 	ModelURL   string                                  `json:"modelURL"`
@@ -154,6 +156,10 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 	for _, key := range f.RequireUser {
 		requireUser[interfaceOf(key)] = true
 	}
+	requireVerified := map[protocol.Interface]bool{}
+	for _, key := range f.RequireVerifiedUser {
+		requireVerified[interfaceOf(key)] = true
+	}
 	sessions := map[protocol.Interface]*SessionConfig{}
 	for key, s := range f.Sessions {
 		sessions[interfaceOf(key)] = s
@@ -167,6 +173,7 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		Callers:             callers,
 		UserCallers:         userCallers,
 		RequireUser:         requireUser,
+		RequireVerifiedUser: requireVerified,
 		Guardrails:          guardrails,
 		Limits:              f.Limits,
 		MaxDelegationDepth:  f.MaxDelegationDepth,

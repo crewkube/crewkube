@@ -104,4 +104,15 @@ interfaces:
         assertsUser: true          # has logged the user in; may name them
 ```
 
-The agent passes the user context unchanged to every tool and peer agent, and each tool decides what that user may see. The username never enters the model prompt, so a prompt injection cannot change it. Verified user tokens are planned as a second, stricter level (v0.3): the caller also sends the user's OIDC token, the destination's gate checks it against the login systems the platform team trusts (set once per cluster in the Helm chart's values), and an interface can require it.
+The agent passes the user context unchanged to every tool and peer agent, and each tool decides what that user may see. The username never enters the model prompt, so a prompt injection cannot change it.
+
+**Verified users.** A stricter level needs no trusted caller: the caller sends the user's OIDC token in `Crewkube-User-Token`, and the gate takes the username from the token after checking its signature, issuer, audience, and expiry. The platform team sets the trusted login systems once per cluster in the Helm chart's values:
+
+```yaml
+userIssuers:
+  - issuer: https://login.example.com
+    audience: crewkube                 # the token's aud
+    usernameClaim: preferred_username  # default sub
+```
+
+The operator reads each issuer's signing keys (again every 10 minutes) and gives them to the gates, so agent Pods never reach the login system and rotated keys apply without restarts. An interface with `requireVerifiedUser: true` refuses calls without such a token. The token goes on only to peer agents, whose gates check it again; services and MCP servers get the username, never the token.

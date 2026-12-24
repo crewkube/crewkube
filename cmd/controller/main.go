@@ -18,11 +18,13 @@ package main
 
 import (
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"flag"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/open-policy-agent/cert-controller/pkg/rotator"
 	"k8s.io/apimachinery/pkg/types"
@@ -92,7 +94,9 @@ func main() {
 	opts := zap.Options{
 		Development: true,
 	}
-	var gateImage, runnerImage, metricsNamespaces, otlpEndpoint string
+	var gateImage, runnerImage, metricsNamespaces, otlpEndpoint, userIssuers string
+	flag.StringVar(&userIssuers, "user-issuers", "",
+		`The OIDC issuers trusted for verified user tokens, as JSON: [{"issuer", "audience", "usernameClaim"}].`)
 	flag.StringVar(&otlpEndpoint, "otlp-endpoint", "",
 		"The OTLP/HTTP collector URL every agent's gate sends traces to, "+
 			"e.g. http://collector.monitoring:4318; empty sends none.")
@@ -204,6 +208,18 @@ func main() {
 	if metricsNamespaces != "" {
 		scrapers = strings.Split(metricsNamespaces, ",")
 	}
+	var issuers *controller.UserIssuers
+	if userIssuers != "" && userIssuers != "[]" {
+		issuers = &controller.UserIssuers{Client: mgr.GetClient(), HTTP: &http.Client{Timeout: 10 * time.Second}}
+		if err := json.Unmarshal([]byte(userIssuers), &issuers.Issuers); err != nil {
+			setupLog.Error(err, "Invalid --user-issuers")
+			os.Exit(1)
+		}
+		if err := mgr.Add(issuers); err != nil {
+			setupLog.Error(err, "Failed to add the user issuers")
+			os.Exit(1)
+		}
+	}
 	if err := (&controller.AgentReconciler{
 		Client:            mgr.GetClient(),
 		Scheme:            mgr.GetScheme(),
@@ -211,6 +227,7 @@ func main() {
 		RunnerImage:       runnerImage,
 		MetricsNamespaces: scrapers,
 		OTLPEndpoint:      otlpEndpoint,
+		UserIssuers:       issuers,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "agent")
 		os.Exit(1)

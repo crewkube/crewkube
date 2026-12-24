@@ -65,6 +65,8 @@ type AgentReconciler struct {
 	MetricsNamespaces []string
 	// OTLPEndpoint is the collector's OTLP/HTTP base URL for every agent's traces; empty exports none.
 	OTLPEndpoint string
+	// UserIssuers, when the cluster trusts issuers of user tokens, writes their keys to agent namespaces.
+	UserIssuers *UserIssuers
 
 	tokenReview tokenReviewSubjects
 }
@@ -134,6 +136,11 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	}
 	if e.egress, err = egressPeers(ctx, r.Client, a.Namespace, destinations(e, c.otlpEndpoint)); err != nil {
 		return ctrl.Result{}, err
+	}
+	if r.UserIssuers != nil {
+		if err := r.UserIssuers.Apply(ctx, a.Namespace); err != nil {
+			return ctrl.Result{}, err
+		}
 	}
 	objs, err := render(e, c)
 	if err != nil {
@@ -254,6 +261,7 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 func (r *AgentReconciler) cluster(ctx context.Context) (cluster, error) {
 	c, err := discoverCluster(ctx, r.Client, r.GateImage, r.MetricsNamespaces)
 	c.otlpEndpoint = r.OTLPEndpoint
+	c.userIssuers = r.UserIssuers != nil
 	return c, err
 }
 

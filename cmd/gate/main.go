@@ -123,6 +123,7 @@ func main() {
 		}
 		cfg.Pod = pod
 	}
+	cfg.UserIssuers = gate.NewUserIssuers(saDir + "user-issuers.json") // written by the operator when issuers are trusted
 	if f.SessionStore != nil {
 		if cfg.Sessions, err = gate.NewSessionStore(f.SessionStore, agent.Agent.Namespace, agent.Agent.Name); err != nil {
 			fail("session store unavailable", err)

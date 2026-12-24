@@ -443,7 +443,9 @@ func (g *Gate) ownRun(w http.ResponseWriter, r *http.Request, id string) *crewku
 	case err != nil:
 		protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.Internal, errCodeRunStore)
 		return nil
-	case run.Spec.Agent != g.cfg.Agent.Agent.Name || run.Spec.Caller != subject || run.Spec.User != r.Header.Get(userHeader):
+	}
+	user, _, _, _, refusedUser, _ := g.requestUser(r)
+	if refusedUser != "" || run.Spec.Agent != g.cfg.Agent.Agent.Name || run.Spec.Caller != subject || run.Spec.User != user {
 		return notFound()
 	}
 	return run
