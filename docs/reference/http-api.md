@@ -22,6 +22,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `Crewkube-Run-Id` | response | The run ID, which the audit line and traces record. |
 | `Prefer: respond-async` | request | Runs the call asynchronously; see below. |
 | `Idempotency-Key` | request | With `Prefer: respond-async`: the same caller, interface, and key return the existing run instead of a new one. |
+| `Ce-Specversion`, `Ce-Id`, `Ce-Source`, `Ce-Type` | request | A [CloudEvent](https://cloudevents.io/) in binary mode: the body (its data) is the input, and the call is asynchronous without `Prefer`. Without `Idempotency-Key`, the (`source`, `id`) pair is the key, so a redelivered event returns its run. |
 | `Crewkube-User`, `Crewkube-User-Issuer` | request | The end user the call acts for, percent-encoded. Accepted only from callers with `assertsUser`, passed unchanged to every tool call, never to the model. |
 | `Crewkube-User-Token` | request | The end user's OIDC token. The gate verifies it against the chart's `userIssuers` and takes the user from it (no `assertsUser` needed); `Crewkube-User` and `-Issuer`, if sent, must match it. Passed on only to peer agents. An invalid token is `401 Unauthenticated`. |
 | `Crewkube-Budget` | request | The remaining budget of the caller's call tree, such as `duration=40s, depth=2, toolCalls=10, modelCalls=5, tokens=20000, agentInvocations=3`. It lowers the agent's limits for this call. Gates send it on peer calls. |

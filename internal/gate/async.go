@@ -58,8 +58,18 @@ const (
 // errCancelled is the cause of a cancelled run's context.
 var errCancelled = errors.New("the run was cancelled")
 
-// preferAsync says whether the caller asked for an async run (RFC 7240 Prefer: respond-async).
+// cloudEvent answers the source and ID of a CloudEvent sent in binary mode (0001 §6.3): its data is the
+// input, and it is acknowledged as an async run, since event systems cannot ask for one.
+func cloudEvent(r *http.Request) (source, id string, ok bool) {
+	source, id = r.Header.Get("Ce-Source"), r.Header.Get("Ce-Id")
+	return source, id, r.Header.Get("Ce-Specversion") != "" && source != "" && id != ""
+}
+
+// preferAsync says whether the caller asked for an async run (RFC 7240 Prefer: respond-async), or sent a CloudEvent.
 func preferAsync(r *http.Request) bool {
+	if _, _, ok := cloudEvent(r); ok {
+		return true
+	}
 	for _, v := range r.Header.Values("Prefer") {
 		for p := range strings.SplitSeq(v, ",") {
 			if strings.EqualFold(strings.TrimSpace(p), "respond-async") {
@@ -90,7 +100,11 @@ func (g *Gate) accept(w http.ResponseWriter, r *http.Request, iface protocol.Int
 	}
 	agentSel := crewkubev1alpha1.RunLabelAgent + "=" + g.cfg.Agent.Agent.Name
 	labels := map[string]string{crewkubev1alpha1.RunLabelAgent: g.cfg.Agent.Agent.Name, RunLabelPhase: string(crewkubev1alpha1.RunAccepted)}
-	if key := r.Header.Get("Idempotency-Key"); key != "" {
+	key := r.Header.Get("Idempotency-Key")
+	if source, id, ok := cloudEvent(r); ok && key == "" {
+		key = "cloudevent\n" + source + "\n" + id // a redelivered event returns its run
+	}
+	if key != "" {
 		sum := sha256.Sum256([]byte(subject + "\n" + iface.Name + "/" + iface.Version + "\n" + key))
 		labels[crewkubev1alpha1.RunLabelIdempotency] = hex.EncodeToString(sum[:20])
 		same, err := g.cfg.Runs.List(ctx, agentSel+","+crewkubev1alpha1.RunLabelIdempotency+"="+labels[crewkubev1alpha1.RunLabelIdempotency])

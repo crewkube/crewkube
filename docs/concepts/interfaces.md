@@ -182,7 +182,28 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
       <figcaption>Figure 3.4 · Events start asynchronous runs</figcaption>
     </figure>
 
-    Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. They call like any other caller: with a Kubernetes ServiceAccount token, admitted by `allowedCallers`. Knative Eventing sends one with its OIDC sender identity; Argo Events sensors send a projected token. The gate deduplicates by event source and ID within the authenticated caller, interface version, and run retention window. CrewKube has no message broker of its own, and none of these systems is required: without one, call the interface over HTTP.
+    Event systems such as Knative Eventing, Argo Events, or a KEDA-scaled consumer post CloudEvents to an interface as asynchronous runs. They call like any other caller: with a Kubernetes ServiceAccount token, admitted by `allowedCallers`. A CloudEvent in binary mode is acknowledged with `202 Accepted` and needs no `Prefer` header; its data is the input. The gate deduplicates by event source and ID within the authenticated caller and interface version, so a redelivered event returns its run. CrewKube has no message broker of its own, and none of these systems is required: without one, call the interface over HTTP.
+
+    **Knative Eventing.** Turn on its OIDC sender identity (`authentication-oidc: enabled` in the ConfigMap `config-features` of `knative-eventing`), and give the sink the namespace audience. Each source, trigger, or subscription then gets a ServiceAccount of its own, named in its `status.auth.serviceAccountName`; admit that one:
+
+    ```yaml
+    apiVersion: sources.knative.dev/v1
+    kind: PingSource
+    metadata:
+      name: alerts
+      namespace: support
+    spec:
+      schedule: "*/5 * * * *"
+      contentType: application/json
+      data: '{"prompt":"Check the queue"}'
+      sink:
+        uri: http://checker.support.svc/v1/interfaces/ask/v1
+        audience: crewkube.com/support
+    ```
+
+    The agent then lists `serviceAccount: <status.auth.serviceAccountName>` in `allowedCallers`. For a schedule alone, an `AgentTrigger` needs no event system.
+
+    **Argo Events and other senders** must send a ServiceAccount token with the audience `crewkube.com/<namespace>`. A recipe for Argo Events sensors follows.
 
 === "Schedules (v0.3)"
 

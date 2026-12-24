@@ -285,6 +285,20 @@ func TestAsyncRun(t *testing.T) {
 		t.Errorf("the run records the model that answered: %q", r.Status.ServedModel)
 	}
 
+	// A CloudEvent is an async run without Prefer; its redelivery (same source and id) returns the same run.
+	event := map[string]string{"Prefer": "", "Ce-Specversion": "1.0", "Ce-Source": "/alerts", "Ce-Id": "e1", "Ce-Type": "alert"}
+	status, first, _ := asyncCall(t, e, tok, event)
+	if status != http.StatusAccepted || first == "" || first == id {
+		t.Errorf("event: %d %s", status, first)
+	}
+	if status, again, _ := asyncCall(t, e, tok, event); status != 202 || again != first {
+		t.Errorf("redelivered event: %d %s, want %s", status, again, first)
+	}
+	event["Ce-Id"] = "e2"
+	if _, next, _ := asyncCall(t, e, tok, event); next == first {
+		t.Error("another event must be another run")
+	}
+
 	// The same key returns the same run; another caller neither sees nor reuses it.
 	if status, again, _ := asyncCall(t, e, tok, map[string]string{"Idempotency-Key": "k1"}); status != 202 || again != id {
 		t.Errorf("idempotent call: %d %s", status, again)
