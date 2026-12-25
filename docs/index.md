@@ -138,8 +138,8 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 | Milestone | Goal |
 |---|---|
 | **v0.1** | Operator, `Agent`, `Skill`, and `ModelProvider`, the built-in runner nano, CrewKube gate, model gateway, `kubectl` plugin: a single callable agent with typed output, including decision interfaces. |
-| **v0.2** *(now)* | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree, backpressure, guardrails, OCI skills, applications. |
-| **v0.3** | Second runner, sessions and streaming, agent evaluation as a deployment gate, flows, events, agent policies, scale to zero. |
+| **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree, backpressure, guardrails, OCI skills, applications. |
+| **v0.3** *(now)* | Second runner, sessions and streaming, agent evaluation as a deployment gate, flows, events, agent policies, scale to zero. |
 | **v0.4** | Durable runs, long-term memory, artifacts, tool approval and egress rules in policies, A2A and MCP adapters. |
 | **v1beta1** | Stable API with a compatibility guarantee. |
 

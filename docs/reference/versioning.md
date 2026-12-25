@@ -3,6 +3,20 @@
 - **v1alpha1**: no compatibility guarantee; fields may change between releases.
 - **v1beta1**: follows the [Kubernetes API deprecation policy](https://kubernetes.io/docs/reference/using-api/deprecation-policy/), with conversion between versions.
 
+## Upgrading from v0.2 to v0.3
+
+v0.3 only adds fields and kinds (`StateStore`, `InterfaceContract`, `AgentTrigger`, `AgentPolicy`, `AgentEvaluation`, `Flow`, `FlowRun`); every v0.2 resource stays valid.
+
+1. **CRDs first, then the chart**, as from v0.1 to v0.2 below, with version `0.3.0`. [Upgrade](../getting-started/upgrade.md) walks through every step.
+
+2. **Every agent rolls out once.** The runtime contract moved to `0.3`. The gate also runs `0.2` runners, so a custom `spec.runner.image` keeps working; sessions need its `history` capability, which is new in `0.3`.
+
+3. **Egress is narrower.** An agent's NetworkPolicy admits only DNS, the API server, and the Pods behind its declared destinations (model or model gateway, tools, OCI skill registries, OTLP collector). Declare anything else it calls as a tool.
+
+4. **Flow engine.** The chart installs the Deployment `crewkube-flow-engine`; `flowEngine.enabled=false` leaves it out.
+
+5. **RBAC.** `crewkube-author` covers the new kinds; the new ClusterRole `crewkube-flowrun` starts and approves Flow runs.
+
 ## Upgrading from v0.1 to v0.2
 
 v0.2 only adds fields and kinds; every v0.1 resource stays valid.
