@@ -123,4 +123,4 @@ The tool limit keeps a confused model from querying forever, and the gate counts
 
 ## Concepts used
 
-[Events](../concepts/interfaces.md#runs) · [Decisions](../concepts/interfaces.md#decisions) · [Tools](../concepts/tools.md) · [Gate](../concepts/gate.md) · [Models](../concepts/models.md) · [Telemetry](../reference/telemetry.md)
+[Events](../concepts/interfaces.md#runs) Â· [Decisions](../concepts/interfaces.md#decisions) Â· [Tools](../concepts/tools.md) Â· [Gate](../concepts/gate.md) Â· [Models](../concepts/models.md) Â· [Telemetry](../reference/telemetry.md)

@@ -89,4 +89,4 @@ The output is the plain-text shape `{text}`, which the built-in runner streams a
 
 ## Concepts used
 
-[Sessions](../concepts/interfaces.md#sessions) · [Streaming](../concepts/interfaces.md#streaming) · [Guardrails](../concepts/interfaces.md#guardrails) · [User context](../concepts/security.md#user-context) · [State stores](../concepts/memory.md#state-stores) · [Gate](../concepts/gate.md)
+[Sessions](../concepts/interfaces.md#sessions) Â· [Streaming](../concepts/interfaces.md#streaming) Â· [Guardrails](../concepts/interfaces.md#guardrails) Â· [User context](../concepts/security.md#user-context) Â· [State stores](../concepts/memory.md#state-stores) Â· [Gate](../concepts/gate.md)
