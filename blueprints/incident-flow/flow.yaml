@@ -1,0 +1,66 @@
+# Logs and metrics in parallel, a classification, the matching specialist, and a person's approval
+# before the report reaches the status page.
+apiVersion: crewkube.com/v1alpha1
+kind: Flow
+metadata:
+  name: incident
+spec:
+  allowedCallers:
+    - serviceAccount: incident-api
+      assertsUser: true
+  inputSchema:
+    type: object
+    required: [incidentId]
+    properties:
+      incidentId: {type: string, maxLength: 64}
+  steps:
+    - name: logs
+      call:
+        agent: log-summary
+      input:
+        prompt: "${'Summarize the logs of incident ' + flow.input.incidentId}"
+    - name: metrics          # no dependency: runs together with logs
+      call:
+        agent: metrics-check
+      input:
+        prompt: "${'Summarize the metrics of incident ' + flow.input.incidentId}"
+    - name: classify
+      dependsOn: [logs, metrics]
+      call:
+        agent: incident-classifier
+        interface: classify
+      input:
+        logs: "${steps.logs.output.text}"
+        metrics: "${steps.metrics.output.text}"
+    - name: advise
+      dependsOn: [classify]
+      route:
+        on: steps.classify.output.decision
+        cases:
+          database:
+            agent: dba
+        default:
+          agent: sre
+      input:
+        prompt: "${'Logs: ' + steps.logs.output.text + '\nMetrics: ' + steps.metrics.output.text}"
+    - name: approve
+      dependsOn: [advise]
+      approval:
+        approvers:
+          - group: oncall
+        timeout: 4h
+    - name: publish
+      dependsOn: [approve]
+      call:
+        service: status-page
+        port: http
+        path: /cgi-bin/incidents
+      input:
+        incidentId: "${flow.input.incidentId}"
+        area: "${steps.classify.output.decision}"
+        nextSteps: "${steps.advise.output.text}"
+        approvedBy: "${steps.approve.output.user}"
+  output:
+    area: "${steps.classify.output.decision}"
+    nextSteps: "${steps.advise.output.text}"
+    published: "${steps.publish.output.published}"

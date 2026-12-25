@@ -1,0 +1,14 @@
+# The on-call group starts, reads, and approves incident runs. Who may approve which step is the
+# Flow's approvers list; this role only lets them write FlowRuns at all.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oncall-flowruns
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: crewkube-flowrun
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: oncall

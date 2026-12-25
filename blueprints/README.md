@@ -29,6 +29,6 @@ Each blueprint has its own namespace and names a ModelProvider called `model`: s
 | [chat-assistant](chat-assistant/) | Chat with an assistant | Sessions, streaming, long-term memory, guardrails | v0.3 (memory v0.4) |
 | [log-monitoring](log-monitoring/) | Explain alerts from Loki and Grafana | Events from Alertmanager, Loki as a tool, decisions | v0.3 |
 | [incident-flow](incident-flow/) | Investigate an incident end to end | `Flow`: parallel steps, routing, approval | v0.3 |
-| [invoice-approval](invoice-approval/) | Check invoices, approve exceptions | `Flow` with routing and approval, reused agents | v0.3 |
+| [invoice-approval](invoice-approval/) | Check invoices, approve exceptions | `Flow` with a CEL rule, an approval, and service steps | v0.3 |
 
 Every blueprint runs on a local kind cluster with a model key or a local model server.

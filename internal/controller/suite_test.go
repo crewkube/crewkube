@@ -26,10 +26,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -55,6 +57,8 @@ var (
 	// testRegistry serves registryBlobs (manifests and blobs by digest) to the Skill reconciler.
 	testRegistry  *httptest.Server
 	registryBlobs sync.Map
+	// flowTargetsServer plays the agents and services the flow engine calls.
+	flowTargetsServer *flowTargets
 )
 
 func TestControllers(t *testing.T) {
@@ -128,6 +132,11 @@ var _ = BeforeSuite(func() {
 	Expect((&ApplicationReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&StateStoreReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Probe: fakeProbe}).
 		SetupWithManager(mgr)).To(Succeed())
+	flowTargetsServer = newFlowTargets()
+	Expect((&FlowReconciler{Client: mgr.GetClient(), EngineURL: "http://crewkube-flows.crewkube-system.svc",
+		Engine: types.NamespacedName{Namespace: "crewkube-system", Name: "crewkube-flow-engine"}}).SetupWithManager(mgr)).To(Succeed())
+	Expect((&FlowEngine{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), HTTP: flowTargetsServer.srv.Client(),
+		Tokens: fakeTokens, URL: flowTargetsServer.url, Poll: 100 * time.Millisecond}).SetupWithManager(mgr)).To(Succeed())
 	go func() {
 		defer GinkgoRecover()
 		Expect(mgr.Start(ctx)).To(Succeed())
@@ -138,6 +147,7 @@ var _ = AfterSuite(func() {
 	By("tearing down the test environment")
 	cancel()
 	testRegistry.Close()
+	flowTargetsServer.srv.Close()
 	err := testEnv.Stop()
 	Expect(err).NotTo(HaveOccurred())
 })

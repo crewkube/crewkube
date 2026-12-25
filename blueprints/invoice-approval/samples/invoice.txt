@@ -1,0 +1,6 @@
+Example Supplies Ltd.
+Invoice INV-2026-118
+Purchase order: PO-1001
+2 x Office chair      450.00
+1 x Standing desk     300.00
+Total               1200.00 EUR

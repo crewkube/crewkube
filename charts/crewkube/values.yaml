@@ -16,6 +16,18 @@ operator:
   metrics:
     enabled: true
 
+# The flow engine runs Flows with engine crewkube and serves their HTTP endpoint (Service crewkube-flows).
+# Without it, Flows are not ready (EngineNotInstalled).
+flowEngine:
+  enabled: true
+  replicas: 1
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
 agents:
   # Namespaces that may scrape the agents' metrics port 9090 (0001 §7.1).
   metricsNamespaces:

@@ -49,6 +49,10 @@ spec:
             - --metrics-namespaces={{ join "," .Values.agents.metricsNamespaces }}
             - --keda-namespace={{ .Values.agents.onDemand.kedaNamespace }}
             - --run-counts-url=http://crewkube-controller-manager-runs.{{ .Release.Namespace }}.svc:8090
+            {{- if .Values.flowEngine.enabled }}
+            - --flow-engine-url=http://crewkube-flows.{{ .Release.Namespace }}.svc
+            - --flow-engine-service-account={{ .Release.Namespace }}/crewkube-flow-engine
+            {{- end }}
             {{- with .Values.agents.otlpEndpoint }}
             - --otlp-endpoint={{ . }}
             {{- end }}

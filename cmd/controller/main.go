@@ -112,10 +112,24 @@ func main() {
 		"The address KEDA reads OnDemand agents' queued run counts from; empty serves none.")
 	flag.StringVar(&runCountsURL, "run-counts-url", "",
 		"The URL KEDA reaches the run counts at, e.g. http://crewkube-controller-manager-runs.crewkube-system:8090.")
+	var flowEngine bool
+	var flowEngineURL, flowEngineAccount, flowAddr string
+	flag.BoolVar(&flowEngine, "flow-engine", false,
+		"Run the flow engine instead of the operator: it runs FlowRuns and serves the Flow HTTP endpoint.")
+	flag.StringVar(&flowEngineURL, "flow-engine-url", "",
+		"The flow engine's address, e.g. http://crewkube-flows.crewkube-system.svc; empty: no engine is installed.")
+	flag.StringVar(&flowEngineAccount, "flow-engine-service-account", "",
+		"The flow engine's ServiceAccount as <namespace>/<name>.")
+	flag.StringVar(&flowAddr, "flow-bind-address", ":8080",
+		"The address the flow engine serves the Flow HTTP endpoint on.")
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+	if flowEngine {
+		runFlowEngine(probeAddr, flowAddr, enableLeaderElection)
+		return
+	}
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -255,6 +269,12 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "agenttrigger")
 		os.Exit(1)
 	}
+	engineNS, engineName, _ := strings.Cut(flowEngineAccount, "/")
+	if err := (&controller.FlowReconciler{Client: mgr.GetClient(), EngineURL: flowEngineURL,
+		Engine: types.NamespacedName{Namespace: engineNS, Name: engineName}}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "flow")
+		os.Exit(1)
+	}
 	if err := (&controller.AgentEvaluationReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
 		GateImage: gateImage}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "agentevaluation")
@@ -310,7 +330,7 @@ func main() {
 		setupLog.Error(err, "Failed to set up ready check")
 		os.Exit(1)
 	}
-	if err := setupWebhook(mgr, webhookPort, webhookCertPath); err != nil {
+	if err := setupWebhook(mgr, webhookPort, webhookCertPath, engineName, engineNS); err != nil {
 		setupLog.Error(err, "Failed to set up the admission webhook")
 		os.Exit(1)
 	}
@@ -333,7 +353,7 @@ const (
 // setupWebhook serves the validating webhook once the operator's own certificate is in place: the
 // operator keeps a self-signed CA and serving certificate in a Secret, rotates them, and writes the
 // CA into the webhook configuration. With a certificate from --webhook-cert-path, it uses that instead.
-func setupWebhook(mgr ctrl.Manager, port int, certPath string) error {
+func setupWebhook(mgr ctrl.Manager, port int, certPath, engineName, engineNS string) error {
 	ns := os.Getenv("POD_NAMESPACE")
 	if port < 0 || (ns == "" && certPath == "") {
 		setupLog.Info("Admission webhook disabled: no port, or POD_NAMESPACE unset outside the cluster")
@@ -366,6 +386,12 @@ func setupWebhook(mgr ctrl.Manager, port int, certPath string) error {
 			&webhook.Admission{Handler: &crewkubewebhook.StateStoreValidator{Client: mgr.GetClient()}})
 		mgr.GetWebhookServer().Register(crewkubewebhook.SkillPath,
 			&webhook.Admission{Handler: &crewkubewebhook.SkillValidator{Client: mgr.GetClient()}})
+		engine := ""
+		if engineName != "" {
+			engine = "system:serviceaccount:" + engineNS + ":" + engineName
+		}
+		mgr.GetWebhookServer().Register(crewkubewebhook.FlowRunPath,
+			&webhook.Admission{Handler: &crewkubewebhook.FlowRunValidator{Client: mgr.GetClient(), Engine: engine}})
 		close(served)
 	}()
 	return mgr.AddReadyzCheck("webhook", func(req *http.Request) error {

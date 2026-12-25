@@ -1,0 +1,72 @@
+# A stand-in for your ERP: it knows one purchase order, PO-1001 over 1200, and books every invoice it
+# gets. The flow engine sends an Idempotency-Key with each call; a real ERP books each key once.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: erp-service
+data:
+  purchase-order: |
+    #!/bin/sh
+    body=$(head -c "${CONTENT_LENGTH:-0}")
+    printf 'Content-Type: application/json\r\n\r\n'
+    case "$body" in
+      *'"PO-1001"'*) printf '{"found":true,"amount":1200}\n' ;;
+      *) printf '{"found":false,"amount":0}\n' ;;
+    esac
+  book: |
+    #!/bin/sh
+    head -c "${CONTENT_LENGTH:-0}" > /dev/null
+    echo "invoice booked" >&2
+    printf 'Content-Type: application/json\r\n\r\n'
+    printf '{"bookingId":"B-%s"}\n' "$(date +%s)"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: erp
+spec:
+  selector:
+    matchLabels:
+      app: erp
+  template:
+    metadata:
+      labels:
+        app: erp
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: erp
+          image: busybox:1.37
+          command: [httpd, -f, -p, "8080", -h, /www]
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: cgi
+              mountPath: /www/cgi-bin
+      volumes:
+        - name: cgi
+          configMap:
+            name: erp-service
+            defaultMode: 0555
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: erp
+spec:
+  selector:
+    app: erp
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080

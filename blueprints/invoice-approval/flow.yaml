@@ -1,0 +1,44 @@
+# Extract the invoice, look up its purchase order, and book it. An invoice without a matching
+# purchase order, or above its amount, waits for accounts payable first.
+apiVersion: crewkube.com/v1alpha1
+kind: Flow
+metadata:
+  name: invoice
+spec:
+  inputSchema:
+    type: object
+    required: [document]
+    properties:
+      document: {type: string, maxLength: 50000}
+  steps:
+    - name: extract
+      call:
+        agent: extractor
+        interface: extract
+      input:
+        document: "${flow.input.document}"
+    - name: order
+      dependsOn: [extract]
+      call:
+        service: erp
+        port: http
+        path: /cgi-bin/purchase-order
+      input:
+        purchaseOrder: "${steps.extract.output.purchaseOrder}"
+    - name: review          # skipped for clean invoices; booking still follows
+      dependsOn: [order]
+      when: "!steps.order.output.found || steps.extract.output.total > steps.order.output.amount"
+      approval:
+        approvers:
+          - group: accounts-payable
+        timeout: 72h
+    - name: book
+      dependsOn: [review]
+      call:
+        service: erp
+        port: http
+        path: /cgi-bin/book
+      input:
+        invoice: "${steps.extract.output}"
+  output:
+    booking: "${steps.book.output.bookingId}"

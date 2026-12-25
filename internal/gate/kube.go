@@ -71,6 +71,7 @@ func KubernetesVerifier(ctx context.Context, apiURL, caFile, tokenFile, audience
 	keys := oidc.NewRemoteKeySet(ctx, apiURL+"/openid/v1/jwks")
 	return oidc.NewVerifier(discovery.Issuer, keys, &oidc.Config{
 		ClientID:             audience,
+		SkipClientIDCheck:    audience == "", // the caller checks the audience itself
 		SupportedSigningAlgs: []string{oidc.RS256, oidc.ES256},
 	}), nil
 }

@@ -380,9 +380,9 @@ type Guardrail struct {
 	Patterns []string `json:"patterns,omitempty"`
 }
 
-// Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, or an
-// AgentTrigger, of the same namespace.
-// +kubebuilder:validation:XValidation:rule="[has(self.serviceAccount), has(self.agent), has(self.trigger), has(self.agentSelector)].exists_one(x, x)",message="a caller names exactly one of serviceAccount, agent, agentSelector, or trigger"
+// Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, an
+// AgentTrigger, or a Flow, of the same namespace.
+// +kubebuilder:validation:XValidation:rule="[has(self.serviceAccount), has(self.agent), has(self.trigger), has(self.agentSelector), has(self.flow)].exists_one(x, x)",message="a caller names exactly one of serviceAccount, agent, agentSelector, trigger, or flow"
 // +kubebuilder:validation:XValidation:rule="!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser",message="a trigger sends no user context"
 // +kubebuilder:validation:XValidation:rule="!has(self.agentSelector) || !has(self.assertsUser) || !self.assertsUser",message="agents chosen by label cannot assert a user context"
 type Caller struct {
@@ -400,6 +400,11 @@ type Caller struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=52
 	Trigger string `json:"trigger,omitempty"`
+
+	// Flow of the agent's namespace; its steps call with the Flow's ServiceAccount, flow-<name>.
+	// +optional
+	// +kubebuilder:validation:MaxLength=58
+	Flow string `json:"flow,omitempty"`
 
 	// AgentSelector allows every Agent of the namespace with these labels; empty allows every Agent.
 	// One guard agent can so serve all the Agents a policy covers.

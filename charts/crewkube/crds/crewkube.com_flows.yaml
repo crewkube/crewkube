@@ -1,0 +1,606 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: flows.crewkube.com
+spec:
+  group: crewkube.com
+  names:
+    kind: Flow
+    listKind: FlowList
+    plural: flows
+    singular: flow
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.engine
+      name: Engine
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].reason
+      name: Reason
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Flow runs agents and services in a fixed order, in parallel,
+          or with human approval.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: FlowSpec is a fixed set of steps, their order, and who may
+              start a run (0001 §3, Flows).
+            properties:
+              allowedCallers:
+                description: |-
+                  AllowedCallers may start a run over HTTP (proposal 0005 §2.2), as for an interface. Creating a
+                  FlowRun with kubectl needs RBAC instead.
+                items:
+                  description: |-
+                    Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, an
+                    AgentTrigger, or a Flow, of the same namespace.
+                  properties:
+                    agent:
+                      description: Agent of the agent's namespace; it calls with its
+                        own ServiceAccount.
+                      maxLength: 253
+                      type: string
+                    agentSelector:
+                      description: |-
+                        AgentSelector allows every Agent of the namespace with these labels; empty allows every Agent.
+                        One guard agent can so serve all the Agents a policy covers.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    assertsUser:
+                      description: AssertsUser trusts the caller to send a user context;
+                        from any other caller, a call with one is refused.
+                      type: boolean
+                    flow:
+                      description: Flow of the agent's namespace; its steps call with
+                        the Flow's ServiceAccount, flow-<name>.
+                      maxLength: 58
+                      type: string
+                    serviceAccount:
+                      description: ServiceAccount of the agent's namespace.
+                      maxLength: 253
+                      type: string
+                    trigger:
+                      description: Trigger is an AgentTrigger of the agent's namespace;
+                        it calls with its own ServiceAccount.
+                      maxLength: 52
+                      type: string
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a caller names exactly one of serviceAccount, agent,
+                      agentSelector, trigger, or flow
+                    rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger),
+                      has(self.agentSelector), has(self.flow)].exists_one(x, x)'
+                  - message: a trigger sends no user context
+                    rule: '!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser'
+                  - message: agents chosen by label cannot assert a user context
+                    rule: '!has(self.agentSelector) || !has(self.assertsUser) || !self.assertsUser'
+                maxItems: 64
+                type: array
+              engine:
+                default: crewkube
+                description: Engine that runs the Flow. Default crewkube.
+                enum:
+                - crewkube
+                - argo
+                type: string
+              inputSchema:
+                description: 'InputSchema is the JSON Schema 2020-12 the flow input
+                  must match. Default: any object.'
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              output:
+                description: |-
+                  Output of a run: literal JSON, or values written exactly "${expr}" in CEL over flow.input and
+                  steps. Default: the output of the last step listed.
+                x-kubernetes-preserve-unknown-fields: true
+              retention:
+                description: Retention is how long a finished run and its outputs
+                  are kept. Default 168h, at most 168h.
+                type: string
+              steps:
+                description: Steps of the Flow. Steps without a dependency between
+                  them run in parallel.
+                items:
+                  description: FlowStep calls an agent interface or a Service, routes
+                    to one of several, or waits for approval.
+                  properties:
+                    approval:
+                      description: Approval pauses the run until an approver approves
+                        or rejects the step.
+                      properties:
+                        approvers:
+                          description: Approvers are Kubernetes users or groups; one
+                            of them approves or rejects through the FlowRun.
+                          items:
+                            description: Approver is one Kubernetes user or group.
+                            properties:
+                              group:
+                                maxLength: 253
+                                type: string
+                              user:
+                                maxLength: 253
+                                type: string
+                            type: object
+                            x-kubernetes-validations:
+                            - message: an approver names exactly one of user or group
+                              rule: has(self.user) != has(self.group)
+                          maxItems: 20
+                          minItems: 1
+                          type: array
+                        timeout:
+                          description: 'Timeout fails the step (ApprovalTimeout) when
+                            nobody decided in time. Default: the run''s retention.'
+                          type: string
+                      required:
+                      - approvers
+                      type: object
+                    call:
+                      description: Call is one target.
+                      properties:
+                        agent:
+                          description: 'Agent called; the Flow calls it with its own
+                            ServiceAccount (allowedCallers entry flow: <name>).'
+                          maxLength: 63
+                          type: string
+                        interface:
+                          description: Interface name. Default ask.
+                          pattern: ^[a-z][a-z0-9-]{0,62}$
+                          type: string
+                        method:
+                          description: Method of the operation. Default POST.
+                          enum:
+                          - POST
+                          - PUT
+                          - PATCH
+                          type: string
+                        path:
+                          description: Path of the operation, such as /v1/incidents.
+                          maxLength: 1024
+                          pattern: ^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$
+                          type: string
+                        port:
+                          anyOf:
+                          - type: integer
+                          - type: string
+                          description: Port of the Service, by number or name.
+                          x-kubernetes-int-or-string: true
+                        service:
+                          description: 'Service called: the step input is the JSON
+                            body, the JSON response its output.'
+                          maxLength: 63
+                          type: string
+                        version:
+                          description: Version of the interface. Default v1.
+                          pattern: ^v[0-9]{1,4}$
+                          type: string
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a target names exactly one of agent or service
+                        rule: has(self.agent) != has(self.service)
+                      - message: a service target needs port and path
+                        rule: '!has(self.service) || (has(self.port) && has(self.path))'
+                    continueOnError:
+                      description: |-
+                        ContinueOnError keeps a forEach step going when an item fails: its output is null and its error is
+                        in steps.<name>.errors.
+                      type: boolean
+                    dependsOn:
+                      description: DependsOn lists steps that end before this one
+                        starts. A skipped step counts as ended.
+                      items:
+                        type: string
+                      maxItems: 20
+                      type: array
+                    evaluate:
+                      description: Evaluate judges each output and runs the step again
+                        with feedback until it is accepted.
+                      properties:
+                        accept:
+                          description: Accept is a CEL expression over evaluation
+                            (the evaluator's output, or the step's own without call).
+                          maxLength: 1024
+                          minLength: 1
+                          type: string
+                        call:
+                          description: Call is the evaluator; without it, accept is
+                            checked over the step's own output.
+                          properties:
+                            agent:
+                              description: 'Agent called; the Flow calls it with its
+                                own ServiceAccount (allowedCallers entry flow: <name>).'
+                              maxLength: 63
+                              type: string
+                            interface:
+                              description: Interface name. Default ask.
+                              pattern: ^[a-z][a-z0-9-]{0,62}$
+                              type: string
+                            method:
+                              description: Method of the operation. Default POST.
+                              enum:
+                              - POST
+                              - PUT
+                              - PATCH
+                              type: string
+                            path:
+                              description: Path of the operation, such as /v1/incidents.
+                              maxLength: 1024
+                              pattern: ^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$
+                              type: string
+                            port:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              description: Port of the Service, by number or name.
+                              x-kubernetes-int-or-string: true
+                            service:
+                              description: 'Service called: the step input is the
+                                JSON body, the JSON response its output.'
+                              maxLength: 63
+                              type: string
+                            version:
+                              description: Version of the interface. Default v1.
+                              pattern: ^v[0-9]{1,4}$
+                              type: string
+                          type: object
+                          x-kubernetes-validations:
+                          - message: a target names exactly one of agent or service
+                            rule: has(self.agent) != has(self.service)
+                          - message: a service target needs port and path
+                            rule: '!has(self.service) || (has(self.port) && has(self.path))'
+                        feedback:
+                          description: Feedback is a CEL expression over evaluation,
+                            given to the next attempt as attempt.feedback.
+                          maxLength: 1024
+                          type: string
+                        input:
+                          description: Input of the evaluator, with attempt.output
+                            the output judged.
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        maxAttempts:
+                          description: MaxAttempts bounds the loop. Default 3, at
+                            most 5.
+                          format: int32
+                          maximum: 5
+                          minimum: 1
+                          type: integer
+                        onExhausted:
+                          default: Fail
+                          description: 'OnExhausted: Fail (default) or UseLast.'
+                          enum:
+                          - Fail
+                          - UseLast
+                          type: string
+                      required:
+                      - accept
+                      type: object
+                    forEach:
+                      description: |-
+                        ForEach is a CEL expression yielding a list; the step runs once per item, with item and index in
+                        its input. steps.<name>.outputs holds the outputs in item order.
+                      maxLength: 1024
+                      type: string
+                    input:
+                      description: |-
+                        Input of the call: literal JSON, or values written exactly "${expr}" in CEL over flow.input, steps,
+                        item, index, and attempt. Default {}.
+                      type: object
+                      x-kubernetes-preserve-unknown-fields: true
+                    maxItems:
+                      description: MaxItems bounds the forEach list; a longer list
+                        fails the step (TooManyItems). Default 20, at most 50.
+                      format: int32
+                      maximum: 50
+                      minimum: 1
+                      type: integer
+                    maxParallel:
+                      description: MaxParallel is how many items run at once. Default
+                        5.
+                      format: int32
+                      maximum: 20
+                      minimum: 1
+                      type: integer
+                    name:
+                      description: Name of the step; CEL reads its output as steps.<name>.output.
+                      pattern: ^[a-z][a-zA-Z0-9]{0,62}$
+                      type: string
+                    retries:
+                      description: |-
+                        Retries of a failed call, each with its own idempotency key. Default 0: a service that does not
+                        deduplicate on the key must not be retried.
+                      format: int32
+                      maximum: 5
+                      minimum: 0
+                      type: integer
+                    route:
+                      description: Route calls one of several targets, chosen by a
+                        CEL expression.
+                      properties:
+                        cases:
+                          additionalProperties:
+                            description: StepTarget is an interface of an Agent, or
+                              one HTTP operation of a Service, of the Flow's namespace.
+                            properties:
+                              agent:
+                                description: 'Agent called; the Flow calls it with
+                                  its own ServiceAccount (allowedCallers entry flow:
+                                  <name>).'
+                                maxLength: 63
+                                type: string
+                              interface:
+                                description: Interface name. Default ask.
+                                pattern: ^[a-z][a-z0-9-]{0,62}$
+                                type: string
+                              method:
+                                description: Method of the operation. Default POST.
+                                enum:
+                                - POST
+                                - PUT
+                                - PATCH
+                                type: string
+                              path:
+                                description: Path of the operation, such as /v1/incidents.
+                                maxLength: 1024
+                                pattern: ^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$
+                                type: string
+                              port:
+                                anyOf:
+                                - type: integer
+                                - type: string
+                                description: Port of the Service, by number or name.
+                                x-kubernetes-int-or-string: true
+                              service:
+                                description: 'Service called: the step input is the
+                                  JSON body, the JSON response its output.'
+                                maxLength: 63
+                                type: string
+                              version:
+                                description: Version of the interface. Default v1.
+                                pattern: ^v[0-9]{1,4}$
+                                type: string
+                            type: object
+                            x-kubernetes-validations:
+                            - message: a target names exactly one of agent or service
+                              rule: has(self.agent) != has(self.service)
+                            - message: a service target needs port and path
+                              rule: '!has(self.service) || (has(self.port) && has(self.path))'
+                          description: Cases by value.
+                          maxProperties: 20
+                          minProperties: 1
+                          type: object
+                        default:
+                          description: Default is called when no case matches; without
+                            it, an unmatched value fails the step (NoRoute).
+                          properties:
+                            agent:
+                              description: 'Agent called; the Flow calls it with its
+                                own ServiceAccount (allowedCallers entry flow: <name>).'
+                              maxLength: 63
+                              type: string
+                            interface:
+                              description: Interface name. Default ask.
+                              pattern: ^[a-z][a-z0-9-]{0,62}$
+                              type: string
+                            method:
+                              description: Method of the operation. Default POST.
+                              enum:
+                              - POST
+                              - PUT
+                              - PATCH
+                              type: string
+                            path:
+                              description: Path of the operation, such as /v1/incidents.
+                              maxLength: 1024
+                              pattern: ^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$
+                              type: string
+                            port:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              description: Port of the Service, by number or name.
+                              x-kubernetes-int-or-string: true
+                            service:
+                              description: 'Service called: the step input is the
+                                JSON body, the JSON response its output.'
+                              maxLength: 63
+                              type: string
+                            version:
+                              description: Version of the interface. Default v1.
+                              pattern: ^v[0-9]{1,4}$
+                              type: string
+                          type: object
+                          x-kubernetes-validations:
+                          - message: a target names exactly one of agent or service
+                            rule: has(self.agent) != has(self.service)
+                          - message: a service target needs port and path
+                            rule: '!has(self.service) || (has(self.port) && has(self.path))'
+                        "on":
+                          description: On is a CEL expression whose string value names
+                            the case.
+                          maxLength: 1024
+                          minLength: 1
+                          type: string
+                      required:
+                      - cases
+                      - "on"
+                      type: object
+                    timeout:
+                      description: Timeout of one call. Default 5m.
+                      type: string
+                    when:
+                      description: When is a CEL expression; false skips the step.
+                      maxLength: 1024
+                      type: string
+                  required:
+                  - name
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a step has exactly one of call, route, or approval
+                    rule: '[has(self.call), has(self.route), has(self.approval)].exists_one(x,
+                      x)'
+                  - message: an approval step has no forEach, evaluate, or input
+                    rule: '!has(self.approval) || (!has(self.forEach) && !has(self.evaluate)
+                      && !has(self.input))'
+                maxItems: 20
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+            required:
+            - steps
+            type: object
+          status:
+            description: FlowStatus is the observed state of a Flow.
+            properties:
+              conditions:
+                description: 'Conditions: Ready once every step is valid and every
+                  target exists and admits the Flow.'
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              observedGeneration:
+                format: int64
+                type: integer
+              serviceAccount:
+                description: ServiceAccount the Flow calls with.
+                type: string
+              url:
+                description: 'URL starts a run over HTTP: POST the flow input.'
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: a Flow name has at most 58 characters, as its ServiceAccount flow-<name>
+          rule: self.metadata.name.size() <= 58
+    served: true
+    storage: true
+    subresources:
+      status: {}

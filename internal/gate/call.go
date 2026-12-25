@@ -24,24 +24,18 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"reflect"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/cel-go/cel"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/flow"
 )
 
 // The gate image in call mode is one scheduled call of an AgentTrigger (0003 §5): it starts the run
 // asynchronously, with one idempotency key per scheduled time, and follows it until it ends.
-
-// expression is a whole JSON string value written "${expr}", as in Flows (0001 §3, Expressions).
-var expression = regexp.MustCompile(`^\$\{(.+)\}$`)
 
 var triggerEnv, _ = cel.NewEnv(cel.Variable("trigger", cel.MapType(cel.StringType, cel.StringType)))
 
@@ -49,7 +43,7 @@ var triggerEnv, _ = cel.NewEnv(cel.Variable("trigger", cel.MapType(cel.StringTyp
 // It answers whether the input has expressions, so that literal input can be checked against the schema.
 func CheckTriggerInput(raw []byte) (bool, error) {
 	found := false
-	_, err := expandExpressions(raw, func(s string) (any, error) {
+	_, err := flow.Expand(raw, func(s string) (any, error) {
 		found = true
 		_, iss := triggerEnv.Compile(s)
 		return nil, iss.Err()
@@ -60,72 +54,17 @@ func CheckTriggerInput(raw []byte) (bool, error) {
 // TriggerInput evaluates a trigger's input for one scheduled time.
 func TriggerInput(raw []byte, name string, scheduled time.Time) (json.RawMessage, error) {
 	vars := map[string]any{"trigger": map[string]string{"name": name, "scheduledTime": scheduled.UTC().Format(time.RFC3339)}}
-	v, err := expandExpressions(raw, func(s string) (any, error) {
-		ast, iss := triggerEnv.Compile(s)
-		if iss.Err() != nil {
-			return nil, iss.Err()
-		}
-		prg, err := triggerEnv.Program(ast)
+	v, err := flow.Expand(raw, func(s string) (any, error) {
+		out, err := flow.Eval(triggerEnv, s, vars)
 		if err != nil {
 			return nil, err
 		}
-		out, _, err := prg.Eval(vars)
-		if err != nil {
-			return nil, err
-		}
-		native, err := out.ConvertToNative(reflect.TypeFor[*structpb.Value]())
-		if err != nil {
-			return nil, err
-		}
-		b, err := protojson.Marshal(native.(*structpb.Value))
-		return json.RawMessage(b), err
+		return flow.Native(out)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(v)
-}
-
-// expandExpressions decodes JSON and replaces every "${expr}" string with what f gives for expr.
-func expandExpressions(raw []byte, f func(expr string) (any, error)) (any, error) {
-	if len(raw) == 0 {
-		raw = []byte("{}")
-	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil, err
-	}
-	var walk func(any) (any, error)
-	walk = func(v any) (any, error) {
-		switch t := v.(type) {
-		case string:
-			if m := expression.FindStringSubmatch(t); m != nil {
-				out, err := f(m[1])
-				if err != nil {
-					return nil, fmt.Errorf("%s: %w", t, err)
-				}
-				return out, nil
-			}
-		case map[string]any:
-			for k, e := range t {
-				out, err := walk(e)
-				if err != nil {
-					return nil, err
-				}
-				t[k] = out
-			}
-		case []any:
-			for i, e := range t {
-				out, err := walk(e)
-				if err != nil {
-					return nil, err
-				}
-				t[i] = out
-			}
-		}
-		return v, nil
-	}
-	return walk(v)
 }
 
 // ScheduledTime reads a CronJob Job's scheduled time from its name, <cronjob>-<minutes since the epoch>.

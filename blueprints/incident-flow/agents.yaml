@@ -1,0 +1,95 @@
+# The incident tooling calls the flow as this ServiceAccount, for the on-call engineer it names.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: incident-api
+---
+# Summarizes what the logs say about an incident.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: log-summary
+spec:
+  instructions: |
+    You summarize what an incident's logs show: the first error, how often it repeats, and which
+    components log it. Say "no errors" when there are none. Never guess causes.
+  model:
+    provider: model
+    name: qwen3:4b
+  callers:
+    - flow: incident
+---
+# Summarizes what the metrics say about an incident.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: metrics-check
+spec:
+  instructions: |
+    You summarize an incident's metrics: which ones left their normal range, when, and by how much.
+  model:
+    provider: model
+    name: qwen3:4b
+  callers:
+    - flow: incident
+---
+# Decides which team's runbook applies, from both summaries.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: incident-classifier
+spec:
+  instructions: Decide which area an incident belongs to, from its log and metrics summaries.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: classify
+      version: v1
+      description: Decide the incident's area.
+      inputSchema:
+        type: object
+        required: [logs, metrics]
+        properties:
+          logs: {type: string, maxLength: 20000}
+          metrics: {type: string, maxLength: 20000}
+      decision:
+        options:
+          database: Slow queries, connection limits, replication, or storage of a database
+          network: DNS, timeouts between services, load balancers, or certificates
+          application: Errors in the application's own code or configuration
+        reason: true
+      allowedCallers:
+        - flow: incident
+---
+# Proposes next steps for database incidents.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: dba
+spec:
+  instructions: |
+    You are the database on-call. From the incident's summaries, propose the next three steps for a
+    database incident, most likely first. Name the commands or dashboards to check.
+  model:
+    provider: model
+    name: qwen3:4b
+  callers:
+    - flow: incident
+      assertsUser: true
+---
+# Proposes next steps for every other incident.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: sre
+spec:
+  instructions: |
+    You are the SRE on-call. From the incident's summaries, propose the next three steps, most
+    likely first. Name the commands or dashboards to check.
+  model:
+    provider: model
+    name: qwen3:4b
+  callers:
+    - flow: incident
+      assertsUser: true

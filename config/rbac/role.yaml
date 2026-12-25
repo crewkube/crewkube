@@ -28,6 +28,12 @@ rules:
   - list
   - watch
 - apiGroups:
+  - ""
+  resources:
+  - serviceaccounts/token
+  verbs:
+  - create
+- apiGroups:
   - apps
   resources:
   - controllerrevisions
@@ -94,6 +100,7 @@ rules:
   - agentpolicies
   - agenttriggers
   - applications
+  - flows
   - interfacecontracts
   - modelproviders
   - skills
@@ -112,6 +119,7 @@ rules:
   - agents/status
   - agenttriggers/status
   - applications/status
+  - flows/status
   - interfacecontracts/status
   - modelproviders/status
   - skills/status
@@ -217,6 +225,14 @@ rules:
   - clusterrolebindings
   verbs:
   - patch
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resourceNames:
+  - crewkube-flow-engine-outputs
+  resources:
+  - clusterroles
+  verbs:
+  - bind
 - apiGroups:
   - rbac.authorization.k8s.io
   resourceNames:

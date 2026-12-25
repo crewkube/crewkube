@@ -185,3 +185,65 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 		})
 	}
 })
+
+// The Flow blueprints, run as their README says, approved by a member of the approvers' group.
+var _ = Describe("Flow blueprints", Ordered, Label("blueprints"), func() {
+	blueprints := []struct {
+		dir, namespace, flow, input, step, group string
+		agents                                   []string
+		served                                   [2]string // stand-in Deployment, a line its log must have
+	}{
+		{"incident-flow", "incidents", "incident", `{"incidentId":"INC-4711"}`, "approve", "oncall",
+			[]string{"log-summary", "metrics-check", "incident-classifier", "dba", "sre"},
+			[2]string{"status-page", "incident report published"}},
+		{"invoice-approval", "invoices", "invoice", `{"document":"Example Supplies Ltd. Invoice 7. Total EUR 99"}`,
+			"review", "accounts-payable", []string{"extractor"}, [2]string{"erp", "invoice booked"}},
+	}
+
+	BeforeAll(deployAgent) // the fake model in the demo namespace
+	AfterAll(removeAgent)
+
+	for _, b := range blueprints {
+		It(fmt.Sprintf("runs %s as written", b.dir), func() {
+			DeferCleanup(func() {
+				_, _ = utils.Run(exec.Command("kubectl", "delete", "-k", "blueprints/"+b.dir, "--wait", "--timeout=3m"))
+			})
+			Eventually(func() error {
+				_, err := utils.Run(exec.Command("kubectl", "apply", "-k", "blueprints/"+b.dir))
+				return err
+			}, "1m", "3s").Should(Succeed())
+			provider := exec.Command("kubectl", "apply", "-n", b.namespace, "-f", "-")
+			provider.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1alpha1","kind":"ModelProvider",` +
+				`"metadata":{"name":"model"},"spec":{"type":"openai-compatible","url":"http://fakemodel.` + agentNS + `/v1"}}`)
+			_, err := utils.Run(provider)
+			Expect(err).NotTo(HaveOccurred())
+			for _, a := range b.agents {
+				waitAgentReadyIn(b.namespace, a)
+			}
+			get := func(name, path string) func() string {
+				return func() string {
+					out, _ := utils.Run(exec.Command("kubectl", "-n", b.namespace, "get", name, "-o", "jsonpath={"+path+"}"))
+					return out
+				}
+			}
+			Eventually(get("flow/"+b.flow, `.status.conditions[?(@.type=="Ready")].reason`), "2m", "2s").Should(Equal("Ready"))
+
+			create := exec.Command("kubectl", "-n", b.namespace, "create", "-o", "name", "-f", "-")
+			create.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1alpha1","kind":"FlowRun",` +
+				`"metadata":{"generateName":"` + b.flow + `-"},"spec":{"flow":"` + b.flow + `","input":` + b.input + `}}`)
+			run, err := utils.Run(create)
+			Expect(err).NotTo(HaveOccurred())
+			run = strings.TrimSpace(run)
+			Eventually(get(run, ".status.phase"), "3m", "2s").Should(Equal("AwaitingApproval"), get(run, ".status"))
+
+			patch := fmt.Sprintf(`{"spec":{"approvals":[{"step":%q,"decision":"Approve","user":"pat"}]}}`, b.step)
+			_, err = utils.Run(exec.Command("kubectl", "-n", b.namespace, "--as", "pat", "--as-group", b.group,
+				"patch", run, "--type=merge", "-p", patch))
+			Expect(err).NotTo(HaveOccurred())
+			Eventually(get(run, ".status.phase"), "3m", "2s").Should(Equal("Succeeded"), get(run, ".status"))
+			logs, err := utils.Run(exec.Command("kubectl", "-n", b.namespace, "logs", "deployment/"+b.served[0]))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(logs).To(ContainSubstring(b.served[1]))
+		})
+	}
+})

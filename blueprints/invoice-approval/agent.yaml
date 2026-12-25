@@ -1,0 +1,36 @@
+# The document-extraction blueprint's extractor, with the purchase order number added to its output.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: extractor
+spec:
+  instructions: |
+    You read invoices and extract their data exactly as written. Amounts as numbers without currency
+    signs, the currency as an ISO 4217 code. Never invent a value: use an empty string or 0 if the
+    invoice does not show it.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: extract
+      version: v1
+      description: Extract supplier, number, purchase order, and total from an invoice.
+      inputSchema:
+        type: object
+        required: [document]
+        properties:
+          document:
+            type: string
+            maxLength: 50000
+      outputSchema:
+        type: object
+        required: [supplier, invoiceNumber, purchaseOrder, total, currency]
+        additionalProperties: false
+        properties:
+          supplier: {type: string}
+          invoiceNumber: {type: string}
+          purchaseOrder: {type: string}
+          total: {type: number}
+          currency: {type: string}
+      allowedCallers:
+        - flow: invoice

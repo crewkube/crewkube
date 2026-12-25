@@ -433,6 +433,7 @@ type runView struct {
 	Timeline       []crewkubev1alpha1.TimelineEntry `json:"timeline,omitempty"`
 	CreatedAt      metav1.Time                      `json:"createdAt"`
 	CompletionTime *metav1.Time                     `json:"completionTime,omitempty"`
+	Revision       string                           `json:"revision,omitempty"`
 }
 
 // ownRun authenticates the caller and reads the run it names. Another caller's run, or another user's,
@@ -478,7 +479,7 @@ func phaseOf(run *crewkubev1alpha1.AgentRun) crewkubev1alpha1.RunPhase {
 func viewOf(run *crewkubev1alpha1.AgentRun) runView {
 	v := runView{RunID: run.Name, Status: phaseOf(run), Interface: run.Spec.Interface,
 		Version: run.Spec.Version, Error: run.Status.Error, Timeline: run.Status.Timeline,
-		CreatedAt: run.CreationTimestamp, CompletionTime: run.Status.CompletionTime}
+		CreatedAt: run.CreationTimestamp, CompletionTime: run.Status.CompletionTime, Revision: run.Status.Revision}
 	if run.Status.Output != nil {
 		v.Output = run.Status.Output.Raw
 	}

@@ -1,0 +1,217 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: flowruns.crewkube.com
+spec:
+  group: crewkube.com
+  names:
+    kind: FlowRun
+    listKind: FlowRunList
+    plural: flowruns
+    singular: flowrun
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.flow
+      name: Flow
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.error
+      name: Error
+      priority: 1
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: FlowRun is one execution of a Flow.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: FlowRunSpec is one execution of a Flow. Only approvals may
+              change after creation.
+            properties:
+              approvals:
+                description: Approvals given; entries are only added, each by the
+                  approver it names.
+                items:
+                  description: FlowApproval is one approver's decision on one waiting
+                    step.
+                  properties:
+                    decision:
+                      description: ApprovalDecision approves or rejects a step.
+                      enum:
+                      - Approve
+                      - Reject
+                      type: string
+                    reason:
+                      maxLength: 1024
+                      type: string
+                    step:
+                      pattern: ^[a-z][a-zA-Z0-9]{0,62}$
+                      type: string
+                    user:
+                      description: 'User is the approver: the admission webhook refuses
+                        any name but the requesting user''s.'
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  required:
+                  - decision
+                  - step
+                  - user
+                  type: object
+                maxItems: 20
+                type: array
+              flow:
+                description: Flow of the run's namespace.
+                maxLength: 58
+                minLength: 1
+                type: string
+              input:
+                description: Input of the run, flow.input in expressions.
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
+              user:
+                description: |-
+                  User is the run's user context, passed to every step. With kubectl it can only be the requesting
+                  Kubernetes user, with issuer kubernetes (proposal 0005 §2.3).
+                properties:
+                  issuer:
+                    maxLength: 253
+                    type: string
+                  username:
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - username
+                type: object
+            required:
+            - flow
+            type: object
+          status:
+            description: |-
+              FlowRunStatus is the observed state of a FlowRun. Step outputs are in the Secret named in outputs,
+              readable only by the flow engine.
+            properties:
+              calls:
+                description: Calls made so far, retries and attempts included.
+                format: int32
+                type: integer
+              completionTime:
+                format: date-time
+                type: string
+              error:
+                description: 'Error of a failed run: the failed step and its reason.'
+                type: string
+              outputs:
+                description: Outputs is the Secret holding step outputs and the run's
+                  output.
+                type: string
+              phase:
+                description: FlowRunPhase is where a run stands.
+                enum:
+                - Pending
+                - Running
+                - AwaitingApproval
+                - Succeeded
+                - Failed
+                type: string
+              startTime:
+                format: date-time
+                type: string
+              steps:
+                description: Steps in the Flow's order.
+                items:
+                  description: FlowStepStatus is one step of a run.
+                  properties:
+                    accepted:
+                      description: Accepted is false when evaluate ran out of attempts
+                        and onExhausted is UseLast.
+                      type: boolean
+                    approvedBy:
+                      description: ApprovedBy is the approver who decided.
+                      type: string
+                    attempts:
+                      description: Attempts of an evaluate step (the last item's).
+                      format: int32
+                      type: integer
+                    case:
+                      description: Case a route step took.
+                      type: string
+                    completionTime:
+                      format: date-time
+                      type: string
+                    items:
+                      description: Items of a forEach step.
+                      format: int32
+                      type: integer
+                    message:
+                      type: string
+                    name:
+                      type: string
+                    phase:
+                      description: StepPhase is where a step stands.
+                      enum:
+                      - Pending
+                      - Running
+                      - AwaitingApproval
+                      - Succeeded
+                      - Failed
+                      - Skipped
+                      type: string
+                    reason:
+                      description: |-
+                        Reason a step failed: NoRoute, TooManyItems, NotAccepted, Rejected, ApprovalTimeout, Timeout,
+                        CallFailed, InvalidExpression.
+                      type: string
+                    revisions:
+                      description: Revisions of the agents that served the step's
+                        calls.
+                      items:
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: set
+                    startTime:
+                      format: date-time
+                      type: string
+                  required:
+                  - name
+                  - phase
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

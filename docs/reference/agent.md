@@ -95,6 +95,7 @@ The decision of every guardrail that matched is in the audit line and the metric
 | `serviceAccount` | A ServiceAccount of the agent's namespace. |
 | `agent` | An Agent of the agent's namespace; it calls with its own ServiceAccount. |
 | `trigger` | An [AgentTrigger](agenttrigger.md) of the agent's namespace; it calls with its ServiceAccount `trigger-<name>` and sends no user context. |
+| `flow` | A [Flow](flow.md) of the agent's namespace; its steps call with its ServiceAccount `flow-<name>`. With `assertsUser`, the run's user context reaches the agent. |
 | `agentSelector` | Every other Agent of the namespace with these labels; `{}` allows them all. For a guard agent that serves every agent a policy covers. Not with `assertsUser`. |
 | `assertsUser` | Trusts the caller to send a user context (`Crewkube-User`). From any other caller, a call with one is refused with `403 Forbidden`. |
 

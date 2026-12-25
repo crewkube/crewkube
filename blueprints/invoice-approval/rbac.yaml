@@ -1,0 +1,13 @@
+# Accounts payable starts, reads, and approves invoice runs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: accounts-payable-flowruns
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: crewkube-flowrun
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: accounts-payable

@@ -1,0 +1,10 @@
+# One run, started with kubectl create -f; kubectl crewkube flow run does the same and sets your user.
+apiVersion: crewkube.com/v1alpha1
+kind: FlowRun
+metadata:
+  generateName: incident-
+  namespace: incidents
+spec:
+  flow: incident
+  input:
+    incidentId: INC-4711

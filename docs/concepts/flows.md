@@ -7,8 +7,8 @@ Tools let an agent decide what to call. A **flow** decides for it: steps that mu
   <figcaption>Figure 6.1 · A flow sets the order: parallel steps, a dependency, an approval</figcaption>
 </figure>
 
-!!! info "Planned for v0.3"
-    Flows are part of the design and not yet implemented.
+!!! info "Status"
+    v0.3 implements Flows on the built-in engine; the `argo` engine follows with the Argo adapter. Fields and limits are on the [Flow reference page](../reference/flow.md).
 
 !!! tip "You may not need a flow"
     Any workflow engine can call agents like any other service, and it then owns retries, history, and durability. The blueprint `external-engines` shows Argo Workflows and Temporal calling an agent. Use a `Flow` for small, simple cases.
@@ -193,20 +193,19 @@ kind: FlowRun
 metadata:
   generateName: incident-report-
 spec:
-  flowRef:
-    name: incident-report
+  flow: incident-report
   input:
     incidentId: "INC-4711"
 ```
 
-Or call the flow over HTTP like an agent. It answers `202 Accepted` with the run's name, and you can poll its status. A run can wait for approval for days without holding a connection open.
+Or start it with `kubectl crewkube flow run incident-report --input '{"incidentId":"INC-4711"}'`, or call the flow over HTTP like an agent, at its `status.url`. It answers `202 Accepted` with the run's name, and you can poll its status. A run can wait for approval for days without holding a connection open: an approver decides with `kubectl crewkube flow approve <run> <step>`.
 
 ## Choose an engine
 
 | `engine` | What runs the flow |
 |---|---|
 | `crewkube` (default) | The built-in engine for small flows: no database. State lives in the `FlowRun`; step outputs are kept in a Secret for 7 days. |
-| `argo` (v0.3) | [Argo Workflows](https://argoproj.github.io/workflows/). CrewKube translates the flow and mirrors the status back. Use it for large outputs, long history, and Argo's UI. |
+| `argo` (follows in v0.3) | [Argo Workflows](https://argoproj.github.io/workflows/). CrewKube translates the flow and mirrors the status back. Use it for large outputs, long history, and Argo's UI. |
 
 The built-in engine is deliberately small, and its limits are explicit: 20 steps per flow, 100 active runs per namespace, 256 KiB of step output per run (use application-managed references in v0.3; CrewKube-managed artifacts are planned for v0.4), 50 items per `forEach`, 5 attempts per `evaluate`, 200 calls per run, runs kept for 7 days, and no open loops, sub-flows, or compensation steps. The engine runs one active replica at a time (leader election); a restarted engine continues its runs from their status. If you need more, switch the engine or call agents from any workflow engine directly. Adapters for Temporal and Dapr Workflow are candidates for later.
 
@@ -238,4 +237,4 @@ steps:
 
 - Each flow has its own identity. An agent allows a flow by name, with an `allowedCallers` entry `flow: incident-report`.
 - Callers of a flow are checked against its `allowedCallers`, and the user context is passed to every step.
-- Who may approve is controlled with Kubernetes RBAC.
+- Approvers are Kubernetes users and groups. An approval is written into the run, and the admission webhook accepts it only from one of the step's approvers, in their own name.

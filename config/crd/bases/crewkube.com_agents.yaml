@@ -74,8 +74,8 @@ spec:
                   Refused together with interfaces.
                 items:
                   description: |-
-                    Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, or an
-                    AgentTrigger, of the same namespace.
+                    Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, an
+                    AgentTrigger, or a Flow, of the same namespace.
                   properties:
                     agent:
                       description: Agent of the agent's namespace; it calls with its
@@ -134,6 +134,11 @@ spec:
                       description: AssertsUser trusts the caller to send a user context;
                         from any other caller, a call with one is refused.
                       type: boolean
+                    flow:
+                      description: Flow of the agent's namespace; its steps call with
+                        the Flow's ServiceAccount, flow-<name>.
+                      maxLength: 58
+                      type: string
                     serviceAccount:
                       description: ServiceAccount of the agent's namespace.
                       maxLength: 253
@@ -146,9 +151,9 @@ spec:
                   type: object
                   x-kubernetes-validations:
                   - message: a caller names exactly one of serviceAccount, agent,
-                      agentSelector, or trigger
+                      agentSelector, trigger, or flow
                     rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger),
-                      has(self.agentSelector)].exists_one(x, x)'
+                      has(self.agentSelector), has(self.flow)].exists_one(x, x)'
                   - message: a trigger sends no user context
                     rule: '!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser'
                   - message: agents chosen by label cannot assert a user context
@@ -172,8 +177,8 @@ spec:
                         callers, nobody can.
                       items:
                         description: |-
-                          Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, or an
-                          AgentTrigger, of the same namespace.
+                          Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, an
+                          AgentTrigger, or a Flow, of the same namespace.
                         properties:
                           agent:
                             description: Agent of the agent's namespace; it calls
@@ -232,6 +237,11 @@ spec:
                             description: AssertsUser trusts the caller to send a user
                               context; from any other caller, a call with one is refused.
                             type: boolean
+                          flow:
+                            description: Flow of the agent's namespace; its steps
+                              call with the Flow's ServiceAccount, flow-<name>.
+                            maxLength: 58
+                            type: string
                           serviceAccount:
                             description: ServiceAccount of the agent's namespace.
                             maxLength: 253
@@ -244,9 +254,10 @@ spec:
                         type: object
                         x-kubernetes-validations:
                         - message: a caller names exactly one of serviceAccount, agent,
-                            agentSelector, or trigger
+                            agentSelector, trigger, or flow
                           rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger),
-                            has(self.agentSelector)].exists_one(x, x)'
+                            has(self.agentSelector), has(self.flow)].exists_one(x,
+                            x)'
                         - message: a trigger sends no user context
                           rule: '!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser'
                         - message: agents chosen by label cannot assert a user context

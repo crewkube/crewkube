@@ -1,0 +1,316 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+
+	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/flow"
+)
+
+const (
+	labelFlow = "crewkube.com/flow"
+	// flowEngineName names the Role and RoleBinding that let the flow engine mint Flow tokens.
+	flowEngineName = "crewkube-flow-engine"
+	// flowOutputsRole is the chart's ClusterRole for the engine's output Secrets, bound per namespace.
+	flowOutputsRole = "crewkube-flow-engine-outputs"
+
+	reasonInvalidStep      = "InvalidStep"
+	reasonCallerNotAllowed = "CallerNotAllowed"
+	kindRoleBinding        = "RoleBinding"
+	verbCreate             = "create"
+)
+
+// flowServiceAccount is the ServiceAccount a Flow calls with.
+func flowServiceAccount(name string) string { return "flow-" + name }
+
+// FlowReconciler checks each Flow, generates its ServiceAccount, and lets the flow engine call as it
+// (0001 §3, Identity): one Role per namespace allows creating tokens only for that namespace's Flow
+// ServiceAccounts. The engine itself is a separate Deployment.
+type FlowReconciler struct {
+	client.Client
+	// EngineURL is the flow engine's address; empty when the engine is not installed.
+	EngineURL string
+	// Engine is the flow engine's ServiceAccount.
+	Engine types.NamespacedName
+}
+
+// +kubebuilder:rbac:groups=crewkube.com,resources=flows,verbs=get;list;watch
+// +kubebuilder:rbac:groups=crewkube.com,resources=flows/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups="",resources=serviceaccounts/token,verbs=create
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,verbs=bind,resourceNames=crewkube-flow-engine-outputs
+
+// Reconcile checks the Flow's steps and targets, applies its ServiceAccount, and keeps the namespace's
+// engine Role in step with its Flows.
+func (r *FlowReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if err := r.syncEngineAccess(ctx, req.Namespace); err != nil {
+		return ctrl.Result{}, err
+	}
+	var f crewkubev1alpha1.Flow
+	if err := r.Get(ctx, req.NamespacedName, &f); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	reason, msg, err := r.check(ctx, &f)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	sa := &corev1.ServiceAccount{APIVersion: "v1", Kind: kindServiceAccount, Namespace: f.Namespace,
+		Name: flowServiceAccount(f.Name), Labels: map[string]string{labelManagedBy: managedBy, labelFlow: f.Name}}
+	if err := applyOwned(ctx, r.Client, &f, "Flow", sa); err != nil {
+		conflict, ok := errors.AsType[*ownershipConflict](err)
+		if !ok {
+			return ctrl.Result{}, err
+		}
+		reason, msg = "OwnershipConflict", conflict.Error()
+	}
+	f.Status.ObservedGeneration = f.Generation
+	f.Status.ServiceAccount = sa.Name
+	f.Status.URL = ""
+	if r.EngineURL != "" {
+		f.Status.URL = r.EngineURL + "/v1/namespaces/" + f.Namespace + "/flows/" + f.Name
+	}
+	ready := metav1.Condition{Type: condReady, Status: metav1.ConditionTrue, Reason: condReady,
+		Message: fmt.Sprintf("%d steps, engine %s", len(f.Spec.Steps), engineOf(&f)), ObservedGeneration: f.Generation}
+	if reason != "" {
+		ready.Status, ready.Reason, ready.Message = metav1.ConditionFalse, reason, msg
+	}
+	meta.SetStatusCondition(&f.Status.Conditions, ready)
+	return ctrl.Result{}, client.IgnoreNotFound(r.Status().Update(ctx, &f))
+}
+
+func engineOf(f *crewkubev1alpha1.Flow) crewkubev1alpha1.FlowEngine {
+	if f.Spec.Engine == "" {
+		return crewkubev1alpha1.EngineCrewKube
+	}
+	return f.Spec.Engine
+}
+
+// decisionRoute is a route over a decision step's choice, checked against its options (0001 §3).
+var decisionRoute = regexp.MustCompile(`^\s*steps\.([a-zA-Z0-9]+)\.output\.decision\s*$`)
+
+// check answers why the Flow cannot run, or "".
+func (r *FlowReconciler) check(ctx context.Context, f *crewkubev1alpha1.Flow) (reason, msg string, err error) {
+	if err := flow.Check(&f.Spec); err != nil {
+		return reasonInvalidStep, err.Error(), nil
+	}
+	switch {
+	case engineOf(f) == crewkubev1alpha1.EngineArgo:
+		return "UnsupportedEngine", "engine argo is not supported yet; use engine crewkube", nil
+	case r.EngineURL == "":
+		return "EngineNotInstalled", "the flow engine is not installed (Helm value flowEngine.enabled)", nil
+	}
+	assertsUser := slices.ContainsFunc(f.Spec.AllowedCallers, func(c crewkubev1alpha1.Caller) bool { return c.AssertsUser })
+	decisions := map[string]map[string]string{} // step -> options of the decision interface it calls
+	for i := range f.Spec.Steps {
+		s := &f.Spec.Steps[i]
+		for _, t := range stepTargets(s) {
+			in, reason, msg, err := r.checkTarget(ctx, f, s.Name, t)
+			if err != nil || reason != "" {
+				return reason, msg, err
+			}
+			if in == nil {
+				continue
+			}
+			if (in.RequireUserContext || in.RequireVerifiedUser) && !assertsUser {
+				return "UserRequired", fmt.Sprintf("step %s: Agent %s interface %s/%s requires a user context; "+
+					"add an allowedCallers entry with assertsUser to the Flow", s.Name, t.Agent, in.Name, in.Version), nil
+			}
+			if s.Call != nil && in.Decision != nil {
+				decisions[s.Name] = in.Decision.Options
+			}
+		}
+		if s.Route == nil {
+			continue
+		}
+		m := decisionRoute.FindStringSubmatch(s.Route.On)
+		if m == nil || decisions[m[1]] == nil {
+			continue
+		}
+		options := decisions[m[1]]
+		for c := range s.Route.Cases {
+			if _, ok := options[c]; !ok {
+				return reasonInvalidStep, fmt.Sprintf("step %s: case %s is no option of step %s", s.Name, c, m[1]), nil
+			}
+		}
+		if s.Route.Default == nil {
+			for _, o := range sortedKeys(options) {
+				if _, ok := s.Route.Cases[o]; !ok {
+					return reasonInvalidStep, fmt.Sprintf("step %s: option %s of step %s has no case and there is no default",
+						s.Name, o, m[1]), nil
+				}
+			}
+		}
+	}
+	// shortcut: route cases with different output schemas are not reported (RouteSchemasDiffer); add it when routes feed typed steps.
+	return "", "", nil
+}
+
+// stepTargets lists every target a step may call.
+func stepTargets(s *crewkubev1alpha1.FlowStep) []crewkubev1alpha1.StepTarget {
+	var out []crewkubev1alpha1.StepTarget
+	if s.Call != nil {
+		out = append(out, *s.Call)
+	}
+	if s.Route != nil {
+		for _, c := range sortedKeys(s.Route.Cases) {
+			out = append(out, s.Route.Cases[c])
+		}
+		if s.Route.Default != nil {
+			out = append(out, *s.Route.Default)
+		}
+	}
+	if s.Evaluate != nil && s.Evaluate.Call != nil {
+		out = append(out, *s.Evaluate.Call)
+	}
+	return out
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	return slices.Sorted(maps.Keys(m))
+}
+
+// checkTarget finds an agent target's interface and checks that it admits the Flow; a service target
+// only has to exist.
+func (r *FlowReconciler) checkTarget(ctx context.Context, f *crewkubev1alpha1.Flow, step string,
+	t crewkubev1alpha1.StepTarget) (*crewkubev1alpha1.Interface, string, string, error) {
+	if t.Service != "" {
+		var svc corev1.Service
+		if err := r.Get(ctx, client.ObjectKey{Namespace: f.Namespace, Name: t.Service}, &svc); err != nil {
+			if apierrors.IsNotFound(err) {
+				return nil, reasonNoTarget, fmt.Sprintf("step %s: Service %s does not exist", step, t.Service), nil
+			}
+			return nil, "", "", err
+		}
+		return nil, "", "", nil
+	}
+	name, version := t.Interface, t.Version
+	if name == "" {
+		name = defaultInterface
+	}
+	if version == "" {
+		version = "v1"
+	}
+	where := fmt.Sprintf("step %s: Agent %s interface %s/%s", step, t.Agent, name, version)
+	var a crewkubev1alpha1.Agent
+	if err := r.Get(ctx, client.ObjectKey{Namespace: f.Namespace, Name: t.Agent}, &a); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, reasonNoTarget, fmt.Sprintf("step %s: Agent %s does not exist", step, t.Agent), nil
+		}
+		return nil, "", "", err
+	}
+	resolved, err := withContracts(ctx, r.Client, &a)
+	if invalid, ok := errors.AsType[*invalidSpec](err); ok {
+		return nil, reasonNoTarget, where + ": " + invalid.message, nil
+	}
+	if err != nil {
+		return nil, "", "", err
+	}
+	interfaces := interfacesOf(&resolved.Spec)
+	i := slices.IndexFunc(interfaces, func(in crewkubev1alpha1.Interface) bool { return in.Name == name && in.Version == version })
+	if i < 0 {
+		return nil, reasonNoTarget, where + " does not exist", nil
+	}
+	if !slices.ContainsFunc(interfaces[i].AllowedCallers, func(c crewkubev1alpha1.Caller) bool { return c.Flow == f.Name }) {
+		return nil, reasonCallerNotAllowed, where + " has no allowedCallers entry flow: " + f.Name, nil
+	}
+	return &interfaces[i], "", "", nil
+}
+
+// syncEngineAccess lets the engine create tokens for exactly the namespace's Flow ServiceAccounts and
+// keep output Secrets there. With no Flow left it removes both: a Role with no resourceNames would
+// allow every ServiceAccount.
+func (r *FlowReconciler) syncEngineAccess(ctx context.Context, namespace string) error {
+	if r.Engine.Name == "" {
+		return nil
+	}
+	var list crewkubev1alpha1.FlowList
+	if err := r.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+		return err
+	}
+	var accounts []string
+	for _, f := range list.Items {
+		if f.DeletionTimestamp == nil {
+			accounts = append(accounts, flowServiceAccount(f.Name))
+		}
+	}
+	slices.Sort(accounts)
+	labels := map[string]string{labelManagedBy: managedBy}
+	subjects := []rbacv1.Subject{{Kind: kindServiceAccount, Name: r.Engine.Name, Namespace: r.Engine.Namespace}}
+	role := &rbacv1.Role{APIVersion: rbacAPI, Kind: kindRole, Namespace: namespace, Name: flowEngineName, Labels: labels,
+		Rules: []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"serviceaccounts/token"},
+			Verbs: []string{verbCreate}, ResourceNames: accounts}}}
+	binding := &rbacv1.RoleBinding{APIVersion: rbacAPI, Kind: kindRoleBinding, Namespace: namespace, Name: flowEngineName,
+		Labels: labels, Subjects: subjects,
+		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: kindRole, Name: flowEngineName}}
+	outputs := &rbacv1.RoleBinding{APIVersion: rbacAPI, Kind: kindRoleBinding, Namespace: namespace, Name: flowOutputsRole,
+		Labels: labels, Subjects: subjects,
+		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: flowOutputsRole}}
+	for _, o := range []client.Object{role, binding, outputs} {
+		var err error
+		if len(accounts) == 0 {
+			err = client.IgnoreNotFound(r.Delete(ctx, o))
+		} else {
+			err = applyObject(ctx, r.Client, o)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SetupWithManager reconciles a Flow when it, its ServiceAccount, or an Agent, contract, or Service of
+// its namespace change.
+func (r *FlowReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&crewkubev1alpha1.Flow{}).
+		Owns(&corev1.ServiceAccount{}).
+		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.flowsOf)).
+		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.flowsOf)).
+		Named("flow").
+		Complete(r)
+}
+
+// flowsOf maps an object to every Flow of its namespace.
+func (r *FlowReconciler) flowsOf(ctx context.Context, o client.Object) []reconcile.Request {
+	var list crewkubev1alpha1.FlowList
+	if err := r.List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
+		return nil
+	}
+	reqs := make([]reconcile.Request, 0, len(list.Items))
+	for _, f := range list.Items {
+		reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&f)})
+	}
+	return reqs
+}

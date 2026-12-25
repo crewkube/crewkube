@@ -1,0 +1,179 @@
+# Flow: two agents in parallel, a third with both outputs, an approval, then a service. The demo's
+# fake model answers every agent. status-page is a stand-in that logs each report it gets.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: incident-logs
+  namespace: crewkube-demo
+spec:
+  instructions: Summarize the incident's logs.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - flow: incident
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: incident-metrics
+  namespace: crewkube-demo
+spec:
+  instructions: Summarize the incident's metrics.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - flow: incident
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: incident-classify
+  namespace: crewkube-demo
+spec:
+  instructions: Classify the incident from its logs and metrics.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - flow: incident
+      assertsUser: true
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: status-page
+  namespace: crewkube-demo
+data:
+  incidents: |
+    #!/bin/sh
+    body=$(head -c "${CONTENT_LENGTH:-0}")
+    echo "report published: $body" >&2
+    printf 'Content-Type: application/json\r\n\r\n'
+    printf '{"published":true}\n'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: status-page
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: status-page
+  template:
+    metadata:
+      labels:
+        app: status-page
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: status-page
+          image: busybox:1.37
+          command: [httpd, -f, -p, "8080", -h, /www]
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: cgi
+              mountPath: /www/cgi-bin
+      volumes:
+        - name: cgi
+          configMap:
+            name: status-page
+            defaultMode: 0555
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: status-page
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: status-page
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Flow
+metadata:
+  name: incident
+  namespace: crewkube-demo
+spec:
+  allowedCallers:
+    - serviceAccount: caller
+      assertsUser: true
+  inputSchema:
+    type: object
+    required: [id]
+    properties:
+      id: {type: string}
+  steps:
+    - name: logs
+      call:
+        agent: incident-logs
+      input:
+        prompt: "${flow.input.id}"
+    - name: metrics
+      call:
+        agent: incident-metrics
+      input:
+        prompt: "${flow.input.id}"
+    - name: classify
+      dependsOn: [logs, metrics]
+      call:
+        agent: incident-classify
+      input:
+        prompt: "${'logs: ' + steps.logs.output.text + ', metrics: ' + steps.metrics.output.text}"
+    - name: approve
+      dependsOn: [classify]
+      approval:
+        approvers:
+          - user: alice
+          - user: kubernetes-admin   # the kind cluster's admin, for the plugin
+    - name: publish
+      dependsOn: [approve]
+      call:
+        service: status-page
+        port: http
+        path: /cgi-bin/incidents
+      input:
+        id: "${flow.input.id}"
+        classification: "${steps.classify.output}"
+        approvedBy: "${steps.approve.output.user}"
+  output:
+    published: "${steps.publish.output.published}"
+    approvedBy: "${steps.approve.output.user}"
+---
+# alice approves, mallory tries to; both may start and update runs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: flow-users
+  namespace: crewkube-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: crewkube-flowrun
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: alice
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: mallory

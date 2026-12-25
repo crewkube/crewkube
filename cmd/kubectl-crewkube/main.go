@@ -17,7 +17,8 @@ limitations under the License.
 // Command kubectl-crewkube is the kubectl plugin: kubectl crewkube call <agent> <interface>/<version>
 // --caller <serviceaccount> -f <input> calls an agent as one of its allowed callers (0001 §7.2);
 // kubectl crewkube catalog prints the namespace's interface catalog (0001 §3, Discovery);
-// kubectl crewkube eval run <evaluation> [--wait] runs an AgentEvaluation again (proposal 0004).
+// kubectl crewkube eval run <evaluation> [--wait] runs an AgentEvaluation again (proposal 0004);
+// kubectl crewkube flow run|approve starts a FlowRun or decides one of its approval steps (proposal 0005).
 package main
 
 import (
@@ -47,12 +48,15 @@ import (
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
-const usage = `Call a CrewKube agent as one of its allowed callers, print the interface catalog, or run an evaluation.
+const usage = `Call a CrewKube agent as one of its allowed callers, print the interface catalog, run an evaluation,
+or start and approve flow runs.
 
 Usage:
   kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-f <file>|-] [flags]
   kubectl crewkube catalog [--application <name>] [flags]
   kubectl crewkube eval run <evaluation> [--wait] [flags]
+  kubectl crewkube flow run <flow> [--input <json>] [--wait] [flags]
+  kubectl crewkube flow approve <run> <step> [--reject] [--reason <text>] [flags]
 
 call requests a short-lived token for the ServiceAccount (you need permission to create tokens
 for it), port-forwards to one of the agent's Pods, sends the input, and prints the output.
@@ -63,6 +67,11 @@ one Application's Agents, from the ConfigMap crewkube-catalog (you need permissi
 eval run starts a new run of an AgentEvaluation (you need permission to update it). With --wait it
 waits for the result, prints the failed cases, and exits 0 when it passed, 1 when it failed, and 2
 when it could not run.
+
+flow run creates a FlowRun as you: its user context is your Kubernetes user. With --wait it prints the
+steps when the run ends and exits 0 when it succeeded, 1 when it failed, and 2 when it could not run.
+flow approve approves (or with --reject rejects) a waiting approval step; you must be one of its approvers.
+Both need the role crewkube-flowrun in the namespace.
 
 Flags:
 `
@@ -80,6 +89,9 @@ type options struct {
 	timeout                time.Duration
 	wait                   bool
 	evaluation             string
+	flow, flowInput        string
+	run, step, reason      string
+	reject                 bool
 }
 
 func main() {
@@ -97,6 +109,20 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), o.timeout)
 	defer cancel()
+	switch o.command {
+	case commandFlow + " run":
+		code, err := flowRun(ctx, o, stdout)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "error:", err)
+		}
+		return code
+	case commandFlow + " approve":
+		if err := flowApprove(ctx, o, stdout); err != nil {
+			_, _ = fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		return 0
+	}
 	if o.command == commandEval {
 		code, err := evalRun(ctx, o, stdout)
 		if err != nil {
@@ -131,7 +157,10 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	fs.StringVar(&o.kubeContext, "context", "", "the kubeconfig context")
 	fs.StringVar(&o.kubeconfig, "kubeconfig", "", "the kubeconfig file")
 	fs.DurationVar(&o.timeout, "timeout", 0, "how long to wait for the answer (default 2m, eval run 35m)")
-	fs.BoolVar(&o.wait, "wait", false, "eval run: wait for the result")
+	fs.BoolVar(&o.wait, "wait", false, "eval run, flow run: wait for the result")
+	fs.StringVar(&o.flowInput, "input", "", "flow run: the flow input as a JSON object (default {})")
+	fs.BoolVar(&o.reject, "reject", false, "flow approve: reject instead of approve")
+	fs.StringVar(&o.reason, "reason", "", "flow approve: the reason, recorded in the run")
 	var positional []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -152,13 +181,22 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	if o.timeout == 0 {
 		o.timeout = 2 * time.Minute
 	}
+	switch {
+	case len(positional) == 3 && positional[0] == commandFlow && positional[1] == "run":
+		o.command, o.flow = commandFlow+" run", positional[2]
+		return o, nil
+	case len(positional) == 4 && positional[0] == commandFlow && positional[1] == "approve":
+		o.command, o.run, o.step = commandFlow+" approve", positional[2], positional[3]
+		return o, nil
+	}
 	if len(positional) == 1 && positional[0] == commandCatalog {
 		o.command = commandCatalog
 		return o, nil
 	}
 	if len(positional) != 3 || positional[0] != "call" {
 		fs.Usage()
-		return nil, errors.New("expected: call <agent> <interface>/<version>, catalog, or eval run <evaluation>")
+		return nil, errors.New("expected: call <agent> <interface>/<version>, catalog, eval run <evaluation>, " +
+			"flow run <flow>, or flow approve <run> <step>")
 	}
 	o.command, o.agent = positional[0], positional[1]
 	var ok bool

@@ -1,0 +1,209 @@
+{{- if .Values.flowEngine.enabled }}
+# The flow engine (0001 §3, Engines): the operator image in flow-engine mode. One active replica runs
+# FlowRuns; every replica serves the Flow HTTP endpoint on Service crewkube-flows.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: crewkube-flow-engine
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crewkube-flow-engine
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - crewkube.com
+    resources:
+      - flows
+      - agents
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - crewkube.com
+    resources:
+      - flowruns
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - delete
+  - apiGroups:
+      - crewkube.com
+    resources:
+      - flowruns/status
+    verbs:
+      - get
+      - update
+      - patch
+  # Named ports of service steps.
+  - apiGroups:
+      - ""
+    resources:
+      - services
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: crewkube-flow-engine
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: crewkube-flow-engine
+subjects:
+  - kind: ServiceAccount
+    name: crewkube-flow-engine
+    namespace: {{ .Release.Namespace }}
+---
+# Bound by the operator only in namespaces with Flows, with the Role that lets the engine mint tokens
+# for exactly those Flows' ServiceAccounts: the engine never reads Secrets cluster-wide.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crewkube-flow-engine-outputs
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - create
+      - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: crewkube-flow-engine-leader-election
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - coordination.k8s.io
+    resources:
+      - leases
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - events
+    verbs:
+      - create
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: crewkube-flow-engine-leader-election
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: crewkube-flow-engine-leader-election
+subjects:
+  - kind: ServiceAccount
+    name: crewkube-flow-engine
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crewkube-flow-engine
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+    control-plane: flow-engine
+spec:
+  replicas: {{ .Values.flowEngine.replicas }}
+  selector:
+    matchLabels:
+      control-plane: flow-engine
+      app.kubernetes.io/name: crewkube
+  template:
+    metadata:
+      labels:
+        control-plane: flow-engine
+        app.kubernetes.io/name: crewkube
+    spec:
+      serviceAccountName: crewkube-flow-engine
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: engine
+          image: {{ include "crewkube.image" (dict "root" . "name" "operator") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command:
+            - /app
+          args:
+            - --flow-engine
+            - --leader-elect
+            - --health-probe-bind-address=:8081
+            - --flow-bind-address=:8080
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: health
+              containerPort: 8081
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.flowEngine.resources | nindent 12 }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crewkube-flows
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+spec:
+  selector:
+    control-plane: flow-engine
+    app.kubernetes.io/name: crewkube
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end }}

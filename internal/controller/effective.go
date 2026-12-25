@@ -551,6 +551,8 @@ func callerSubjects(a *crewkubev1alpha1.Agent, allowed []crewkubev1alpha1.Caller
 			sa = c.Agent // an agent calls with its own ServiceAccount, named after it
 		case c.Trigger != "":
 			sa = triggerServiceAccount(c.Trigger)
+		case c.Flow != "":
+			sa = flowServiceAccount(c.Flow)
 		}
 		subjects = append(subjects, "system:serviceaccount:"+a.Namespace+":"+sa)
 		if c.AssertsUser {
