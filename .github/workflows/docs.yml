@@ -24,6 +24,9 @@ jobs:
   publish:
     runs-on: self-hosted # shortcut: the organization's own runner while GitHub-hosted minutes are unpaid
     steps:
+      # setup-envtest leaves its binaries read-only; jobs share this workspace on the self-hosted runner.
+      - name: Make the workspace removable
+        run: chmod -R u+w "$GITHUB_WORKSPACE" 2>/dev/null || true
       - uses: actions/checkout@v4
 
       # The runner's own Python: setup-python has no builds for every distribution.

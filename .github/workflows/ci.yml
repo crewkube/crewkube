@@ -35,6 +35,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      # setup-envtest leaves its binaries read-only; jobs share this workspace on the self-hosted runner.
+      - name: Make the workspace removable
+        run: chmod -R u+w "$GITHUB_WORKSPACE" 2>/dev/null || true
       - name: Clone the code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -90,6 +93,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      # setup-envtest leaves its binaries read-only; jobs share this workspace on the self-hosted runner.
+      - name: Make the workspace removable
+        run: chmod -R u+w "$GITHUB_WORKSPACE" 2>/dev/null || true
       - name: Clone the code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
