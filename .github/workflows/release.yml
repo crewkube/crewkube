@@ -1,14 +1,20 @@
 name: Release
 
-# Runs when a version tag (v0.1.0, v0.2.0-rc.1, ...) is pushed: publishes the operator, gate, and
-# runner images for amd64 and arm64 with an SBOM and provenance, signs them with cosign (keyless,
-# through GitHub's OIDC token), pushes the Helm chart as an OCI artifact and signs it, and creates
-# a draft GitHub release with the kubectl plugin for each platform. A maintainer publishes the draft.
+# Runs when a version tag (v0.1.0, v0.2.0-rc.1, ...) is pushed, or by hand for a tag already pushed:
+# publishes the operator, gate, and runner images for amd64 and arm64 with an SBOM and provenance,
+# signs them with cosign (keyless, through GitHub's OIDC token), pushes the Helm chart as an OCI
+# artifact and signs it, and creates a draft GitHub release with the kubectl plugin for each
+# platform. A maintainer publishes the draft.
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag to release, e.g. v0.3.0
+        required: true
 
 permissions: {}
 
@@ -18,7 +24,9 @@ concurrency:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    # shortcut: the organization's own runner while GitHub-hosted minutes are unpaid; move back to
+    # ubuntu-latest (a disposable machine) once they are paid.
+    runs-on: self-hosted
     permissions:
       contents: write # the draft release
       packages: write # images and chart on ghcr.io
@@ -27,10 +35,19 @@ jobs:
       REGISTRY: ghcr.io/crewkube
       COSIGN_VERSION: v3.1.6
       HELM_VERSION: v4.3.3
+      TAG: ${{ inputs.tag || github.ref_name }}
+      # The runner is not disposable: registry logins go to this job's own folder, removed at the end.
+      DOCKER_CONFIG: ${{ runner.temp }}/release-docker
+      HELM_REGISTRY_CONFIG: ${{ runner.temp }}/release-helm/registry.json
     steps:
+      # setup-envtest leaves its binaries read-only; jobs share this workspace on the self-hosted runner.
+      - name: Make the workspace removable
+        run: chmod -R u+w "$GITHUB_WORKSPACE" 2>/dev/null || true
+
       - name: Clone the code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
 
       - name: Set up Go
@@ -39,50 +56,63 @@ jobs:
           go-version-file: go.mod
 
       - name: Read the version
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-
-      - name: Install cosign and Helm
         run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a version tag: $TAG"; exit 1; }
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          echo "WORK=$RUNNER_TEMP/release" >> "$GITHUB_ENV"
+
+      - name: Install cosign, Helm, and gh
+        run: |
+          bin="$RUNNER_TEMP/bin"; mkdir -p "$bin" "$RUNNER_TEMP/release"; echo "$bin" >> "$GITHUB_PATH"
           # The release binary, checked against its checksums; compiling cosign took three minutes.
           base="https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}"
           curl -sSfLO "${base}/cosign-linux-amd64"
           curl -sSfL "${base}/cosign_checksums.txt" | grep ' cosign-linux-amd64$' | sha256sum -c -
-          sudo install cosign-linux-amd64 /usr/local/bin/cosign && rm cosign-linux-amd64
+          install cosign-linux-amd64 "$bin/cosign" && rm cosign-linux-amd64
           curl -sSfL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz linux-amd64/helm
-          sudo mv linux-amd64/helm /usr/local/bin/helm
+          mv linux-amd64/helm "$bin/helm" && rmdir linux-amd64
+          if ! command -v gh >/dev/null; then
+            v="$(curl -sSfI https://github.com/cli/cli/releases/latest | grep -i '^location:' | sed 's#.*/tag/v##' | tr -d '\r')"
+            f="gh_${v}_linux_amd64.tar.gz"
+            curl -sSfLO "https://github.com/cli/cli/releases/download/v${v}/${f}"
+            curl -sSfL "https://github.com/cli/cli/releases/download/v${v}/gh_${v}_checksums.txt" | grep " ${f}$" | sha256sum -c -
+            tar -xzf "$f" "gh_${v}_linux_amd64/bin/gh" && mv "gh_${v}_linux_amd64/bin/gh" "$bin/gh"
+            rm -rf "$f" "gh_${v}_linux_amd64"
+          fi
 
       - name: Log in to ghcr.io
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          mkdir -p "$DOCKER_CONFIG" "$(dirname "$HELM_REGISTRY_CONFIG")"
+          # Docker finds CLI plugins (buildx) installed for the user under its config folder.
+          if [ -d "$HOME/.docker/cli-plugins" ]; then ln -sfn "$HOME/.docker/cli-plugins" "$DOCKER_CONFIG/cli-plugins"; fi
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           echo "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Build, push, and sign the images
         run: |
-          docker buildx create --use
+          docker buildx rm crewkube-release 2>/dev/null || true # left over from a failed run
+          docker buildx create --name crewkube-release --use
           for image in operator=./cmd/controller gate=./cmd/gate runner=./cmd/runner; do
             name="${image%%=*}"
             docker buildx build --platform linux/amd64,linux/arm64 --build-arg "PKG=${image#*=}" \
-              --sbom=true --provenance=mode=max --push --metadata-file "/tmp/${name}.json" \
+              --sbom=true --provenance=mode=max --push --metadata-file "$WORK/${name}.json" \
               -t "${REGISTRY}/${name}:${VERSION}" .
-            digest="$(jq -r '."containerimage.digest"' "/tmp/${name}.json")"
+            digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$WORK/${name}.json")"
             cosign sign --yes "${REGISTRY}/${name}@${digest}"
           done
-          # The builder's cache fills the runner's disk; the plugin build below needs the space.
-          docker buildx rm
-          docker system prune -af --volumes
 
       - name: Push and sign the chart
         run: |
-          helm package charts/crewkube --version "${VERSION}" --app-version "${VERSION}" --destination /tmp/chart
-          helm push "/tmp/chart/crewkube-${VERSION}.tgz" "oci://${REGISTRY}/charts" 2>&1 | tee /tmp/chart/push.log
-          digest="$(grep -o 'sha256:[0-9a-f]*' /tmp/chart/push.log | head -1)"
+          helm package charts/crewkube --version "${VERSION}" --app-version "${VERSION}" --destination "$WORK/chart"
+          helm push "$WORK/chart/crewkube-${VERSION}.tgz" "oci://${REGISTRY}/charts" 2>&1 | tee "$WORK/chart/push.log"
+          digest="$(grep -o 'sha256:[0-9a-f]*' "$WORK/chart/push.log" | head -1)"
           cosign sign --yes "${REGISTRY}/charts/crewkube@${digest}"
 
       - name: Build the kubectl plugin
         run: |
-          mkdir -p dist
+          rm -rf dist && mkdir -p dist
           for platform in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
             os="${platform%/*}"; arch="${platform#*/}"; ext=""
             [ "$os" = windows ] && ext=".exe"
@@ -91,7 +121,6 @@ jobs:
             tar -czf "dist/kubectl-crewkube_${VERSION}_${os}_${arch}.tar.gz" -C dist "kubectl-crewkube${ext}" \
               -C .. LICENSE
             rm "dist/kubectl-crewkube${ext}"
-            go clean -cache # each platform builds client-go anew; keep the disk free
           done
           (cd dist && sha256sum ./*.tar.gz > checksums.txt)
 
@@ -99,5 +128,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
+          gh release create "$TAG" --draft --verify-tag --generate-notes \
             $([[ "$VERSION" == *-* ]] && echo --prerelease) dist/*
+
+      - name: Remove the logins and the builder
+        if: always()
+        run: |
+          docker buildx rm crewkube-release 2>/dev/null || true
+          docker logout ghcr.io 2>/dev/null || true
+          rm -rf "$DOCKER_CONFIG" "$(dirname "$HELM_REGISTRY_CONFIG")" "$WORK"
