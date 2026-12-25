@@ -65,7 +65,7 @@ Every target admits the Flow by name: the agent's interface lists `flow: inciden
 
 | Field | Description |
 |---|---|
-| `engine` | `crewkube` (default), the built-in engine. `argo` hands the Flow to Argo Workflows; until the Argo adapter is released, such a Flow is not ready (`UnsupportedEngine`). |
+| `engine` | `crewkube` (default), the built-in engine, or `argo`: each run becomes an [Argo Workflow](#argo-workflows). Without Argo installed, an `argo` Flow is not ready (`EngineNotInstalled`). |
 | `allowedCallers` | Who may start a run over HTTP, as on an interface: `serviceAccount`, `agent`, `agentSelector`, `trigger`, or `flow`, with `assertsUser` for callers that pass a user on. Creating a `FlowRun` with `kubectl` needs RBAC instead. |
 | `inputSchema` | JSON Schema 2020-12 the flow input must match over HTTP. Default: any object. |
 | `steps` | 1 to 20 steps, below. |
@@ -159,6 +159,12 @@ The flow engine is a separate Deployment, `crewkube-flow-engine`, installed by t
 Limits: 20 steps per Flow, 50 items per `forEach`, 5 attempts per `evaluate`, 200 calls per run, 256 KiB of call results per run, 100 active runs per namespace over HTTP, retention 7 days. The engine has no open loops, sub-flows, or compensation steps; use another engine for more.
 
 The engine mints tokens only for Flow ServiceAccounts: in each namespace with Flows, the operator keeps a Role that allows creating tokens for exactly those ServiceAccounts, and binds the engine to read and write its output Secrets there. A Flow edited while a run is going changes the rest of that run.
+
+## Argo Workflows
+
+With `engine: argo`, the flow engine creates one Argo `Workflow` per run, named as the run and owned by it, so it goes with the run. Each step is a DAG task that depends as the step does. A call or route step runs the CrewKube gate image in step mode as the Flow's ServiceAccount: it evaluates `when`, the inputs, `route`, `forEach`, and `evaluate` exactly as the built-in engine does, with the same CEL and the same idempotency keys, and passes its outcome to later steps as an Argo output parameter. The Flow's tokens for its targets are projected into the step Pod. An approval step is a `suspend` node: the flow engine decides it from the run's `spec.approvals`, as on the built-in engine, and resumes it. The FlowRun mirrors every node, and the run's output goes to the same Secret, so `kubectl crewkube flow`, the HTTP endpoint, and approvals work the same on both engines.
+
+Argo adds its UI, its history, and its Pod scheduling: each step runs in its own Pod, so long steps hold no engine worker. It needs Argo Workflows installed in the cluster (any namespace); CrewKube needs no Argo client and no Argo server. The operator lets the Argo executor in each step Pod report results (ClusterRole `crewkube-flow-argo-executor`, bound to the Flow's ServiceAccount), and lets the flow engine create Workflows only in namespaces with Argo Flows (`crewkube-flow-engine-argo`). The run's `calls` count stays 0 on Argo: each step container bounds its own calls.
 
 ## Permissions
 

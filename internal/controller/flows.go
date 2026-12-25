@@ -23,6 +23,8 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -46,10 +48,17 @@ const (
 	// flowOutputsRole is the chart's ClusterRole for the engine's output Secrets, bound per namespace.
 	flowOutputsRole = "crewkube-flow-engine-outputs"
 
-	reasonInvalidStep      = "InvalidStep"
-	reasonCallerNotAllowed = "CallerNotAllowed"
-	kindRoleBinding        = "RoleBinding"
-	verbCreate             = "create"
+	// flowArgoRole is the chart's ClusterRole with what Argo's executor needs, bound to Argo Flows' accounts.
+	flowArgoRole = "crewkube-flow-argo-executor"
+	// flowEngineArgoRole is the chart's ClusterRole for the engine's Workflows, bound where Argo Flows are.
+	flowEngineArgoRole = "crewkube-flow-engine-argo"
+
+	reasonInvalidStep        = "InvalidStep"
+	reasonEngineNotInstalled = "EngineNotInstalled"
+	reasonCallerNotAllowed   = "CallerNotAllowed"
+	kindRoleBinding          = "RoleBinding"
+	kindClusterRole          = "ClusterRole"
+	verbCreate               = "create"
 )
 
 // flowServiceAccount is the ServiceAccount a Flow calls with.
@@ -70,6 +79,7 @@ type FlowReconciler struct {
 // +kubebuilder:rbac:groups=crewkube.com,resources=flows/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups="",resources=serviceaccounts/token,verbs=create
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,verbs=bind,resourceNames=crewkube-flow-engine-outputs
+// +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=clusterroles,verbs=bind,resourceNames=crewkube-flow-argo-executor;crewkube-flow-engine-argo
 
 // Reconcile checks the Flow's steps and targets, applies its ServiceAccount, and keeps the namespace's
 // engine Role in step with its Flows.
@@ -106,7 +116,17 @@ func (r *FlowReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		ready.Status, ready.Reason, ready.Message = metav1.ConditionFalse, reason, msg
 	}
 	meta.SetStatusCondition(&f.Status.Conditions, ready)
-	return ctrl.Result{}, client.IgnoreNotFound(r.Status().Update(ctx, &f))
+	var again time.Duration
+	if reason == reasonEngineNotInstalled && engineOf(&f) == crewkubev1alpha1.EngineArgo {
+		again = 30 * time.Second // Argo may be installed later; nothing else wakes the Flow
+	}
+	return ctrl.Result{RequeueAfter: again}, client.IgnoreNotFound(r.Status().Update(ctx, &f))
+}
+
+// argoInstalled says whether the cluster knows Argo's Workflow kind.
+func (r *FlowReconciler) argoInstalled() bool {
+	_, err := r.RESTMapper().RESTMapping(argoWorkflow.GroupKind(), argoWorkflow.Version)
+	return err == nil
 }
 
 func engineOf(f *crewkubev1alpha1.Flow) crewkubev1alpha1.FlowEngine {
@@ -125,16 +145,16 @@ func (r *FlowReconciler) check(ctx context.Context, f *crewkubev1alpha1.Flow) (r
 		return reasonInvalidStep, err.Error(), nil
 	}
 	switch {
-	case engineOf(f) == crewkubev1alpha1.EngineArgo:
-		return "UnsupportedEngine", "engine argo is not supported yet; use engine crewkube", nil
 	case r.EngineURL == "":
-		return "EngineNotInstalled", "the flow engine is not installed (Helm value flowEngine.enabled)", nil
+		return reasonEngineNotInstalled, "the flow engine is not installed (Helm value flowEngine.enabled)", nil
+	case engineOf(f) == crewkubev1alpha1.EngineArgo && !r.argoInstalled():
+		return reasonEngineNotInstalled, "Argo Workflows is not installed: its Workflow kind is unknown", nil
 	}
 	assertsUser := slices.ContainsFunc(f.Spec.AllowedCallers, func(c crewkubev1alpha1.Caller) bool { return c.AssertsUser })
 	decisions := map[string]map[string]string{} // step -> options of the decision interface it calls
 	for i := range f.Spec.Steps {
 		s := &f.Spec.Steps[i]
-		for _, t := range stepTargets(s) {
+		for _, t := range flow.Targets(s) {
 			in, reason, msg, err := r.checkTarget(ctx, f, s.Name, t)
 			if err != nil || reason != "" {
 				return reason, msg, err
@@ -174,26 +194,6 @@ func (r *FlowReconciler) check(ctx context.Context, f *crewkubev1alpha1.Flow) (r
 	}
 	// shortcut: route cases with different output schemas are not reported (RouteSchemasDiffer); add it when routes feed typed steps.
 	return "", "", nil
-}
-
-// stepTargets lists every target a step may call.
-func stepTargets(s *crewkubev1alpha1.FlowStep) []crewkubev1alpha1.StepTarget {
-	var out []crewkubev1alpha1.StepTarget
-	if s.Call != nil {
-		out = append(out, *s.Call)
-	}
-	if s.Route != nil {
-		for _, c := range sortedKeys(s.Route.Cases) {
-			out = append(out, s.Route.Cases[c])
-		}
-		if s.Route.Default != nil {
-			out = append(out, *s.Route.Default)
-		}
-	}
-	if s.Evaluate != nil && s.Evaluate.Call != nil {
-		out = append(out, *s.Evaluate.Call)
-	}
-	return out
 }
 
 func sortedKeys[V any](m map[string]V) []string {
@@ -259,12 +259,17 @@ func (r *FlowReconciler) syncEngineAccess(ctx context.Context, namespace string)
 		return err
 	}
 	var accounts []string
+	var argo []rbacv1.Subject // Argo runs each step as a Pod of the Flow's account; its executor reports through it
 	for _, f := range list.Items {
 		if f.DeletionTimestamp == nil {
 			accounts = append(accounts, flowServiceAccount(f.Name))
+			if engineOf(&f) == crewkubev1alpha1.EngineArgo {
+				argo = append(argo, rbacv1.Subject{Kind: kindServiceAccount, Name: flowServiceAccount(f.Name), Namespace: namespace})
+			}
 		}
 	}
 	slices.Sort(accounts)
+	slices.SortFunc(argo, func(a, b rbacv1.Subject) int { return strings.Compare(a.Name, b.Name) })
 	labels := map[string]string{labelManagedBy: managedBy}
 	subjects := []rbacv1.Subject{{Kind: kindServiceAccount, Name: r.Engine.Name, Namespace: r.Engine.Namespace}}
 	role := &rbacv1.Role{APIVersion: rbacAPI, Kind: kindRole, Namespace: namespace, Name: flowEngineName, Labels: labels,
@@ -275,7 +280,24 @@ func (r *FlowReconciler) syncEngineAccess(ctx context.Context, namespace string)
 		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: kindRole, Name: flowEngineName}}
 	outputs := &rbacv1.RoleBinding{APIVersion: rbacAPI, Kind: kindRoleBinding, Namespace: namespace, Name: flowOutputsRole,
 		Labels: labels, Subjects: subjects,
-		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: flowOutputsRole}}
+		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: kindClusterRole, Name: flowOutputsRole}}
+	// Creating Workflows starts Pods, so the engine may do so only where Argo Flows are.
+	executor := &rbacv1.RoleBinding{APIVersion: rbacAPI, Kind: kindRoleBinding, Namespace: namespace, Name: flowArgoRole,
+		Labels: labels, Subjects: argo, RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: kindClusterRole, Name: flowArgoRole}}
+	workflows := &rbacv1.RoleBinding{APIVersion: rbacAPI, Kind: kindRoleBinding, Namespace: namespace, Name: flowEngineArgoRole,
+		Labels: labels, Subjects: subjects,
+		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: kindClusterRole, Name: flowEngineArgoRole}}
+	for _, o := range []client.Object{executor, workflows} {
+		var err error
+		if len(argo) == 0 {
+			err = client.IgnoreNotFound(r.Delete(ctx, o))
+		} else {
+			err = applyObject(ctx, r.Client, o)
+		}
+		if err != nil {
+			return err
+		}
+	}
 	for _, o := range []client.Object{role, binding, outputs} {
 		var err error
 		if len(accounts) == 0 {

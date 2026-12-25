@@ -65,7 +65,7 @@ func (s *tokenReviewSubjects) sync(ctx context.Context, c client.Client) error {
 	}
 	if err := applyObject(ctx, c, &rbacv1.ClusterRoleBinding{
 		Name:     tokenReviewBinding,
-		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: tokenReviewBinding},
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: kindClusterRole, Name: tokenReviewBinding},
 		Subjects: subjects,
 	}); err != nil {
 		return err

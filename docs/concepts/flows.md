@@ -8,7 +8,7 @@ Tools let an agent decide what to call. A **flow** decides for it: steps that mu
 </figure>
 
 !!! info "Status"
-    v0.3 implements Flows on the built-in engine; the `argo` engine follows with the Argo adapter. Fields and limits are on the [Flow reference page](../reference/flow.md).
+    v0.3 implements Flows on the built-in engine and on Argo Workflows. Fields and limits are on the [Flow reference page](../reference/flow.md).
 
 !!! tip "You may not need a flow"
     Any workflow engine can call agents like any other service, and it then owns retries, history, and durability. The blueprint `external-engines` shows Argo Workflows and Temporal calling an agent. Use a `Flow` for small, simple cases.
@@ -205,7 +205,7 @@ Or start it with `kubectl crewkube flow run incident-report --input '{"incidentI
 | `engine` | What runs the flow |
 |---|---|
 | `crewkube` (default) | The built-in engine for small flows: no database. State lives in the `FlowRun`; step outputs are kept in a Secret for 7 days. |
-| `argo` (follows in v0.3) | [Argo Workflows](https://argoproj.github.io/workflows/). CrewKube translates the flow and mirrors the status back. Use it for large outputs, long history, and Argo's UI. |
+| `argo` | [Argo Workflows](https://argoproj.github.io/workflows/). Each run becomes a Workflow, each step a Pod that evaluates the same expressions; CrewKube mirrors the status back and decides approvals. Use it for long history, Argo's UI, and steps that should run in their own Pods. |
 
 The built-in engine is deliberately small, and its limits are explicit: 20 steps per flow, 100 active runs per namespace, 256 KiB of step output per run (use application-managed references in v0.3; CrewKube-managed artifacts are planned for v0.4), 50 items per `forEach`, 5 attempts per `evaluate`, 200 calls per run, runs kept for 7 days, and no open loops, sub-flows, or compensation steps. The engine runs one active replica at a time (leader election); a restarted engine continues its runs from their status. If you need more, switch the engine or call agents from any workflow engine directly. Adapters for Temporal and Dapr Workflow are candidates for later.
 

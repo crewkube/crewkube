@@ -17,7 +17,7 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | Runtime contract `0.2` (synchronous execution, tool route) | v0.2 |
 | Runtime contract `0.3` (history and state, streaming, tool route over MCP, model settings; runs `0.2` runners) | v0.3 |
 | Custom runners | v0.3 |
-| `Flow` and `FlowRun` APIs (built-in engine) | v0.3; engine `argo` follows in v0.3 |
+| `Flow` and `FlowRun` APIs (built-in engine, Argo Workflows) | v0.3 |
 | `AgentPolicy` API | v0.3 |
 | `AgentEvaluation` API | v0.3; OCI datasets and promotion gating in v0.4 |
 | `AgentMemory` API | In design (v0.4) |

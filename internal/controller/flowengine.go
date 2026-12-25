@@ -17,11 +17,10 @@ limitations under the License.
 package controller
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -40,7 +39,6 @@ import (
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/flow"
-	"github.com/crewkube/crewkube/internal/protocol"
 )
 
 // Limits of the built-in engine (0001 §3, Limits of the default engine).
@@ -71,6 +69,8 @@ type FlowEngine struct {
 	Now func() time.Time
 	// Poll is how often a running run's calls are read. Default 2s.
 	Poll time.Duration
+	// StepImage is the gate image, which runs each step of a Flow on Argo Workflows.
+	StepImage string
 }
 
 // Reconcile runs one pass of a FlowRun.
@@ -103,9 +103,6 @@ func (e *FlowEngine) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		e.finish(status, crewkubev1alpha1.FlowRunFailed, reasonFlowMissing+": Flow "+run.Spec.Flow+" does not exist", now)
 		return ctrl.Result{}, e.writeStatus(ctx, &run, status)
 	}
-	if engineOf(&f) != crewkubev1alpha1.EngineCrewKube {
-		return ctrl.Result{}, nil // another engine's run
-	}
 	// shortcut: a run follows the Flow as it is now, so a Flow edited mid-run changes the rest of the run; pin the generation when that bites.
 	if status.StartTime == nil {
 		if ready := findCondition(f.Status.Conditions, condReady); ready == nil || ready.Status != metav1.ConditionTrue ||
@@ -114,6 +111,9 @@ func (e *FlowEngine) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 			return ctrl.Result{RequeueAfter: 10 * time.Second}, e.writeStatus(ctx, &run, status)
 		}
 		status.StartTime = &metav1.Time{Time: now}
+	}
+	if engineOf(&f) == crewkubev1alpha1.EngineArgo {
+		return e.argo(ctx, &f, &run, status, now)
 	}
 
 	memo, err := e.loadMemo(ctx, &run)
@@ -445,20 +445,21 @@ func (c *engineCaller) Do(ctx context.Context, call flow.Call, start bool) (*flo
 	case !ok:
 		m.Started = c.now
 	}
-	var res *flow.Result
-	var err error
-	if call.Target.Service != "" {
-		res, err = c.service(ctx, call)
-	} else {
-		res, err = c.agent(ctx, call, &m)
-	}
+	ep, err := c.endpoint(ctx, call.Target)
 	if err != nil {
 		return nil, false, err
 	}
+	key := string(c.run.UID) + "/" + call.Key
+	var res *flow.Result
+	if call.Target.Service != "" {
+		res = flow.CallService(ctx, c.engine.HTTP, ep, call, key)
+	} else {
+		res = c.agent(ctx, ep, call, key, &m)
+	}
 	if res == nil && c.now.Sub(m.Started) > call.Timeout {
-		res = &flow.Result{Error: fmt.Sprintf("%s: no result within %s", protocol.DeadlineExceeded, call.Timeout)}
+		res = flow.TimedOut(call)
 		if m.RunID != "" {
-			_, _ = c.send(ctx, call, http.MethodPost, "/v1/runs/"+m.RunID+":cancel", nil)
+			flow.CancelAgentRun(ctx, c.engine.HTTP, ep, m.RunID)
 		}
 	}
 	m.Result = res
@@ -468,134 +469,68 @@ func (c *engineCaller) Do(ctx context.Context, call flow.Call, start bool) (*flo
 
 // agent starts the call as an async run, or reads the run it started. A refused start that may pass
 // later (overload, a starting agent) is tried again on the next pass, until the call's timeout.
-func (c *engineCaller) agent(ctx context.Context, call flow.Call, m *memoEntry) (*flow.Result, error) {
+func (c *engineCaller) agent(ctx context.Context, ep flow.Endpoint, call flow.Call, key string, m *memoEntry) *flow.Result {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	t := call.Target
 	if m.RunID == "" {
-		path := "/v1/interfaces/" + orDefault(t.Interface, defaultInterface) + "/" + orDefault(t.Version, "v1")
-		resp, err := c.send(ctx, call, http.MethodPost, path, call.Input)
+		id, res, err := flow.StartAgent(ctx, c.engine.HTTP, ep, call, key)
 		if err != nil {
-			return nil, nil //nolint:nilerr // unreachable or restarting agents are tried again
+			return nil // unreachable or restarting agents are tried again
 		}
-		if resp.status != http.StatusAccepted {
-			return problemResult(resp), nil
-		}
-		var ref struct {
-			RunID string `json:"runId"`
-		}
-		if json.Unmarshal(resp.body, &ref) != nil || ref.RunID == "" {
-			return &flow.Result{Error: protocol.Internal + ": the agent answered no run"}, nil
-		}
-		m.RunID = ref.RunID
-		return nil, nil
+		m.RunID = id
+		return res
 	}
-	resp, err := c.send(ctx, call, http.MethodGet, "/v1/runs/"+m.RunID, nil)
-	if err != nil || resp.status != http.StatusOK {
-		return nil, nil //nolint:nilerr // read again on the next pass, until the timeout
-	}
-	var view struct {
-		Status   crewkubev1alpha1.RunPhase  `json:"status"`
-		Output   json.RawMessage            `json:"output"`
-		Error    *crewkubev1alpha1.RunError `json:"error"`
-		Revision string                     `json:"revision"`
-	}
-	if err := json.Unmarshal(resp.body, &view); err != nil || !view.Status.Finished() {
-		return nil, nil //nolint:nilerr // still running
-	}
-	res := &flow.Result{Revision: view.Revision}
-	if view.Status == crewkubev1alpha1.RunSucceeded {
-		res.Output = view.Output
-	} else if view.Error != nil {
-		res.Error = view.Error.Code + ": " + view.Error.Detail
-	} else {
-		res.Error = string(view.Status)
-	}
-	return res, nil
+	res, _ := flow.ReadAgentRun(ctx, c.engine.HTTP, ep, m.RunID) // read again on the next pass, until the timeout
+	return res
 }
 
-// service makes one synchronous call of a Service operation.
-func (c *engineCaller) service(ctx context.Context, call flow.Call) (*flow.Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, call.Timeout)
-	defer cancel()
-	resp, err := c.send(ctx, call, orDefault(call.Target.Method, http.MethodPost), call.Target.Path, call.Input)
+// endpoint is where and how the engine calls a target: the Flow's token for its audience, and the run's
+// user if the target trusts the Flow with it.
+func (c *engineCaller) endpoint(ctx context.Context, t crewkubev1alpha1.StepTarget) (flow.Endpoint, error) {
+	ns := c.run.Namespace
+	ep, audience, err := c.engine.target(ctx, c.flow, c.run, t)
 	if err != nil {
-		return &flow.Result{Error: protocol.ToolFailed + ": " + err.Error()}, nil
+		return ep, err
 	}
-	if resp.status < 200 || resp.status > 299 {
-		return &flow.Result{Error: fmt.Sprintf("%s: %s answered %d: %s", protocol.ToolFailed, call.Target.Service,
-			resp.status, truncate(string(resp.body), 200))}, nil
-	}
-	if len(bytes.TrimSpace(resp.body)) == 0 {
-		return &flow.Result{Output: json.RawMessage("null")}, nil
-	}
-	if !json.Valid(resp.body) {
-		return &flow.Result{Error: protocol.InvalidOutput + ": " + call.Target.Service + " answered no JSON"}, nil
-	}
-	return &flow.Result{Output: resp.body}, nil
+	ep.Token, err = c.engine.Tokens(ctx, ns, flowServiceAccount(c.flow.Name), audience)
+	return ep, err
 }
 
-type response struct {
-	status int
-	body   []byte
-}
-
-// send makes one request to the call's target with the Flow's token and the run's user context.
-func (c *engineCaller) send(ctx context.Context, call flow.Call, method, path string, body []byte) (*response, error) {
-	t, ns := call.Target, c.run.Namespace
+// target resolves a step target: its URL, audience, and whether the run's user goes with the calls.
+func (e *FlowEngine) target(ctx context.Context, f *crewkubev1alpha1.Flow, run *crewkubev1alpha1.FlowRun,
+	t crewkubev1alpha1.StepTarget) (flow.Endpoint, string, error) {
+	ns := run.Namespace
 	host, port, audience := t.Agent, int32(80), "crewkube.com/"+ns
 	if t.Service != "" {
 		host, audience = t.Service, "crewkube.com/"+ns+"/"+t.Service
-		p, err := c.port(ctx, t)
+		p, err := e.port(ctx, ns, t)
 		if err != nil {
-			return nil, err
+			return flow.Endpoint{}, "", err
 		}
 		port = p
 	}
-	token, err := c.engine.Tokens(ctx, ns, flowServiceAccount(c.flow.Name), audience)
-	if err != nil {
-		return nil, err
+	ep := flow.Endpoint{URL: e.URL(ns, host, port)}
+	if run.Spec.User != nil && e.trustsUser(ctx, f, ns, t) {
+		ep.User = run.Spec.User
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.engine.URL(ns, host, port)+path, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Idempotency-Key", string(c.run.UID)+"/"+call.Key)
-		req.Header.Set("Prefer", "respond-async")
-	}
-	if u := c.run.Spec.User; u != nil && c.trustsUser(ctx, t) {
-		req.Header.Set("Crewkube-User", u.Username)
-		if u.Issuer != "" {
-			req.Header.Set("Crewkube-User-Issuer", u.Issuer)
-		}
-	}
-	resp, err := c.engine.HTTP.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	return &response{status: resp.StatusCode, body: b}, err
+	return ep, audience, nil
 }
 
 // trustsUser says whether an agent target accepts the run's user from the Flow: its allowedCallers
 // entry for the Flow has assertsUser. A gate refuses a user context from any other caller, so the run's
 // user goes only where it is trusted; services always get it, as from a gate (0001 §7.3).
-func (c *engineCaller) trustsUser(ctx context.Context, t crewkubev1alpha1.StepTarget) bool {
+func (e *FlowEngine) trustsUser(ctx context.Context, f *crewkubev1alpha1.Flow, ns string, t crewkubev1alpha1.StepTarget) bool {
 	if t.Agent == "" {
 		return true
 	}
 	var a crewkubev1alpha1.Agent
-	if c.engine.Get(ctx, client.ObjectKey{Namespace: c.run.Namespace, Name: t.Agent}, &a) != nil {
+	if e.Get(ctx, client.ObjectKey{Namespace: ns, Name: t.Agent}, &a) != nil {
 		return false
 	}
 	for _, in := range interfacesOf(&a.Spec) {
-		if in.Name == orDefault(t.Interface, defaultInterface) && in.Version == orDefault(t.Version, "v1") {
+		if in.Name == cmp.Or(t.Interface, defaultInterface) && in.Version == cmp.Or(t.Version, "v1") {
 			return slices.ContainsFunc(in.AllowedCallers, func(cl crewkubev1alpha1.Caller) bool {
-				return cl.Flow == c.flow.Name && cl.AssertsUser
+				return cl.Flow == f.Name && cl.AssertsUser
 			})
 		}
 	}
@@ -603,7 +538,7 @@ func (c *engineCaller) trustsUser(ctx context.Context, t crewkubev1alpha1.StepTa
 }
 
 // port resolves a named Service port.
-func (c *engineCaller) port(ctx context.Context, t crewkubev1alpha1.StepTarget) (int32, error) {
+func (e *FlowEngine) port(ctx context.Context, ns string, t crewkubev1alpha1.StepTarget) (int32, error) {
 	if t.Port == nil {
 		return 80, nil
 	}
@@ -611,7 +546,7 @@ func (c *engineCaller) port(ctx context.Context, t crewkubev1alpha1.StepTarget) 
 		return int32(n), nil
 	}
 	var svc corev1.Service
-	if err := c.engine.APIReader.Get(ctx, client.ObjectKey{Namespace: c.run.Namespace, Name: t.Service}, &svc); err != nil {
+	if err := e.APIReader.Get(ctx, client.ObjectKey{Namespace: ns, Name: t.Service}, &svc); err != nil {
 		return 0, err
 	}
 	for _, p := range svc.Spec.Ports {
@@ -620,28 +555,6 @@ func (c *engineCaller) port(ctx context.Context, t crewkubev1alpha1.StepTarget) 
 		}
 	}
 	return 0, fmt.Errorf("service %s has no port %s", t.Service, t.Port.String())
-}
-
-func problemResult(resp *response) *flow.Result {
-	var p protocol.Problem
-	if json.Unmarshal(resp.body, &p) == nil && p.Code != "" {
-		return &flow.Result{Error: p.Code + ": " + p.Detail}
-	}
-	return &flow.Result{Error: fmt.Sprintf("%s: answered %d", protocol.Internal, resp.status)}
-}
-
-func orDefault(s, def string) string {
-	if s == "" {
-		return def
-	}
-	return s
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
 }
 
 // TokenSource mints tokens of Flow ServiceAccounts with the TokenRequest API and keeps each until it

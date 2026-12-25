@@ -28,23 +28,35 @@ import (
 	"github.com/crewkube/crewkube/test/utils"
 )
 
-// argoInstall is the Argo Workflows release the External engine row runs against.
+// argoInstall is the Argo Workflows release the External engine and Flow engines rows run against.
 const argoInstall = "https://github.com/argoproj/argo-workflows/releases/download/v4.1.8/install.yaml"
+
+// installArgo installs Argo Workflows for one test and waits for its controller.
+func installArgo() {
+	_, _ = utils.Run(exec.Command("kubectl", "create", "namespace", "argo"))
+	_, err := utils.Run(exec.Command("kubectl", "apply", "--server-side", "-n", "argo", "-f", argoInstall))
+	Expect(err).NotTo(HaveOccurred())
+	_, err = utils.Run(exec.Command("kubectl", "-n", "argo", "rollout", "status", "deployment/workflow-controller",
+		"--timeout=5m"))
+	Expect(err).NotTo(HaveOccurred())
+}
+
+func removeArgo() {
+	_, _ = utils.Run(exec.Command("kubectl", "delete", "-n", "argo", "-f", argoInstall, "--wait", "--timeout=3m"))
+	_, _ = utils.Run(exec.Command("kubectl", "delete", "namespace", "argo", "--wait=false"))
+}
 
 var _ = Describe("External engine", Ordered, Label("blueprints"), func() {
 	BeforeAll(deployAgent) // the fake model in the demo namespace
 	AfterAll(func() {
 		_, _ = utils.Run(exec.Command("kubectl", "delete", "-f", "blueprints/external-engines/argo/rbac.yaml"))
 		_, _ = utils.Run(exec.Command("kubectl", "delete", "-k", "blueprints/external-engines", "--wait", "--timeout=3m"))
-		_, _ = utils.Run(exec.Command("kubectl", "delete", "-n", "argo", "-f", argoInstall, "--wait", "--timeout=3m"))
-		_, _ = utils.Run(exec.Command("kubectl", "delete", "namespace", "argo", "--wait=false"))
+		removeArgo()
 		removeAgent()
 	})
 
 	It("an Argo workflow calls an agent interface directly", func() {
-		_, _ = utils.Run(exec.Command("kubectl", "create", "namespace", "argo"))
-		_, err := utils.Run(exec.Command("kubectl", "apply", "--server-side", "-n", "argo", "-f", argoInstall))
-		Expect(err).NotTo(HaveOccurred())
+		installArgo()
 		Eventually(func() error {
 			_, err := utils.Run(exec.Command("kubectl", "apply", "-k", "blueprints/external-engines"))
 			return err
@@ -52,12 +64,9 @@ var _ = Describe("External engine", Ordered, Label("blueprints"), func() {
 		provider := exec.Command("kubectl", "apply", "-n", "engines", "-f", "-")
 		provider.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1alpha1","kind":"ModelProvider",` +
 			`"metadata":{"name":"model"},"spec":{"type":"openai-compatible","url":"http://fakemodel.` + agentNS + `/v1"}}`)
-		_, err = utils.Run(provider)
+		_, err := utils.Run(provider)
 		Expect(err).NotTo(HaveOccurred())
 		_, err = utils.Run(exec.Command("kubectl", "apply", "-f", "blueprints/external-engines/argo/rbac.yaml"))
-		Expect(err).NotTo(HaveOccurred())
-		_, err = utils.Run(exec.Command("kubectl", "-n", "argo", "rollout", "status", "deployment/workflow-controller",
-			"--timeout=5m"))
 		Expect(err).NotTo(HaveOccurred())
 		waitAgentReadyIn("engines", "summarizer")
 

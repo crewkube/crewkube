@@ -19,6 +19,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"log/slog"
@@ -29,6 +30,7 @@ import (
 	"time"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/flow"
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/oci"
 	"github.com/crewkube/crewkube/internal/protocol"
@@ -61,6 +63,8 @@ func main() {
 	callToken := flag.String("call-token", "/var/run/secrets/crewkube/token", "the caller token, re-read for each request")
 	evaluate := flag.String("evaluate", "",
 		"run the AgentEvaluation in this file and serve its mocked tools on -listen (0004)")
+	flowStep := flag.String("flow-step", "",
+		"run the Flow step in env CREWKUBE_FLOW_STEP (base64 JSON) and write its outcome to this file (0005 §2.4)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -73,6 +77,9 @@ func main() {
 		runCall(log, gate.CallOptions{URL: *call, Input: json.RawMessage(*callInput), Trigger: *callTrigger, Key: *callKey,
 			Scheduled: gate.ScheduledTime(os.Getenv("JOB_NAME"), time.Now()), TokenFile: *callToken,
 			HTTP: &http.Client{Timeout: time.Minute}, Poll: 5 * time.Second})
+	}
+	if *flowStep != "" {
+		runFlowStep(log, fail, *flowStep)
 	}
 	if *evaluate != "" {
 		runEvaluation(log, fail, *evaluate, *listen, *callToken)
@@ -199,6 +206,52 @@ func runCall(log *slog.Logger, o gate.CallOptions) {
 	}
 	log.Info("call finished", "trigger", o.Trigger, "scheduledTime", o.Scheduled, "run", res.RunID, "status", res.Status)
 	if res.Status != crewkubev1alpha1.RunSucceeded {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// runFlowStep runs one step of a Flow run on Argo Workflows; its configuration is base64 JSON. The
+// earlier steps' outcomes come in env CREWKUBE_STEP_<name>; the outcome goes to out, Argo's output
+// parameter. It exits 1 when the step failed, so Argo stops the steps after it.
+func runFlowStep(log *slog.Logger, fail func(string, error), out string) {
+	var cfg flow.StepConfig
+	raw, err := base64.StdEncoding.DecodeString(os.Getenv("CREWKUBE_FLOW_STEP"))
+	if err == nil {
+		err = json.Unmarshal(raw, &cfg)
+	}
+	if err != nil {
+		fail("invalid CREWKUBE_FLOW_STEP", err)
+	}
+	outcomes := map[string]flow.Outcome{}
+	for _, n := range cfg.Needs {
+		var o flow.Outcome
+		if err := json.Unmarshal([]byte(os.Getenv("CREWKUBE_STEP_"+n)), &o); err != nil {
+			fail("invalid outcome of step "+n, err)
+		}
+		outcomes[n] = o
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	o, err := flow.RunStep(ctx, &http.Client{Timeout: time.Minute}, &cfg, flow.Vars(cfg.Input, outcomes), time.Second)
+	if err != nil {
+		fail("step "+cfg.Step.Name+" stopped", err)
+	}
+	b, err := json.Marshal(o)
+	if err != nil {
+		fail("cannot write the outcome", err)
+	}
+	if len(b) > 256<<10 { // the run's output limit (0001 §3); the Workflow carries every outcome
+		o = flow.Outcome{Phase: crewkubev1alpha1.StepFailed, Reason: "OutputTooLarge",
+			Message: "the step's outputs exceed 256 KiB"}
+		b, _ = json.Marshal(o)
+	}
+	if err := os.WriteFile(out, b, 0o600); err != nil {
+		fail("cannot write the outcome", err)
+	}
+	log.Info("step finished", "step", cfg.Step.Name, "phase", o.Phase, "reason", o.Reason, "message", o.Message)
+	if o.Phase == crewkubev1alpha1.StepFailed {
+		_ = os.WriteFile("/dev/termination-log", []byte(o.Reason+": "+o.Message), 0o600)
 		os.Exit(1)
 	}
 	os.Exit(0)

@@ -18,10 +18,12 @@ package controller
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,10 +37,12 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/flow"
 )
 
 // flowTargets plays the agents' gates and one service for the flow engine: every host is a path prefix.
@@ -333,5 +337,121 @@ var _ = Describe("Flows", func() {
 			Flow: "missing"}})).To(Succeed())
 		Eventually(phaseOf(ns, "orphan")).Should(Equal(crewkubev1alpha1.FlowRunFailed))
 		Expect(runOf(ns, "orphan")().Status.Error).To(HavePrefix(reasonFlowMissing))
+	})
+
+	It("runs a Flow on Argo Workflows: renders the Workflow, mirrors its nodes, and resumes approvals", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		Expect(k8sClient.Create(ctx, flowAgent(ns, "logs", fromFlow))).To(Succeed())
+		Expect(k8sClient.Create(ctx, flowAgent(ns, "metrics", fromFlow))).To(Succeed())
+		Expect(k8sClient.Create(ctx, flowAgent(ns, "classify", crewkubev1alpha1.Caller{Flow: "incident", AssertsUser: true}))).To(Succeed())
+		Expect(k8sClient.Create(ctx, &corev1.Service{Namespace: ns, Name: "status-page", Spec: corev1.ServiceSpec{
+			Ports: []corev1.ServicePort{{Name: "http", Port: 8080}}}})).To(Succeed())
+		f := incident(ns)
+		f.Spec.Engine = crewkubev1alpha1.EngineArgo
+		Expect(k8sClient.Create(ctx, f)).To(Succeed())
+		Eventually(readyOf(ns)).Should(Equal("True/Ready"))
+		var executor rbacv1.RoleBinding
+		Eventually(func() error {
+			return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: flowArgoRole}, &executor)
+		}).Should(Succeed())
+		Expect(executor.Subjects[0].Name).To(Equal("flow-incident"))
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: flowEngineArgoRole}, &rbacv1.RoleBinding{})).To(Succeed())
+
+		Expect(k8sClient.Create(ctx, &crewkubev1alpha1.FlowRun{Namespace: ns, Name: "on-argo", Spec: crewkubev1alpha1.FlowRunSpec{
+			Flow: "incident", Input: in(`{"id":"INC-7"}`), User: &crewkubev1alpha1.FlowRunUser{Username: "bob", Issuer: "kubernetes"}}})).
+			To(Succeed())
+		wf := &unstructured.Unstructured{}
+		wf.SetGroupVersionKind(argoWorkflow)
+		Eventually(func() error { return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "on-argo"}, wf) }).Should(Succeed())
+		Expect(wf.Object["spec"]).To(HaveKeyWithValue("serviceAccountName", "flow-incident"))
+		templates, _, _ := unstructured.NestedSlice(wf.Object, "spec", "templates")
+		Expect(templates).To(HaveLen(6))
+		dag := templates[0].(map[string]any)["dag"].(map[string]any)["tasks"].([]any)
+		Expect(dag[2]).To(HaveKeyWithValue("depends", "logs && metrics"))
+		Expect(fmt.Sprint(dag[4])).To(ContainSubstring("{{tasks.approve.outputs.parameters.result}}"),
+			"a step reads every earlier step, approvals included")
+		Expect(templates[4]).To(HaveKey("suspend"))
+		env := templates[3].(map[string]any)["container"].(map[string]any)["env"].([]any)
+		raw, err := base64.StdEncoding.DecodeString(env[0].(map[string]any)["value"].(string))
+		Expect(err).NotTo(HaveOccurred())
+		var cfg flow.StepConfig
+		Expect(json.Unmarshal(raw, &cfg)).To(Succeed())
+		Expect(cfg.Needs).To(Equal([]string{"logs", "metrics"}))
+		Expect(cfg.Targets[0].Endpoint.User.Username).To(Equal("bob"), "the user goes only where the Flow is trusted with it")
+		Expect(cfg.Run).To(Equal(string(runOf(ns, "on-argo")().UID)))
+		Expect(fmt.Sprint(wf.Object["spec"])).To(ContainSubstring("crewkube.com/" + ns + "/status-page"))
+
+		By("playing Argo's controller")
+		node := func(name, kind, phase, result string) map[string]any {
+			n := map[string]any{"displayName": name, "type": kind, "phase": phase, "startedAt": "2026-12-25T10:00:00Z"}
+			if result != "" {
+				n["outputs"] = map[string]any{"parameters": []any{map[string]any{"name": "result", "value": result}}}
+			}
+			return n
+		}
+		setNodes := func(phase string, nodes map[string]any) {
+			Eventually(func() error {
+				w := &unstructured.Unstructured{}
+				w.SetGroupVersionKind(argoWorkflow)
+				if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "on-argo"}, w); err != nil {
+					return err
+				}
+				old, _, _ := unstructured.NestedMap(w.Object, "status", "nodes")
+				if old == nil {
+					old = map[string]any{}
+				}
+				maps.Copy(old, nodes)
+				_ = unstructured.SetNestedMap(w.Object, old, "status", "nodes")
+				_ = unstructured.SetNestedField(w.Object, phase, "status", "phase")
+				return k8sClient.Update(ctx, w)
+			}).Should(Succeed())
+		}
+		done := func(text string) string {
+			return `{"phase":"Succeeded","output":{"text":"` + text + `"},"revisions":["r1"]}`
+		}
+		setNodes("Running", map[string]any{
+			"n0": map[string]any{"displayName": "on-argo", "type": "DAG", "phase": "Running"},
+			"n1": node("logs", "Pod", "Succeeded", done("logs")), "n2": node("metrics", "Pod", "Succeeded", done("metrics")),
+			"n3": node("classify", "Pod", "Succeeded", done("classify")), "n4": node("approve", "Suspend", "Running", "")})
+		Eventually(phaseOf(ns, "on-argo")).Should(Equal(crewkubev1alpha1.FlowRunAwaitingApproval))
+		Expect(runOf(ns, "on-argo")().Status.Steps[2].Revisions).To(Equal([]string{"r1"}))
+
+		Eventually(func() error {
+			r := runOf(ns, "on-argo")()
+			r.Spec.Approvals = []crewkubev1alpha1.FlowApproval{{Step: "approve", Decision: crewkubev1alpha1.Approve, User: "alice"}}
+			return k8sClient.Update(ctx, r)
+		}).Should(Succeed())
+		Eventually(func() string {
+			_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "on-argo"}, wf)
+			n, _, _ := unstructured.NestedMap(wf.Object, "status", "nodes", "n4")
+			return fmt.Sprint(n["phase"], n["outputs"])
+		}).Should(And(HavePrefix("Succeeded"), ContainSubstring(`"user":"alice"`)), "the engine resumes the suspend node")
+
+		setNodes("Succeeded", map[string]any{"n5": node("publish", "Pod", "Succeeded", `{"phase":"Succeeded","output":{"published":true}}`)})
+		Eventually(phaseOf(ns, "on-argo")).Should(Equal(crewkubev1alpha1.FlowRunSucceeded))
+		var outputs corev1.Secret
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "on-argo-outputs"}, &outputs)).To(Succeed())
+		Expect(string(outputs.Data[outputKey])).To(Equal(`{"published":true}`))
+		Expect(runOf(ns, "on-argo")().Status.Steps[3].ApprovedBy).To(Equal("alice"))
+
+		By("failing the run with the failed step's reason")
+		Expect(k8sClient.Create(ctx, &crewkubev1alpha1.FlowRun{Namespace: ns, Name: "argo-fails", Spec: crewkubev1alpha1.FlowRunSpec{
+			Flow: "incident", Input: in(`{"id":"INC-8"}`)}})).To(Succeed())
+		Eventually(func() error { return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "argo-fails"}, wf) }).Should(Succeed())
+		Eventually(func() error {
+			_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "argo-fails"}, wf)
+			_ = unstructured.SetNestedMap(wf.Object, map[string]any{"n1": node("logs", "Pod", "Failed",
+				`{"phase":"Failed","reason":"CallFailed","message":"Forbidden: not allowed"}`)}, "status", "nodes")
+			_ = unstructured.SetNestedField(wf.Object, "Failed", "status", "phase")
+			return k8sClient.Update(ctx, wf)
+		}).Should(Succeed())
+		Eventually(phaseOf(ns, "argo-fails")).Should(Equal(crewkubev1alpha1.FlowRunFailed))
+		Expect(runOf(ns, "argo-fails")().Status.Error).To(Equal("step logs: CallFailed: Forbidden: not allowed"))
+
+		Expect(k8sClient.Delete(ctx, &crewkubev1alpha1.Flow{Namespace: ns, Name: "incident"})).To(Succeed())
+		Eventually(func() bool {
+			return apierrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: flowEngineArgoRole}, &rbacv1.RoleBinding{}))
+		}).Should(BeTrue(), "the engine may create Workflows only where Argo Flows are")
 	})
 })

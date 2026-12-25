@@ -42,7 +42,7 @@ Application: `AllReady`, `MembersNotReady`, `NoMembers`.
 
 InterfaceContract: `InvalidSchema`.
 
-Flow: `InvalidStep`, `TargetNotFound`, `CallerNotAllowed`, `UserRequired`, `UnsupportedEngine`, `EngineNotInstalled`, `OwnershipConflict` ([fields](flow.md#flow-fields)).
+Flow: `InvalidStep`, `TargetNotFound`, `CallerNotAllowed`, `UserRequired`, `EngineNotInstalled` (the flow engine, or Argo Workflows for `engine: argo`), `OwnershipConflict` ([fields](flow.md#flow-fields)).
 
 AgentTrigger: `TargetNotFound`, `CallerNotAllowed`, `InvalidInput`, `InputSchemaMismatch`, `OwnershipConflict` ([checks](agenttrigger.md#checks)).
 

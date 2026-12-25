@@ -32,7 +32,7 @@ const saDir = "/var/run/secrets/kubernetes.io/serviceaccount/"
 
 // runFlowEngine runs the flow engine (0001 §3, Engines): one active replica runs FlowRuns, every replica
 // serves the Flow HTTP endpoint.
-func runFlowEngine(probeAddr, flowAddr string, leaderElect bool) {
+func runFlowEngine(probeAddr, flowAddr, gateImage string, leaderElect bool) {
 	log := ctrl.Log.WithName("flow-engine")
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:                 scheme,
@@ -54,7 +54,7 @@ func runFlowEngine(probeAddr, flowAddr string, leaderElect bool) {
 	}
 	engine := &controller.FlowEngine{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
 		HTTP: &http.Client{}, Tokens: controller.TokenSource(mgr.GetClient()),
-		URL: controller.ServiceURL}
+		URL: controller.ServiceURL, StepImage: gateImage}
 	if err := engine.SetupWithManager(mgr); err != nil {
 		log.Error(err, "Failed to create controller", "controller", "flowengine")
 		os.Exit(1)

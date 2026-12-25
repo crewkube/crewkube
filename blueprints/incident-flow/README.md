@@ -43,4 +43,5 @@ kubectl -n incidents logs deployment/status-page
 - Give `log-summary` and `metrics-check` tools for your log and metrics stores, as in the [log-monitoring](../log-monitoring/) blueprint.
 - Add an option to the classifier's decision and a case to the route for each team with its own specialist.
 - Skip the approval for minor incidents: give the approval step `when: "steps.classify.output.decision == 'database'"`; the steps after a skipped approval still run.
+- Run it on Argo Workflows: set `engine: argo` in `flow.yaml` (Argo Workflows installed); runs, approvals, and outputs work the same, and each step shows up in Argo's UI.
 - Clean up: `kubectl delete -k blueprints/incident-flow`.

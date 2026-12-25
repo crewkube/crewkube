@@ -84,6 +84,41 @@ rules:
       - create
       - update
 ---
+# Bound by the operator only in namespaces with Flows on Argo Workflows: the engine creates each run's
+# Workflow, mirrors it, and resumes its approval steps.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crewkube-flow-engine-argo
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - argoproj.io
+    resources:
+      - workflows
+    verbs:
+      - get
+      - create
+      - update
+---
+# Bound by the operator to the ServiceAccount of each Flow on Argo Workflows: Argo's executor in every
+# step Pod reports the step's result through it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: crewkube-flow-argo-executor
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - argoproj.io
+    resources:
+      - workflowtaskresults
+    verbs:
+      - create
+      - patch
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -165,6 +200,7 @@ spec:
             - --leader-elect
             - --health-probe-bind-address=:8081
             - --flow-bind-address=:8080
+            - --gate-image={{ include "crewkube.image" (dict "root" . "name" "gate") }}
           ports:
             - name: http
               containerPort: 8080

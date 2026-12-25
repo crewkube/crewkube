@@ -127,7 +127,7 @@ func main() {
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 	if flowEngine {
-		runFlowEngine(probeAddr, flowAddr, enableLeaderElection)
+		runFlowEngine(probeAddr, flowAddr, gateImage, enableLeaderElection)
 		return
 	}
 

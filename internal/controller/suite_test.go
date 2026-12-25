@@ -80,7 +80,7 @@ var _ = BeforeSuite(func() {
 
 	By("bootstrapping test environment")
 	testEnv = &envtest.Environment{
-		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
+		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases"), filepath.Join("testdata", "crds")},
 		ErrorIfCRDPathMissing: true,
 	}
 
@@ -136,7 +136,7 @@ var _ = BeforeSuite(func() {
 	Expect((&FlowReconciler{Client: mgr.GetClient(), EngineURL: "http://crewkube-flows.crewkube-system.svc",
 		Engine: types.NamespacedName{Namespace: "crewkube-system", Name: "crewkube-flow-engine"}}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&FlowEngine{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), HTTP: flowTargetsServer.srv.Client(),
-		Tokens: fakeTokens, URL: flowTargetsServer.url, Poll: 100 * time.Millisecond}).SetupWithManager(mgr)).To(Succeed())
+		Tokens: fakeTokens, URL: flowTargetsServer.url, Poll: 100 * time.Millisecond, StepImage: "gate:test"}).SetupWithManager(mgr)).To(Succeed())
 	go func() {
 		defer GinkgoRecover()
 		Expect(mgr.Start(ctx)).To(Succeed())

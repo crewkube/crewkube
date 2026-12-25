@@ -228,6 +228,15 @@ rules:
 - apiGroups:
   - rbac.authorization.k8s.io
   resourceNames:
+  - crewkube-flow-argo-executor
+  - crewkube-flow-engine-argo
+  resources:
+  - clusterroles
+  verbs:
+  - bind
+- apiGroups:
+  - rbac.authorization.k8s.io
+  resourceNames:
   - crewkube-flow-engine-outputs
   resources:
   - clusterroles
