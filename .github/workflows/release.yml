@@ -36,9 +36,6 @@ jobs:
       COSIGN_VERSION: v3.1.6
       HELM_VERSION: v4.3.3
       TAG: ${{ inputs.tag || github.ref_name }}
-      # The runner is not disposable: registry logins go to this job's own folder, removed at the end.
-      DOCKER_CONFIG: ${{ runner.temp }}/release-docker
-      HELM_REGISTRY_CONFIG: ${{ runner.temp }}/release-helm/registry.json
     steps:
       # setup-envtest leaves its binaries read-only; jobs share this workspace on the self-hosted runner.
       - name: Make the workspace removable
@@ -60,6 +57,9 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "not a version tag: $TAG"; exit 1; }
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
           echo "WORK=$RUNNER_TEMP/release" >> "$GITHUB_ENV"
+          # The runner is not disposable: registry logins go to this job's own folder, removed at the end.
+          echo "DOCKER_CONFIG=$RUNNER_TEMP/release-docker" >> "$GITHUB_ENV"
+          echo "HELM_REGISTRY_CONFIG=$RUNNER_TEMP/release-helm/registry.json" >> "$GITHUB_ENV"
 
       - name: Install cosign, Helm, and gh
         run: |
@@ -132,7 +132,7 @@ jobs:
             $([[ "$VERSION" == *-* ]] && echo --prerelease) dist/*
 
       - name: Remove the logins and the builder
-        if: always()
+        if: always() && env.DOCKER_CONFIG != ''
         run: |
           docker buildx rm crewkube-release 2>/dev/null || true
           docker logout ghcr.io 2>/dev/null || true
