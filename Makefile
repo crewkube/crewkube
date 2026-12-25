@@ -125,7 +125,8 @@ lint-chart: manifests ## Lint the Helm chart and check that it renders.
 	$(HELM) lint --strict charts/crewkube
 	$(HELM) template crewkube charts/crewkube --namespace crewkube-system > /dev/null
 	$(HELM) template crewkube charts/crewkube --namespace crewkube-system \
-		--set dashboards.enabled=true --set agents.podMonitor.enabled=true > /dev/null
+		--set dashboards.enabled=true --set agents.podMonitor.enabled=true \
+		--set operator.metrics.serviceMonitor.enabled=true > /dev/null
 
 .PHONY: lint-fix
 lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes

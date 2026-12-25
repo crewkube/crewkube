@@ -21,8 +21,13 @@ package e2e
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -93,12 +98,23 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 		{"shipment-exceptions", "logistics", "shipment-exceptions", "carrier-events", "handle/v1",
 			`{"trackingNumber":"EP1","carrier":"Example Parcel","event":"Address not found"}`, `"decision":`, "", "", "",
 			[2]string{}},
+		{"chat-assistant", "it", "it-helper", "web-chat", "chat/v1", `{"message":"My VPN drops every few minutes."}`,
+			`"text":`, "", "Crewkube-User: jane@example.com", "", [2]string{}},
+		{"log-monitoring", "observability", "log-monitor", "alert-relay", "investigate/v1", alertmanagerNotification,
+			`"decision":`, "", "", "", [2]string{}},
 	}
 	// The fake model's structured answers ignore tool results, so the tool's own log shows the call arrived.
 	served := map[string][2]string{ // blueprint: Deployment of the tool's service, a line its log must have
 		"lead-qualification": {"crm-mcp", "mcp tools/call"},
 		"hr-assistant":       {"leave", "balance asked by jane@example.com"},
 		"meeting-notes":      {"tasks", "task created"},
+		"log-monitoring":     {"stand-ins", "logs queried"},
+	}
+	// What a blueprint shows beyond one call, given the call's curl arguments and URL.
+	more := map[string]func(args []string, url string){
+		"chat-assistant": chatSession,
+		"log-monitoring": func([]string, string) { relayedAlert() },
+		"ticket-triage":  func([]string, string) { evaluationInCI() },
 	}
 
 	BeforeAll(deployAgent) // the fake model in the demo namespace
@@ -182,9 +198,66 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 				}
 				Expect(audit.SkillsLoaded).To(ConsistOf(b.skill))
 			}
+			if f, ok := more[b.dir]; ok {
+				f(args, url)
+			}
 		})
 	}
 })
+
+// alertmanagerNotification is a webhook body of Alertmanager with one firing alert.
+const alertmanagerNotification = `{"status":"firing","alerts":[{"labels":{"alertname":"HighErrorRate","app":"checkout"},` +
+	`"annotations":{"summary":"5xx above 20 %"},"startsAt":"2026-12-25T09:14:00Z"}]}`
+
+// chatSession continues a conversation of the chat assistant: the second turn streams and sees the turn
+// count, and another user cannot continue it.
+func chatSession(args []string, url string) {
+	status, out := curlAs("chat-1", "", slices.Concat([]string{"-D", "-"}, args, []string{url})...)
+	Expect(status).To(Equal("200"), out)
+	id := regexp.MustCompile(`(?i)crewkube-session-id: ([0-9a-f]+)`).FindStringSubmatch(out)
+	Expect(id).To(HaveLen(2), out)
+	session := []string{"-H", "Crewkube-Session-Id: " + id[1]}
+
+	status, out = curlAs("chat-2", "", slices.Concat([]string{"-N", "-H", "Accept: text/event-stream", "-H", `If-Match: "1"`},
+		session, args, []string{url})...)
+	Expect(status).To(Equal("200"), out)
+	Expect(out).To(ContainSubstring("event: delta"))
+	Expect(out).To(MatchRegexp(`event: output\nid: 2\ndata: \{"text":`))
+
+	bob := slices.Clone(args)
+	bob[len(bob)-1] = "Crewkube-User: bob@example.com" // the user header comes last
+	status, out = curlAs("chat-3", "", slices.Concat(session, bob, []string{url})...)
+	Expect(status).To(Equal("404"), out)
+	Expect(out).To(ContainSubstring("SessionNotFound"))
+}
+
+// relayedAlert posts a notification to the alert relay as Alertmanager would, and waits for the run it starts.
+func relayedAlert() {
+	Expect(kubectl("-n", "observability", "exec", "deploy/alert-relay", "--", "wget", "-qO-",
+		"--header", "Content-Type: application/json", "--post-data", alertmanagerNotification,
+		"http://127.0.0.1:8080/cgi-bin/alert")).To(ContainSubstring("forwarded"))
+	Eventually(func() string {
+		return kubectl("-n", "observability", "get", "agentruns", "-l", "crewkube.com/agent=log-monitor", "-o",
+			`jsonpath={range .items[*]}{.metadata.name} {.spec.caller} {.status.phase}{"\n"}{end}`)
+	}, "2m", "3s").Should(ContainSubstring(":alert-relay Succeeded")) // sync calls leave no AgentRun
+}
+
+// evaluationInCI runs the triage evaluation as a pipeline would. The fake model always answers the first
+// option, billing, so one of five tickets is right and the run fails: exit 1, as a quality drop must.
+func evaluationInCI() {
+	kubectl("apply", "-n", "helpdesk", "-f", "blueprints/ticket-triage/evaluation.yaml")
+	_, err := utils.Run(exec.Command("make", "build-plugin"))
+	Expect(err).NotTo(HaveOccurred())
+	dir, _ := utils.GetProjectDir()
+	cmd := exec.Command("kubectl", "crewkube", "eval", "run", "triage-quality", "--wait", "-n", "helpdesk", "--timeout", "5m")
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
+	out, err := cmd.CombinedOutput()
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	Expect(ok).To(BeTrue(), string(out))
+	Expect(exit.ExitCode()).To(Equal(1), string(out))
+	Expect(kubectl("-n", "helpdesk", "get", "agentevaluation", "triage-quality", "-o",
+		"jsonpath={.status.cases.total} {.status.cases.passed}")).To(Equal("5 1"))
+}
 
 // The Flow blueprints, run as their README says, approved by a member of the approvers' group.
 var _ = Describe("Flow blueprints", Ordered, Label("blueprints"), func() {

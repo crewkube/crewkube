@@ -13,7 +13,17 @@ On port 9090 at `/metrics`, admitted only from the namespaces in the chart value
 | `crewkube_gate_model_answers_total` | Model answers by requested and served model. |
 | `crewkube_decisions_total` | Decisions by interface, version, option, and `unsure`. |
 | `crewkube_guardrail_decisions_total` | Guardrail matches by point, check, and action. |
+| `crewkube_gate_session_turns_total` | Session turns appended, by interface, version, and `turn`: `first` starts a session, `later` continues one. |
+| `crewkube_gate_policy_applied`, `crewkube_gate_policy_reload_errors_total` | The digest of the AgentPolicy settings the replica applies, and policy files it refused as invalid. |
 | `crewkube_model_gateway_requests_total`, `crewkube_model_gateway_request_duration_seconds` | Requests through the model gateway. |
+
+The operator serves its own metrics on port 8443 at `/metrics` over HTTPS; each scrape must be authorized, so bind the ClusterRole `crewkube-metrics-reader` to Prometheus' ServiceAccount. The chart value `operator.metrics.serviceMonitor.enabled` adds a ServiceMonitor for them.
+
+| Metric | Meaning |
+|---|---|
+| `crewkube_evaluation_passed`, `crewkube_evaluation_pass_rate` | The last finished run of each [AgentEvaluation](agentevaluation.md), by `namespace`, `evaluation`, and the evaluated `agent`: `1` if it met its thresholds, and the share of cases that passed. Only the leader replica reports them. |
+
+The dashboard shows calls, latency, concurrency, queued runs, models, decisions, guardrails, sessions, policies, and evaluations, filtered by namespace and agent.
 
 ## Traces
 

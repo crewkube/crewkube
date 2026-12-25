@@ -1,0 +1,116 @@
+# Alertmanager posts its webhook here. The relay forwards each notification to the agent as a
+# CloudEvent with its own ServiceAccount token, so it is an asynchronous run, and a redelivered
+# notification (the same body) is the same run. Only the monitoring namespace may post to it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alert-relay
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alert-relay
+data:
+  alert: |
+    #!/bin/sh
+    body=$(mktemp)
+    trap 'rm -f "$body"' EXIT
+    head -c "${CONTENT_LENGTH:-0}" > "$body"
+    id=$(sha256sum "$body" | cut -c1-32)
+    if wget -q -O /dev/null --post-file "$body" \
+        --header "Authorization: Bearer $(cat /var/run/secrets/crewkube/token)" \
+        --header "Content-Type: application/json" \
+        --header "Ce-Specversion: 1.0" --header "Ce-Source: alertmanager" \
+        --header "Ce-Type: io.prometheus.alertmanager.notification" --header "Ce-Id: $id" \
+        http://log-monitor/v1/interfaces/investigate/v1; then
+      echo "forwarded $id" >&2
+      printf 'Content-Type: text/plain\r\n\r\nforwarded %s\n' "$id"
+    else
+      echo "not forwarded $id" >&2
+      printf 'HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\n\r\nthe agent did not accept the alert\n'
+    fi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-relay
+spec:
+  selector:
+    matchLabels:
+      app: alert-relay
+  template:
+    metadata:
+      labels:
+        app: alert-relay
+    spec:
+      serviceAccountName: alert-relay
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: relay
+          image: busybox:1.37
+          command: [httpd, -f, -p, "8080", -h, /www]
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: cgi
+              mountPath: /www/cgi-bin
+            - name: token
+              mountPath: /var/run/secrets/crewkube
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: cgi
+          configMap:
+            name: alert-relay
+            defaultMode: 0555
+        - name: token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: crewkube.com/observability
+                  expirationSeconds: 3600
+                  path: token
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alert-relay
+spec:
+  selector:
+    app: alert-relay
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: alert-relay
+spec:
+  podSelector:
+    matchLabels:
+      app: alert-relay
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - port: 8080

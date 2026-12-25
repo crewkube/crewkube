@@ -35,6 +35,24 @@ echo '{"subject":"Charged twice","body":"My card was charged twice."}' | \
 
 The helpdesk runs as the ServiceAccount `helpdesk` and calls `POST http://ticket-triage.helpdesk/v1/interfaces/route/v1` with its token (audience `crewkube.com/helpdesk`), then moves the ticket to the queue named by `decision`. `GET /v1/openapi.json` gives the contract, so a client can be generated. See [hello-agent](../hello-agent/#call-it-from-your-application) for the token mount.
 
+## Check it in CI
+
+`evaluation.yaml` is an [AgentEvaluation](https://crewkube.com/reference/agentevaluation/) with five labelled tickets. Apply it once; it runs whenever the Agent gets a new revision, and passes when at least 80 % of the tickets reach the right team:
+
+```sh
+kubectl apply -n helpdesk -f blueprints/ticket-triage/evaluation.yaml
+kubectl -n helpdesk get agentevaluation triage-quality
+```
+
+A pipeline that changes the Agent applies it and fails when the quality drops:
+
+```sh
+kubectl apply -k blueprints/ticket-triage
+kubectl crewkube eval run triage-quality -n helpdesk --wait   # 0 passed, 1 failed, 2 could not run
+```
+
+The evaluation calls a copy of the Agent, never the one the helpdesk uses. Add tickets that were routed wrong as cases, so a fix stays fixed.
+
 ## Adapt it
 
 - **Your teams:** change the `options` and their descriptions. Adding or renaming an option changes the contract, so publish it as `route/v2` next to `v1`.

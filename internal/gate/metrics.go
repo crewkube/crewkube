@@ -41,6 +41,7 @@ type metrics struct {
 	modelAnswers *prometheus.CounterVec
 	decisions    *prometheus.CounterVec
 	guardrails   *prometheus.CounterVec
+	sessionTurns *prometheus.CounterVec
 
 	policyApplied *prometheus.GaugeVec
 	policyErrors  prometheus.Counter
@@ -83,6 +84,10 @@ func newMetrics() *metrics {
 		Name: "crewkube_guardrail_decisions_total",
 		Help: "Guardrail matches by interface, point (input or output), check, and action.",
 	}, []string{labelInterface, "version", "point", "check", "action"})
+	m.sessionTurns = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "crewkube_gate_session_turns_total",
+		Help: "Session turns appended, by interface and whether the turn started the session (first) or continued it.",
+	}, []string{labelInterface, "version", "turn"})
 	m.policyApplied = prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "crewkube_gate_policy_applied",
 		Help: "1 for the digest of the policy settings this replica applies (empty: none), so a change shows when it reached every replica.",
@@ -92,7 +97,7 @@ func newMetrics() *metrics {
 		Help: "Policy files the gate refused as invalid; it keeps the last valid one.",
 	})
 	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries, m.modelAnswers, m.decisions, m.guardrails,
-		m.policyApplied, m.policyErrors)
+		m.sessionTurns, m.policyApplied, m.policyErrors)
 	return m
 }
 
@@ -122,6 +127,15 @@ func (m *metrics) observe(iface protocol.Interface, known bool, code string, d t
 	}
 	m.calls.WithLabelValues(iface.Name, iface.Version, code).Inc()
 	m.duration.WithLabelValues(iface.Name, iface.Version).Observe(d.Seconds())
+}
+
+// sessionTurn counts an appended session turn; count is the session's turn count after it.
+func (m *metrics) sessionTurn(iface protocol.Interface, count int) {
+	turn := "later"
+	if count == 1 {
+		turn = "first"
+	}
+	m.sessionTurns.WithLabelValues(iface.Name, iface.Version, turn).Inc()
 }
 
 func (m *metrics) handler() http.Handler {

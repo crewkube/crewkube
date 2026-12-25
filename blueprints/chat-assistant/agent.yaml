@@ -1,0 +1,63 @@
+# The chat page's backend calls the agent as this ServiceAccount. It has signed the employee in and
+# passes the username in Crewkube-User; only a caller with assertsUser may do that.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: web-chat
+---
+# An IT help chat. The gate keeps each conversation in the session store and sends the earlier
+# turns with every new one; the runner stays stateless. A session belongs to the signed-in user:
+# another user, or the backend without that user, gets SessionNotFound.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: it-helper
+spec:
+  instructions: |
+    You are the IT help desk of the company. You help employees with laptops, accounts, VPN,
+    printers, and the usual office software. Ask one question at a time when you need more
+    details. Never ask for passwords. When something needs an administrator, such as new
+    permissions or hardware, tell the employee to open a ticket in the IT portal.
+    Answer in plain language, in five sentences at most.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: chat
+      version: v1
+      description: One turn of a signed-in employee's IT help conversation.
+      requireUserContext: true
+      inputSchema:
+        type: object
+        required: [message]
+        properties:
+          message:
+            type: string
+            maxLength: 4000
+      # The plain-text shape {text}: the built-in runner streams it as it is written.
+      outputSchema:
+        type: object
+        required: [text]
+        properties:
+          text:
+            type: string
+      session:
+        ttl: 8h
+        maxTurns: 40
+        maxHistoryTokens: 6000
+      guardrails:
+        input:
+          # A pasted password or key never reaches the model or the session store.
+          - check: secrets
+            action: block
+        output:
+          # flag records matches and keeps the stream; block or redact would send only the checked answer.
+          - check: pii
+            types: [iban, card]
+            action: flag
+      allowedCallers:
+        - serviceAccount: web-chat
+          assertsUser: true
+  limits:
+    budget:
+      maxDuration: 60s

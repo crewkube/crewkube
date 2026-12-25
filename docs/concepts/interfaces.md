@@ -208,7 +208,7 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
 
     The agent then lists `serviceAccount: <status.auth.serviceAccountName>` in `allowedCallers`. For a schedule alone, an `AgentTrigger` needs no event system.
 
-    **Argo Events and other senders** must send a ServiceAccount token with the audience `crewkube.com/<namespace>`. A recipe for Argo Events sensors follows.
+    **Argo Events, Alertmanager, and other senders** must send a ServiceAccount token of the agent's namespace with the audience `crewkube.com/<namespace>`. A sender that cannot mount a projected token, such as an Argo Events HTTP trigger (it reads headers from Secrets) or Alertmanager in another namespace, posts through a small relay in the agent's namespace that adds its own token and forwards the body as a CloudEvent. The [log monitoring](../blueprints/log-monitoring.md) blueprint has one, a shell script of a dozen lines; restrict who may post to it with a NetworkPolicy, since whoever reaches it starts runs.
 
 === "Schedules (v0.3)"
 

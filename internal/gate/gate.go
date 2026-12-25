@@ -449,6 +449,7 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		turns = strconv.Itoa(t.rec.Count)
+		g.metrics.sessionTurn(iface, t.rec.Count)
 	}
 	if stream == nil {
 		reportUsed()

@@ -86,12 +86,16 @@ type AgentEvaluationReconciler struct {
 func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var ev crewkubev1alpha1.AgentEvaluation
 	if err := r.Get(ctx, req.NamespacedName, &ev); err != nil {
+		if apierrors.IsNotFound(err) {
+			forgetEvaluation(req.NamespacedName)
+		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	status := ev.Status.DeepCopy()
 	status.ObservedGeneration = ev.Generation
 	write := func() (ctrl.Result, error) {
 		ev.Status = *status
+		observeEvaluation(&ev)
 		return ctrl.Result{}, client.IgnoreNotFound(r.Status().Update(ctx, &ev))
 	}
 	fail := func(phase crewkubev1alpha1.EvaluationPhase, reason, msg string) {

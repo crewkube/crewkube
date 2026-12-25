@@ -39,3 +39,30 @@ spec:
         - sourceLabels: [__meta_kubernetes_namespace]
           targetLabel: namespace
 {{- end }}
+
+{{- if and .Values.operator.metrics.enabled .Values.operator.metrics.serviceMonitor.enabled }}
+---
+# Scrapes the operator's metrics (the evaluation results). The endpoint authorizes each scrape:
+# bind ClusterRole crewkube-metrics-reader to Prometheus' ServiceAccount. Its labels namespace and
+# agent are the evaluated agent's, so they are kept.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: crewkube-operator
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      crewkube.com/metrics: operator
+  endpoints:
+    - port: https
+      path: /metrics
+      scheme: https
+      honorLabels: true
+      bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tlsConfig:
+        # shortcut: the operator serves metrics with a self-signed certificate; pass a CA once it has a managed one.
+        insecureSkipVerify: true
+{{- end }}

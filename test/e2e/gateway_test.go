@@ -23,9 +23,12 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
 
 	"github.com/crewkube/crewkube/test/utils"
 )
@@ -35,30 +38,38 @@ const gatewayURL = "http://crewkube-model-gateway/providers/keyed/chat/completio
 // curlAs runs curl in a Pod with the given labels and returns the HTTP status and body; status 000
 // means no connection. Pods labeled as an agent get that agent's NetworkPolicies.
 //
-// kubectl run -i can attach after a short-lived container has exited and then shows none of its output.
-// A missing status line means the result was not seen, so the call is made again, by a new Pod.
+// The output is read from the finished Pod's log: kubectl run -i can attach after a short-lived container
+// has exited and then shows none of it, and sending the request again would repeat it (a session turn
+// twice). Each Pod gets a new name, so a Pod still being deleted never collides with the next call.
 func curlAs(name, podLabels string, args ...string) (string, string) {
-	var out string
-	for attempt := range 3 {
-		run := []string{"-n", agentNS, "run", fmt.Sprintf("%s-%d", name, attempt), "--rm", "-i", "--restart=Never",
-			"--image=" + curlImage}
-		if podLabels != "" {
-			run = append(run, "--labels="+podLabels)
+	pod := fmt.Sprintf("%s-%d", name, curlPods.Add(1))
+	run := []string{"-n", agentNS, "run", pod, "--restart=Never", "--image=" + curlImage}
+	if podLabels != "" {
+		run = append(run, "--labels="+podLabels)
+	}
+	run = append(run, "--", "-s", "--connect-timeout", "5", "--max-time", "120", "-w", "\nSTATUS=%{http_code}\n")
+	if _, err := utils.Run(exec.Command("kubectl", append(run, args...)...)); err != nil {
+		return "", err.Error()
+	}
+	defer func() {
+		_, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "delete", "pod", pod, "--wait=false"))
+	}()
+	// curl ends within its max time; the rest is for pulling the image and starting the Pod.
+	for deadline := time.Now().Add(4 * time.Minute); time.Now().Before(deadline); time.Sleep(time.Second) {
+		phase, _ := exec.Command("kubectl", "-n", agentNS, "get", "pod", pod, "-o", "jsonpath={.status.phase}").Output() // unlogged
+		if p := corev1.PodPhase(phase); p == corev1.PodSucceeded || p == corev1.PodFailed {
+			break
 		}
-		run = append(run, "--", "-s", "--connect-timeout", "5", "--max-time", "120", "-w", "\nSTATUS=%{http_code}\n")
-		out, _ = utils.Run(exec.Command("kubectl", append(run, args...)...))
-		// When kubectl cannot attach, it replays the whole log after this warning: keep only the replay.
-		if i := strings.LastIndex(out, "couldn't attach to pod"); i >= 0 {
-			if nl := strings.Index(out[i:], "\n"); nl >= 0 {
-				out = out[i+nl+1:]
-			}
-		}
-		if m := statusLine.FindStringSubmatchIndex(out); m != nil {
-			return out[m[2]:m[3]], strings.TrimSpace(out[:m[0]])
-		}
+	}
+	out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "logs", pod))
+	if m := statusLine.FindStringSubmatchIndex(out); m != nil {
+		return out[m[2]:m[3]], strings.TrimSpace(out[:m[0]])
 	}
 	return "", out
 }
+
+// curlPods numbers the curl Pods of this test process.
+var curlPods atomic.Int64
 
 const chatBody = `{"model":"qwen3:0.6b","messages":[{"role":"user","content":"hi"}]}`
 

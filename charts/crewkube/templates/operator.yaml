@@ -130,6 +130,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "crewkube.labels" . | nindent 4 }}
+    crewkube.com/metrics: operator
 spec:
   selector:
     {{- include "crewkube.selector" . | nindent 4 }}

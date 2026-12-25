@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package dashboards checks the chart's Grafana dashboards against the gate's metrics.
+// Package dashboards checks the chart's Grafana dashboards against the gate's and the operator's metrics.
 package dashboards
 
 import (
@@ -28,10 +28,14 @@ import (
 
 var metricName = regexp.MustCompile(`crewkube_[a-z_]+`)
 
-func TestDashboardsUseOnlyGateMetrics(t *testing.T) {
-	src, err := os.ReadFile("../../internal/gate/metrics.go")
-	if err != nil {
-		t.Fatal(err)
+func TestDashboardsUseOnlyExportedMetrics(t *testing.T) {
+	var src []byte
+	for _, f := range []string{"../../internal/gate/metrics.go", "../../internal/controller/evaluationmetrics.go"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src = append(src, b...)
 	}
 	files, _ := filepath.Glob("../../charts/crewkube/dashboards/*.json")
 	if len(files) == 0 {
@@ -63,7 +67,7 @@ func TestDashboardsUseOnlyGateMetrics(t *testing.T) {
 				for _, m := range metricName.FindAllString(q.Expr, -1) {
 					m = strings.TrimSuffix(m, "_bucket")
 					if !strings.Contains(string(src), `"`+m+`"`) {
-						t.Errorf("%s: panel %q uses %s, which the gate does not export", f, p.Title, m)
+						t.Errorf("%s: panel %q uses %s, which neither the gate nor the operator exports", f, p.Title, m)
 					}
 				}
 			}

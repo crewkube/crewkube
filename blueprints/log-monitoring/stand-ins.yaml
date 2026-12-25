@@ -1,0 +1,84 @@
+# Stand-ins for two services you already have: log-query answers a LogQL query over a time range
+# (in front of Loki), and notifier posts a message to the on-call channel. Replace them with
+# your own; the agent only needs the two HTTP operations in agent.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: stand-ins
+data:
+  query: |
+    #!/bin/sh
+    echo "logs queried: $(head -c "${CONTENT_LENGTH:-0}")" >&2
+    printf 'Content-Type: application/json\r\n\r\n'
+    printf '{"lines":["2026-12-25T09:14:02Z checkout ERROR could not connect to orders-db:5432: connection refused",'
+    printf '"2026-12-25T09:14:07Z checkout ERROR could not connect to orders-db:5432: connection refused",'
+    printf '"2026-12-25T09:14:09Z orders-db LOG database system is shut down"]}\n'
+  post: |
+    #!/bin/sh
+    echo "summary posted: $(head -c "${CONTENT_LENGTH:-0}")" >&2
+    printf 'Content-Type: application/json\r\n\r\n{"posted":true}\n'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stand-ins
+spec:
+  selector:
+    matchLabels:
+      app: stand-ins
+  template:
+    metadata:
+      labels:
+        app: stand-ins
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: stand-ins
+          image: busybox:1.37
+          command: [httpd, -f, -p, "8080", -h, /www]
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: cgi
+              mountPath: /www/cgi-bin
+      volumes:
+        - name: cgi
+          configMap:
+            name: stand-ins
+            defaultMode: 0555
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: log-query
+spec:
+  selector:
+    app: stand-ins
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notifier
+spec:
+  selector:
+    app: stand-ins
+  ports:
+    - port: 80
+      targetPort: 8080

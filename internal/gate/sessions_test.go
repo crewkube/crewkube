@@ -94,6 +94,12 @@ func TestSessionTurnsSeeEarlierTurns(t *testing.T) {
 	if rec.Count != 2 || len(rec.Turns) != 2 || rec.Turns[0].Revision != "abc1234567" {
 		t.Errorf("stored %+v", rec)
 	}
+	for _, want := range []string{`crewkube_gate_session_turns_total{interface="ask",turn="first",version="v1"} 1`,
+		`crewkube_gate_session_turns_total{interface="ask",turn="later",version="v1"} 1`} {
+		if !strings.Contains(scrape(t, e.gate), want) {
+			t.Errorf("metrics lack %s", want)
+		}
+	}
 }
 
 func TestSessionOwnerAndUnknownIDs(t *testing.T) {

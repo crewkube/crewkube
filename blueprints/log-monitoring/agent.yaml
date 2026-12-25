@@ -1,0 +1,89 @@
+# Reads the logs behind an alert, decides how urgent it is, and posts a summary for the on-call
+# team. A decision interface answers with one option and a reason; every run's timeline shows the
+# log queries it made.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: log-monitor
+spec:
+  instructions: |
+    You are on call for the platform team. You get an Alertmanager notification. For each alert,
+    query the logs of the affected app around the alert's start time with queryLogs, using LogQL
+    such as {app="checkout"} |= "error". Find the first error and its likely cause.
+    Then post a summary for the on-call channel with postSummary: what happened, since when,
+    the likely cause, and the next step, in four sentences at most.
+    Decide page only when users are affected now.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: investigate
+      version: v1
+      description: Explain an Alertmanager notification from the logs and rate its urgency.
+      inputSchema:
+        type: object
+        required: [status, alerts]
+        properties:
+          status:
+            type: string
+          alerts:
+            type: array
+            maxItems: 50
+            items:
+              type: object
+              properties:
+                labels:
+                  type: object
+                annotations:
+                  type: object
+                startsAt:
+                  type: string
+      decision:
+        options:
+          page: Users are affected now; wake the on-call engineer
+          ticket: Needs a fix in working hours
+          ignore: Noise, or already resolved
+        reason: true
+      allowedCallers:
+        - serviceAccount: alert-relay
+  tools:
+    - name: queryLogs
+      description: Run a LogQL query over the last minutes and get the matching log lines, oldest first.
+      target:
+        service:
+          serviceRef:
+            name: log-query
+            port: 80
+          path: /cgi-bin/query
+          inputSchema:
+            type: object
+            required: [query]
+            properties:
+              query:
+                type: string
+                description: A LogQL query, such as {app="checkout"} |= "error"
+              since:
+                type: string
+                description: How far back, such as 30m. Default 30m.
+          outputSchema:
+            type: object
+            required: [lines]
+    - name: postSummary
+      description: Post the summary to the on-call channel.
+      target:
+        service:
+          serviceRef:
+            name: notifier
+            port: 80
+          path: /cgi-bin/post
+          inputSchema:
+            type: object
+            required: [text]
+            properties:
+              text:
+                type: string
+                maxLength: 2000
+  limits:
+    budget:
+      maxDuration: 2m
+      maxToolCalls: 6

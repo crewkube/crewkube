@@ -28,15 +28,15 @@ For a step-by-step introduction, start with [Getting started](../getting-started
 
     Explain alerts from Loki and Grafana: events start the agent, which reads the logs and posts a summary.
 
-    *Design, v0.3*
+    *Runs on v0.3*
 
 -   **[Chat assistant](chat-assistant.md)**
 
     ---
 
-    An IT help chat with sessions, streaming, guardrails, and memory per employee.
+    An IT help chat with sessions, streaming, and guardrails; memory per employee from v0.4.
 
-    *Design, v0.3*
+    *Runs on v0.3*
 
 </div>
 
@@ -74,7 +74,7 @@ sh blueprints/ticket-triage/triage.sh
 | Customer review analysis | Rate the sentiment of product reviews | A decision interface and its metric, PII redaction | v0.2, runnable (`blueprints/review-analysis`) |
 | Rubric grading | Suggest grades and feedback; the teacher decides | A skill as rubric, typed scores | v0.1, runnable (`blueprints/rubric-grading`) |
 | Shipment exception handling | Decide the next step for failed deliveries | A decision interface with examples | v0.1, runnable (`blueprints/shipment-exceptions`) |
-| [Log monitoring](log-monitoring.md) | Explain alerts from Loki and Grafana | Events, Loki as a tool, decisions | v0.3 |
-| [Chat assistant](chat-assistant.md) | Chat with an IT assistant | Sessions, streaming, guardrails, memory | v0.3 |
-| Incident flow | Investigate an incident in fixed steps | A `Flow` with parallel steps, routing, and approval | v0.3 |
-| Invoice checks with approval | Check invoices, a person approves exceptions | A `Flow` with routing and approval | v0.3 |
+| [Log monitoring](log-monitoring.md) | Explain alerts from Loki and Grafana | Events, Loki as a tool, decisions | v0.3, runnable (`blueprints/log-monitoring`) |
+| [Chat assistant](chat-assistant.md) | Chat with an IT assistant | Sessions, streaming, guardrails, memory | v0.3, runnable (`blueprints/chat-assistant`); memory v0.4 |
+| Incident flow | Investigate an incident in fixed steps | A `Flow` with parallel steps, routing, and approval | v0.3, runnable (`blueprints/incident-flow`) |
+| Invoice checks with approval | Check invoices, a person approves exceptions | A `Flow` with routing and approval | v0.3, runnable (`blueprints/invoice-approval`) |

@@ -1,9 +1,9 @@
 # Chat assistant
 
-!!! info "Planned for v0.3"
-    Long-term memory and shared knowledge follow in v0.4. The YAML is illustrative.
+!!! info "Runs on v0.3"
+    Ready to run: the YAML and a Redis for the sessions are in the repository folder `blueprints/chat-assistant`. Long-term memory and shared knowledge follow in v0.4.
 
-Employees ask IT the same questions every day: how to reset a password, how to connect to the VPN, which laptop they may order. A chat assistant answers them around the clock. It keeps the conversation, remembers each employee's setup across conversations, and answers from the knowledge that IT curates.
+Employees ask IT the same questions every day: how to reset a password, how to connect to the VPN, which laptop they may order. A chat assistant answers them around the clock, keeps the conversation going over several turns, and streams its answers as they are written.
 
 <figure markdown="span" id="figure-16-1">
   ![Chat assistant: employees use a web chat that logs them in and passes the user to the it-helper agent; the agent has a session-enabled chat interface with streaming and guardrails; the gate keeps the conversation in the session store and the user memory and shared IT knowledge in the memory store; a sync job keeps the knowledge up to date; the model is reached through the model gateway](../assets/diagrams/blueprint-chat-assistant.svg)
@@ -12,9 +12,10 @@ Employees ask IT the same questions every day: how to reset a password, how to c
 
 ## What you build
 
-- A **web chat** that logs employees in and calls the agent on their behalf. It is the only caller allowed to name a user.
 - An **Agent** `it-helper` with a `chat` interface that has a [session](../concepts/interfaces.md#sessions): the gate keeps the history, so the runner stays stateless and any replica can answer.
-- **Guardrails** that redact personal data in questions and block secrets in answers.
+- A **StateStore** `sessions`: a Redis whose user may reach only the namespace's keys, which the operator checks.
+- **Guardrails**: a pasted password or key is refused before it reaches the model or the store; card numbers and IBANs in answers are flagged.
+- A **web chat** backend, yours, that signs employees in and calls the agent on their behalf as `web-chat`, the only caller allowed to name a user.
 - From v0.4, an **AgentMemory** per employee (their laptop, their usual problems) and an **AgentKnowledge** with IT's how-tos, written by a sync job, never by the agent.
 
 ## The agent
@@ -27,14 +28,18 @@ metadata:
   namespace: it
 spec:
   instructions: |
-    You help employees with IT questions. Answer from the IT knowledge first.
-    Remember an employee's device and setup when they tell you.
+    You are the IT help desk of the company. You help employees with laptops, accounts, VPN,
+    printers, and the usual office software. Ask one question at a time when you need more
+    details. Never ask for passwords. When something needs an administrator, such as new
+    permissions or hardware, tell the employee to open a ticket in the IT portal.
+    Answer in plain language, in five sentences at most.
   model:
-    provider: openai
-    name: gpt-5
+    provider: model
+    name: qwen3:4b
   interfaces:
     - name: chat
       version: v1
+      description: One turn of a signed-in employee's IT help conversation.
       requireUserContext: true
       inputSchema:
         type: object
@@ -42,42 +47,46 @@ spec:
         properties:
           message:
             type: string
+            maxLength: 4000
+      # The plain-text shape {text}: the built-in runner streams it as it is written.
       outputSchema:
         type: object
-        required: [answer]
+        required: [text]
         properties:
-          answer:
+          text:
             type: string
       session:
         ttl: 8h
         maxTurns: 40
+        maxHistoryTokens: 6000
       guardrails:
         input:
-          - check: pii
-            action: redact
-        output:
+          # A pasted password or key never reaches the model or the session store.
           - check: secrets
             action: block
+        output:
+          # flag records matches and keeps the stream; block or redact would send only the checked answer.
+          - check: pii
+            types: [iban, card]
+            action: flag
       allowedCallers:
         - serviceAccount: web-chat
-          assertsUser: true          # logs employees in; may name them
-  memory:                            # from v0.4
-    - name: employee
-      mode: readWrite
-  knowledge:                         # from v0.4
-    - name: it-howto
+          assertsUser: true
+  limits:
+    budget:
+      maxDuration: 60s
 ```
 
-The session store (Redis in v0.3, PostgreSQL from v0.4) is a [StateStore](../concepts/memory.md#state-stores) in the namespace that serves `sessions`; without one, an agent with sessions is not deployed.
+The output is the plain-text shape `{text}`, which the built-in runner streams as it is written. An output guardrail that blocks or redacts would turn the deltas off: text already shown cannot be taken back.
 
 ## What happens
 
-1. Alice opens the chat and asks *"My VPN stopped working after the update."* The web chat calls `POST /v1/interfaces/chat/v1` with her username and `Accept: text/event-stream`.
-2. The gate accepts the username only because `web-chat` may assert users, redacts personal data in the message, and starts a new session.
-3. The agent searches the IT knowledge for the VPN how-to and Alice's memory for her device, then answers. The text streams to the browser as it is written; the final event carries the validated output and the session ID.
-4. Alice asks a follow-up with the session ID. Any replica loads the earlier turns from the session store.
-5. Alice mentions her new laptop model; the agent saves it to her memory. Next week, in a new conversation, it already knows. Bob's conversations never see Alice's records: the gate picks the partition from the user, never the model.
+1. Alice opens the chat and asks *"My VPN drops every few minutes."* The backend calls `POST /v1/interfaces/chat/v1` with her username in `Crewkube-User`.
+2. The gate accepts the username only because `web-chat` may assert users, checks the input guardrail, and starts a new session. The answer carries `Crewkube-Session-Id` and `ETag: "1"`.
+3. Alice answers the follow-up question. The backend sends the session ID, `If-Match: "1"`, and `Accept: text/event-stream`; any replica loads the earlier turns from Redis. `delta` events stream to the browser, then one `output` event with the validated answer and the new turn count.
+4. Bob, or the backend without Alice's username, gets `404 SessionNotFound` for her session. A second turn while one is running gets `409 SessionBusy`.
+5. From v0.4, Alice mentions her new laptop model and the agent saves it to her memory; next week, in a new conversation, it already knows. The gate picks the memory partition from the user, never the model.
 
 ## Concepts used
 
-[Sessions](../concepts/interfaces.md#sessions) Â· [Guardrails](../concepts/interfaces.md#guardrails) Â· [User context](../concepts/security.md#user-context) Â· [Memory](../concepts/memory.md) Â· [Gate](../concepts/gate.md)
+[Sessions](../concepts/interfaces.md#sessions) · [Streaming](../concepts/interfaces.md#streaming) · [Guardrails](../concepts/interfaces.md#guardrails) · [User context](../concepts/security.md#user-context) · [State stores](../concepts/memory.md#state-stores) · [Gate](../concepts/gate.md)

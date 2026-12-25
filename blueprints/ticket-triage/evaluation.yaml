@@ -1,0 +1,30 @@
+# A quality check for the triage agent: labelled tickets with the team they belong to. It runs
+# when the Agent changes (a new revision: instructions, model, options) and on request, such as
+# from CI with `kubectl crewkube eval run triage-quality --wait`. Apply it after the Agent.
+apiVersion: crewkube.com/v1alpha1
+kind: AgentEvaluation
+metadata:
+  name: triage-quality
+spec:
+  target:
+    agent: ticket-triage
+    interface: route
+  cases:
+    - name: refund
+      input: {subject: "Refund for cancelled order", body: "I cancelled order 4711 last week but have not received my money back."}
+      expect: {decision: billing}
+    - name: app-crash
+      input: {subject: "App crashes on start", body: "Since the update yesterday the mobile app closes right after the splash screen."}
+      expect: {decision: technical}
+    - name: locked-out
+      input: {subject: "Locked out", body: "I entered my password wrong three times and now my account is locked."}
+      expect: {decision: account}
+    - name: volume-pricing
+      input: {subject: "Enterprise plan", body: "We are 300 people. Do you offer volume pricing and single sign-on?"}
+      expect: {decision: sales}
+    - name: two-teams
+      input: {subject: "Wrong invoice and slow dashboard", body: "The invoice shows the old price, and the dashboard takes a minute to load."}
+      expect: {decision: triage}
+  thresholds:
+    passRate: 0.8
+    accuracy: 0.8

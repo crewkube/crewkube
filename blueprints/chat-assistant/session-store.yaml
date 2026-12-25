@@ -1,0 +1,87 @@
+# Redis for the conversations. The gate's user may reach only the namespace's keys
+# (crewkube:it:*), which the operator checks; nothing is persisted to disk. Replace the
+# password in both places, or point the StateStore at your own Redis.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: redis-sessions
+  annotations:
+    crewkube.com/usable-by: statestore/sessions
+stringData:
+  password: change-me-chat-sessions
+  users.acl: |
+    user default off
+    user it-sessions on >change-me-chat-sessions resetkeys ~crewkube:it:* resetchannels -@all +@connection +@read +@write +@transaction -@dangerous -scan
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+spec:
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: redis
+          image: redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
+          args: ["redis-server", "--save", "", "--aclfile", "/conf/users.acl"]
+          ports:
+            - containerPort: 6379
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: conf
+              mountPath: /conf
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: conf
+          secret:
+            secretName: redis-sessions
+            items:
+              - key: users.acl
+                path: users.acl
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+---
+# Every Agent in the namespace with a session interface keeps its conversations here.
+apiVersion: crewkube.com/v1alpha1
+kind: StateStore
+metadata:
+  name: sessions
+spec:
+  type: redis
+  url: redis://redis.it.svc:6379
+  username: it-sessions
+  credentialRef:
+    name: redis-sessions
+    key: password
+  serves: [sessions]

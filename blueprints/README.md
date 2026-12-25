@@ -26,9 +26,9 @@ Each blueprint has its own namespace and names a ModelProvider called `model`: s
 | [review-analysis](review-analysis/) | Rate the sentiment of product reviews | Decision interface and its metric for dashboards, PII redaction | v0.2, runnable |
 | [rubric-grading](rubric-grading/) | Suggest grades and feedback on essays | A Skill as rubric, typed scores, a teacher decides | v0.1, runnable |
 | [shipment-exceptions](shipment-exceptions/) | Decide the next step for failed deliveries | Decision interface with examples, idempotent event posts | v0.2, runnable |
-| [chat-assistant](chat-assistant/) | Chat with an assistant | Sessions, streaming, long-term memory, guardrails | v0.3 (memory v0.4) |
-| [log-monitoring](log-monitoring/) | Explain alerts from Loki and Grafana | Events from Alertmanager, Loki as a tool, decisions | v0.3 |
-| [incident-flow](incident-flow/) | Investigate an incident end to end | `Flow`: parallel steps, routing, approval | v0.3 |
-| [invoice-approval](invoice-approval/) | Check invoices, approve exceptions | `Flow` with a CEL rule, an approval, and service steps | v0.3 |
+| [chat-assistant](chat-assistant/) | Chat with an assistant | Sessions, streaming, long-term memory, guardrails | v0.3, runnable (memory v0.4) |
+| [log-monitoring](log-monitoring/) | Explain alerts from Loki and Grafana | Events from Alertmanager, Loki as a tool, decisions | v0.3, runnable |
+| [incident-flow](incident-flow/) | Investigate an incident end to end | `Flow`: parallel steps, routing, approval | v0.3, runnable |
+| [invoice-approval](invoice-approval/) | Check invoices, approve exceptions | `Flow` with a CEL rule, an approval, and service steps | v0.3, runnable |
 
 Every blueprint runs on a local kind cluster with a model key or a local model server.

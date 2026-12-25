@@ -15,6 +15,10 @@ operator:
   # Secure metrics endpoint of the operator (authenticated and authorized), port 8443.
   metrics:
     enabled: true
+    # A Prometheus Operator ServiceMonitor for these metrics (evaluation results for the dashboards).
+    # Needs the ServiceMonitor CRD and ClusterRole crewkube-metrics-reader bound to Prometheus.
+    serviceMonitor:
+      enabled: false
 
 # The flow engine runs Flows with engine crewkube and serves their HTTP endpoint (Service crewkube-flows).
 # Without it, Flows are not ready (EngineNotInstalled).
