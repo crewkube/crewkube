@@ -42,8 +42,13 @@ const gatewayURL = "http://crewkube-model-gateway/providers/keyed/chat/completio
 // has exited and then shows none of it, and sending the request again would repeat it (a session turn
 // twice). Each Pod gets a new name, so a Pod still being deleted never collides with the next call.
 func curlAs(name, podLabels string, args ...string) (string, string) {
+	return curlIn(agentNS, name, podLabels, args...)
+}
+
+// curlIn is curlAs in another namespace.
+func curlIn(namespace, name, podLabels string, args ...string) (string, string) {
 	pod := fmt.Sprintf("%s-%d", name, curlPods.Add(1))
-	run := []string{"-n", agentNS, "run", pod, "--restart=Never", "--image=" + curlImage}
+	run := []string{"-n", namespace, "run", pod, "--restart=Never", "--image=" + curlImage}
 	if podLabels != "" {
 		run = append(run, "--labels="+podLabels)
 	}
@@ -52,16 +57,16 @@ func curlAs(name, podLabels string, args ...string) (string, string) {
 		return "", err.Error()
 	}
 	defer func() {
-		_, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "delete", "pod", pod, "--wait=false"))
+		_, _ = utils.Run(exec.Command("kubectl", "-n", namespace, "delete", "pod", pod, "--wait=false"))
 	}()
 	// curl ends within its max time; the rest is for pulling the image and starting the Pod.
 	for deadline := time.Now().Add(4 * time.Minute); time.Now().Before(deadline); time.Sleep(time.Second) {
-		phase, _ := exec.Command("kubectl", "-n", agentNS, "get", "pod", pod, "-o", "jsonpath={.status.phase}").Output() // unlogged
+		phase, _ := exec.Command("kubectl", "-n", namespace, "get", "pod", pod, "-o", "jsonpath={.status.phase}").Output() // unlogged
 		if p := corev1.PodPhase(phase); p == corev1.PodSucceeded || p == corev1.PodFailed {
 			break
 		}
 	}
-	out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "logs", pod))
+	out, _ := utils.Run(exec.Command("kubectl", "-n", namespace, "logs", pod))
 	if m := statusLine.FindStringSubmatchIndex(out); m != nil {
 		return out[m[2]:m[3]], strings.TrimSpace(out[:m[0]])
 	}

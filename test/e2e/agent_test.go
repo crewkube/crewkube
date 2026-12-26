@@ -193,12 +193,16 @@ var _ = Describe("Internal demo", Ordered, func() {
 	It("serves the gate's metrics on port 9090 to the monitoring namespace only", func() {
 		url := fmt.Sprintf("http://%s:9090/metrics", podIP())
 		_, _ = utils.Run(exec.Command("kubectl", "create", "ns", "monitoring"))
-		out, _ := utils.Run(exec.Command("kubectl", "-n", "monitoring", "run", "metrics", "--rm", "-i", "--restart=Never",
-			"--image="+curlImage, "--", "-s", url))
+		// A new Pod's NetworkPolicy can arrive a moment late: retry while nothing answers.
+		var status, out string
+		Eventually(func() string {
+			status, out = curlIn("monitoring", "metrics", "", url)
+			return status
+		}, "1m", "2s").Should(Equal("200"), out)
 		Expect(out).To(ContainSubstring(`crewkube_gate_calls_total{code="OK",interface="ask",version="v1"}`))
 		Expect(out).To(ContainSubstring(`crewkube_gate_calls_total{code="Forbidden",interface="ask",version="v1"}`))
 
-		status, _ := post("metrics-elsewhere", url, "")
+		status, _ = post("metrics-elsewhere", url, "")
 		Expect(status).To(Equal("000"), "port 9090 answered outside the monitoring namespace")
 	})
 
