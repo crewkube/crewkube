@@ -47,7 +47,7 @@ tools:
 |---|---|
 | `agent` | A peer agent's interface and version, at its stable Service address. |
 | `service` | One HTTP operation of an ordinary Kubernetes Service: `serviceRef` (name, port), `method`, `path`, an `inputSchema` for the arguments (sent as the JSON body), and an optional `outputSchema`. |
-| `toolProvider` | One named tool of a [ToolProvider](#tool-providers): an existing MCP server (v0.2), or an A2A agent that CrewKube does not run, whose skill is the tool and which needs an `inputSchema` (v0.4). |
+| `toolProvider` | One named tool of a [ToolProvider](#tool-providers): an existing MCP server (v0.2), or an A2A agent that CrewKube does not run, whose skill is the tool and which needs an `inputSchema` (v0.5). |
 | `local` | A trusted handler packaged in a custom runner's image. The built-in runner has none. |
 
 - **One server tool per tool.** Each `toolProvider` target maps one agent tool to one tool of the server. The agent sees only the tools it was granted, not everything a server offers.
@@ -61,7 +61,7 @@ tools:
 ## Tool providers
 
 !!! info "In v0.2"
-    MCP servers inside the cluster. A2A agents and servers outside the cluster follow in v0.4.
+    MCP servers inside the cluster. A2A agents and servers outside the cluster follow in v0.5.
 
 An MCP server is used by many agents, so its connection is written once, in a `ToolProvider`, and agents name it:
 
@@ -71,7 +71,7 @@ kind: ToolProvider
 metadata:
   name: incident-tools
 spec:
-  protocol: mcp                 # mcp, or a2a (v0.4)
+  protocol: mcp                 # mcp, or a2a (v0.5)
   serviceRef:                   # a Service of this namespace, or a url
     name: incident-tools
     port: http
@@ -86,7 +86,7 @@ spec:
 - **Who may use it.** `access` limits which agents may name it. The server still decides what each agent may do.
 - **How the server knows the agent.** By default it receives a token of the calling agent, issued for this ToolProvider, which it can verify. A server that cannot verify Kubernetes tokens gets a credential instead, from a Secret named in `credentialRef` whose annotation `crewkube.com/usable-by` names the ToolProvider.
 - **Status.** `kubectl get toolproviders` shows each server's agents, and whether any of them reports it unreachable or missing a tool.
-- **Servers outside the cluster** are reached only through the egress gateway (v0.4).
+- **Servers outside the cluster** are reached only through the egress gateway (v0.5).
 
 ## How a tool call works
 

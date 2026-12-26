@@ -1,7 +1,7 @@
 # Policies
 
 !!! info "In v0.3"
-    Models, limit ceilings, session bounds, and required guardrails. Memory retention, tool approval, and egress rules follow in v0.4. Field reference: [AgentPolicy](../reference/agentpolicy.md).
+    Models, limit ceilings, session bounds, and required guardrails. Memory retention, tool approval, runtime classes, and evaluation gating follow in v0.4, egress rules in v0.5. Field reference: [AgentPolicy](../reference/agentpolicy.md).
 
 An **AgentPolicy** sets rules for the agents of a namespace: which models they may use, how far their limits may go, and which guardrails they must have. Agent authors write agents; a namespace admin writes the policy, and authors cannot weaken it.
 
@@ -68,7 +68,7 @@ spec:
 | `sessions.maxTtl` | The longest time a conversation may be kept. |
 | `memory.maxRetention` | The longest time a [memory](memory.md) used by the agents may keep a record (v0.4). |
 
-Memory retention, tool approval, and egress rules follow in v0.4.
+Memory retention, tool approval, runtime classes, and evaluation gating follow in v0.4, egress rules in v0.5.
 
 A policy never grants access: who may call an agent is decided only by that agent's `allowedCallers`. Image registries, signatures, and Pod security stay with the Kubernetes admission tools you already run.
 

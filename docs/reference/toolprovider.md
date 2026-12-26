@@ -9,7 +9,7 @@ One connection to an existing MCP server. Agents use its tools by name with the 
 
 | Field | Type | Meaning |
 |---|---|---|
-| `spec.protocol` | string, required | `mcp`: MCP over Streamable HTTP, version 2026-07-28 with a fallback to 2025-11-25. (`a2a` is refused with `UnsupportedProtocol` until v0.4.) |
+| `spec.protocol` | string, required | `mcp`: MCP over Streamable HTTP, version 2026-07-28 with a fallback to 2025-11-25. (`a2a` is refused with `UnsupportedProtocol` until v0.5.) |
 | `spec.serviceRef` | `{name, port}` | A Service of the namespace and its port, by number or name. One of `serviceRef` and `url`. |
 | `spec.path` | string | Path of the MCP endpoint with `serviceRef`. Default `/mcp`. |
 | `spec.url` | string | The server's endpoint in another namespace, such as `http://x.tools.svc/mcp`. An address outside the cluster reports `EgressGatewayRequired`. |

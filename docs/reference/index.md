@@ -6,7 +6,7 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 |---|---|
 | `Agent` API | v0.2 |
 | `ModelProvider` API | v0.2 |
-| `ToolProvider` API (MCP) | v0.2; A2A in v0.4 |
+| `ToolProvider` API (MCP) | v0.2; A2A in v0.5 |
 | `Skill` API (inline and OCI skills) | v0.2 |
 | `StateStore` API (Redis) | v0.3; sessions use it in v0.3, PostgreSQL in v0.4 |
 | `InterfaceContract` API | v0.3 |

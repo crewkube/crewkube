@@ -156,7 +156,7 @@ One connection to an existing MCP server. Agents use its tools by name with the 
 
 | Field | Type | Meaning |
 |---|---|---|
-| `spec.protocol` | string, required | `mcp`: MCP over Streamable HTTP, version 2026-07-28 with a fallback to 2025-11-25. (`a2a` is refused with `UnsupportedProtocol` until v0.4.) |
+| `spec.protocol` | string, required | `mcp`: MCP over Streamable HTTP, version 2026-07-28 with a fallback to 2025-11-25. (`a2a` is refused with `UnsupportedProtocol` until v0.5.) |
 | `spec.serviceRef` | `{name, port}` | A Service of the namespace and its port, by number or name. One of `serviceRef` and `url`. |
 | `spec.path` | string | Path of the MCP endpoint with `serviceRef`. Default `/mcp`. |
 | `spec.url` | string | The server's endpoint in another namespace, such as `http://x.tools.svc/mcp`. An address outside the cluster reports `EgressGatewayRequired`. |
@@ -247,7 +247,7 @@ A skill is inline (`description` and `instructions`) or comes from an OCI artifa
 
 The skill name has lowercase letters, digits, and single hyphens, at most 64 characters. An inline skill has at most 256 KiB.
 
-**OCI skills.** The artifact uses the Agent Skills OCI format (artifact type `application/vnd.agentskills.skill.v1`): one tar+gzip layer, at most 10 MiB, holding the skill folder or `SKILL.md` at its root. `SKILL.md` needs a `description` in its frontmatter; a `name` there must equal the Skill's. Agent Pods have no internet access, so the registry must run inside the cluster, such as a pull-through mirror at `registry.skills.svc:5000`, until the egress gateway (v0.4). The operator checks the artifact once per digest; each agent Pod that uses it fetches it again in an init container, checks the digests, and gives the runner the files read-only. Only that init container sees the pull secret.
+**OCI skills.** The artifact uses the Agent Skills OCI format (artifact type `application/vnd.agentskills.skill.v1`): one tar+gzip layer, at most 10 MiB, holding the skill folder or `SKILL.md` at its root. `SKILL.md` needs a `description` in its frontmatter; a `name` there must equal the Skill's. Agent Pods have no internet access, so the registry must run inside the cluster, such as a pull-through mirror at `registry.skills.svc:5000`, until the egress gateway (v0.5). The operator checks the artifact once per digest; each agent Pod that uses it fetches it again in an init container, checks the digests, and gives the runner the files read-only. Only that init container sees the pull secret.
 
 ## Application
 

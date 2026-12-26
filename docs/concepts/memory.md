@@ -106,7 +106,7 @@ Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when 
 
 - **No memory shared by all users.** Whatever one conversation wrote into it would reach everyone else, so it is the ideal place for a lasting prompt injection. Facts for everyone go into [knowledge](#knowledge), which people write and agents only read.
 - **No automatic recall or extraction yet.** The agent searches and saves through tools. Recalling before every turn and extracting facts after a session each cost a model call, and come later.
-- **No database of its own.** Long-term memory uses the namespace's [state store](#state-stores): PostgreSQL, or Redis 8 or later with search, persistence, and no eviction; each namespace can reach only its own records.
+- **No database of its own.** Long-term memory uses the namespace's [state store](#state-stores): PostgreSQL in v0.4 (full-text search, and pgvector for vector search); Redis 8 or later with search, persistence, and no eviction follows later; each namespace can reach only its own records.
 
 An [AgentPolicy](policies.md) can cap how long memories keep records.
 
@@ -160,18 +160,18 @@ Sessions, long-term memory, and knowledge live in a database you already run: Re
 apiVersion: crewkube.com/v1alpha1
 kind: StateStore
 metadata:
-  name: redis
+  name: postgres
   namespace: support
 spec:
-  type: redis                   # redis (v0.3) or postgresql (v0.4)
-  url: rediss://redis.data.svc:6379
-  credentialRef:                # a Secret annotated crewkube.com/usable-by: statestore/redis
-    name: support-redis
+  type: postgresql              # redis (v0.3, sessions only) or postgresql (v0.4)
+  url: postgresql://postgres.data.svc:5432/crewkube
+  credentialRef:                # a Secret annotated crewkube.com/usable-by: statestore/postgres
+    name: support-postgres
     key: password
-  serves: [sessions, memory]    # sessions (v0.3), memory with knowledge (v0.4), runs (v0.4, PostgreSQL)
+  serves: [sessions, memory, runs]  # memory holds long-term memory and knowledge
 ```
 
 - **One credential per namespace.** It may reach only this namespace's keys or schema. CrewKube checks that before any data lands, and a store whose credential reaches further is not ready.
-- **Checked, not assumed.** For memory, CrewKube also checks that Redis has search, persistence, and no eviction. An agent that needs a store the namespace does not have, or one that is not ready, is not deployed.
+- **Checked, not assumed.** For memory, CrewKube also checks that PostgreSQL has full-text search, and pgvector for vector memories. An agent that needs a store the namespace does not have, or one that is not ready, is not deployed.
 - **Agents need no field.** An agent with sessions uses the store serving `sessions`; one with memory or knowledge uses the store serving `memory`.
 - **Grant it carefully.** A state store decides where users' conversations are kept, so allow changing it as you would access to Secrets. Changing it does not move existing sessions or records.

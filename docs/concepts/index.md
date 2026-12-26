@@ -54,7 +54,7 @@ No integration is required. Each one serves one feature; install it only when yo
 | Argo Workflows | `Flow` with `engine: argo` (v0.3), or calling agents from existing workflows | The built-in flow engine; agents are plain HTTP services for any engine, Temporal included |
 | Prometheus and Grafana | Metrics and the ready-made dashboards | `kubectl get` columns and status conditions |
 | An OpenTelemetry collector | Traces | No traces; the audit log is written anyway |
-| An egress gateway (v0.4) | Tools and skills outside the cluster | In-cluster tools and registries only; hosted models always work through the model gateway |
+| An egress gateway (v0.5) | Tools and skills outside the cluster | In-cluster tools and registries only; hosted models always work through the model gateway |
 
 GitOps tools such as Argo CD or Flux work with CrewKube like with any Kubernetes resource, and none is needed: `kubectl apply` is enough.
 
