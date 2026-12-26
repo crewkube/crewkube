@@ -92,6 +92,66 @@ func TestMemoryAccess(t *testing.T) {
 	}
 }
 
+// TestVectorMemoryAccess: a vector memory reaches its embedding provider like the agent's model, and
+// needs a provider that admits the Agent and speaks the embeddings API, and a store with pgvector.
+func TestVectorMemoryAccess(t *testing.T) {
+	a := testAgent()
+	a.Labels = map[string]string{"app": "support"}
+	a.Spec.Memory = []crewkubev1alpha1.MemoryRef{{Name: "customer"}}
+	m := testMemory(crewkubev1alpha1.MemoryRead)
+	m.Spec.Search, m.Spec.Embedding = "vector", &crewkubev1alpha1.MemoryEmbedding{Provider: "embedder", Model: "embed-small", Dimensions: 256}
+	store := &crewkubev1alpha1.StateStore{Spec: crewkubev1alpha1.StateStoreSpec{Type: crewkubev1alpha1.StateStorePostgreSQL,
+		URL: "postgresql://pg.data.svc:5432/crewkube", Username: "crewkube_shop"}, Status: crewkubev1alpha1.StateStoreStatus{VectorSearch: true}}
+	add := func(p *crewkubev1alpha1.ModelProvider, s *crewkubev1alpha1.StateStore) (*effective, string) {
+		e := &effective{toolSecrets: map[string]corev1.SecretKeySelector{}}
+		refs := &references{memories: map[string]*crewkubev1alpha1.AgentMemory{"customer": m}, memoryStore: s,
+			embedders: map[string]*crewkubev1alpha1.ModelProvider{}}
+		if p != nil {
+			refs.embedders[p.Name] = p
+		}
+		var invalid *invalidSpec
+		if err := e.addMemories(a, refs); errors.As(err, &invalid) {
+			return e, invalid.reason
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return e, ""
+	}
+	local := &crewkubev1alpha1.ModelProvider{Name: "embedder",
+		Spec: crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderOpenAICompatible, URL: "http://embedder.models.svc/v1"}}
+	if e, reason := add(local, store); reason != "" || *e.gate.Memories[0].Embedding != (gate.Embedding{
+		URL: "http://embedder.models.svc/v1", Model: "embed-small", Dimensions: 256}) {
+		t.Errorf("in-cluster provider, called directly: %q %+v", reason, e.gate.Memories)
+	}
+	hosted := &crewkubev1alpha1.ModelProvider{Name: "embedder",
+		Spec: crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderOpenAI,
+			CredentialRef: &crewkubev1alpha1.SecretKeyRef{Name: "openai", Key: "key"}}}
+	if e, _ := add(hosted, store); e.gate.Memories[0].Embedding.URL != gatewayURL(a.Namespace, "embedder") ||
+		e.gate.Memories[0].Embedding.TokenFile != serviceAccountDir+gatewayTokenFile {
+		t.Errorf("a provider with a key goes through the gateway: %+v", e.gate.Memories[0].Embedding)
+	}
+	anthropic := local.DeepCopy()
+	anthropic.Spec.Type = crewkubev1alpha1.ProviderAnthropic
+	closed := local.DeepCopy()
+	closed.Spec.Access = []crewkubev1alpha1.ProviderAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": "billing"}}}}
+	plain := store.DeepCopy()
+	plain.Status.VectorSearch = false
+	for name, c := range map[string]struct {
+		p      *crewkubev1alpha1.ModelProvider
+		s      *crewkubev1alpha1.StateStore
+		reason string
+	}{
+		"missing provider":  {nil, store, "ModelProviderNotFound"},
+		"no embeddings API": {anthropic, store, "EmbeddingUnsupported"},
+		"not admitted":      {closed, store, "ModelProviderAccessDenied"},
+		"no pgvector":       {local, plain, "StoreUnsuitable"},
+	} {
+		if _, reason := add(c.p, c.s); reason != c.reason {
+			t.Errorf("%s: %q, want %q", name, reason, c.reason)
+		}
+	}
+}
+
 func TestMemoryPolicy(t *testing.T) {
 	a := testAgent()
 	a.Labels = map[string]string{"app": "support"}

@@ -133,6 +133,33 @@ spec:
                 maxLength: 1024
                 minLength: 1
                 type: string
+              embedding:
+                description: 'Embedding is the model that turns records and queries
+                  into vectors, for search: vector.'
+                properties:
+                  dimensions:
+                    description: |-
+                      Dimensions is the length of the model's vectors; it is sent with every request, and a change needs
+                      a new memory, because stored vectors keep their length.
+                    format: int32
+                    maximum: 4096
+                    minimum: 1
+                    type: integer
+                  model:
+                    description: Model is the embedding model's name at the provider.
+                    minLength: 1
+                    type: string
+                  provider:
+                    description: |-
+                      Provider names the ModelProvider; it must admit every Agent that uses the memory, and speak the
+                      OpenAI embeddings API (type openai or openai-compatible).
+                    minLength: 1
+                    type: string
+                required:
+                - dimensions
+                - model
+                - provider
+                type: object
               guardrails:
                 description: 'Guardrails apply to every saved record: a block refuses
                   the save, a redact saves the redacted text.'
@@ -273,10 +300,12 @@ spec:
                 type: object
               search:
                 default: fulltext
-                description: 'Search is how records are found: fulltext, PostgreSQL
-                  full-text search.'
+                description: |-
+                  Search is how records are found: fulltext, PostgreSQL full-text search, or vector, by meaning
+                  with the embedding model (pgvector).
                 enum:
                 - fulltext
+                - vector
                 type: string
             required:
             - access
@@ -286,6 +315,9 @@ spec:
             - message: memory guardrails are built-in checks or CEL; guard agents
                 are not supported here
               rule: '!has(self.guardrails) || self.guardrails.all(g, !has(g.agent))'
+            - message: 'search: vector needs an embedding, and an embedding needs
+                search: vector'
+              rule: (has(self.search) && self.search == 'vector') == has(self.embedding)
           status:
             description: AgentMemoryStatus is the observed state of an AgentMemory.
             properties:

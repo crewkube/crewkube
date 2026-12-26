@@ -88,6 +88,11 @@ type StateStoreStatus struct {
 	// +listType=set
 	Serves []StatePurpose `json:"serves,omitempty"`
 
+	// VectorSearch says whether the store can hold vectors: PostgreSQL with the pgvector extension
+	// (vector) installed in the database, in a schema the role may use.
+	// +optional
+	VectorSearch bool `json:"vectorSearch,omitempty"`
+
 	// LastChecked is when the operator last connected and checked the store.
 	// +optional
 	LastChecked *metav1.Time `json:"lastChecked,omitempty"`

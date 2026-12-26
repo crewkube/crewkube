@@ -32,14 +32,14 @@ import (
 )
 
 // fakeProbe stands in for a Redis server: a store whose URL names "open" lets its credential reach every key.
-func fakeProbe(_ context.Context, s *crewkubev1alpha1.StateStore, password string) (string, string) {
+func fakeProbe(_ context.Context, s *crewkubev1alpha1.StateStore, password string) (string, string, bool) {
 	if password != "store-password" {
-		return "StoreAccessDenied", "wrong password"
+		return "StoreAccessDenied", "wrong password", false
 	}
 	if strings.Contains(s.Spec.URL, "open") {
-		return "StoreNotIsolated", "the credential can reach the key store-check"
+		return "StoreNotIsolated", "the credential can reach the key store-check", false
 	}
-	return "", ""
+	return "", "", strings.Contains(s.Spec.URL, "pgvector")
 }
 
 var _ = Describe("StateStores", func() {
@@ -94,8 +94,8 @@ var _ = Describe("StateStores", func() {
 		Expect(k8sClient.Create(ctx, secret(ns, "statestore/down"))).To(Succeed())
 		Expect(k8sClient.Create(ctx, store(ns, "down", "redis://down.data.svc:6379"))).To(Succeed())
 		r := &StateStoreReconciler{Client: k8sClient, APIReader: k8sClient,
-			Probe: func(context.Context, *crewkubev1alpha1.StateStore, string) (string, string) {
-				return reasonStoreUnreachable, "connection refused"
+			Probe: func(context.Context, *crewkubev1alpha1.StateStore, string) (string, string, bool) {
+				return reasonStoreUnreachable, "connection refused", false
 			}}
 		// The running manager updates the same status, so a call may meet a conflict.
 		Eventually(func() (time.Duration, error) {

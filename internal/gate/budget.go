@@ -355,6 +355,11 @@ type usage struct {
 // chargeAnswer charges one model answer: its tokens, and its cost as a model gateway reports it or,
 // without a report, as estimated from the model's price (0001 §6.4). An answer without either costs nothing.
 func (g *Gate) chargeAnswer(current *run, u usage, reported string) {
+	g.charge(current, u, reported, g.cfg.Pricing)
+}
+
+// charge charges tokens and cost of a model's answer at the given pricing (nil: no estimate).
+func (g *Gate) charge(current *run, u usage, reported string, p *Pricing) {
 	in, out := max(u.PromptTokens, u.InputTokens), max(u.CompletionTokens, u.OutputTokens)
 	current.budget.charge(dimTokens, max(u.TotalTokens, in+out))
 	cost, err := protocol.ParseAmount(strings.TrimSpace(reported))
@@ -363,7 +368,7 @@ func (g *Gate) chargeAnswer(current *run, u usage, reported string) {
 		slog.Warn("model gateway reported an invalid cost; estimating it", "error", err)
 		fallthrough
 	case reported == "":
-		if p := g.cfg.Pricing; p != nil {
+		if p != nil {
 			cost = int64(math.Ceil(float64(in)*p.Input + float64(out)*p.Output))
 		}
 	}

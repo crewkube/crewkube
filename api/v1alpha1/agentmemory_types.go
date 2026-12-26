@@ -43,6 +43,7 @@ const (
 
 // AgentMemorySpec is long-term memory that agents share, kept per user or per caller (0001 §6.9).
 // +kubebuilder:validation:XValidation:rule="!has(self.guardrails) || self.guardrails.all(g, !has(g.agent))",message="memory guardrails are built-in checks or CEL; guard agents are not supported here"
+// +kubebuilder:validation:XValidation:rule="(has(self.search) && self.search == 'vector') == has(self.embedding)",message="search: vector needs an embedding, and an embedding needs search: vector"
 type AgentMemorySpec struct {
 	// Description tells the model what the memory holds; it becomes the description of its tools.
 	// +kubebuilder:validation:MinLength=1
@@ -55,11 +56,16 @@ type AgentMemorySpec struct {
 	// +kubebuilder:default=user
 	Partition MemoryPartition `json:"partition,omitempty"`
 
-	// Search is how records are found: fulltext, PostgreSQL full-text search.
+	// Search is how records are found: fulltext, PostgreSQL full-text search, or vector, by meaning
+	// with the embedding model (pgvector).
 	// +optional
 	// +kubebuilder:default=fulltext
-	// +kubebuilder:validation:Enum=fulltext
+	// +kubebuilder:validation:Enum=fulltext;vector
 	Search string `json:"search,omitempty"`
+
+	// Embedding is the model that turns records and queries into vectors, for search: vector.
+	// +optional
+	Embedding *MemoryEmbedding `json:"embedding,omitempty"`
 
 	// Retention bounds how long and how many records are kept.
 	// +optional
@@ -75,6 +81,24 @@ type AgentMemorySpec struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=16
 	Access []MemoryAccess `json:"access"`
+}
+
+// MemoryEmbedding names an embedding model of a ModelProvider in the namespace.
+type MemoryEmbedding struct {
+	// Provider names the ModelProvider; it must admit every Agent that uses the memory, and speak the
+	// OpenAI embeddings API (type openai or openai-compatible).
+	// +kubebuilder:validation:MinLength=1
+	Provider string `json:"provider"`
+
+	// Model is the embedding model's name at the provider.
+	// +kubebuilder:validation:MinLength=1
+	Model string `json:"model"`
+
+	// Dimensions is the length of the model's vectors; it is sent with every request, and a change needs
+	// a new memory, because stored vectors keep their length.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=4096
+	Dimensions int32 `json:"dimensions"`
 }
 
 // MemoryRetention bounds a memory's records.

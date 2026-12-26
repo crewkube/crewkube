@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -165,7 +166,8 @@ func main() {
 		}
 	}
 	if f.MemoryStore != nil {
-		cfg.MemoryStore, err = gate.NewMemoryStore(ctx, f.MemoryStore, agent.Agent.Namespace)
+		vectors := slices.ContainsFunc(f.Memories, func(m gate.Memory) bool { return m.Embedding != nil })
+		cfg.MemoryStore, err = gate.NewMemoryStore(ctx, f.MemoryStore, agent.Agent.Namespace, vectors)
 		if err != nil {
 			fail("memory store unavailable", err)
 		}

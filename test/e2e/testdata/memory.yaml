@@ -94,6 +94,32 @@ spec:
           app: memory-reader
       mode: read
 ---
+# Searched by meaning: the fake model's embeddings, stored with pgvector.
+apiVersion: crewkube.com/v1alpha1
+kind: AgentMemory
+metadata:
+  name: notes
+  namespace: crewkube-demo
+spec:
+  description: Notes found by meaning.
+  search: vector
+  embedding:
+    provider: memory-model
+    model: fake-embedding
+    dimensions: 16
+  guardrails:
+    - check: secrets
+      action: block
+  access:
+    - agentSelector:
+        matchLabels:
+          app: memory-writer
+      mode: readWrite
+    - agentSelector:
+        matchLabels:
+          app: memory-reader
+      mode: read
+---
 apiVersion: crewkube.com/v1alpha1
 kind: Agent
 metadata:
@@ -113,6 +139,8 @@ spec:
     - name: customer
       mode: readWrite
     - name: scratch
+      mode: readWrite
+    - name: notes
       mode: readWrite
 ---
 apiVersion: crewkube.com/v1alpha1
@@ -135,6 +163,7 @@ spec:
     - name: customer
       mode: readWrite
     - name: scratch
+    - name: notes
 ---
 # Not granted by the memory: never rolled out.
 apiVersion: crewkube.com/v1alpha1

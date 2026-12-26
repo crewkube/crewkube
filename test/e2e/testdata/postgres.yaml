@@ -1,6 +1,6 @@
-# PostgreSQL for the State store spec: the database owner creates schema crewkube_crewkube_demo and the
-# role crewkube_demo, which may use only that schema; crewkube is the owner, a superuser. The passwords
-# are test values.
+# PostgreSQL with pgvector for the State store spec: the database owner creates schema
+# crewkube_crewkube_demo and the role crewkube_demo, which may use only that schema, and installs the
+# vector extension for vector memory; crewkube is the owner, a superuser. The passwords are test values.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -11,6 +11,7 @@ data:
     CREATE ROLE crewkube_demo LOGIN PASSWORD 'pg-sessions-test-password';
     CREATE SCHEMA crewkube_crewkube_demo;
     GRANT USAGE, CREATE ON SCHEMA crewkube_crewkube_demo TO crewkube_demo;
+    CREATE EXTENSION vector;
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -28,13 +29,13 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
-        runAsUser: 70
-        fsGroup: 70
+        runAsUser: 999
+        fsGroup: 999
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: postgres
-          image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+          image: pgvector/pgvector:0.8.1-pg17@sha256:3e8b3adfd27b5707128f60956f62a793c3c9326ea8cfaf0eab7adccb5d700b21
           env:
             - name: POSTGRES_USER
               value: crewkube

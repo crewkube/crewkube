@@ -18,6 +18,8 @@ package controller
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,6 +47,7 @@ func resolveMemories(ctx context.Context, c client.Reader, a *crewkubev1alpha1.A
 		return nil
 	}
 	refs.memories = map[string]*crewkubev1alpha1.AgentMemory{}
+	refs.embedders = map[string]*crewkubev1alpha1.ModelProvider{}
 	for _, ref := range a.Spec.Memory {
 		var m crewkubev1alpha1.AgentMemory
 		if err := c.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: ref.Name}, &m); err != nil {
@@ -54,6 +57,14 @@ func resolveMemories(ctx context.Context, c client.Reader, a *crewkubev1alpha1.A
 			continue
 		}
 		refs.memories[ref.Name] = &m
+		if e := m.Spec.Embedding; e != nil {
+			var p crewkubev1alpha1.ModelProvider
+			if err := c.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: e.Provider}, &p); err == nil {
+				refs.embedders[e.Provider] = &p
+			} else if client.IgnoreNotFound(err) != nil {
+				return err
+			}
+		}
 	}
 	var err error
 	refs.memoryStore, _, err = stateStore(ctx, c, a.Namespace, crewkubev1alpha1.PurposeMemory)
@@ -103,14 +114,23 @@ func (e *effective) addMemories(a *crewkubev1alpha1.Agent, refs *references) err
 		if partition == "" {
 			partition = crewkubev1alpha1.PartitionUser
 		}
+		embedding, err := embeddingOf(m, a, refs)
+		if err != nil {
+			return err
+		}
 		e.gate.Memories = append(e.gate.Memories, gate.Memory{Name: m.Name, Description: m.Spec.Description,
 			Partition: string(partition), TTLSeconds: int(ttl / time.Second), MaxRecords: maxRecords, Guardrails: m.Spec.Guardrails,
-			Write: ref.Mode == crewkubev1alpha1.MemoryReadWrite && grantedMode(m, a) == crewkubev1alpha1.MemoryReadWrite})
+			Write:     ref.Mode == crewkubev1alpha1.MemoryReadWrite && grantedMode(m, a) == crewkubev1alpha1.MemoryReadWrite,
+			Embedding: embedding})
 	}
 	store := refs.memoryStore
 	if store == nil {
 		return &invalidSpec{"MemoryStoreUnavailable", "the agent uses a memory, and no ready StateStore in namespace " +
 			a.Namespace + " serves memory"}
+	}
+	if !store.Status.VectorSearch && slices.ContainsFunc(e.gate.Memories, func(m gate.Memory) bool { return m.Embedding != nil }) {
+		return &invalidSpec{"StoreUnsuitable", "the agent uses a vector memory, and StateStore " + store.Name +
+			" has no pgvector extension (vector) the role may use; the database owner installs it"}
 	}
 	file := memoryStoreFile
 	for f, s := range map[string]*gate.StoreConfig{sessionStoreFile: e.gate.SessionStore, runStoreFile: e.gate.RunStore} {
@@ -123,6 +143,34 @@ func (e *effective) addMemories(a *crewkubev1alpha1.Agent, refs *references) err
 	e.gate.MemoryStore = &gate.StoreConfig{URL: store.Spec.URL, Username: store.Spec.Username,
 		PasswordFile: serviceAccountDir + file}
 	return nil
+}
+
+// embeddingOf is how the gate reaches a vector memory's embedding model: like the agent's own model,
+// directly or through the namespace's model gateway. The provider must admit the Agent and speak the
+// OpenAI embeddings API.
+func embeddingOf(m *crewkubev1alpha1.AgentMemory, a *crewkubev1alpha1.Agent, refs *references) (*gate.Embedding, error) {
+	spec := m.Spec.Embedding
+	if spec == nil {
+		return nil, nil
+	}
+	p := refs.embedders[spec.Provider]
+	if p == nil {
+		return nil, &invalidSpec{"ModelProviderNotFound", fmt.Sprintf("ModelProvider %s of AgentMemory %s does not exist in namespace %s",
+			spec.Provider, m.Name, a.Namespace)}
+	}
+	if p.Spec.Type != crewkubev1alpha1.ProviderOpenAI && p.Spec.Type != crewkubev1alpha1.ProviderOpenAICompatible {
+		return nil, &invalidSpec{"EmbeddingUnsupported", fmt.Sprintf("ModelProvider %s of AgentMemory %s has type %s; "+
+			"embeddings need openai or openai-compatible", p.Name, m.Name, p.Spec.Type)}
+	}
+	if ok, err := gate.ProviderAdmits(p, a.Labels); err != nil || !ok {
+		return nil, &invalidSpec{"ModelProviderAccessDenied", fmt.Sprintf("ModelProvider %s of AgentMemory %s does not admit the agent",
+			p.Name, m.Name)}
+	}
+	e := &gate.Embedding{URL: providerURL(p), Model: spec.Model, Dimensions: int(spec.Dimensions), Pricing: modelPricing(p, spec.Model)}
+	if viaGateway(p) {
+		e.URL, e.TokenFile = gatewayURL(a.Namespace, p.Name), serviceAccountDir+gatewayTokenFile
+	}
+	return e, nil
 }
 
 // AgentMemoryReconciler reports how many Agents use each AgentMemory with access granted.

@@ -21,6 +21,8 @@ Agent:
 | `RunStoreUnavailable` | `ResolvedRefs` | A StateStore in the namespace serves `runs`, and it is not ready. The Agent's async runs never move silently to another store; a running Agent keeps its last configuration. |
 | `MemoryAccessDenied` | `ResolvedRefs` | An [AgentMemory](agentmemory.md) the Agent names does not exist or grants it no access. |
 | `MemoryStoreUnavailable` | `ResolvedRefs` | The Agent uses a memory, but no ready StateStore in the namespace serves `memory`. |
+| `StoreUnsuitable` | `ResolvedRefs` | The Agent uses a vector memory, but the StateStore serving `memory` has no pgvector (`status.vectorSearch` is false). |
+| `EmbeddingUnsupported` | `ResolvedRefs` | A vector memory's embedding provider is not of type `openai` or `openai-compatible`. A missing or not admitting provider is `ModelProviderNotFound` or `ModelProviderAccessDenied`. |
 | `SessionStoreUnavailable` | `ResolvedRefs` | An interface has a `session`, but no ready StateStore in the namespace serves `sessions`. |
 | `UnsupportedCapability` | `ResolvedRefs` | A skill has scripts, the runner cannot run code, and `ignoreScripts` is not set. |
 | `ToolTargetNotFound` | `ResolvedRefs` | A tool's peer Agent, its interface version, or its Service or port does not exist. |

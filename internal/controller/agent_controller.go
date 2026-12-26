@@ -544,7 +544,7 @@ func (r *AgentReconciler) agentsUsing(ctx context.Context, o client.Object) []re
 	withProfiles(ctx, r.Client, agents.Items)
 	var reqs []reconcile.Request
 	for _, a := range agents.Items {
-		if a.Spec.Model.Provider == o.GetName() {
+		if a.Spec.Model.Provider == o.GetName() || len(a.Spec.Memory) > 0 { // a memory may embed with it
 			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&a)})
 		}
 	}

@@ -31,6 +31,7 @@ spec:
 | `spec.credentialRef` | `{name, key}`, required | The user's password. The Secret must list `statestore/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
 | `spec.serves` | list, required | The state the store holds: `sessions`, `runs` and `memory` (PostgreSQL only). |
 | `status.serves` | list | The purposes it holds: those of `spec.serves` that no older StateStore claims. |
+| `status.vectorSearch` | bool | PostgreSQL: the [pgvector](https://github.com/pgvector/pgvector) extension (`vector`) is installed in the database, in a schema the role may use, so the store can hold [vector memories](agentmemory.md). The database owner installs it once: `CREATE EXTENSION vector;`. |
 | `status.lastChecked` | time | When the operator last checked the store. |
 | `status.conditions` | list | `Ready`. |
 

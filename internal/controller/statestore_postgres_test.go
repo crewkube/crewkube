@@ -59,7 +59,7 @@ func TestProbePostgres(t *testing.T) {
 	store := &crewkubev1alpha1.StateStore{Namespace: "probe-a", Spec: crewkubev1alpha1.StateStoreSpec{
 		Type: crewkubev1alpha1.StateStorePostgreSQL, URL: u.String(), Username: "probe_a"}}
 	probe := func(password string) string {
-		reason, msg := ProbePostgres(ctx, store, password)
+		reason, msg, _ := ProbePostgres(ctx, store, password)
 		t.Log(reason, msg)
 		return reason
 	}
@@ -77,6 +77,10 @@ func TestProbePostgres(t *testing.T) {
 	exec(`GRANT USAGE, CREATE ON SCHEMA crewkube_probe_a TO probe_a`)
 	if got := probe("probe-a-test"); got != "" {
 		t.Errorf("isolated role refused: %s", got)
+	}
+	// make test-postgres installs pgvector in public, which every role may use.
+	if _, _, vector := ProbePostgres(ctx, store, "probe-a-test"); !vector {
+		t.Error("pgvector installed, but the store cannot hold vectors")
 	}
 	exec(`GRANT USAGE ON SCHEMA crewkube_probe_b TO probe_a`)
 	if got := probe("probe-a-test"); got != "StoreNotIsolated" {

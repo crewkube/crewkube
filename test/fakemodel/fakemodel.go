@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 // Package fakemodel is a scripted model server for tests. It speaks the
-// OpenAI-compatible Chat Completions API and the Anthropic Messages API,
+// OpenAI-compatible Chat Completions and Embeddings APIs and the Anthropic Messages API,
 // returns the replies it was given in order, and records every request, so
 // tests never depend on a real model.
 package fakemodel
@@ -23,13 +23,16 @@ package fakemodel
 import (
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // Reply is one scripted answer.
@@ -118,6 +121,42 @@ func New(replies ...Reply) *Server {
 	return &Server{replies: replies}
 }
 
+// embed answers an OpenAI embeddings request without using up a reply: a bag of words, each word
+// hashed into one of the requested dimensions (16 by default) and normalized, so texts that share
+// words are near. The usage counts one token per word.
+func (s *Server) embed(w http.ResponseWriter, r *http.Request, body map[string]any) {
+	s.mu.Lock()
+	s.requests = append(s.requests, Request{Path: r.URL.Path, Header: r.Header.Clone(), Body: body})
+	s.mu.Unlock()
+	input, _ := body["input"].(string)
+	dims := 16
+	if d, ok := body["dimensions"].(float64); ok && d >= 1 && d <= 4096 {
+		dims = int(d)
+	}
+	vector := make([]float64, dims)
+	words := strings.FieldsFunc(strings.ToLower(input), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	for _, word := range words {
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(word))
+		vector[h.Sum32()%uint32(dims)]++
+	}
+	var norm float64
+	for _, v := range vector {
+		norm += v * v
+	}
+	for i := range vector {
+		if norm > 0 {
+			vector[i] /= math.Sqrt(norm)
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "model": body["model"],
+		"data":  []any{map[string]any{"object": "embedding", "index": 0, "embedding": vector}},
+		"usage": map[string]int{"prompt_tokens": len(words), "total_tokens": len(words)}})
+}
+
 // Requests returns a copy of the requests received so far.
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
@@ -125,9 +164,15 @@ func (s *Server) Requests() []Request {
 	return append([]Request(nil), s.requests...)
 }
 
+// authorized says whether the request carries the APIKey in one of the headers providers use.
+func (s *Server) authorized(r *http.Request) bool {
+	return s.APIKey == "" || r.Header.Get("Authorization") == "Bearer "+s.APIKey ||
+		r.Header.Get("X-Api-Key") == s.APIKey || r.Header.Get("Api-Key") == s.APIKey
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	anthropic := strings.HasSuffix(r.URL.Path, "/messages")
-	if !anthropic && !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+	anthropic, embeddings := strings.HasSuffix(r.URL.Path, "/messages"), strings.HasSuffix(r.URL.Path, "/embeddings")
+	if !anthropic && !embeddings && !strings.HasSuffix(r.URL.Path, "/chat/completions") {
 		http.NotFound(w, r)
 		return
 	}
@@ -136,8 +181,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if s.APIKey != "" && r.Header.Get("Authorization") != "Bearer "+s.APIKey &&
-		r.Header.Get("X-Api-Key") != s.APIKey && r.Header.Get("Api-Key") != s.APIKey {
+	if !s.authorized(r) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"error":{"message":"invalid api key","type":"authentication_error"}}`))
@@ -146,6 +190,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, anthropic, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if embeddings {
+		s.embed(w, r, body)
 		return
 	}
 	if _, ok := body["response_format"]; ok && s.RefuseResponseFormat {

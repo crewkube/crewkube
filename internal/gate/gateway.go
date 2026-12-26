@@ -294,13 +294,40 @@ func (a *KubernetesAdmitter) lookup(ctx context.Context, namespace, agentName, p
 		}
 	}
 	if agent.Spec.Model.Provider != provider {
-		return false, nil
+		if embeds, err := a.embedsWith(ctx, namespace, &agent, provider); err != nil || !embeds {
+			return false, err
+		}
 	}
 	var p crewkubev1alpha1.ModelProvider
 	if found, err := a.get(ctx, namespace, "modelproviders", provider, &p); err != nil || !found {
 		return false, err
 	}
 	return ProviderAdmits(&p, agent.Labels)
+}
+
+// embedsWith says whether one of the Agent's memories grants it access and embeds with the provider.
+func (a *KubernetesAdmitter) embedsWith(ctx context.Context, namespace string, agent *crewkubev1alpha1.Agent,
+	provider string) (bool, error) {
+	for _, ref := range agent.Spec.Memory {
+		var m crewkubev1alpha1.AgentMemory
+		found, err := a.get(ctx, namespace, "agentmemories", ref.Name, &m)
+		if err != nil {
+			return false, err
+		}
+		if !found || m.Spec.Embedding == nil || m.Spec.Embedding.Provider != provider {
+			continue
+		}
+		for _, acc := range m.Spec.Access {
+			sel, err := metav1.LabelSelectorAsSelector(&acc.AgentSelector)
+			if err != nil {
+				return false, err
+			}
+			if sel.Matches(labels.Set(agent.Labels)) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // ProviderAdmits says whether a provider's access admits an Agent with these labels; no access list admits every Agent.

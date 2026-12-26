@@ -58,8 +58,8 @@ const (
 )
 
 // StoreProbe connects to a store with its password and returns why it cannot hold the namespace's state,
-// or empty reason when it can.
-type StoreProbe func(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string)
+// or empty reason when it can, and whether it can hold vectors.
+type StoreProbe func(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string, vector bool)
 
 // StateStoreReconciler checks each StateStore: its credential, that no older store of the namespace claims
 // its purposes, and, by connecting, that the store is reachable and isolated to the namespace (0003 §4).
@@ -85,9 +85,10 @@ func (r *StateStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, err
 	}
 	serves, reason, msg := claimed(&s, stores.Items)
+	var vector bool
 	if reason == "" {
 		var err error
-		if reason, msg, err = r.check(ctx, &s); err != nil {
+		if reason, msg, vector, err = r.check(ctx, &s); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -103,6 +104,7 @@ func (r *StateStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 	status := s.Status.DeepCopy()
 	status.ObservedGeneration, status.Serves, status.LastChecked = s.Generation, serves, &metav1.Time{Time: time.Now()}
+	status.VectorSearch = vector
 	meta.SetStatusCondition(&status.Conditions, ready)
 	s.Status = *status
 	if err := r.Status().Update(ctx, &s); err != nil {
@@ -141,23 +143,23 @@ func claimed(s *crewkubev1alpha1.StateStore, stores []crewkubev1alpha1.StateStor
 }
 
 // check reads the store's credential and probes the store with it.
-func (r *StateStoreReconciler) check(ctx context.Context, s *crewkubev1alpha1.StateStore) (reason, msg string, err error) {
+func (r *StateStoreReconciler) check(ctx context.Context, s *crewkubev1alpha1.StateStore) (reason, msg string, vector bool, err error) {
 	ref := s.Spec.CredentialRef
 	var secret corev1.Secret
 	err = r.APIReader.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: ref.Name}, &secret)
 	if apierrors.IsNotFound(err) {
-		return reasonSecretNotFound, fmt.Sprintf("Secret %s does not exist", ref.Name), nil
+		return reasonSecretNotFound, fmt.Sprintf("Secret %s does not exist", ref.Name), false, nil
 	}
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	if !usableBy(&metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta}, "statestore/"+s.Name) {
 		return reasonSecretNotUsable, fmt.Sprintf("Secret %s does not allow this StateStore: its %s annotation must list statestore/%s",
-			ref.Name, annotationUsableBy, s.Name), nil
+			ref.Name, annotationUsableBy, s.Name), false, nil
 	}
 	password, ok := secret.Data[ref.Key]
 	if !ok {
-		return reasonSecretKeyMissing, fmt.Sprintf("Secret %s has no key %s", ref.Name, ref.Key), nil
+		return reasonSecretKeyMissing, fmt.Sprintf("Secret %s has no key %s", ref.Name, ref.Key), false, nil
 	}
 	probe := r.Probe
 	switch {
@@ -167,17 +169,17 @@ func (r *StateStoreReconciler) check(ctx context.Context, s *crewkubev1alpha1.St
 	default:
 		probe = ProbeRedis
 	}
-	reason, msg = probe(ctx, s, string(password))
-	return reason, msg, nil
+	reason, msg, vector = probe(ctx, s, string(password))
+	return reason, msg, vector, nil
 }
 
 // ProbeRedis checks that the credential can write under crewkube:<namespace>: and is refused everywhere
 // else: a key just outside the prefix (which also catches a pattern without the closing colon), a key
 // outside crewkube:, and KEYS and SCAN, whose results no key pattern limits.
-func ProbeRedis(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string) {
+func ProbeRedis(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string, vector bool) {
 	opts, err := redis.ParseURL(s.Spec.URL)
 	if err != nil {
-		return reasonInvalidURL, err.Error()
+		return reasonInvalidURL, err.Error(), false
 	}
 	opts.Username, opts.Password = s.Spec.Username, password
 	opts.DialTimeout, opts.ReadTimeout, opts.WriteTimeout = 5*time.Second, 5*time.Second, 5*time.Second
@@ -190,28 +192,28 @@ func ProbeRedis(ctx context.Context, s *crewkubev1alpha1.StateStore, password st
 	own := "crewkube:" + s.Namespace + ":store-check"
 	if err := c.Set(ctx, own, "ok", time.Minute).Err(); err != nil {
 		if isNoPerm(err) || strings.Contains(err.Error(), "WRONGPASS") || strings.Contains(err.Error(), "NOAUTH") {
-			return reasonStoreAccessDenied, "the credential cannot write keys under crewkube:" + s.Namespace + ": " + err.Error()
+			return reasonStoreAccessDenied, "the credential cannot write keys under crewkube:" + s.Namespace + ": " + err.Error(), false
 		}
-		return reasonStoreUnreachable, err.Error()
+		return reasonStoreUnreachable, err.Error(), false
 	}
 	outside := []string{"crewkube:" + s.Namespace + "-:store-check", "store-check"}
 	for _, key := range outside {
 		if !isNoPerm(c.Get(ctx, key).Err()) || !isNoPerm(c.Set(ctx, key, "x", time.Minute).Err()) {
-			return reasonStoreNotIsolated, fmt.Sprintf("the credential can reach the key %s; it must reach only keys under crewkube:%s:", key, s.Namespace)
+			return reasonStoreNotIsolated, fmt.Sprintf("the credential can reach the key %s; it must reach only keys under crewkube:%s:", key, s.Namespace), false
 		}
 	}
 	if !isNoPerm(c.Keys(ctx, "crewkube:*").Err()) || !isNoPerm(c.Scan(ctx, 0, "crewkube:*", 1).Err()) {
-		return reasonStoreNotIsolated, "the credential may run KEYS or SCAN, which list the keys of every namespace"
+		return reasonStoreNotIsolated, "the credential may run KEYS or SCAN, which list the keys of every namespace", false
 	}
-	return "", ""
+	return "", "", false
 }
 
 // ProbePostgres checks that the role can use and create tables in the namespace's schema, and nothing
 // beyond it: no superuser or data-reading role, no new schemas, no other namespace's schema.
-func ProbePostgres(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string) {
+func ProbePostgres(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string, vector bool) {
 	cfg, err := pgx.ParseConfig(s.Spec.URL)
 	if err != nil {
-		return reasonInvalidURL, err.Error()
+		return reasonInvalidURL, err.Error(), false
 	}
 	cfg.User, cfg.Password, cfg.ConnectTimeout = s.Spec.Username, password, 5*time.Second
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -220,9 +222,9 @@ func ProbePostgres(ctx context.Context, s *crewkubev1alpha1.StateStore, password
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && (pgErr.Code == "28P01" || pgErr.Code == "28000") {
-			return reasonStoreAccessDenied, "the credential is refused: " + pgErr.Message
+			return reasonStoreAccessDenied, "the credential is refused: " + pgErr.Message, false
 		}
-		return reasonStoreUnreachable, err.Error()
+		return reasonStoreUnreachable, err.Error(), false
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 
@@ -237,23 +239,24 @@ func ProbePostgres(ctx context.Context, s *crewkubev1alpha1.StateStore, password
 		coalesce((SELECT has_schema_privilege(oid, 'USAGE') AND has_schema_privilege(oid, 'CREATE')
 			FROM pg_namespace WHERE nspname = $1), false),
 		coalesce((SELECT nspname FROM pg_namespace WHERE nspname LIKE 'crewkube\_%' AND nspname <> $1
-			AND has_schema_privilege(oid, 'USAGE') ORDER BY nspname LIMIT 1), '')`, schema).
-		Scan(&wide, &createsSchemas, &exists, &usable, &other)
+			AND has_schema_privilege(oid, 'USAGE') ORDER BY nspname LIMIT 1), ''),
+		EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector' AND has_schema_privilege(extnamespace, 'USAGE'))`, schema).
+		Scan(&wide, &createsSchemas, &exists, &usable, &other, &vector)
 	switch {
 	case err != nil:
-		return reasonStoreUnreachable, err.Error()
+		return reasonStoreUnreachable, err.Error(), false
 	case wide:
-		return reasonStoreNotIsolated, "the role is a superuser or may read all data; it must reach only schema " + schema
+		return reasonStoreNotIsolated, "the role is a superuser or may read all data; it must reach only schema " + schema, false
 	case createsSchemas:
-		return reasonStoreNotIsolated, "the role may create schemas in the database; it must reach only schema " + schema
+		return reasonStoreNotIsolated, "the role may create schemas in the database; it must reach only schema " + schema, false
 	case other != "":
-		return reasonStoreNotIsolated, fmt.Sprintf("the role can use schema %s; it must reach only schema %s", other, schema)
+		return reasonStoreNotIsolated, fmt.Sprintf("the role can use schema %s; it must reach only schema %s", other, schema), false
 	case !exists:
-		return reasonStoreAccessDenied, "schema " + schema + " does not exist; the database owner creates it (docs: StateStore)"
+		return reasonStoreAccessDenied, "schema " + schema + " does not exist; the database owner creates it (docs: StateStore)", false
 	case !usable:
-		return reasonStoreAccessDenied, "the role needs USAGE and CREATE on schema " + schema
+		return reasonStoreAccessDenied, "the role needs USAGE and CREATE on schema " + schema, false
 	}
-	return "", ""
+	return "", "", vector
 }
 
 func isNoPerm(err error) bool {

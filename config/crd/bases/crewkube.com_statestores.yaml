@@ -211,6 +211,11 @@ spec:
                   type: string
                 type: array
                 x-kubernetes-list-type: set
+              vectorSearch:
+                description: |-
+                  VectorSearch says whether the store can hold vectors: PostgreSQL with the pgvector extension
+                  (vector) installed in the database, in a schema the role may use.
+                type: boolean
             type: object
         required:
         - spec

@@ -207,6 +207,7 @@ spec:
 | `spec.credentialRef` | `{name, key}`, required | The user's password. The Secret must list `statestore/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
 | `spec.serves` | list, required | The state the store holds: `sessions`, `runs` and `memory` (PostgreSQL only). |
 | `status.serves` | list | The purposes it holds: those of `spec.serves` that no older StateStore claims. |
+| `status.vectorSearch` | bool | PostgreSQL: the [pgvector](https://github.com/pgvector/pgvector) extension (`vector`) is installed in the database, in a schema the role may use, so the store can hold [vector memories](#agentmemory). The database owner installs it once: `CREATE EXTENSION vector;`. |
 | `status.lastChecked` | time | When the operator last checked the store. |
 | `status.conditions` | list | `Ready`. |
 
@@ -337,6 +338,8 @@ Agent:
 | `RunStoreUnavailable` | `ResolvedRefs` | A StateStore in the namespace serves `runs`, and it is not ready. The Agent's async runs never move silently to another store; a running Agent keeps its last configuration. |
 | `MemoryAccessDenied` | `ResolvedRefs` | An [AgentMemory](#agentmemory) the Agent names does not exist or grants it no access. |
 | `MemoryStoreUnavailable` | `ResolvedRefs` | The Agent uses a memory, but no ready StateStore in the namespace serves `memory`. |
+| `StoreUnsuitable` | `ResolvedRefs` | The Agent uses a vector memory, but the StateStore serving `memory` has no pgvector (`status.vectorSearch` is false). |
+| `EmbeddingUnsupported` | `ResolvedRefs` | A vector memory's embedding provider is not of type `openai` or `openai-compatible`. A missing or not admitting provider is `ModelProviderNotFound` or `ModelProviderAccessDenied`. |
 | `SessionStoreUnavailable` | `ResolvedRefs` | An interface has a `session`, but no ready StateStore in the namespace serves `sessions`. |
 | `UnsupportedCapability` | `ResolvedRefs` | A skill has scripts, the runner cannot run code, and `ignoreScripts` is not set. |
 | `ToolTargetNotFound` | `ResolvedRefs` | A tool's peer Agent, its interface version, or its Service or port does not exist. |

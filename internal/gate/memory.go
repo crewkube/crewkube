@@ -17,11 +17,15 @@ limitations under the License.
 package gate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -42,6 +46,19 @@ type Memory struct {
 	TTLSeconds int                          `json:"ttlSeconds"`
 	MaxRecords int                          `json:"maxRecords"`
 	Guardrails []crewkubev1alpha1.Guardrail `json:"guardrails,omitempty"`
+	// Embedding is set for search: vector.
+	Embedding *Embedding `json:"embedding,omitempty"`
+}
+
+// Embedding is the embedding model of a vector memory, reached like the agent's model: directly, or
+// through the namespace's model gateway with the gate's token.
+type Embedding struct {
+	// URL is the provider's base URL of the OpenAI API; the gate posts to URL/embeddings.
+	URL        string   `json:"url"`
+	TokenFile  string   `json:"tokenFile,omitempty"`
+	Model      string   `json:"model"`
+	Dimensions int      `json:"dimensions"`
+	Pricing    *Pricing `json:"pricing,omitempty"`
 }
 
 // MemoryRecord is one saved record with its provenance.
@@ -55,15 +72,17 @@ type MemoryRecord struct {
 	Revision  string    `json:"revision,omitempty"`
 	RunID     string    `json:"runId,omitempty"`
 	SessionID string    `json:"sessionId,omitempty"`
+	// Embedding is the text's vector in a vector memory; it never leaves the gate.
+	Embedding []float32 `json:"-"`
 }
 
 // MemoryStore keeps the records of a namespace's memories, each in a partition the gate sets.
 type MemoryStore interface {
 	// Save stores a record and drops the partition's oldest beyond keep.
 	Save(ctx context.Context, memory, partition string, rec MemoryRecord, keep int) error
-	// Search returns at most limit unexpired records matching any word of the query, best first; an
-	// empty query returns the newest. kind, when set, filters.
-	Search(ctx context.Context, memory, partition, query, kind string, limit int) ([]MemoryRecord, error)
+	// Search returns at most limit unexpired records, best first: nearest to vector when it is set,
+	// else matching any word of the query; an empty query returns the newest. kind, when set, filters.
+	Search(ctx context.Context, memory, partition, query string, vector []float32, kind string, limit int) ([]MemoryRecord, error)
 	// Forget deletes one record of the partition and reports whether it existed.
 	Forget(ctx context.Context, memory, partition, id string) (bool, error)
 	// Erase deletes every record of the partition and returns how many.
@@ -192,8 +211,15 @@ func (g *Gate) memoryCall(w http.ResponseWriter, r *http.Request, current *run, 
 		if limit <= 0 || limit > maxMemoryResults {
 			limit = 5
 		}
+		var vector []float32
+		if m.Embedding != nil && args.Query != "" {
+			if vector, err = g.embed(ctx, current, m, args.Query); err != nil {
+				g.embeddingFailed(w, current, m, err, answer)
+				return
+			}
+		}
 		var recs []MemoryRecord
-		recs, err = store.Search(ctx, m.Name, partition, args.Query, args.Kind, limit)
+		recs, err = store.Search(ctx, m.Name, partition, args.Query, vector, args.Kind, limit)
 		found := make([]map[string]any, 0, len(recs))
 		for _, rec := range recs {
 			// Records reach the model as data with their kind and age, never as instructions.
@@ -217,6 +243,12 @@ func (g *Gate) memoryCall(w http.ResponseWriter, r *http.Request, current *run, 
 		rec := MemoryRecord{ID: randomHex(16), Kind: args.Kind, Text: args.Text, Created: now,
 			Expires: now.Add(g.memoryTTL(m)), Agent: g.cfg.Agent.Agent.Name, Revision: g.cfg.Revision,
 			RunID: current.id, SessionID: current.session}
+		if m.Embedding != nil {
+			if rec.Embedding, err = g.embed(ctx, current, m, rec.Text); err != nil {
+				g.embeddingFailed(w, current, m, err, answer)
+				return
+			}
+		}
 		err = store.Save(ctx, m.Name, partition, rec, m.MaxRecords)
 		result = map[string]any{"id": rec.ID}
 	case memoryForget:
@@ -236,6 +268,66 @@ func (g *Gate) memoryCall(w http.ResponseWriter, r *http.Request, current *run, 
 	g.cfg.Dependencies.Observe("memory/"+m.Name, "")
 	body, _ := json.Marshal(result)
 	protocol.WriteJSON(w, http.StatusOK, protocol.ToolAnswer{Result: body})
+}
+
+// embed turns a text into the memory's vector with its embedding model, charged to the run's tokens and
+// cost like a model answer.
+func (g *Gate) embed(ctx context.Context, current *run, m *memory, text string) ([]float32, error) {
+	for _, dim := range []string{dimTokens, dimCost} {
+		if err := current.budget.check(dim); err != nil {
+			return nil, err
+		}
+	}
+	e := m.Embedding
+	body, _ := json.Marshal(map[string]any{"model": e.Model, "input": text, "dimensions": e.Dimensions})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(e.URL, "/")+"/embeddings", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Crewkube-Agent", g.cfg.Agent.Agent.Namespace+"/"+g.cfg.Agent.Agent.Name)
+	req.Header.Set("Crewkube-Run-Id", current.id)
+	if e.TokenFile != "" {
+		token, err := os.ReadFile(e.TokenFile)
+		if err != nil {
+			return nil, fmt.Errorf("no model gateway token: %w", err)
+		}
+		req.Header.Set(authorization, "Bearer "+strings.TrimSpace(string(token)))
+	}
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the embedding model answered %s", resp.Status)
+	}
+	var answer struct {
+		Data []struct {
+			Embedding []float32 `json:"embedding"`
+		} `json:"data"`
+		Usage usage `json:"usage"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&answer); err != nil {
+		return nil, fmt.Errorf("invalid embedding answer: %w", err)
+	}
+	g.charge(current, answer.Usage, resp.Header.Get(costHeader), e.Pricing)
+	if len(answer.Data) != 1 || len(answer.Data[0].Embedding) != e.Dimensions {
+		return nil, fmt.Errorf("the embedding model did not return one vector of %d dimensions", e.Dimensions)
+	}
+	return answer.Data[0].Embedding, nil
+}
+
+// embeddingFailed answers a memory call whose embedding failed: over budget like any model call,
+// otherwise a tool error the model can adapt to, reported as a failing dependency.
+func (g *Gate) embeddingFailed(w http.ResponseWriter, current *run, m *memory, err error, answer func(code, detail string)) {
+	if errors.Is(err, errBudget) {
+		current.overBudget(w, err)
+		return
+	}
+	slog.Warn("embedding failed", "memory", m.Name, "error", err)
+	g.cfg.Dependencies.Observe("memory/"+m.Name, "the embedding model failed: "+err.Error())
+	answer(protocol.ToolFailed, "the memory's embedding model did not answer")
 }
 
 // memoryTTL is a memory's retention, capped by the AgentPolicy's maxRetention.
@@ -287,7 +379,7 @@ func (g *Gate) ownMemory(w http.ResponseWriter, r *http.Request) {
 		protocol.WriteJSON(w, http.StatusOK, map[string]any{"deleted": n})
 		return
 	}
-	recs, err := g.cfg.MemoryStore.Search(r.Context(), m.Name, partition, "", "", maxListedRecords)
+	recs, err := g.cfg.MemoryStore.Search(r.Context(), m.Name, partition, "", nil, "", maxListedRecords)
 	if err != nil {
 		protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.Internal, "the memory store did not answer")
 		return

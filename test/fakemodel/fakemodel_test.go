@@ -260,7 +260,7 @@ func TestRejectsOtherRequests(t *testing.T) {
 		t.Errorf("invalid JSON status = %d, want 400", status)
 	}
 
-	resp, err = http.Post(srv.URL+"/v1/embeddings", "application/json", strings.NewReader(`{}`))
+	resp, err = http.Post(srv.URL+"/v1/completions", "application/json", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,5 +452,33 @@ func TestTokenLogprob(t *testing.T) {
 	_, _, out = post(t, srv, chatPath, `{"model":"m","messages":[]}`)
 	if get(t, out, "choices", 0).(map[string]any)["logprobs"] != nil {
 		t.Error("no logprobs unless asked")
+	}
+}
+
+func TestEmbeddings(t *testing.T) {
+	s := New(Reply{Text: "unused"})
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	vector := func(text string) []float64 {
+		_, _, out := post(t, srv, "/v1/embeddings", `{"model":"e","input":"`+text+`","dimensions":8}`)
+		raw := get(t, out, "data", 0, "embedding").([]any)
+		v := make([]float64, 0, len(raw))
+		for _, x := range raw {
+			v = append(v, x.(float64))
+		}
+		return v
+	}
+	dot := func(a, b []float64) (d float64) {
+		for i := range a {
+			d += a[i] * b[i]
+		}
+		return d
+	}
+	german, query, tea := vector("Prefers German"), vector("german"), vector("tea")
+	if len(german) != 8 || dot(german, query) <= dot(tea, query) {
+		t.Errorf("shared words are nearer: %v %v %v", german, query, tea)
+	}
+	if len(s.Requests()) != 3 || s.next != 0 {
+		t.Errorf("embeddings are recorded and use up no reply: %d %d", len(s.Requests()), s.next)
 	}
 }

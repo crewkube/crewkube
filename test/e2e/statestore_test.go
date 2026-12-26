@@ -360,7 +360,9 @@ spec:
 
 		// Isolation: alice's record reaches alice only, and never a run without a user.
 		ask("mem-save", "writer", "alice", "Prefers German")
-		Expect(sql("SELECT count(*) FROM "+records+" WHERE text = 'Prefers German'")).To(Equal("2"), "in customer and scratch")
+		Expect(sql("SELECT count(*) FROM "+records+" WHERE text = 'Prefers German'")).To(Equal("3"), "in customer, scratch, and notes")
+		// The vector memory keeps the fake model's 16 dimensions.
+		Expect(sql("SELECT vector_dims(embedding) FROM " + records + " WHERE memory = 'notes'")).To(Equal("16"))
 		Expect(ask("mem-alice", "reader", "alice", "german")).To(ContainSubstring("Prefers German"))
 		Expect(ask("mem-bob", "reader", "bob", "german")).NotTo(ContainSubstring("Prefers German"))
 		Expect(ask("mem-nobody", "reader", "", "german")).To(ContainSubstring("MemoryAccessDenied"))
@@ -373,7 +375,8 @@ spec:
 		Expect(sql("SELECT count(*) FROM "+records+" WHERE memory = 'scratch' AND expires - created <= interval '5 seconds'")).
 			To(Equal("2"), "Prefers German and the key")
 		time.Sleep(6 * time.Second)
-		Expect(strings.Count(ask("mem-later", "reader", "alice", "german"), "Prefers German")).To(Equal(1), "scratch expired, customer kept")
+		Expect(strings.Count(ask("mem-later", "reader", "alice", "german"), "Prefers German")).
+			To(Equal(2), "scratch expired; customer by its words and notes by meaning kept it")
 
 		// The owner's DELETE removes all of their records.
 		ask("mem-save-2", "writer", "alice", "Lives in Berlin")

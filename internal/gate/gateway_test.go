@@ -291,6 +291,21 @@ func TestKubernetesAdmitter(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"team": "support"}},
 				Spec:       crewkubev1alpha1.AgentSpec{Profile: "small"},
 			},
+			"/apis/crewkube.com/v1alpha1/namespaces/shop/agents/noter": crewkubev1alpha1.Agent{
+				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"team": "support"}},
+				Spec: crewkubev1alpha1.AgentSpec{Model: crewkubev1alpha1.ModelRef{Provider: "openai"},
+					Memory: []crewkubev1alpha1.MemoryRef{{Name: "closed"}, {Name: "notes"}}},
+			},
+			"/apis/crewkube.com/v1alpha1/namespaces/shop/agentmemories/notes": crewkubev1alpha1.AgentMemory{
+				Spec: crewkubev1alpha1.AgentMemorySpec{Embedding: &crewkubev1alpha1.MemoryEmbedding{Provider: "embedder"},
+					Access: []crewkubev1alpha1.MemoryAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}}}}},
+			},
+			"/apis/crewkube.com/v1alpha1/namespaces/shop/agentmemories/closed": crewkubev1alpha1.AgentMemory{
+				Spec: crewkubev1alpha1.AgentMemorySpec{Embedding: &crewkubev1alpha1.MemoryEmbedding{Provider: "other"},
+					Access: []crewkubev1alpha1.MemoryAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "sales"}}}}},
+			},
+			"/apis/crewkube.com/v1alpha1/namespaces/shop/modelproviders/embedder": crewkubev1alpha1.ModelProvider{},
+			"/apis/crewkube.com/v1alpha1/namespaces/shop/modelproviders/other":    crewkubev1alpha1.ModelProvider{},
 			"/apis/crewkube.com/v1alpha1/namespaces/shop/agentprofiles/small": crewkubev1alpha1.AgentProfile{
 				Spec: crewkubev1alpha1.AgentProfileSpec{Model: &crewkubev1alpha1.ModelRef{Provider: "openai"}},
 			},
@@ -323,6 +338,13 @@ func TestKubernetesAdmitter(t *testing.T) {
 	}
 	if ok, _ := a.Admits(context.Background(), "shop", "triage", "claude"); ok {
 		t.Error("an Agent is admitted only to the provider it uses")
+	}
+	// A vector memory that grants the Agent access admits it to its embedding provider, and only then.
+	for who, want := range map[string]bool{"noter/embedder": true, "noter/other": false, "triage/embedder": false} {
+		sa, provider, _ := strings.Cut(who, "/")
+		if ok, err := a.Admits(context.Background(), "shop", sa, provider); ok != want || err != nil {
+			t.Errorf("%s: %v %v", who, ok, err)
+		}
 	}
 	before := calls.Load()
 	if ok, _ := a.Admits(context.Background(), "shop", "triage", "openai"); !ok || calls.Load() != before {

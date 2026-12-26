@@ -63,7 +63,7 @@ metadata:
 spec:
   description: What we know about a customer across conversations.
   partition: user              # user or caller
-  search: fulltext             # the default; vector search follows
+  search: fulltext             # fulltext, or vector with an embedding model
   retention:
     ttl: 4320h                 # 180 days
     maxRecordsPerPartition: 500
@@ -91,7 +91,7 @@ spec:
 | Field | Effect |
 |---|---|
 | `partition` | `user`: one partition per user, from the trusted [user context](security.md#user-context). `caller`: one partition per calling service, for memory about systems, not people; in a run on behalf of a user its tools fail, so a shared front end such as a group chat bot cannot turn it into memory shared by its users. |
-| `search` | `fulltext` needs no model and works the same in every language: a record matches when it contains a word of the query. `vector`, which searches by meaning with an embedding model, follows. |
+| `search` | `fulltext` needs no model and works the same in every language: a record matches when it contains a word of the query. `vector` searches by meaning: an `embedding` model of a [ModelProvider](models.md) turns records and queries into vectors, which PostgreSQL keeps with pgvector. |
 | `retention` | Records expire after `ttl`; a full partition drops its oldest records. |
 | `guardrails` | Checks on every saved record, in the same form as on an [interface](interfaces.md#guardrails); guard agents are not supported here. |
 | `access` | The agents that may use the memory, and how. An agent gets the lower of this mode and its own. |

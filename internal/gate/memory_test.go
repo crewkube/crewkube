@@ -17,12 +17,15 @@ limitations under the License.
 package gate
 
 import (
+	stdcmp "cmp"
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -33,7 +36,8 @@ import (
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
-// recordStore is a MemoryStore in memory for tests: a record matches when its text contains a query word.
+// recordStore is a MemoryStore in memory for tests: a record matches when its text contains a query word;
+// with a vector, every record matches, nearest by cosine distance first.
 type recordStore struct {
 	mu   sync.Mutex
 	recs map[string][]MemoryRecord // by memory + "|" + partition, oldest first
@@ -52,11 +56,20 @@ func (s *recordStore) Save(_ context.Context, memory, partition string, rec Memo
 	return nil
 }
 
-func (s *recordStore) Search(_ context.Context, memory, partition, query, kind string, limit int) ([]MemoryRecord, error) {
+func (s *recordStore) Search(_ context.Context, memory, partition, query string, vector []float32, kind string,
+	limit int) ([]MemoryRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	recs := slices.Clone(s.recs[memory+"|"+partition])
+	slices.Reverse(recs)
+	if vector != nil {
+		slices.SortStableFunc(recs, func(a, b MemoryRecord) int {
+			return stdcmp.Compare(cosine(vector, a.Embedding), cosine(vector, b.Embedding))
+		})
+		query = ""
+	}
 	var out []MemoryRecord
-	for _, r := range slices.Backward(s.recs[memory+"|"+partition]) {
+	for _, r := range recs {
 		match := query == ""
 		for w := range strings.SplitSeq(searchQuery(query), " | ") {
 			match = match || w != "" && strings.Contains(strings.ToLower(r.Text), strings.TrimSuffix(w, ":*"))
@@ -66,6 +79,18 @@ func (s *recordStore) Search(_ context.Context, memory, partition, query, kind s
 		}
 	}
 	return out, nil
+}
+
+// cosine is the cosine distance of two vectors; 2, the largest, without a vector.
+func cosine(a, b []float32) float64 {
+	if len(a) != len(b) || len(a) == 0 {
+		return 2
+	}
+	var dot, na, nb float64
+	for i := range a {
+		dot, na, nb = dot+float64(a[i]*b[i]), na+float64(a[i]*a[i]), nb+float64(b[i]*b[i])
+	}
+	return 1 - dot/math.Sqrt(na*nb)
 }
 
 func (s *recordStore) Forget(_ context.Context, memory, partition, id string) (bool, error) {
@@ -183,6 +208,70 @@ func TestMemoryPartitions(t *testing.T) {
 	}
 }
 
+// TestVectorMemory: saves and searches embed the text with the memory's model, through the gateway with
+// the gate's token, charged to the run's tokens and cost; a vector of the wrong length fails the call.
+func TestVectorMemory(t *testing.T) {
+	dims := 2
+	var requests []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		requests = append(requests, req)
+		if r.URL.Path != "/v1/embeddings" || r.Header.Get("Authorization") != "Bearer gateway-token" {
+			http.Error(w, "unexpected", http.StatusBadRequest)
+			return
+		}
+		vector := []float32{1, 0} // German texts point one way, everything else the other
+		if strings.Contains(strings.ToLower(req["input"].(string)), "german") {
+			vector = []float32{0, 1}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"embedding": vector[:dims]}},
+			"usage": map[string]int{"prompt_tokens": 5, "total_tokens": 5}})
+	}))
+	defer srv.Close()
+	token := t.TempDir() + "/token"
+	if err := os.WriteFile(token, []byte("gateway-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	notes := customer
+	notes.Name, notes.Guardrails = "notes", nil
+	notes.Embedding = &Embedding{URL: srv.URL + "/v1/", TokenFile: token, Model: "embed-small", Dimensions: 2,
+		Pricing: &Pricing{Input: 1000}}
+	store := newRecordStore()
+	g := memoryGate(t, store, notes)
+	liveAs(g, "alice")
+	for _, text := range []string{"Prefers German", "Likes tea"} {
+		if _, body := invokeTool(t, g, "notes_save", `{"arguments":{"text":"`+text+`","kind":"fact"}}`); toolAnswerOf(t, body).Error != nil {
+			t.Fatalf("save: %s", body)
+		}
+	}
+	_, body := invokeTool(t, g, "notes_search", `{"arguments":{"query":"Deutsch, German","limit":1}}`)
+	if !strings.Contains(body, "Prefers German") || strings.Contains(body, "tea") {
+		t.Errorf("nearest record: %s", body)
+	}
+	if len(requests) != 3 || requests[0]["model"] != "embed-small" || requests[0]["dimensions"] != float64(2) {
+		t.Errorf("embedding requests: %v", requests)
+	}
+	if recs := store.recs["notes|user:https://idp\nalice"]; len(recs) != 2 || len(recs[0].Embedding) != 2 {
+		t.Errorf("stored vectors: %+v", recs)
+	}
+	live := g.runs["live"]
+	if live.budget.used[dimTokens] != 15 || live.budget.used[dimCost] != 15000 {
+		t.Errorf("charged tokens %d, cost %d", live.budget.used[dimTokens], live.budget.used[dimCost])
+	}
+	// An empty query lists the newest without an embedding call.
+	invokeTool(t, g, "notes_search", `{"arguments":{"query":""}}`)
+	if len(requests) != 3 {
+		t.Errorf("empty query embedded: %d requests", len(requests))
+	}
+
+	dims = 1
+	if _, body := invokeTool(t, g, "notes_search", `{"arguments":{"query":"tea"}}`); toolAnswerOf(t, body).Error == nil ||
+		toolAnswerOf(t, body).Error.Code != protocol.ToolFailed {
+		t.Errorf("wrong length: %s", body)
+	}
+}
+
 func TestMemoryHygiene(t *testing.T) {
 	store := newRecordStore()
 	g := memoryGate(t, store, customer)
@@ -284,7 +373,7 @@ func TestMemoryBackends(t *testing.T) {
 	backends := map[string]func(t *testing.T) MemoryStore{
 		"memory": func(*testing.T) MemoryStore { return newRecordStore() },
 		"postgresql": func(t *testing.T) MemoryStore {
-			s, err := NewMemoryStore(t.Context(), testPostgres(t, "memory-test"), "memory-test")
+			s, err := NewMemoryStore(t.Context(), testPostgres(t, "memory-test"), "memory-test", true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -318,19 +407,19 @@ func TestMemoryBackends(t *testing.T) {
 				}
 				return strings.Join(out, ",")
 			}
-			if got := ids(s.Search(ctx, "customer", "alice", "", "", 10)); got != "c,b" {
+			if got := ids(s.Search(ctx, "customer", "alice", "", nil, "", 10)); got != "c,b" {
 				t.Errorf("newest first, the oldest dropped over 2: %s", got)
 			}
-			if got := ids(s.Search(ctx, "customer", "alice", "german!) | & :*", "", 10)); got != "b" {
+			if got := ids(s.Search(ctx, "customer", "alice", "german!) | & :*", nil, "", 10)); got != "b" {
 				t.Errorf("word search: %s", got)
 			}
-			if got := ids(s.Search(ctx, "customer", "alice", "", "fact", 10)); got != "c" {
+			if got := ids(s.Search(ctx, "customer", "alice", "", nil, "fact", 10)); got != "c" {
 				t.Errorf("by kind: %s", got)
 			}
-			if got := ids(s.Search(ctx, "customer", "bob", "", "", 10)) + ids(s.Search(ctx, "other", "alice", "", "", 10)); got != "" {
+			if got := ids(s.Search(ctx, "customer", "bob", "", nil, "", 10)) + ids(s.Search(ctx, "other", "alice", "", nil, "", 10)); got != "" {
 				t.Errorf("other partition or memory: %s", got)
 			}
-			if got := ids(s.Search(ctx, "customer", "carol", "german", "", 10)); got != "" {
+			if got := ids(s.Search(ctx, "customer", "carol", "german", nil, "", 10)); got != "" {
 				t.Errorf("expired: %s", got)
 			}
 			if ok, err := s.Forget(ctx, "customer", "bob", "b"); ok || err != nil {
@@ -341,6 +430,18 @@ func TestMemoryBackends(t *testing.T) {
 			}
 			if n, err := s.Erase(ctx, "customer", "alice"); n != 1 || err != nil {
 				t.Errorf("erase: %d %v", n, err)
+			}
+
+			// Vectors: nearest first, a record without one last; the query's words do not matter.
+			for _, r := range []MemoryRecord{rec("x", "fact", "north", 3*time.Minute), rec("y", "fact", "east", 2*time.Minute),
+				rec("z", "fact", "no vector", time.Minute)} {
+				r.Embedding = map[string][]float32{"x": {1, 0}, "y": {0, 1}}[r.ID]
+				if err := s.Save(ctx, "places", "alice", r, 10); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := ids(s.Search(ctx, "places", "alice", "unrelated", []float32{0.1, 0.9}, "", 10)); got != "y,x,z" {
+				t.Errorf("vector search: %s", got)
 			}
 		})
 	}

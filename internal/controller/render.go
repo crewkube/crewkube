@@ -275,7 +275,9 @@ func gateCredentials(e *effective) []corev1.VolumeProjection {
 			Items: []corev1.KeyToPath{{Key: "ca.crt", Path: "ca.crt"}},
 		}},
 	}
-	if e.viaGateway {
+	if e.viaGateway || slices.ContainsFunc(e.gate.Memories, func(m gate.Memory) bool {
+		return m.Embedding != nil && m.Embedding.TokenFile != ""
+	}) {
 		sources = append(sources, corev1.VolumeProjection{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{
 			Path: gatewayTokenFile, Audience: gatewayAudience(e.namespace), ExpirationSeconds: new(int64(3600)),
 		}})
