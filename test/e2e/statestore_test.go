@@ -45,7 +45,7 @@ spec:
   credentialRef:
     name: ` + secret + `
     key: password
-  serves: [` + strings.Join(serves, ", ") + `]
+  serves: [sessions]
 `
 }
 
@@ -298,6 +298,6 @@ spec:
   credentialRef:
     name: ` + secret + `
     key: password
-  serves: [sessions]
+  serves: [` + strings.Join(serves, ", ") + `]
 `
 }
