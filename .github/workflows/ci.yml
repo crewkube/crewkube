@@ -62,6 +62,9 @@ jobs:
       - name: Verify
         run: make verify
 
+      - name: PostgreSQL store tests
+        run: make test-postgres
+
       - name: Runtime contract against the runner image
         # Host networking reaches a runner bound to loopback only on a Linux Docker host.
         run: |

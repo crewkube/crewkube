@@ -47,26 +47,47 @@ const (
 // sessionID is the form of the IDs the gate creates: random 128-bit values in hex.
 var sessionID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
-// SessionStore keeps the agent's sessions in Redis under crewkube:<namespace>:session:<agent>:, the
-// namespace's key prefix, which its credential is limited to (0003 §4).
-type SessionStore struct {
-	c      *redis.Client
-	prefix string
+// SessionStore keeps an agent's sessions: in Redis or in PostgreSQL. Every method works on one session of
+// the agent, which the store's credential limits to the agent's namespace (0003 §4).
+type SessionStore interface {
+	// load returns the session, or nil when there is none or it expired.
+	load(ctx context.Context, id string) (*sessionRecord, error)
+	// lock takes the session's turn lock, a lease that ends with the turn's deadline.
+	lock(ctx context.Context, id, token string, lease time.Duration) (bool, error)
+	// unlock gives the lock back, unless its lease ended and another turn holds it.
+	unlock(ctx context.Context, id, token string)
+	// save writes the session if its stored turn count is still count, atomically, else errTurnCount.
+	save(ctx context.Context, id string, rec *sessionRecord, count int, ttl time.Duration) error
+	delete(ctx context.Context, id string) error
 }
 
 // NewSessionStore connects to the store; the password file is read for every new connection, so a
 // rotated Secret is used without a restart.
-func NewSessionStore(cfg *StoreConfig, namespace, agent string) (*SessionStore, error) {
+func NewSessionStore(ctx context.Context, cfg *StoreConfig, namespace, agent string) (SessionStore, error) {
+	if isPostgres(cfg.URL) {
+		return newPostgresSessions(ctx, cfg, namespace, agent)
+	}
 	opts, err := redis.ParseURL(cfg.URL)
 	if err != nil {
 		return nil, err
 	}
 	opts.DisableIdentity = true
 	opts.CredentialsProvider = func() (string, string) {
-		password, _ := os.ReadFile(cfg.PasswordFile)
-		return cfg.Username, strings.TrimSpace(string(password))
+		return cfg.Username, readPassword(cfg.PasswordFile)
 	}
-	return &SessionStore{c: redis.NewClient(opts), prefix: "crewkube:" + namespace + ":session:" + agent + ":"}, nil
+	return &redisSessions{c: redis.NewClient(opts), prefix: "crewkube:" + namespace + ":session:" + agent + ":"}, nil
+}
+
+func readPassword(file string) string {
+	password, _ := os.ReadFile(file)
+	return strings.TrimSpace(string(password))
+}
+
+// redisSessions keeps the agent's sessions in Redis under crewkube:<namespace>:session:<agent>:, the
+// namespace's key prefix, which its credential is limited to.
+type redisSessions struct {
+	c      *redis.Client
+	prefix string
 }
 
 // sessionRecord is one session as stored: its interface version, owner, turn count, the kept turns, and state.
@@ -88,7 +109,7 @@ type storedTurn struct {
 	At         time.Time       `json:"at"`
 }
 
-func (s *SessionStore) load(ctx context.Context, id string) (*sessionRecord, error) {
+func (s *redisSessions) load(ctx context.Context, id string) (*sessionRecord, error) {
 	raw, err := s.c.Get(ctx, s.prefix+id).Bytes()
 	if errors.Is(err, redis.Nil) {
 		return nil, nil
@@ -100,14 +121,12 @@ func (s *SessionStore) load(ctx context.Context, id string) (*sessionRecord, err
 	return &rec, json.Unmarshal(raw, &rec)
 }
 
-// lock takes the session's turn lock, a lease that ends with the turn's deadline.
-func (s *SessionStore) lock(ctx context.Context, id, token string, lease time.Duration) (bool, error) {
+func (s *redisSessions) lock(ctx context.Context, id, token string, lease time.Duration) (bool, error) {
 	return s.c.SetNX(ctx, s.prefix+id+":lock", token, lease).Result()
 }
 
-// unlock gives the lock back, unless its lease ended and another turn holds it. It uses a transaction,
-// not a script: the store's ACL grants no scripting (docs/reference/statestore.md).
-func (s *SessionStore) unlock(ctx context.Context, id, token string) {
+// unlock uses a transaction, not a script: the store's ACL grants no scripting (docs/reference/statestore.md).
+func (s *redisSessions) unlock(ctx context.Context, id, token string) {
 	key := s.prefix + id + ":lock"
 	_ = s.c.Watch(ctx, func(tx *redis.Tx) error {
 		if held, err := tx.Get(ctx, key).Result(); err != nil || held != token {
@@ -121,8 +140,7 @@ func (s *SessionStore) unlock(ctx context.Context, id, token string) {
 // errTurnCount is returned by save when the session's turn count is no longer the one the turn loaded.
 var errTurnCount = errors.New("the session changed during the turn")
 
-// save writes the session if its stored turn count is still count, atomically.
-func (s *SessionStore) save(ctx context.Context, id string, rec *sessionRecord, count int, ttl time.Duration) error {
+func (s *redisSessions) save(ctx context.Context, id string, rec *sessionRecord, count int, ttl time.Duration) error {
 	key := s.prefix + id
 	data, err := json.Marshal(rec)
 	if err != nil {
@@ -150,13 +168,13 @@ func (s *SessionStore) save(ctx context.Context, id string, rec *sessionRecord, 
 	}, key)
 }
 
-func (s *SessionStore) delete(ctx context.Context, id string) error {
+func (s *redisSessions) delete(ctx context.Context, id string) error {
 	return s.c.Del(ctx, s.prefix+id).Err()
 }
 
 // turn is one session turn in progress: the session as loaded, and the lock it holds.
 type turn struct {
-	store    *SessionStore
+	store    SessionStore
 	cfg      *SessionConfig
 	id, lock string
 	rec      *sessionRecord

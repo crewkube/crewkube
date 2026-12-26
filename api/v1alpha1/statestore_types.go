@@ -21,12 +21,16 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// StateStoreType is the kind of database: redis in v0.3, postgresql from v0.4.
-// +kubebuilder:validation:Enum=redis
+// StateStoreType is the kind of database: redis (v0.3) or postgresql (v0.4).
+// +kubebuilder:validation:Enum=redis;postgresql
 type StateStoreType string
 
-// StateStoreRedis is Redis, or a server with the same commands.
-const StateStoreRedis StateStoreType = "redis"
+const (
+	// StateStoreRedis is Redis, or a server with the same commands.
+	StateStoreRedis StateStoreType = "redis"
+	// StateStorePostgreSQL is PostgreSQL 16 or later; the namespace's state lives in schema crewkube_<namespace>.
+	StateStorePostgreSQL StateStoreType = "postgresql"
+)
 
 // StatePurpose is state a StateStore holds: sessions in v0.3; memory and runs from v0.4.
 // +kubebuilder:validation:Enum=sessions
@@ -36,22 +40,27 @@ type StatePurpose string
 const PurposeSessions StatePurpose = "sessions"
 
 // StateStoreSpec is one database connection for the namespace's state (0003 §4).
+// +kubebuilder:validation:XValidation:rule="self.type == 'redis' ? self.url.matches('^rediss?://') : self.url.matches('^postgres(ql)?://')",message="url must be redis:// or rediss:// for redis, postgres:// or postgresql:// for postgresql"
+// +kubebuilder:validation:XValidation:rule="self.type != 'postgresql' || has(self.username)",message="username is required for postgresql"
 type StateStoreSpec struct {
 	// Type of the database.
 	Type StateStoreType `json:"type"`
 
-	// URL of the server, such as redis://redis.data.svc:6379 or rediss:// for TLS.
+	// URL of the server, such as redis://redis.data.svc:6379 (rediss:// for TLS), or
+	// postgresql://postgres.data.svc:5432/crewkube with the database name and optional parameters such as
+	// sslmode=require. It holds no user or password.
 	// +kubebuilder:validation:MaxLength=2048
-	// +kubebuilder:validation:Pattern=`^rediss?://`
+	// +kubebuilder:validation:Pattern=`^(rediss?|postgres(ql)?)://`
 	URL string `json:"url"`
 
-	// Username is the Redis ACL user. Default: the user "default".
+	// Username is the Redis ACL user (default: the user "default") or the PostgreSQL role (required).
 	// +optional
 	// +kubebuilder:validation:MaxLength=253
 	Username string `json:"username,omitempty"`
 
 	// CredentialRef is the password. The Secret must list statestore/<name> in its crewkube.com/usable-by
-	// annotation, and the credential may reach only keys under crewkube:<namespace>:.
+	// annotation, and the credential may reach only keys under crewkube:<namespace>: (Redis) or the
+	// schema crewkube_<namespace> (PostgreSQL).
 	CredentialRef SecretKeyRef `json:"credentialRef"`
 
 	// Serves lists the state this store holds. Each purpose is served by at most one StateStore in a namespace.

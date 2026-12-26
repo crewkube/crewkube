@@ -107,6 +107,20 @@ gateway-contract: ## Run the gateway contract (0001 §5) against a model gateway
 contract: ## Run the runtime contract tests (0002 §11) against nano; with IMAGE=<image> or COMMAND=<command> also against that runner.
 	CONTRACT_IMAGE=$(IMAGE) CONTRACT_COMMAND='$(COMMAND)' CONTAINER_TOOL=$(CONTAINER_TOOL) go test -race -count=1 ./test/contract/...
 
+# PostgreSQL for the store tests of make test-postgres; the image is pinned like every image the tests run.
+POSTGRES_IMAGE ?= postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+POSTGRES_PORT ?= 55432
+
+.PHONY: test-postgres
+test-postgres: ## Run the PostgreSQL store tests against a throwaway PostgreSQL container (make test skips them).
+	-@$(CONTAINER_TOOL) rm -f crewkube-test-postgres >/dev/null 2>&1
+	$(CONTAINER_TOOL) run -d --name crewkube-test-postgres -p 127.0.0.1:$(POSTGRES_PORT):5432 \
+		-e POSTGRES_USER=crewkube -e POSTGRES_PASSWORD=test-only -e POSTGRES_DB=crewkube $(POSTGRES_IMAGE) >/dev/null
+	rc=0; for i in $$(seq 30); do $(CONTAINER_TOOL) exec crewkube-test-postgres pg_isready -U crewkube -d crewkube >/dev/null 2>&1 && break; sleep 1; done; \
+	sleep 1; CREWKUBE_TEST_POSTGRES_URL=postgresql://crewkube:test-only@127.0.0.1:$(POSTGRES_PORT)/crewkube \
+		go test -race -count=1 -run 'Postgres|SessionBackends' ./internal/... || rc=$$?; \
+	$(CONTAINER_TOOL) rm -f crewkube-test-postgres >/dev/null; exit $$rc
+
 .PHONY: smoke
 smoke: setup-test-e2e ## Opt-in: the agent against a real small model (Ollama, Qwen3 0.6B); downloads about 4 GB.
 	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v \

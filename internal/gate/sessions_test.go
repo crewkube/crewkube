@@ -33,21 +33,21 @@ import (
 )
 
 // newSessions returns a session store on an in-memory Redis.
-func newSessions(t *testing.T) (*SessionStore, *miniredis.Miniredis) {
+func newSessions(t *testing.T) (SessionStore, *miniredis.Miniredis) {
 	t.Helper()
 	mr := miniredis.RunT(t)
 	pw := filepath.Join(t.TempDir(), "password")
 	if err := os.WriteFile(pw, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s, err := NewSessionStore(&StoreConfig{URL: "redis://" + mr.Addr(), PasswordFile: pw}, "shop", "support")
+	s, err := NewSessionStore(t.Context(), &StoreConfig{URL: "redis://" + mr.Addr(), PasswordFile: pw}, "shop", "support")
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s, mr
 }
 
-func sessionEnv(t *testing.T, cfg SessionConfig, stateSchema string, replies ...fakemodel.Reply) (*env, *SessionStore, *miniredis.Miniredis) {
+func sessionEnv(t *testing.T, cfg SessionConfig, stateSchema string, replies ...fakemodel.Reply) (*env, SessionStore, *miniredis.Miniredis) {
 	t.Helper()
 	store, mr := newSessions(t)
 	e := newEnv(t, options{session: &cfg, sessions: store, stateSchema: stateSchema, asserts: true}, replies...)
@@ -138,8 +138,8 @@ func TestSessionBusyAndConflict(t *testing.T) {
 		t.Errorf("refused turns changed the session: %+v", rec)
 	}
 	// The lock stays the other turn's: a refused turn never releases it.
-	if got, _ := store.c.Get(t.Context(), store.prefix+id+":lock").Result(); got != "another-turn" {
-		t.Errorf("lock %q", got)
+	if ok, _ := store.lock(t.Context(), id, "third-turn", time.Minute); ok {
+		t.Error("a refused turn released the other turn's lock")
 	}
 }
 

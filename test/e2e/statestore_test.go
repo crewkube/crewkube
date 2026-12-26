@@ -83,7 +83,7 @@ func redisCLI(user, password string, args ...string) string {
 	return out
 }
 
-// Acceptance rows State store, Sessions, Session store missing, Group session, Session state,
+// Acceptance rows State store, State store on PostgreSQL, Sessions, Session store missing, Group session, Session state,
 // Streaming, and Store partitioning (0001 §13).
 var _ = Describe("StateStore", Ordered, func() {
 	BeforeAll(func() {
@@ -189,4 +189,70 @@ var _ = Describe("StateStore", Ordered, func() {
 		Expect(status).To(Equal("200"), out)
 		Expect(out).To(MatchRegexp(`(?i)etag: "2"`))
 	})
+
+	It("State store on PostgreSQL: an owner role is not isolated; sessions move to an isolated role's schema, which no other namespace's role reaches", func() {
+		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/postgres.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		kubectl("rollout", "status", "deployment/postgres", "--timeout=3m")
+		applyStdin(postgresStore("pg-wide", "crewkube", "pg-owner"))
+		Eventually(reason("statestore", "pg-wide", "Ready"), "1m", "2s").Should(Equal("False/StoreNotIsolated"))
+		kubectl("delete", "statestore", "pg-wide", "sessions")
+
+		generation := kubectl("get", "deployment", "chat", "-o", "jsonpath={.metadata.generation}")
+		applyStdin(postgresStore("pg", "crewkube_demo", "pg-sessions"))
+		Eventually(reason("statestore", "pg", "Ready"), "1m", "2s").Should(Equal("True/Ready"))
+		Expect(message("statestore", "pg", "Ready")).To(ContainSubstring("schema crewkube_crewkube_demo"))
+		// The store is part of the gate's config: the agent rolls out to the new store.
+		Eventually(func() string {
+			return kubectl("get", "deployment", "chat", "-o", "jsonpath={.metadata.generation}")
+		}, "1m", "2s").ShouldNot(Equal(generation))
+		kubectl("rollout", "status", "deployment/chat", "--timeout=3m")
+
+		var status, id, out string
+		Eventually(func() string {
+			status, id, out = turn("pg-1", "/v1/interfaces/chat/v1", "alice", "", "pg-first")
+			return status
+		}, "1m", "3s").Should(Equal("200"), out)
+		status, _, out = turn("pg-2", "/v1/interfaces/chat/v1", "alice", id, "pg-second")
+		Expect(status).To(Equal("200"), out)
+		Expect(out).To(ContainSubstring("pg-first"))
+		Expect(out).To(MatchRegexp(`(?i)etag: "2"`))
+		status, _, out = turn("pg-bob", "/v1/interfaces/chat/v1", "bob", id, "hijack")
+		Expect(status).To(Equal("404"), out)
+
+		rows, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "exec", "deploy/postgres", "--", "psql", "-U", "crewkube",
+			"-d", "crewkube", "-tAc", "SELECT count FROM crewkube_crewkube_demo.sessions WHERE agent = 'chat' AND id = '"+id+"'"))
+		Expect(strings.TrimSpace(rows)).To(Equal("2"))
+
+		// Store partitioning: the namespace's role reaches no other namespace's schema.
+		psql := func(user, password, sql string) string {
+			out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "exec", "deploy/postgres", "--", "env",
+				"PGPASSWORD="+password, "psql", "-h", "127.0.0.1", "-U", user, "-d", "crewkube", "-tAc", sql))
+			return out
+		}
+		psql("crewkube", "pg-owner-test-password", "CREATE SCHEMA IF NOT EXISTS crewkube_other; "+
+			"CREATE TABLE IF NOT EXISTS crewkube_other.sessions (id text)")
+		Expect(psql("crewkube_demo", "pg-sessions-test-password", "SELECT count(*) FROM crewkube_other.sessions")).
+			To(ContainSubstring("permission denied"))
+		Expect(psql("crewkube_demo", "pg-sessions-test-password", "CREATE SCHEMA crewkube_x")).
+			To(ContainSubstring("permission denied"))
+	})
 })
+
+// postgresStore is a StateStore serving sessions from the test PostgreSQL as the role.
+func postgresStore(name, role, secret string) string {
+	return `apiVersion: crewkube.com/v1alpha1
+kind: StateStore
+metadata:
+  name: ` + name + `
+  namespace: crewkube-demo
+spec:
+  type: postgresql
+  url: postgresql://postgres.crewkube-demo.svc:5432/crewkube?sslmode=disable
+  username: ` + role + `
+  credentialRef:
+    name: ` + secret + `
+    key: password
+  serves: [sessions]
+`
+}

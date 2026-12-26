@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/redis/go-redis/v9"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -38,6 +40,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/gate"
 )
 
 // storeCheckEvery is how often the operator checks a StateStore again, so a credential widened later is
@@ -47,7 +50,12 @@ const storeCheckEvery = 10 * time.Minute
 // storeRetry is how soon an unreachable store is checked again: it may only be starting.
 const storeRetry = 15 * time.Second
 
-const reasonStoreUnreachable = "StoreUnreachable"
+const (
+	reasonStoreUnreachable  = "StoreUnreachable"
+	reasonStoreAccessDenied = "StoreAccessDenied"
+	reasonStoreNotIsolated  = "StoreNotIsolated"
+	reasonInvalidURL        = "InvalidURL"
+)
 
 // StoreProbe connects to a store with its password and returns why it cannot hold the namespace's state,
 // or empty reason when it can.
@@ -59,7 +67,7 @@ type StateStoreReconciler struct {
 	client.Client
 	// APIReader reads Secrets uncached: the operator caches only their metadata.
 	APIReader client.Reader
-	// Probe checks the store itself; nil means ProbeRedis.
+	// Probe checks the store itself; nil means ProbeRedis or ProbePostgres, by the store's type.
 	Probe StoreProbe
 }
 
@@ -83,8 +91,12 @@ func (r *StateStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 			return ctrl.Result{}, err
 		}
 	}
+	scope := "keys under crewkube:" + s.Namespace + ":"
+	if s.Spec.Type == crewkubev1alpha1.StateStorePostgreSQL {
+		scope = "schema " + gate.PostgresSchema(s.Namespace)
+	}
 	ready := metav1.Condition{Type: condReady, Status: metav1.ConditionTrue, Reason: condReady,
-		Message: "reachable and isolated to keys under crewkube:" + s.Namespace + ":", ObservedGeneration: s.Generation}
+		Message: "reachable and isolated to " + scope, ObservedGeneration: s.Generation}
 	if reason != "" {
 		ready.Status, ready.Reason, ready.Message = metav1.ConditionFalse, reason, msg
 	}
@@ -148,7 +160,11 @@ func (r *StateStoreReconciler) check(ctx context.Context, s *crewkubev1alpha1.St
 		return reasonSecretKeyMissing, fmt.Sprintf("Secret %s has no key %s", ref.Name, ref.Key), nil
 	}
 	probe := r.Probe
-	if probe == nil {
+	switch {
+	case probe != nil:
+	case s.Spec.Type == crewkubev1alpha1.StateStorePostgreSQL:
+		probe = ProbePostgres
+	default:
 		probe = ProbeRedis
 	}
 	reason, msg = probe(ctx, s, string(password))
@@ -161,7 +177,7 @@ func (r *StateStoreReconciler) check(ctx context.Context, s *crewkubev1alpha1.St
 func ProbeRedis(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string) {
 	opts, err := redis.ParseURL(s.Spec.URL)
 	if err != nil {
-		return "InvalidURL", err.Error()
+		return reasonInvalidURL, err.Error()
 	}
 	opts.Username, opts.Password = s.Spec.Username, password
 	opts.DialTimeout, opts.ReadTimeout, opts.WriteTimeout = 5*time.Second, 5*time.Second, 5*time.Second
@@ -174,18 +190,68 @@ func ProbeRedis(ctx context.Context, s *crewkubev1alpha1.StateStore, password st
 	own := "crewkube:" + s.Namespace + ":store-check"
 	if err := c.Set(ctx, own, "ok", time.Minute).Err(); err != nil {
 		if isNoPerm(err) || strings.Contains(err.Error(), "WRONGPASS") || strings.Contains(err.Error(), "NOAUTH") {
-			return "StoreAccessDenied", "the credential cannot write keys under crewkube:" + s.Namespace + ": " + err.Error()
+			return reasonStoreAccessDenied, "the credential cannot write keys under crewkube:" + s.Namespace + ": " + err.Error()
 		}
 		return reasonStoreUnreachable, err.Error()
 	}
 	outside := []string{"crewkube:" + s.Namespace + "-:store-check", "store-check"}
 	for _, key := range outside {
 		if !isNoPerm(c.Get(ctx, key).Err()) || !isNoPerm(c.Set(ctx, key, "x", time.Minute).Err()) {
-			return "StoreNotIsolated", fmt.Sprintf("the credential can reach the key %s; it must reach only keys under crewkube:%s:", key, s.Namespace)
+			return reasonStoreNotIsolated, fmt.Sprintf("the credential can reach the key %s; it must reach only keys under crewkube:%s:", key, s.Namespace)
 		}
 	}
 	if !isNoPerm(c.Keys(ctx, "crewkube:*").Err()) || !isNoPerm(c.Scan(ctx, 0, "crewkube:*", 1).Err()) {
-		return "StoreNotIsolated", "the credential may run KEYS or SCAN, which list the keys of every namespace"
+		return reasonStoreNotIsolated, "the credential may run KEYS or SCAN, which list the keys of every namespace"
+	}
+	return "", ""
+}
+
+// ProbePostgres checks that the role can use and create tables in the namespace's schema, and nothing
+// beyond it: no superuser or data-reading role, no new schemas, no other namespace's schema.
+func ProbePostgres(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string) {
+	cfg, err := pgx.ParseConfig(s.Spec.URL)
+	if err != nil {
+		return reasonInvalidURL, err.Error()
+	}
+	cfg.User, cfg.Password, cfg.ConnectTimeout = s.Spec.Username, password, 5*time.Second
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && (pgErr.Code == "28P01" || pgErr.Code == "28000") {
+			return reasonStoreAccessDenied, "the credential is refused: " + pgErr.Message
+		}
+		return reasonStoreUnreachable, err.Error()
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+
+	schema := gate.PostgresSchema(s.Namespace)
+	var wide, createsSchemas, exists, usable bool
+	var other string
+	err = conn.QueryRow(ctx, `SELECT
+		(SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user)
+			OR pg_has_role(current_user, 'pg_read_all_data', 'member') OR pg_has_role(current_user, 'pg_write_all_data', 'member'),
+		has_database_privilege(current_database(), 'CREATE'),
+		EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1),
+		coalesce((SELECT has_schema_privilege(oid, 'USAGE') AND has_schema_privilege(oid, 'CREATE')
+			FROM pg_namespace WHERE nspname = $1), false),
+		coalesce((SELECT nspname FROM pg_namespace WHERE nspname LIKE 'crewkube\_%' AND nspname <> $1
+			AND has_schema_privilege(oid, 'USAGE') ORDER BY nspname LIMIT 1), '')`, schema).
+		Scan(&wide, &createsSchemas, &exists, &usable, &other)
+	switch {
+	case err != nil:
+		return reasonStoreUnreachable, err.Error()
+	case wide:
+		return reasonStoreNotIsolated, "the role is a superuser or may read all data; it must reach only schema " + schema
+	case createsSchemas:
+		return reasonStoreNotIsolated, "the role may create schemas in the database; it must reach only schema " + schema
+	case other != "":
+		return reasonStoreNotIsolated, fmt.Sprintf("the role can use schema %s; it must reach only schema %s", other, schema)
+	case !exists:
+		return reasonStoreAccessDenied, "schema " + schema + " does not exist; the database owner creates it (docs: StateStore)"
+	case !usable:
+		return reasonStoreAccessDenied, "the role needs USAGE and CREATE on schema " + schema
 	}
 	return "", ""
 }

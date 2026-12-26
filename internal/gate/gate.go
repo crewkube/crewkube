@@ -115,7 +115,7 @@ type Config struct {
 	// SessionConfigs are the session settings of each session-enabled interface (0001 §6.8).
 	SessionConfigs map[protocol.Interface]*SessionConfig
 	// Sessions is the store of those interfaces' sessions; nil fails their calls with SessionStoreUnavailable.
-	Sessions *SessionStore
+	Sessions SessionStore
 	// Pod is this replica's Pod name, recorded on the runs it claims.
 	Pod string
 }

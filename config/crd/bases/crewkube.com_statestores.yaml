@@ -60,7 +60,8 @@ spec:
               credentialRef:
                 description: |-
                   CredentialRef is the password. The Secret must list statestore/<name> in its crewkube.com/usable-by
-                  annotation, and the credential may reach only keys under crewkube:<namespace>:.
+                  annotation, and the credential may reach only keys under crewkube:<namespace>: (Redis) or the
+                  schema crewkube_<namespace> (PostgreSQL).
                 properties:
                   key:
                     maxLength: 253
@@ -91,15 +92,19 @@ spec:
                 description: Type of the database.
                 enum:
                 - redis
+                - postgresql
                 type: string
               url:
-                description: URL of the server, such as redis://redis.data.svc:6379
-                  or rediss:// for TLS.
+                description: |-
+                  URL of the server, such as redis://redis.data.svc:6379 (rediss:// for TLS), or
+                  postgresql://postgres.data.svc:5432/crewkube with the database name and optional parameters such as
+                  sslmode=require. It holds no user or password.
                 maxLength: 2048
-                pattern: ^rediss?://
+                pattern: ^(rediss?|postgres(ql)?)://
                 type: string
               username:
-                description: 'Username is the Redis ACL user. Default: the user "default".'
+                description: 'Username is the Redis ACL user (default: the user "default")
+                  or the PostgreSQL role (required).'
                 maxLength: 253
                 type: string
             required:
@@ -108,6 +113,13 @@ spec:
             - type
             - url
             type: object
+            x-kubernetes-validations:
+            - message: url must be redis:// or rediss:// for redis, postgres:// or
+                postgresql:// for postgresql
+              rule: 'self.type == ''redis'' ? self.url.matches(''^rediss?://'') :
+                self.url.matches(''^postgres(ql)?://'')'
+            - message: username is required for postgresql
+              rule: self.type != 'postgresql' || has(self.username)
           status:
             description: StateStoreStatus is the observed state of a StateStore.
             properties:

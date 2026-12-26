@@ -154,7 +154,7 @@ Editors write records at `/v1/knowledge/billing/records/{key}` on any agent that
 
 ## State stores
 
-Sessions, long-term memory, and knowledge live in a database you already run: Redis for sessions from v0.3, PostgreSQL from v0.4. A `StateStore` tells CrewKube where it is for one namespace, and what it holds:
+Sessions, long-term memory, and knowledge live in a database you already run: Redis or PostgreSQL for sessions, PostgreSQL for memory and knowledge. A `StateStore` tells CrewKube where it is for one namespace, and what it holds:
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1

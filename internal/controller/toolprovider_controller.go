@@ -133,7 +133,7 @@ func (r *ToolProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1.
 	default:
 		u, perr := url.Parse(p.Spec.URL)
 		if perr != nil || u.Host == "" {
-			return "", "InvalidURL", "url must be an absolute http or https URL", nil
+			return "", reasonInvalidURL, "url must be an absolute http or https URL", nil
 		}
 		if !inCluster(p.Spec.URL) {
 			return "", "EgressGatewayRequired", "an address outside the cluster needs the egress gateway (v0.4)", nil

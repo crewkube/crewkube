@@ -155,7 +155,8 @@ func main() {
 	cfg.UserIssuers = gate.NewUserIssuers(saDir + "user-issuers.json") // written by the operator when issuers are trusted
 	cfg.PolicyPath = *policyPath
 	if f.SessionStore != nil {
-		if cfg.Sessions, err = gate.NewSessionStore(f.SessionStore, agent.Agent.Namespace, agent.Agent.Name); err != nil {
+		cfg.Sessions, err = gate.NewSessionStore(ctx, f.SessionStore, agent.Agent.Namespace, agent.Agent.Name)
+		if err != nil {
 			fail("session store unavailable", err)
 		}
 	}

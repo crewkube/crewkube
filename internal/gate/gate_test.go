@@ -116,7 +116,7 @@ type options struct {
 	requireUser     bool                         // ask/v1 needs a user context
 	guardrails      *crewkubev1alpha1.Guardrails // of ask/v1
 	session         *SessionConfig               // of ask/v1, with its store in sessions
-	sessions        *SessionStore
+	sessions        SessionStore
 	stateSchema     string // of ask/v1's session
 	userIssuers     *UserIssuers
 	requireVerified bool // ask/v1 needs a verified user token
