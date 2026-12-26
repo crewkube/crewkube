@@ -41,12 +41,15 @@ func main() {
 	logprob := flag.Float64("token-logprob", 0,
 		"the log probability of every answer token, when a request asks for logprobs")
 	echo := flag.Bool("echo-user-messages", false, "append the request's user messages to every answer")
+	argsFromUser := flag.Bool("args-from-user", false,
+		"fill every string argument of a tool call with the last user message")
 	choose := flag.String("choose", "", "answer this value for a schema enum that has it, such as a decision option")
 	issuer := flag.String("issuer", "", "also serve an OIDC issuer of this URL: discovery, keys, GET /token?sub=&aud=")
 	flag.Parse()
 
 	handler := fakemodel.New(fakemodel.Reply{Text: *text, FromSchema: true, CallTools: true, Delay: *delay,
-		DescribeTools: *describe, CallAllTools: *callAll, TokenLogprob: *logprob, EchoUserMessages: *echo, Choose: *choose})
+		DescribeTools: *describe, CallAllTools: *callAll, TokenLogprob: *logprob, EchoUserMessages: *echo, Choose: *choose,
+		ArgsFromUser: *argsFromUser})
 	// A key, like a hosted provider's, so tests can tell that only the model gateway holds it.
 	handler.APIKey = os.Getenv("FAKEMODEL_API_KEY")
 	var h http.Handler = handler

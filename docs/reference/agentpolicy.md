@@ -53,6 +53,8 @@ spec:
 | `sessions.maxTtl` | duration, required | The longest session `ttl` an interface may set (default `ttl` 24h counts). |
 | `approvals.enforcement` | `Hard` or `Soft`, required | |
 | `approvals.tools[]`, `.agents[]`, `.services[]`, `.toolProviders[]` | names, at least one list | Tools that must declare [`approval`](agent.md#tool): by tool name, or by the peer Agent, Service, or ToolProvider they call. A matching tool without one is a violation. |
+| `memory.enforcement` | `Hard` or `Soft`, required | |
+| `memory.maxRetention` | duration, required | The longest `retention.ttl` of an [AgentMemory](agentmemory.md) a covered Agent may use (default ttl 90 days counts). The gate also keeps no record longer, whatever the memory says. |
 | `guardrails` | [Guardrails](agent.md#guardrail) | Required on every interface of the covered Agents, always applied. Input and tool-result guardrails run before the Agent's own, output guardrails after them; the same check twice keeps the stronger action. A guard agent the operator cannot resolve is left out, and the gate then blocks, as for a guard that does not answer. |
 
 ## Several policies

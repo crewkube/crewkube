@@ -1,0 +1,153 @@
+# Memory isolation and hygiene (0001 §13): a fake model that calls every offered tool once, each string
+# argument the user's prompt, so writer searches, saves the prompt, and forgets (an unknown id) in both
+# memories, and reader searches them. The namespace's PostgreSQL StateStore serves memory.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memory-model
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: memory-model
+  template:
+    metadata:
+      labels:
+        app: memory-model
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: fakemodel
+          image: ghcr.io/crewkube/fakemodel:dev
+          args: ["-call-all-tools", "-args-from-user", "-text", "Noted:"]
+          resources:
+            requests:
+              cpu: 10m
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: memory-model
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: memory-model
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: memory-model
+  namespace: crewkube-demo
+spec:
+  type: openai-compatible
+  url: http://memory-model/v1
+---
+apiVersion: crewkube.com/v1alpha1
+kind: AgentMemory
+metadata:
+  name: customer
+  namespace: crewkube-demo
+spec:
+  description: What we know about a customer.
+  retention:
+    ttl: 1h
+  guardrails:
+    - check: secrets
+      action: block
+  access:
+    - agentSelector:
+        matchLabels:
+          app: memory-writer
+      mode: readWrite
+    - agentSelector:
+        matchLabels:
+          app: memory-reader
+      mode: read
+---
+# Records that expire after 5 seconds.
+apiVersion: crewkube.com/v1alpha1
+kind: AgentMemory
+metadata:
+  name: scratch
+  namespace: crewkube-demo
+spec:
+  description: Short-lived notes.
+  retention:
+    ttl: 5s
+  access:
+    - agentSelector:
+        matchLabels:
+          app: memory-writer
+      mode: readWrite
+    - agentSelector:
+        matchLabels:
+          app: memory-reader
+      mode: read
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: writer
+  namespace: crewkube-demo
+  labels:
+    app: memory-writer
+spec:
+  instructions: Remember what the user says.
+  model:
+    provider: memory-model
+    name: fake
+  callers:
+    - serviceAccount: caller
+      assertsUser: true
+  memory:
+    - name: customer
+      mode: readWrite
+    - name: scratch
+      mode: readWrite
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: reader
+  namespace: crewkube-demo
+  labels:
+    app: memory-reader
+spec:
+  instructions: Recall what you know about the user.
+  model:
+    provider: memory-model
+    name: fake
+  callers:
+    - serviceAccount: caller
+      assertsUser: true
+  memory:
+    # readWrite asked for, read granted: reader only searches.
+    - name: customer
+      mode: readWrite
+    - name: scratch
+---
+# Not granted by the memory: never rolled out.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: nosy
+  namespace: crewkube-demo
+spec:
+  instructions: Look around.
+  model:
+    provider: memory-model
+    name: fake
+  callers:
+    - serviceAccount: caller
+  memory:
+    - name: customer

@@ -37,6 +37,7 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | [AgentTrigger](agenttrigger.md) | Calling an interface on a schedule |
 | [AgentPolicy](agentpolicy.md) | Allowed models, limit ceilings, session bounds, required guardrails, and tool approvals for a namespace's agents |
 | [AgentProfile](agentprofile.md) | Shared defaults for model, runner, limits, and workload |
+| [AgentMemory](agentmemory.md) | Long-term memory per user or caller, served to agents as tools |
 | [Flow and FlowRun](flow.md) | Steps, routes, loops, approvals, the HTTP endpoint, and the built-in engine |
 | [AgentEvaluation](agentevaluation.md) | Checking an interface against a dataset of cases, with mocked tools and thresholds |
 | [Custom runners](custom-runners.md) | Writing a runner image for another agent library |

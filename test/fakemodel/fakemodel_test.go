@@ -336,6 +336,18 @@ func TestCallAllTools(t *testing.T) {
 	}
 }
 
+func TestArgsFromUser(t *testing.T) {
+	srv := httptest.NewServer(New(Reply{Text: "Done.", CallTools: true, ArgsFromUser: true}))
+	defer srv.Close()
+	_, _, out := post(t, srv, "/v1/chat/completions", `{"model":"m","messages":[{"role":"user","content":"first"},`+
+		`{"role":"user","content":"Prefers German"}],"tools":[{"type":"function","function":{"name":"save","parameters":`+
+		`{"type":"object","required":["text","kind"],"properties":{"text":{"type":"string"},"kind":{"enum":["fact"]}}}}}]}`)
+	got := get(t, out, "choices", 0, "message", "tool_calls", 0, "function", "arguments")
+	if got != `{"kind":"fact","text":"Prefers German"}` {
+		t.Errorf("arguments = %v", got)
+	}
+}
+
 func TestDescribeTools(t *testing.T) {
 	srv := httptest.NewServer(New(Reply{Text: "Done.", CallTools: true, DescribeTools: true}))
 	defer srv.Close()

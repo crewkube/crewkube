@@ -330,7 +330,7 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 		map[string]any{fieldPhase: crewkubev1alpha1.RunRunning, "pod": g.cfg.Pod, "revision": g.cfg.Revision, "startTime": metav1.Now()})
 
 	sc, ok := g.interfaces[iface]
-	current.user, current.userIssuer = s.User, s.UserIssuer
+	current.user, current.userIssuer, current.caller = s.User, s.UserIssuer, s.Caller
 	chain, _ := g.callChain(s.CallChain)
 	current.chain = chain
 	in, err := parseBudget(s.Budget)

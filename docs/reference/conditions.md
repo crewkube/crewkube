@@ -19,6 +19,8 @@ Agent:
 | `SkillNotFound`, `SkillNotReady`, `SkillsTooLarge` | `ResolvedRefs` | A skill is missing, invalid, or not fetched yet, or the inline skills together are too large. |
 | `SkillToolMissing` | `ResolvedRefs` | A skill requires a tool the Agent does not declare. |
 | `RunStoreUnavailable` | `ResolvedRefs` | A StateStore in the namespace serves `runs`, and it is not ready. The Agent's async runs never move silently to another store; a running Agent keeps its last configuration. |
+| `MemoryAccessDenied` | `ResolvedRefs` | An [AgentMemory](agentmemory.md) the Agent names does not exist or grants it no access. |
+| `MemoryStoreUnavailable` | `ResolvedRefs` | The Agent uses a memory, but no ready StateStore in the namespace serves `memory`. |
 | `SessionStoreUnavailable` | `ResolvedRefs` | An interface has a `session`, but no ready StateStore in the namespace serves `sessions`. |
 | `UnsupportedCapability` | `ResolvedRefs` | A skill has scripts, the runner cannot run code, and `ignoreScripts` is not set. |
 | `ToolTargetNotFound` | `ResolvedRefs` | A tool's peer Agent, its interface version, or its Service or port does not exist. |

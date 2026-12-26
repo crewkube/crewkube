@@ -16,6 +16,8 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `POST /v1/runs/{id}:resume` | Resumes an `Interrupted` run from its runner's last checkpoint: `202` and the run is queued again. Only with a PostgreSQL run store and a runner that declares `checkpoints`; otherwise `409 ResumeUnsupported`. |
 | `GET /v1/sessions/{id}` | A [session](#sessions) of the caller (and user): its turns, turn count, and state. |
 | `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |
+| `GET /v1/memory/{name}` | The caller's (or user's) records of an [AgentMemory](agentmemory.md) the agent uses: `{"records": [...]}` with text, kind, times, and provenance, newest first, at most 1,000. See [Memory](#memory). |
+| `DELETE /v1/memory/{name}` | Deletes all of them: `{"deleted": <count>}`. |
 | `GET /health/live`, `GET /health/ready` | Probes. |
 
 ## Headers
@@ -47,6 +49,10 @@ With `Accept: text/event-stream`, a synchronous call answers `200` with `text/ev
 
 An interface with a `session` keeps a conversation ([Sessions](../concepts/interfaces.md#sessions)). Every successful turn returns `Crewkube-Session-Id` and `ETag`; the next turn sends the ID, and `If-Match` with the ETag for safe retries. A session belongs to the user in the user context, or to the caller with `owner: caller` or without a user; for anyone else, and for another interface or version, it is `404 SessionNotFound`. Session turns are synchronous: `Prefer: respond-async` is refused with `InvalidInput`.
 
+## Memory
+
+`/v1/memory/{name}` is scoped exactly like the memory's tools: a `user` memory answers the records of the user in the user context (`Crewkube-User` from a caller with `assertsUser`, or a verified `Crewkube-User-Token`), a `caller` memory those of the caller, for requests without a user. The caller must be allowed on one of the agent's interfaces. The other partition kind is `403 MemoryAccessDenied`.
+
 ## Errors
 
 Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with a `code`:
@@ -57,6 +63,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 400 | `UserContextRequired` | The interface requires `Crewkube-User`, or with `requireVerifiedUser` a verified `Crewkube-User-Token`. |
 | 401 | `Unauthenticated` | No token, or a token that is invalid, expired, or for another audience; also an invalid `Crewkube-User-Token`. |
 | 403 | `Forbidden` | The caller is not allowed on this interface, or sent a user context without `assertsUser`. |
+| 403 | `MemoryAccessDenied` | On `/v1/memory`: a `user` memory without a user context, or a `caller` memory with one. |
 | 404 | `NotFound` | Unknown interface, version, or run. |
 | 404 | `SessionNotFound` | Unknown or expired session, or one of another owner or interface version. |
 | 409 | `SessionBusy` | Another turn of the session is running. |

@@ -1,6 +1,6 @@
 # Memory
 
-!!! info "Planned: long-term memory and knowledge in v0.4"
+!!! info "Long-term memory from v0.4; knowledge is planned for v0.4"
 
 Agents remember on four layers: within one run, within one conversation, about one user across conversations, and what every user shares. The runner keeps none of them from one request to the next. The CrewKube gate loads the other three and decides whose memory a run may see, so the model can never reach another user's memory, even when a prompt injection asks it to.
 
@@ -63,9 +63,9 @@ metadata:
 spec:
   description: What we know about a customer across conversations.
   partition: user              # user or caller
-  search: fulltext             # fulltext or vector
+  search: fulltext             # the default; vector search follows
   retention:
-    ttl: 180d
+    ttl: 4320h                 # 180 days
     maxRecordsPerPartition: 500
   guardrails:                  # checked on every save
     - check: secrets
@@ -91,16 +91,16 @@ spec:
 | Field | Effect |
 |---|---|
 | `partition` | `user`: one partition per user, from the trusted [user context](security.md#user-context). `caller`: one partition per calling service, for memory about systems, not people; in a run on behalf of a user its tools fail, so a shared front end such as a group chat bot cannot turn it into memory shared by its users. |
-| `search` | `fulltext` needs no model. `vector` searches by meaning and needs an embedding model. |
+| `search` | `fulltext` needs no model and works the same in every language: a record matches when it contains a word of the query. `vector`, which searches by meaning with an embedding model, follows. |
 | `retention` | Records expire after `ttl`; a full partition drops its oldest records. |
-| `guardrails` | Checks on every saved record, in the same form as on an [interface](interfaces.md#guardrails). |
+| `guardrails` | Checks on every saved record, in the same form as on an [interface](interfaces.md#guardrails); guard agents are not supported here. |
 | `access` | The agents that may use the memory, and how. An agent gets the lower of this mode and its own. |
 
 ### How an agent uses it
 
-The agent sees three tools per memory: `customer_search`, `customer_save`, and `customer_forget`. Its instructions or a skill say what is worth remembering. The tools take a query or a text, never a user: the gate picks the partition from the run. For a user-partitioned memory, an agent working for alice reads and writes only alice's records. An injection may still influence what it saves or deletes in that partition.
+The agent sees three tools per memory: `customer_search`, `customer_save`, and `customer_forget`; with `read` access only the first. Its instructions or a skill say what is worth remembering. The tools take a query or a text, never a user: the gate picks the partition from the run. For a user-partitioned memory, an agent working for alice reads and writes only alice's records. An injection may still influence what it saves or deletes in that partition.
 
-Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when it was written and expires, and which agent, revision, and run wrote it. Users read and delete their own records at `/v1/memory/{name}`.
+Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when it was written and expires, and which agent, revision, and run wrote it. Users read and delete their own records at `/v1/memory/{name}` ([HTTP API](../reference/http-api.md#memory)). All fields: [AgentMemory reference](../reference/agentmemory.md).
 
 ### What it does not do
 

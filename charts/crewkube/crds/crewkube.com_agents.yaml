@@ -832,6 +832,34 @@ spec:
                     minimum: 1
                     type: integer
                 type: object
+              memory:
+                description: |-
+                  Memory names the AgentMemories of the namespace the agent uses. The gate serves each as the tools
+                  <name>_search, and with readWrite also <name>_save and <name>_forget. The effective mode is the
+                  lower of this one and the memory's access for the agent.
+                items:
+                  description: MemoryRef is one AgentMemory an agent uses.
+                  properties:
+                    mode:
+                      default: read
+                      description: Mode is read (default) or readWrite.
+                      enum:
+                      - read
+                      - readWrite
+                      type: string
+                    name:
+                      description: Name of an AgentMemory in the agent's namespace;
+                        its tools are named after it.
+                      pattern: ^[a-z][a-z0-9]{0,30}$
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 8
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               model:
                 description: |-
                   Model names a ModelProvider of the agent's namespace and the model to use. Optional with a profile

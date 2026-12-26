@@ -53,6 +53,8 @@ type PolicyFile struct {
 	MaxDelegationDepth  *int            `json:"maxDelegationDepth,omitempty"`
 	MaxAgentInvocations int             `json:"maxAgentInvocations,omitempty"`
 	MaxCost             int64           `json:"maxCostMicros,omitempty"`
+	// MemoryMaxRetentionSeconds caps every memory's record retention; 0 is no cap.
+	MemoryMaxRetentionSeconds int `json:"memoryMaxRetentionSeconds,omitempty"`
 }
 
 // policy is a validated policy file, as the gate applies it.

@@ -1,0 +1,307 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agentmemories.crewkube.com
+spec:
+  group: crewkube.com
+  names:
+    kind: AgentMemory
+    listKind: AgentMemoryList
+    plural: agentmemories
+    singular: agentmemory
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.partition
+      name: Partition
+      type: string
+    - jsonPath: .spec.search
+      name: Search
+      type: string
+    - jsonPath: .spec.retention.ttl
+      name: TTL
+      type: string
+    - jsonPath: .status.usedBy
+      name: Used By
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AgentMemory is long-term memory that agents write and search
+          through gate-served tools.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: AgentMemorySpec is long-term memory that agents share, kept
+              per user or per caller (0001 §6.9).
+            properties:
+              access:
+                description: |-
+                  Access lists the Agents of the namespace that may use the memory, and how. An Agent matching
+                  several entries gets the highest mode; an Agent matching none cannot use it.
+                items:
+                  description: MemoryAccess grants the Agents a selector picks a mode.
+                  properties:
+                    agentSelector:
+                      description: |-
+                        A label selector is a label query over a set of resources. The result of matchLabels and
+                        matchExpressions are ANDed. An empty label selector matches all objects. A null
+                        label selector matches no objects.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                    mode:
+                      description: Mode is read (search only) or readWrite (also save
+                        and forget).
+                      enum:
+                      - read
+                      - readWrite
+                      type: string
+                  required:
+                  - agentSelector
+                  - mode
+                  type: object
+                maxItems: 16
+                minItems: 1
+                type: array
+              description:
+                description: Description tells the model what the memory holds; it
+                  becomes the description of its tools.
+                maxLength: 1024
+                minLength: 1
+                type: string
+              guardrails:
+                description: 'Guardrails apply to every saved record: a block refuses
+                  the save, a redact saves the redacted text.'
+                items:
+                  description: 'Guardrail is one check: a built-in check, a CEL rule,
+                    or a guard agent.'
+                  properties:
+                    action:
+                      description: |-
+                        Action on a match: block (default), redact (replace each match with [REDACTED:<type>]; built-in
+                        checks but size), or flag (only record it).
+                      enum:
+                      - block
+                      - redact
+                      - flag
+                      type: string
+                    agent:
+                      description: |-
+                        Agent is a guard: an Agent of the namespace whose interface answers {"allow": bool, "reason": string}
+                        for the JSON value it gets as input. It must allow this agent as a caller. A guard that does not
+                        answer counts as a block. Its calls are not charged to the run's budget.
+                      maxLength: 253
+                      type: string
+                    cel:
+                      description: |-
+                        CEL is a rule on the JSON value, named self, that must be true, such as "self.refund.amount <= 500".
+                        A rule that cannot be evaluated, for example on a missing field, fails.
+                      maxLength: 2048
+                      type: string
+                    check:
+                      description: |-
+                        Check is a built-in check of every string in the JSON: secrets (private keys, cloud, Git host,
+                        and model provider tokens, JWTs), pii (see types), size, or denylist.
+                      enum:
+                      - secrets
+                      - pii
+                      - size
+                      - denylist
+                      type: string
+                    interface:
+                      description: 'Interface of the guard agent. Default: check.'
+                      maxLength: 63
+                      type: string
+                    maxBytes:
+                      description: MaxBytes bounds the whole JSON value (size check).
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    maxLength:
+                      description: MaxLength bounds every string, in characters (size
+                        check).
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    patterns:
+                      description: Patterns the denylist check matches, as RE2 regular
+                        expressions.
+                      items:
+                        type: string
+                      maxItems: 64
+                      type: array
+                    types:
+                      description: 'Types limits the pii check: email, phone, iban,
+                        card, ip. Default: all.'
+                      items:
+                        enum:
+                        - email
+                        - phone
+                        - iban
+                        - card
+                        - ip
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: set
+                    version:
+                      description: 'Version of the guard agent''s interface. Default:
+                        v1.'
+                      maxLength: 63
+                      type: string
+                    words:
+                      description: Words the denylist check matches as whole words,
+                        ignoring case.
+                      items:
+                        type: string
+                      maxItems: 256
+                      type: array
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a guardrail is exactly one of check, cel, or agent
+                    rule: '[has(self.check), has(self.cel), has(self.agent)].exists_one(x,
+                      x)'
+                  - message: interface and version are for a guard agent
+                    rule: has(self.agent) || (!has(self.interface) && !has(self.version))
+                  - message: redact works only with the secrets, pii, and denylist
+                      checks
+                    rule: '!has(self.action) || self.action != ''redact'' || (has(self.check)
+                      && self.check != ''size'')'
+                  - message: types is for the pii check
+                    rule: '!has(self.types) || (has(self.check) && self.check == ''pii'')'
+                  - message: maxBytes and maxLength are for the size check
+                    rule: (!has(self.maxBytes) && !has(self.maxLength)) || (has(self.check)
+                      && self.check == 'size')
+                  - message: the size check needs maxBytes or maxLength
+                    rule: '!has(self.check) || self.check != ''size'' || has(self.maxBytes)
+                      || has(self.maxLength)'
+                  - message: words and patterns are for the denylist check
+                    rule: (!has(self.words) && !has(self.patterns)) || (has(self.check)
+                      && self.check == 'denylist')
+                  - message: the denylist check needs words or patterns
+                    rule: '!has(self.check) || self.check != ''denylist'' || has(self.words)
+                      || has(self.patterns)'
+                maxItems: 16
+                type: array
+              partition:
+                default: user
+                description: |-
+                  Partition decides whose records a run sees: user (default) keys them by the trusted user context,
+                  caller by the calling identity. The gate sets it; no tool takes a user.
+                enum:
+                - user
+                - caller
+                type: string
+              retention:
+                description: Retention bounds how long and how many records are kept.
+                properties:
+                  maxRecordsPerPartition:
+                    description: |-
+                      MaxRecordsPerPartition is the most records one user or caller keeps; a save over it drops the
+                      oldest. Default 1000.
+                    format: int32
+                    maximum: 100000
+                    minimum: 1
+                    type: integer
+                  ttl:
+                    description: TTL is how long a record is kept from when it was
+                      written. Default 2160h (90 days).
+                    type: string
+                type: object
+              search:
+                default: fulltext
+                description: 'Search is how records are found: fulltext, PostgreSQL
+                  full-text search.'
+                enum:
+                - fulltext
+                type: string
+            required:
+            - access
+            - description
+            type: object
+            x-kubernetes-validations:
+            - message: memory guardrails are built-in checks or CEL; guard agents
+                are not supported here
+              rule: '!has(self.guardrails) || self.guardrails.all(g, !has(g.agent))'
+          status:
+            description: AgentMemoryStatus is the observed state of an AgentMemory.
+            properties:
+              observedGeneration:
+                format: int64
+                type: integer
+              usedBy:
+                description: UsedBy is the number of Agents in the namespace that
+                  use the memory with access granted.
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

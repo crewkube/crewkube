@@ -164,6 +164,12 @@ func main() {
 			fail("session store unavailable", err)
 		}
 	}
+	if f.MemoryStore != nil {
+		cfg.MemoryStore, err = gate.NewMemoryStore(ctx, f.MemoryStore, agent.Agent.Namespace)
+		if err != nil {
+			fail("memory store unavailable", err)
+		}
+	}
 	g, err := gate.New(cfg, verifier)
 	if err != nil {
 		fail("invalid configuration", err)

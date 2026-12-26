@@ -168,6 +168,7 @@ rules:
       - interfacecontracts
       - agentpolicies
       - agentprofiles
+      - agentmemories
       - agenttriggers
       - agentevaluations
       - flows
@@ -191,6 +192,7 @@ rules:
       - interfacecontracts/status
       - agentpolicies/status
       - agentprofiles/status
+      - agentmemories/status
       - agenttriggers/status
       - agentevaluations/status
       - flows/status

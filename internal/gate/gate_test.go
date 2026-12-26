@@ -123,6 +123,8 @@ type options struct {
 	requireVerified bool // ask/v1 needs a verified user token
 	policyPath      string
 	checkpoints     bool // the runner is the test runner with checkpoints
+	memories        []Memory
+	memoryStore     MemoryStore
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -189,6 +191,8 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		RequireVerifiedUser: map[protocol.Interface]bool{{Name: "ask", Version: "v1"}: o.requireVerified},
 		SessionConfigs:      map[protocol.Interface]*SessionConfig{{Name: "ask", Version: "v1"}: o.session},
 		PolicyPath:          o.policyPath,
+		Memories:            o.memories,
+		MemoryStore:         o.memoryStore,
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)

@@ -140,17 +140,17 @@ func newBudget(own map[string]int64, ownDepth int64, in incoming) *budget {
 // errBudget is returned when a budget dimension is used up.
 var errBudget = errors.New("budget used up")
 
-// take charges n of a dimension before the work, or fails if that would exceed its limit.
-func (b *budget) take(dim string, n int64) error {
+// take charges one of a dimension before the work, or fails if that would exceed its limit.
+func (b *budget) take(dim string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if l, limited := b.left[dim]; limited {
-		if l < n {
+		if l < 1 {
 			return fmt.Errorf("%w: %s", errBudget, dim)
 		}
-		b.left[dim] = l - n
+		b.left[dim] = l - 1
 	}
-	b.used[dim] += n
+	b.used[dim]++
 	return nil
 }
 
@@ -183,7 +183,7 @@ func (b *budget) delegate() error {
 	if depth == 0 {
 		return fmt.Errorf("%w: no delegation depth left", errBudget)
 	}
-	return b.take(dimAgentInvocations, 1)
+	return b.take(dimAgentInvocations)
 }
 
 // reserve carves a child's allotment out of what is left: share percent of it, or by default an equal

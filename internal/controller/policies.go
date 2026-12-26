@@ -42,6 +42,7 @@ const (
 	reasonPolicyViolation                = "PolicyViolation"
 	ruleModels, ruleLimits, ruleSessions = "models", "limits", "sessions"
 	ruleApprovals                        = "approvals"
+	ruleMemory                           = "memory"
 )
 
 // policiesFor lists the AgentPolicies of the Agent's namespace that cover it, by name (0001 §7.4).
@@ -122,7 +123,9 @@ func ownBudget(a *crewkubev1alpha1.Agent) *crewkubev1alpha1.Budget {
 
 // policyViolations are the rules of one policy an Agent's own spec violates. Required guardrails are
 // always applied, so they are never violated.
-func policyViolations(p *crewkubev1alpha1.AgentPolicy, a *crewkubev1alpha1.Agent) []crewkubev1alpha1.PolicyViolation {
+// memoryTTLs are the retention of the Agent's memories by name, for the memory rule.
+func policyViolations(p *crewkubev1alpha1.AgentPolicy, a *crewkubev1alpha1.Agent,
+	memoryTTLs map[string]time.Duration) []crewkubev1alpha1.PolicyViolation {
 	var out []crewkubev1alpha1.PolicyViolation
 	add := func(rule, field string, e crewkubev1alpha1.Enforcement) {
 		out = append(out, crewkubev1alpha1.PolicyViolation{Agent: a.Name, Rule: rule, Field: field, Enforcement: e})
@@ -162,7 +165,39 @@ func policyViolations(p *crewkubev1alpha1.AgentPolicy, a *crewkubev1alpha1.Agent
 			}
 		}
 	}
+	if r := p.Spec.Memory; r != nil {
+		for i, m := range a.Spec.Memory {
+			if ttl, ok := memoryTTLs[m.Name]; ok && ttl > r.MaxRetention.Duration {
+				add(ruleMemory, fmt.Sprintf("spec.memory[%d]", i), r.Enforcement)
+			}
+		}
+	}
 	return out
+}
+
+// memoryTTLs are the retention of a namespace's memories by name, defaults applied.
+func memoryTTLs(memories []crewkubev1alpha1.AgentMemory) map[string]time.Duration {
+	out := map[string]time.Duration{}
+	for _, m := range memories {
+		out[m.Name] = defaultMemoryTTL
+		if r := m.Spec.Retention; r != nil && r.TTL != nil {
+			out[m.Name] = r.TTL.Duration
+		}
+	}
+	return out
+}
+
+// maxRetention is the lowest memory.maxRetention of the policies in seconds, or 0 without one.
+func maxRetention(policies []crewkubev1alpha1.AgentPolicy) int {
+	low := 0
+	for _, p := range policies {
+		if r := p.Spec.Memory; r != nil {
+			if c := int(r.MaxRetention.Duration / time.Second); low == 0 || c < low {
+				low = c
+			}
+		}
+	}
+	return low
 }
 
 // approvalRequired reports whether the rule matches the tool, by name or by its target.
@@ -190,10 +225,15 @@ func (e *effective) evaluatePolicies(a *crewkubev1alpha1.Agent, policies []crewk
 	res := &policyResult{}
 	ceil := &crewkubev1alpha1.Budget{}
 	var required []*crewkubev1alpha1.Guardrails
+	ttls := map[string]time.Duration{}
+	for _, m := range e.gate.Memories {
+		ttls[m.Name] = time.Duration(m.TTLSeconds) * time.Second
+	}
+	res.file.MemoryMaxRetentionSeconds = maxRetention(policies)
 	for i := range policies {
 		p := &policies[i]
 		res.names = append(res.names, p.Name)
-		for _, v := range policyViolations(p, a) {
+		for _, v := range policyViolations(p, a, ttls) {
 			msg := fmt.Sprintf("AgentPolicy %s: %s rule, %s", p.Name, v.Rule, v.Field)
 			res.violations = append(res.violations, msg)
 			if v.Enforcement == crewkubev1alpha1.EnforcementHard {
@@ -384,11 +424,17 @@ func (r *AgentPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if err := r.List(ctx, &agents, client.InNamespace(p.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
+	// shortcut: a changed AgentMemory ttl shows here at the next policy or Agent change, not at once.
+	var memories crewkubev1alpha1.AgentMemoryList
+	if err := r.List(ctx, &memories, client.InNamespace(p.Namespace)); err != nil {
+		return ctrl.Result{}, err
+	}
+	ttls := memoryTTLs(memories.Items)
 	p.Status = crewkubev1alpha1.AgentPolicyStatus{ObservedGeneration: p.Generation}
 	for i := range agents.Items {
 		if selects(&p.Spec.AgentSelector, agents.Items[i].Labels) {
 			p.Status.MatchedAgents++
-			p.Status.Violations = append(p.Status.Violations, policyViolations(&p, &agents.Items[i])...)
+			p.Status.Violations = append(p.Status.Violations, policyViolations(&p, &agents.Items[i], ttls)...)
 		}
 	}
 	return ctrl.Result{}, client.IgnoreNotFound(r.Status().Update(ctx, &p))

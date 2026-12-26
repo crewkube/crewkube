@@ -80,10 +80,11 @@ spec:
                   is served by at most one StateStore in a namespace.
                 items:
                   description: 'StatePurpose is state a StateStore holds: sessions;
-                    runs on PostgreSQL; memory from v0.4.'
+                    runs and memory on PostgreSQL.'
                   enum:
                   - sessions
                   - runs
+                  - memory
                   type: string
                 maxItems: 3
                 minItems: 1
@@ -123,6 +124,8 @@ spec:
               rule: self.type != 'postgresql' || has(self.username)
             - message: runs need type postgresql
               rule: self.type == 'postgresql' || !('runs' in self.serves)
+            - message: memory needs type postgresql
+              rule: self.type == 'postgresql' || !('memory' in self.serves)
           status:
             description: StateStoreStatus is the observed state of a StateStore.
             properties:
@@ -200,10 +203,11 @@ spec:
                   spec.serves that no older StateStore claims.'
                 items:
                   description: 'StatePurpose is state a StateStore holds: sessions;
-                    runs on PostgreSQL; memory from v0.4.'
+                    runs and memory on PostgreSQL.'
                   enum:
                   - sessions
                   - runs
+                  - memory
                   type: string
                 type: array
                 x-kubernetes-list-type: set

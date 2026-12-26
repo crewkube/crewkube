@@ -553,6 +553,25 @@ spec:
                 - budget
                 - enforcement
                 type: object
+              memory:
+                description: Memory caps how long the memories the agents use keep
+                  records.
+                properties:
+                  enforcement:
+                    description: Enforcement says what a violated rule does (0001
+                      §7.4).
+                    enum:
+                    - Hard
+                    - Soft
+                    type: string
+                  maxRetention:
+                    description: MaxRetention is the longest retention.ttl a used
+                      memory may have.
+                    type: string
+                required:
+                - enforcement
+                - maxRetention
+                type: object
               models:
                 description: Models allowed to the Agents. Several matching policies
                   allow what all of them allow.

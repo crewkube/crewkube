@@ -51,6 +51,7 @@ nav = [
     { "AgentTrigger" = "reference/agenttrigger.md" },
     { "AgentPolicy" = "reference/agentpolicy.md" },
     { "AgentProfile" = "reference/agentprofile.md" },
+    { "AgentMemory" = "reference/agentmemory.md" },
     { "AgentEvaluation" = "reference/agentevaluation.md" },
     { "Flow and FlowRun" = "reference/flow.md" },
     { "Skill" = "reference/skill.md" },

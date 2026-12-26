@@ -326,6 +326,72 @@ spec:
 		logs := kubectl("logs", "-l", "crewkube.com/agent=resumable", "-c", "runner", "--tail=50")
 		Expect(logs).To(ContainSubstring("resumed from checkpoint"))
 	})
+
+	It("Memory isolation and Memory hygiene on PostgreSQL", func() {
+		applyStdin(postgresStore("pg", "crewkube_demo", "pg-sessions", "sessions", "runs", "memory"))
+		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/memory.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		kubectl("rollout", "status", "deployment/memory-model", "--timeout=3m")
+		waitAgentReady("writer")
+		waitAgentReady("reader")
+		// An Agent naming a memory that does not grant it access is not rolled out.
+		Eventually(reason("agent", "nosy", "ResolvedRefs"), "1m", "2s").Should(Equal("False/MemoryAccessDenied"))
+
+		ask := func(name, agent, user, prompt string) string {
+			args := []string{"-H", "Content-Type: application/json", "-H", "Authorization: Bearer " + callerToken(),
+				"-d", `{"prompt":"` + prompt + `"}`}
+			if user != "" {
+				args = append(args, "-H", "Crewkube-User: "+user)
+			}
+			var status, body string
+			// Right after a new Pod is ready, kindnet may not admit it yet (000): retry.
+			Eventually(func() string {
+				status, body = curlAs(name, "", append(args, "http://"+agent+"/v1/interfaces/ask/v1")...)
+				return status
+			}, "1m", "3s").Should(Equal("200"), body)
+			return body
+		}
+		sql := func(q string) string {
+			out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "exec", "deploy/postgres", "--", "psql", "-U", "crewkube",
+				"-d", "crewkube", "-tAc", q))
+			return strings.TrimSpace(out)
+		}
+		const records = "crewkube_crewkube_demo.memory_records"
+
+		// Isolation: alice's record reaches alice only, and never a run without a user.
+		ask("mem-save", "writer", "alice", "Prefers German")
+		Expect(sql("SELECT count(*) FROM "+records+" WHERE text = 'Prefers German'")).To(Equal("2"), "in customer and scratch")
+		Expect(ask("mem-alice", "reader", "alice", "german")).To(ContainSubstring("Prefers German"))
+		Expect(ask("mem-bob", "reader", "bob", "german")).NotTo(ContainSubstring("Prefers German"))
+		Expect(ask("mem-nobody", "reader", "", "german")).To(ContainSubstring("MemoryAccessDenied"))
+
+		// Hygiene: customer's guardrail blocks a save with a secret (scratch has none and keeps it);
+		// records expire after their TTL.
+		Expect(ask("mem-secret", "writer", "alice", "key -----BEGIN PRIVATE KEY-----not-a-key-----END PRIVATE KEY-----")).
+			To(ContainSubstring("GuardrailViolation"))
+		Expect(sql("SELECT memory FROM " + records + " WHERE text LIKE '%PRIVATE KEY%'")).To(Equal("scratch"))
+		Expect(sql("SELECT count(*) FROM "+records+" WHERE memory = 'scratch' AND expires - created <= interval '5 seconds'")).
+			To(Equal("2"), "Prefers German and the key")
+		time.Sleep(6 * time.Second)
+		Expect(strings.Count(ask("mem-later", "reader", "alice", "german"), "Prefers German")).To(Equal(1), "scratch expired, customer kept")
+
+		// The owner's DELETE removes all of their records.
+		ask("mem-save-2", "writer", "alice", "Lives in Berlin")
+		_, body := curlAs("mem-erase", "", "-X", "DELETE", "-H", "Authorization: Bearer "+callerToken(), "-H", "Crewkube-User: alice",
+			"http://reader/v1/memory/customer")
+		Expect(body).To(ContainSubstring(`"deleted":2`))
+		Expect(sql("SELECT count(*) FROM " + records + " WHERE memory = 'customer' AND text IN ('Prefers German', 'Lives in Berlin')")).
+			To(Equal("0"))
+
+		// Provenance: the records one revision wrote can be found and deleted.
+		ask("mem-save-bob", "writer", "bob", "Bob likes tea")
+		revision := sql("SELECT revision FROM " + records + " WHERE memory = 'customer' AND text = 'Bob likes tea'")
+		Expect(revision).To(Equal(configDigest("writer")()))
+		Expect(sql("SELECT agent || ' ' || (run_id <> '') FROM " + records + " WHERE memory = 'customer' AND text = 'Bob likes tea'")).
+			To(Equal("writer true"))
+		Expect(sql("DELETE FROM " + records + " WHERE revision = '" + revision + "'")).To(HavePrefix("DELETE"))
+		Expect(sql("SELECT count(*) FROM " + records + " WHERE revision = '" + revision + "'")).To(Equal("0"))
+	})
 })
 
 // postgresStore is a StateStore serving the purposes from the test PostgreSQL as the role.

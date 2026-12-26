@@ -29,7 +29,7 @@ spec:
 | `spec.url` | string, required | `redis://host:port`, or `rediss://` for TLS; `postgresql://host:port/database`, with parameters such as `?sslmode=require`. No user or password in the URL. Use the Service's full name, such as `redis.data.svc`: the operator and the gates resolve it from their own namespaces. |
 | `spec.username` | string | The Redis ACL user, default `default`; the PostgreSQL role, required. |
 | `spec.credentialRef` | `{name, key}`, required | The user's password. The Secret must list `statestore/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
-| `spec.serves` | list, required | The state the store holds: `sessions`, `runs` (PostgreSQL only). |
+| `spec.serves` | list, required | The state the store holds: `sessions`, `runs` and `memory` (PostgreSQL only). |
 | `status.serves` | list | The purposes it holds: those of `spec.serves` that no older StateStore claims. |
 | `status.lastChecked` | time | When the operator last checked the store. |
 | `status.conditions` | list | `Ready`. |

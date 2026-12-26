@@ -1,0 +1,347 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package gate
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/protocol"
+)
+
+// recordStore is a MemoryStore in memory for tests: a record matches when its text contains a query word.
+type recordStore struct {
+	mu   sync.Mutex
+	recs map[string][]MemoryRecord // by memory + "|" + partition, oldest first
+}
+
+func newRecordStore() *recordStore { return &recordStore{recs: map[string][]MemoryRecord{}} }
+
+func (s *recordStore) Save(_ context.Context, memory, partition string, rec MemoryRecord, keep int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := memory + "|" + partition
+	s.recs[k] = append(s.recs[k], rec)
+	if n := len(s.recs[k]); n > keep {
+		s.recs[k] = s.recs[k][n-keep:]
+	}
+	return nil
+}
+
+func (s *recordStore) Search(_ context.Context, memory, partition, query, kind string, limit int) ([]MemoryRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []MemoryRecord
+	for _, r := range slices.Backward(s.recs[memory+"|"+partition]) {
+		match := query == ""
+		for w := range strings.SplitSeq(searchQuery(query), " | ") {
+			match = match || w != "" && strings.Contains(strings.ToLower(r.Text), strings.TrimSuffix(w, ":*"))
+		}
+		if match && (kind == "" || r.Kind == kind) && r.Expires.After(time.Now()) && len(out) < limit {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (s *recordStore) Forget(_ context.Context, memory, partition, id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := memory + "|" + partition
+	n := len(s.recs[k])
+	s.recs[k] = slices.DeleteFunc(s.recs[k], func(r MemoryRecord) bool { return r.ID == id })
+	return len(s.recs[k]) < n, nil
+}
+
+func (s *recordStore) Erase(_ context.Context, memory, partition string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := memory + "|" + partition
+	n := len(s.recs[k])
+	delete(s.recs, k)
+	return int64(n), nil
+}
+
+var customer = Memory{Name: "customer", Description: "What we know about a customer.", Partition: "user", Write: true,
+	TTLSeconds: 3600, MaxRecords: 2, Guardrails: []crewkubev1alpha1.Guardrail{
+		{Check: "secrets", Action: "block"}, {Check: "pii", Types: []string{"email"}, Action: "redact"}}}
+
+func memoryGate(t *testing.T, store MemoryStore, memories ...Memory) *Gate {
+	t.Helper()
+	modelURL, _ := url.Parse("http://127.0.0.1:1")
+	g, err := New(Config{Agent: agentConfig(), ModelURL: modelURL, Timeout: time.Minute, MaxBody: 1 << 20, Concurrency: 1,
+		Memories: memories, MemoryStore: store, Revision: "rev1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// liveAs makes the gate's live run act for a user (or for none), called by frontend.
+func liveAs(g *Gate, user string) {
+	g.runs["live"] = &run{id: "run-" + user, deadline: time.Now().Add(time.Minute), user: user, userIssuer: "https://idp",
+		caller: "frontend", budget: g.newRunBudget(noBudget)}
+}
+
+func toolAnswerOf(t *testing.T, body string) protocol.ToolAnswer {
+	t.Helper()
+	var a protocol.ToolAnswer
+	if err := json.Unmarshal([]byte(body), &a); err != nil {
+		t.Fatalf("%s: %v", body, err)
+	}
+	return a
+}
+
+func TestMemoryTools(t *testing.T) {
+	read := customer
+	read.Name, read.Write = "plans", false
+	g := memoryGate(t, newRecordStore(), customer, read)
+	liveAs(g, "alice")
+	req := httptest.NewRequest(http.MethodGet, "/internal/tools", nil)
+	req.Header.Set("Authorization", "Bearer live")
+	rec := httptest.NewRecorder()
+	g.Internal().ServeHTTP(rec, req)
+	var list protocol.ToolList
+	_ = json.Unmarshal(rec.Body.Bytes(), &list)
+	names := make([]string, 0, len(list.Tools))
+	for _, d := range list.Tools {
+		names = append(names, d.Name)
+	}
+	if want := []string{"customer_search", "customer_save", "customer_forget", "plans_search"}; !slices.Equal(names, want) {
+		t.Errorf("tools %v, want %v", names, want)
+	}
+	if status, _ := invokeTool(t, g, "plans_save", `{"arguments":{"text":"x","kind":"fact"}}`); status != http.StatusNotFound {
+		t.Errorf("a read memory has no save tool: %d", status)
+	}
+}
+
+func TestMemoryPartitions(t *testing.T) {
+	store := newRecordStore()
+	g := memoryGate(t, store, customer)
+	liveAs(g, "alice")
+	if status, body := invokeTool(t, g, "customer_save", `{"arguments":{"text":"Prefers German","kind":"preference"}}`); status != 200 ||
+		toolAnswerOf(t, body).Error != nil {
+		t.Fatalf("save: %d %s", status, body)
+	}
+	search := func() string {
+		_, body := invokeTool(t, g, "customer_search", `{"arguments":{"query":"german"}}`)
+		return body
+	}
+	if body := search(); !strings.Contains(body, "Prefers German") || !strings.Contains(body, `"kind":"preference"`) {
+		t.Errorf("alice finds her record: %s", body)
+	}
+	// bob's run sees only bob's partition, whatever the model asks for.
+	liveAs(g, "bob")
+	if body := search(); strings.Contains(body, "German") {
+		t.Errorf("bob sees alice's record: %s", body)
+	}
+	// A user memory needs a user; a caller memory refuses one.
+	liveAs(g, "")
+	if a := toolAnswerOf(t, search()); a.Error == nil || a.Error.Code != protocol.MemoryAccessDenied {
+		t.Errorf("no user: %+v", a)
+	}
+	saved := store.recs["customer|user:https://idp\nalice"]
+	if len(saved) != 1 || saved[0].Agent != "support" || saved[0].Revision != "rev1" || saved[0].RunID != "run-alice" {
+		t.Errorf("provenance: %+v", saved)
+	}
+
+	byCaller := customer
+	byCaller.Partition = "caller"
+	g = memoryGate(t, store, byCaller)
+	liveAs(g, "alice")
+	if a := toolAnswerOf(t, search()); a.Error == nil || a.Error.Code != protocol.MemoryAccessDenied {
+		t.Errorf("a caller memory in a run for a user: %+v", a)
+	}
+	liveAs(g, "")
+	if _, body := invokeTool(t, g, "customer_save", `{"arguments":{"text":"Tenant uses SSO","kind":"fact"}}`); toolAnswerOf(t, body).Error != nil ||
+		len(store.recs["customer|caller:frontend"]) != 1 {
+		t.Errorf("caller partition: %s %v", body, store.recs)
+	}
+}
+
+func TestMemoryHygiene(t *testing.T) {
+	store := newRecordStore()
+	g := memoryGate(t, store, customer)
+	liveAs(g, "alice")
+	save := func(text string) protocol.ToolAnswer {
+		b, _ := json.Marshal(map[string]any{"arguments": map[string]string{"text": text, "kind": "fact"}})
+		_, body := invokeTool(t, g, "customer_save", string(b))
+		return toolAnswerOf(t, body)
+	}
+	if a := save("my key: -----BEGIN PRIVATE KEY-----not-a-key-----END PRIVATE KEY-----"); a.Error == nil || a.Error.Code != protocol.GuardrailViolation {
+		t.Errorf("a secret is blocked: %+v", a)
+	}
+	if a := save("write to alice@example.com"); a.Error != nil {
+		t.Fatalf("pii: %+v", a)
+	}
+	if a := save(strings.Repeat("x", maxMemoryText+1)); a.Error == nil || a.Error.Code != protocol.InvalidInput {
+		t.Errorf("too long: %+v", a)
+	}
+	for _, text := range []string{"two", "three"} {
+		save(text)
+	}
+	recs := store.recs["customer|user:https://idp\nalice"]
+	if len(recs) != 2 || recs[0].Text != "two" || strings.Contains(store.recs[""+"customer|user:https://idp\nalice"][0].Text, "@") {
+		t.Errorf("only the newest two records stay: %+v", recs)
+	}
+	if ttl := time.Until(recs[1].Expires); ttl < 59*time.Minute || ttl > time.Hour {
+		t.Errorf("expires in %s, want the memory's 1h", ttl)
+	}
+	// forget a record of the partition; another partition's id is not found.
+	b, _ := json.Marshal(map[string]any{"arguments": map[string]string{"id": recs[0].ID}})
+	if _, body := invokeTool(t, g, "customer_forget", string(b)); toolAnswerOf(t, body).Error != nil {
+		t.Errorf("forget: %s", body)
+	}
+	liveAs(g, "bob")
+	b, _ = json.Marshal(map[string]any{"arguments": map[string]string{"id": recs[1].ID}})
+	if _, body := invokeTool(t, g, "customer_forget", string(b)); toolAnswerOf(t, body).Error == nil {
+		t.Errorf("bob forgets alice's record: %s", body)
+	}
+
+	// An AgentPolicy's maxRetention caps the memory's ttl.
+	g.policy.Store(&policy{MemoryMaxRetentionSeconds: 60})
+	if ttl := g.memoryTTL(g.memories["customer"]); ttl != time.Minute {
+		t.Errorf("capped ttl %s", ttl)
+	}
+}
+
+func TestMemoryRedacts(t *testing.T) {
+	store := newRecordStore()
+	g := memoryGate(t, store, customer)
+	liveAs(g, "alice")
+	invokeTool(t, g, "customer_save", `{"arguments":{"text":"mail alice@example.com","kind":"fact"}}`)
+	if recs := store.recs["customer|user:https://idp\nalice"]; len(recs) != 1 || recs[0].Text != "mail [REDACTED:email]" {
+		t.Errorf("redacted: %+v", recs)
+	}
+}
+
+func TestOwnMemory(t *testing.T) {
+	store := newRecordStore()
+	e := newEnv(t, options{memories: []Memory{customer}, memoryStore: store, asserts: true})
+	alice := "user:" + "https://idp\nalice"
+	_ = store.Save(t.Context(), "customer", alice, MemoryRecord{ID: "r1", Kind: "fact", Text: "likes tea", Expires: time.Now().Add(time.Hour)}, 10)
+	do := func(method, user string) (int, string) {
+		req, _ := http.NewRequest(method, e.public.URL+"/v1/memory/customer", nil)
+		req.Header.Set("Authorization", "Bearer "+token(t, e.key, nil))
+		if user != "" {
+			req.Header.Set(userHeader, user)
+			req.Header.Set(userIssuerHeader, "https://idp")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if status, body := do(http.MethodGet, "alice"); status != 200 || !strings.Contains(body, "likes tea") {
+		t.Errorf("alice lists: %d %s", status, body)
+	}
+	if status, body := do(http.MethodGet, "bob"); status != 200 || strings.Contains(body, "tea") {
+		t.Errorf("bob lists: %d %s", status, body)
+	}
+	if status, body := do(http.MethodGet, ""); status != http.StatusForbidden || !strings.Contains(body, protocol.MemoryAccessDenied) {
+		t.Errorf("no user: %d %s", status, body)
+	}
+	if status, body := do(http.MethodDelete, "alice"); status != 200 || !strings.Contains(body, `"deleted":1`) {
+		t.Errorf("alice erases: %d %s", status, body)
+	}
+
+	untrusted := newEnv(t, options{memories: []Memory{customer}, memoryStore: store})
+	e.public, e.key = untrusted.public, untrusted.key
+	if status, _ := do(http.MethodGet, "alice"); status != http.StatusForbidden {
+		t.Errorf("a caller that may not assert users: %d", status)
+	}
+}
+
+// TestMemoryBackends checks the store semantics the memory tools rely on, in memory and on PostgreSQL.
+func TestMemoryBackends(t *testing.T) {
+	backends := map[string]func(t *testing.T) MemoryStore{
+		"memory": func(*testing.T) MemoryStore { return newRecordStore() },
+		"postgresql": func(t *testing.T) MemoryStore {
+			s, err := NewMemoryStore(t.Context(), testPostgres(t, "memory-test"), "memory-test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s
+		},
+	}
+	for name, open := range backends {
+		t.Run(name, func(t *testing.T) {
+			s, ctx := open(t), t.Context()
+			now := time.Now()
+			rec := func(id, kind, text string, age time.Duration) MemoryRecord {
+				return MemoryRecord{ID: id, Kind: kind, Text: text, Created: now.Add(-age), Expires: now.Add(time.Hour),
+					Agent: "support", Revision: "rev1", RunID: "run1"}
+			}
+			for _, r := range []MemoryRecord{rec("a", "fact", "Has a premium contract", 3*time.Minute),
+				rec("b", "preference", "Prefers German", 2*time.Minute), rec("c", "fact", "Lives in Berlin", time.Minute)} {
+				if err := s.Save(ctx, "customer", "alice", r, 2); err != nil {
+					t.Fatal(err)
+				}
+			}
+			expired := rec("old", "fact", "German too", 0)
+			expired.Expires = now.Add(-time.Second)
+			_ = s.Save(ctx, "customer", "carol", expired, 10)
+			ids := func(recs []MemoryRecord, err error) string {
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := make([]string, 0, len(recs))
+				for _, r := range recs {
+					out = append(out, r.ID)
+				}
+				return strings.Join(out, ",")
+			}
+			if got := ids(s.Search(ctx, "customer", "alice", "", "", 10)); got != "c,b" {
+				t.Errorf("newest first, the oldest dropped over 2: %s", got)
+			}
+			if got := ids(s.Search(ctx, "customer", "alice", "german!) | & :*", "", 10)); got != "b" {
+				t.Errorf("word search: %s", got)
+			}
+			if got := ids(s.Search(ctx, "customer", "alice", "", "fact", 10)); got != "c" {
+				t.Errorf("by kind: %s", got)
+			}
+			if got := ids(s.Search(ctx, "customer", "bob", "", "", 10)) + ids(s.Search(ctx, "other", "alice", "", "", 10)); got != "" {
+				t.Errorf("other partition or memory: %s", got)
+			}
+			if got := ids(s.Search(ctx, "customer", "carol", "german", "", 10)); got != "" {
+				t.Errorf("expired: %s", got)
+			}
+			if ok, err := s.Forget(ctx, "customer", "bob", "b"); ok || err != nil {
+				t.Errorf("forget in another partition: %v %v", ok, err)
+			}
+			if ok, err := s.Forget(ctx, "customer", "alice", "b"); !ok || err != nil {
+				t.Errorf("forget: %v %v", ok, err)
+			}
+			if n, err := s.Erase(ctx, "customer", "alice"); n != 1 || err != nil {
+				t.Errorf("erase: %d %v", n, err)
+			}
+		})
+	}
+}

@@ -89,6 +89,9 @@ type Config struct {
 	Pricing *Pricing
 	// Currency names the cluster's currency in the audit line.
 	Currency string
+	// Memories are the AgentMemories the agent uses; MemoryStore keeps their records.
+	Memories    []Memory
+	MemoryStore MemoryStore
 	// RunnerURL is the runner's base URL on loopback, e.g. http://127.0.0.1:8081.
 	RunnerURL string
 	// ModelURL is where calls to the agent's model provider are forwarded.
@@ -156,6 +159,7 @@ type Gate struct {
 	interfaces map[protocol.Interface]schemas
 	policy     atomic.Pointer[policy]
 	tools      map[string]*tool
+	memories   map[string]*memory
 	servers    map[string]*mcpServer // by ToolProvider
 	metrics    *metrics
 	breaker    breaker
@@ -181,11 +185,13 @@ type run struct {
 	// user and userIssuer are the trusted user context (0001 §7.3), passed unchanged to every tool call;
 	// never sent to the runner, so never in the prompt, and never in telemetry or the audit line.
 	user, userIssuer string
-	modelCalls       atomic.Int64
-	toolCalls        atomic.Int64
-	guardCalls       atomic.Int64 // counted apart from the budget, so the cost of guarding is visible
-	cost             atomic.Int64 // this agent's own model cost in millionths, for the audit line
-	skillsLoaded     []string
+	// caller is the calling identity, the partition of caller memories; session the session turn's ID.
+	caller, session string
+	modelCalls      atomic.Int64
+	toolCalls       atomic.Int64
+	guardCalls      atomic.Int64 // counted apart from the budget, so the cost of guarding is visible
+	cost            atomic.Int64 // this agent's own model cost in millionths, for the audit line
+	skillsLoaded    []string
 	// cycle is set when a peer refused a tool call as a call cycle; the call then fails with CallCycle.
 	cycle atomic.Bool
 	// exceeded is set when the run or a peer used up its budget; the call then fails with BudgetExceeded.
@@ -237,6 +243,13 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 		async: map[string]*run{}, wakeup: make(chan struct{}, 1), breaker: breaker{now: time.Now},
 	}
 	g.metrics.gate(g)
+	var err error
+	if g.memories, err = newMemories(cfg.Memories); err != nil {
+		return nil, fmt.Errorf("gate: %w", err)
+	}
+	if len(cfg.Memories) > 0 && cfg.MemoryStore == nil {
+		return nil, errors.New("gate: memories need a memory store")
+	}
 	if g.cfg.Audit == nil {
 		g.cfg.Audit = slog.Default()
 	}
@@ -287,6 +300,8 @@ func (g *Gate) Public() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/interfaces/{name}/{version}", g.invoke)
 	mux.HandleFunc("GET /v1/runs", g.listRuns)
+	mux.HandleFunc("GET /v1/memory/{name}", g.ownMemory)
+	mux.HandleFunc("DELETE /v1/memory/{name}", g.ownMemory)
 	mux.HandleFunc("GET /v1/runs/{id}", g.getRun)
 	mux.HandleFunc("GET /v1/runs/{id}/events", g.runEvents)
 	mux.HandleFunc("POST /v1/runs/{op}", g.cancelRun)
@@ -855,7 +870,7 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := current.budget.take(dimModelCalls, 1); err != nil {
+	if err := current.budget.take(dimModelCalls); err != nil {
 		current.overBudget(w, err)
 		return
 	}
@@ -987,6 +1002,7 @@ func (g *Gate) admit(r *http.Request, iface protocol.Interface, subject string, 
 	}
 	var status int
 	var c, detail string
+	current.caller = subject
 	if current.user, current.userIssuer, current.userToken, status, c, detail = g.requestUser(r); c != "" {
 		return 0, status, c, detail
 	}

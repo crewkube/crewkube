@@ -20,6 +20,7 @@ kind: Agent
 | `spec.tools[]` | list of [Tool](#tool) | Operations the agent's model may call, at most 64. The names `tools_search` and `tools_call` are reserved. |
 | `spec.toolSearch.threshold` | int, 1–64 | With more declared tools than this, the model sees only the pinned tools plus `tools_search` and `tools_call`, served by the gate ([Many tools](../concepts/tools.md#many-tools)). |
 | `spec.toolSearch.pinned[]` | strings | Declared tools the model always sees, at most 16. |
+| `spec.memory[]` | list | The [AgentMemories](agentmemory.md) of the namespace the agent uses, at most 8: `name` and `mode`, `read` (default) or `readWrite`. The gate serves each as tools; the effective mode is the lower of this one and the memory's `access`. A memory that is missing or grants no access holds the Agent back (`MemoryAccessDenied`). From v0.4. |
 | `spec.applicationRef.name` | string | Makes the agent a member of an [Application](application.md) in its namespace. |
 | `spec.limits.concurrency` | int | Calls one replica serves at once, synchronous and asynchronous together. Default 4. More synchronous calls get `503 Overloaded` with `Retry-After`. |
 | `spec.limits.budget.maxDuration` | duration | Deadline of one call, at least `1s`. Default `60s`. |

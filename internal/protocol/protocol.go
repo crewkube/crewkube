@@ -96,6 +96,10 @@ const ApprovalRejected = "ApprovalRejected"
 // ApprovalNotPending answers an approval for a call that waits for none of the approver (409).
 const ApprovalNotPending = "ApprovalNotPending"
 
+// MemoryAccessDenied is the tool error of a memory the run may not use: a user memory in a run without a
+// user context, or a caller memory in a run with one (0001 §6.9). As a problem on /v1/memory it is 403.
+const MemoryAccessDenied = "MemoryAccessDenied"
+
 // Checkpoint problem codes (0002 §3.6).
 const (
 	CheckpointsUnavailable = "CheckpointsUnavailable"

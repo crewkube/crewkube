@@ -66,6 +66,9 @@ type Reply struct {
 	// EchoUserMessages appends the request's user messages, in order and joined by " | ", to the
 	// final answer, so tests can see which earlier turns of a session the model got.
 	EchoUserMessages bool
+	// ArgsFromUser, with CallTools, fills every string argument of a tool call with the last user
+	// message instead of "fake", so tests choose what a tool gets.
+	ArgsFromUser bool
 	// Choose, with FromSchema, answers this value for an enum that has it instead of the first value, so
 	// tests can pick a decision option.
 	Choose string
@@ -171,7 +174,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply = withEcho(reply, body)
 	if reply.FromSchema && len(reply.ToolCalls) == 0 {
 		if sch, ok := requestedSchema(body); ok {
-			b, _ := json.Marshal(instanceOf(sch, reply.Choose))
+			b, _ := json.Marshal(instanceOf(sch, reply.Choose, "fake"))
 			reply.Text = string(b)
 		}
 	}
@@ -365,7 +368,7 @@ func requestedSchema(body map[string]any) (map[string]any, bool) {
 
 // instanceOf returns a minimal value that matches the schema, for the schemas tests use; an enum answers
 // choose if it has it.
-func instanceOf(sch map[string]any, choose string) any {
+func instanceOf(sch map[string]any, choose, text string) any {
 	if enum, ok := sch["enum"].([]any); ok && len(enum) > 0 {
 		if choose != "" && slices.Contains(enum, any(choose)) {
 			return choose
@@ -387,7 +390,7 @@ func instanceOf(sch map[string]any, choose string) any {
 		for _, name := range required {
 			n, _ := name.(string)
 			p, _ := props[n].(map[string]any)
-			out[n] = instanceOf(p, choose)
+			out[n] = instanceOf(p, choose, text)
 		}
 		return out
 	case "array":
@@ -402,7 +405,7 @@ func instanceOf(sch map[string]any, choose string) any {
 	case "null":
 		return nil
 	}
-	return "fake"
+	return text
 }
 
 // withTools applies CallTools to one request, in Chat Completions or Messages API shapes.
@@ -456,7 +459,11 @@ func withTools(reply Reply, body map[string]any) Reply {
 		name, _ = tool["name"].(string)
 		params, _ = tool["input_schema"].(map[string]any)
 	}
-	args, _ := json.Marshal(instanceOf(params, ""))
+	text := "fake"
+	if users := userMessages(body); reply.ArgsFromUser && len(users) > 0 {
+		text = users[len(users)-1]
+	}
+	args, _ := json.Marshal(instanceOf(params, "", text))
 	reply.ToolCalls = []ToolCall{{ID: fmt.Sprintf("call_%d", next+1), Name: name, Arguments: string(args)}}
 	return reply
 }

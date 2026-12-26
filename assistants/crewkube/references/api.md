@@ -24,6 +24,7 @@ kind: Agent
 | `spec.tools[]` | list of [Tool](#tool) | Operations the agent's model may call, at most 64. The names `tools_search` and `tools_call` are reserved. |
 | `spec.toolSearch.threshold` | int, 1–64 | With more declared tools than this, the model sees only the pinned tools plus `tools_search` and `tools_call`, served by the gate ([Many tools](https://crewkube.com/concepts/tools/#many-tools)). |
 | `spec.toolSearch.pinned[]` | strings | Declared tools the model always sees, at most 16. |
+| `spec.memory[]` | list | The [AgentMemories](#agentmemory) of the namespace the agent uses, at most 8: `name` and `mode`, `read` (default) or `readWrite`. The gate serves each as tools; the effective mode is the lower of this one and the memory's `access`. A memory that is missing or grants no access holds the Agent back (`MemoryAccessDenied`). From v0.4. |
 | `spec.applicationRef.name` | string | Makes the agent a member of an [Application](#application) in its namespace. |
 | `spec.limits.concurrency` | int | Calls one replica serves at once, synchronous and asynchronous together. Default 4. More synchronous calls get `503 Overloaded` with `Retry-After`. |
 | `spec.limits.budget.maxDuration` | duration | Deadline of one call, at least `1s`. Default `60s`. |
@@ -204,7 +205,7 @@ spec:
 | `spec.url` | string, required | `redis://host:port`, or `rediss://` for TLS; `postgresql://host:port/database`, with parameters such as `?sslmode=require`. No user or password in the URL. Use the Service's full name, such as `redis.data.svc`: the operator and the gates resolve it from their own namespaces. |
 | `spec.username` | string | The Redis ACL user, default `default`; the PostgreSQL role, required. |
 | `spec.credentialRef` | `{name, key}`, required | The user's password. The Secret must list `statestore/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
-| `spec.serves` | list, required | The state the store holds: `sessions`, `runs` (PostgreSQL only). |
+| `spec.serves` | list, required | The state the store holds: `sessions`, `runs` and `memory` (PostgreSQL only). |
 | `status.serves` | list | The purposes it holds: those of `spec.serves` that no older StateStore claims. |
 | `status.lastChecked` | time | When the operator last checked the store. |
 | `status.conditions` | list | `Ready`. |
@@ -334,6 +335,8 @@ Agent:
 | `SkillNotFound`, `SkillNotReady`, `SkillsTooLarge` | `ResolvedRefs` | A skill is missing, invalid, or not fetched yet, or the inline skills together are too large. |
 | `SkillToolMissing` | `ResolvedRefs` | A skill requires a tool the Agent does not declare. |
 | `RunStoreUnavailable` | `ResolvedRefs` | A StateStore in the namespace serves `runs`, and it is not ready. The Agent's async runs never move silently to another store; a running Agent keeps its last configuration. |
+| `MemoryAccessDenied` | `ResolvedRefs` | An [AgentMemory](#agentmemory) the Agent names does not exist or grants it no access. |
+| `MemoryStoreUnavailable` | `ResolvedRefs` | The Agent uses a memory, but no ready StateStore in the namespace serves `memory`. |
 | `SessionStoreUnavailable` | `ResolvedRefs` | An interface has a `session`, but no ready StateStore in the namespace serves `sessions`. |
 | `UnsupportedCapability` | `ResolvedRefs` | A skill has scripts, the runner cannot run code, and `ignoreScripts` is not set. |
 | `ToolTargetNotFound` | `ResolvedRefs` | A tool's peer Agent, its interface version, or its Service or port does not exist. |
@@ -383,6 +386,8 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `POST /v1/runs/{id}:resume` | Resumes an `Interrupted` run from its runner's last checkpoint: `202` and the run is queued again. Only with a PostgreSQL run store and a runner that declares `checkpoints`; otherwise `409 ResumeUnsupported`. |
 | `GET /v1/sessions/{id}` | A [session](#sessions) of the caller (and user): its turns, turn count, and state. |
 | `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |
+| `GET /v1/memory/{name}` | The caller's (or user's) records of an [AgentMemory](#agentmemory) the agent uses: `{"records": [...]}` with text, kind, times, and provenance, newest first, at most 1,000. See [Memory](#memory). |
+| `DELETE /v1/memory/{name}` | Deletes all of them: `{"deleted": <count>}`. |
 | `GET /health/live`, `GET /health/ready` | Probes. |
 
 ### Headers
@@ -414,6 +419,10 @@ With `Accept: text/event-stream`, a synchronous call answers `200` with `text/ev
 
 An interface with a `session` keeps a conversation ([Sessions](https://crewkube.com/concepts/interfaces/#sessions)). Every successful turn returns `Crewkube-Session-Id` and `ETag`; the next turn sends the ID, and `If-Match` with the ETag for safe retries. A session belongs to the user in the user context, or to the caller with `owner: caller` or without a user; for anyone else, and for another interface or version, it is `404 SessionNotFound`. Session turns are synchronous: `Prefer: respond-async` is refused with `InvalidInput`.
 
+### Memory
+
+`/v1/memory/{name}` is scoped exactly like the memory's tools: a `user` memory answers the records of the user in the user context (`Crewkube-User` from a caller with `assertsUser`, or a verified `Crewkube-User-Token`), a `caller` memory those of the caller, for requests without a user. The caller must be allowed on one of the agent's interfaces. The other partition kind is `403 MemoryAccessDenied`.
+
 ### Errors
 
 Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with a `code`:
@@ -424,6 +433,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 400 | `UserContextRequired` | The interface requires `Crewkube-User`, or with `requireVerifiedUser` a verified `Crewkube-User-Token`. |
 | 401 | `Unauthenticated` | No token, or a token that is invalid, expired, or for another audience; also an invalid `Crewkube-User-Token`. |
 | 403 | `Forbidden` | The caller is not allowed on this interface, or sent a user context without `assertsUser`. |
+| 403 | `MemoryAccessDenied` | On `/v1/memory`: a `user` memory without a user context, or a `caller` memory with one. |
 | 404 | `NotFound` | Unknown interface, version, or run. |
 | 404 | `SessionNotFound` | Unknown or expired session, or one of another owner or interface version. |
 | 409 | `SessionBusy` | Another turn of the session is running. |
@@ -458,6 +468,7 @@ On port 9090 at `/metrics`, admitted only from the namespaces in the chart value
 | `crewkube_gate_async_runs_queued` | Asynchronous runs waiting for a replica. |
 | `crewkube_gate_model_retries_total`, `crewkube_gate_model_breaker_open` | Retries after a provider `429`, and whether the circuit breaker is open. |
 | `crewkube_gate_model_answers_total` | Model answers by requested and served model. |
+| `crewkube_gate_memory_calls_total` | Memory tool calls by memory and operation (`search`, `save`, `forget`). |
 | `crewkube_gate_cost_total` | Cost of the agent's own model answers in the cluster's currency: estimated from the model's pricing, or as a model gateway reports it. Peer agents count their own. |
 | `crewkube_decisions_total` | Decisions by interface, version, option, and `unsure`. |
 | `crewkube_guardrail_decisions_total` | Guardrail matches by point, check, and action. |

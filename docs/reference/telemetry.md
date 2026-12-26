@@ -11,6 +11,7 @@ On port 9090 at `/metrics`, admitted only from the namespaces in the chart value
 | `crewkube_gate_async_runs_queued` | Asynchronous runs waiting for a replica. |
 | `crewkube_gate_model_retries_total`, `crewkube_gate_model_breaker_open` | Retries after a provider `429`, and whether the circuit breaker is open. |
 | `crewkube_gate_model_answers_total` | Model answers by requested and served model. |
+| `crewkube_gate_memory_calls_total` | Memory tool calls by memory and operation (`search`, `save`, `forget`). |
 | `crewkube_gate_cost_total` | Cost of the agent's own model answers in the cluster's currency: estimated from the model's pricing, or as a model gateway reports it. Peer agents count their own. |
 | `crewkube_decisions_total` | Decisions by interface, version, option, and `unsure`. |
 | `crewkube_guardrail_decisions_total` | Guardrail matches by point, check, and action. |

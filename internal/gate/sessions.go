@@ -226,7 +226,7 @@ func (g *Gate) beginTurn(r *http.Request, iface protocol.Interface, cfg *Session
 	case !ok:
 		return nil, http.StatusConflict, SessionBusy, "another turn of this session is running"
 	}
-	current.history = t.history()
+	current.history, current.session = t.history(), t.id
 	current.state = t.rec.State
 	return t, 0, "", ""
 }

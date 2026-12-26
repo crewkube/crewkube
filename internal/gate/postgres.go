@@ -69,6 +69,23 @@ var migrations = []string{
 		pod text PRIMARY KEY,
 		seen timestamptz NOT NULL)`,
 	`ALTER TABLE runs ADD COLUMN checkpoint jsonb`,
+	// The 'simple' configuration does not stem, so search works the same in every language.
+	`CREATE TABLE memory_records (
+		id text PRIMARY KEY,
+		memory text NOT NULL,
+		partition_key text NOT NULL,
+		kind text NOT NULL,
+		text text NOT NULL,
+		words tsvector GENERATED ALWAYS AS (to_tsvector('simple', text)) STORED,
+		created timestamptz NOT NULL,
+		expires timestamptz NOT NULL,
+		agent text NOT NULL,
+		revision text NOT NULL,
+		run_id text NOT NULL,
+		session_id text NOT NULL)`,
+	`CREATE INDEX memory_records_partition ON memory_records (memory, partition_key, created)`,
+	`CREATE INDEX memory_records_words ON memory_records USING gin (words)`,
+	`CREATE INDEX memory_records_expires ON memory_records (expires)`,
 }
 
 // openPostgres connects with the store's role to the namespace's schema and applies the migrations.

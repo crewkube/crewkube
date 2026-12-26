@@ -380,6 +380,26 @@ var _ = Describe("Skills", func() {
 		}).Should(Succeed())
 		Eventually(func() string { return configMapRef(deploymentOf(ns)()) }).ShouldNot(Equal(first))
 	})
+
+	It("waits for a memory that grants it access, then for a store serving memory, and counts its users", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		a := agent(ns)
+		a.Labels = map[string]string{"app": "support"}
+		a.Spec.Memory = []crewkubev1alpha1.MemoryRef{{Name: "customer", Mode: crewkubev1alpha1.MemoryReadWrite}}
+		Expect(k8sClient.Create(ctx, a)).To(Succeed())
+		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "MemoryAccessDenied"))
+
+		m := testMemory(crewkubev1alpha1.MemoryRead)
+		m.Namespace = ns
+		Expect(k8sClient.Create(ctx, m)).To(Succeed())
+		// Granted now, but no StateStore serves memory: still not rolled out.
+		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "MemoryStoreUnavailable"))
+		Eventually(func() int32 {
+			_ = k8sClient.Get(ctx, client.ObjectKeyFromObject(m), m)
+			return m.Status.UsedBy
+		}).Should(Equal(int32(1)))
+	})
 })
 
 var _ = Describe("ModelProvider reconciler", func() {

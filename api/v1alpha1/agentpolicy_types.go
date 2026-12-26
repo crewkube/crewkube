@@ -59,6 +59,21 @@ type AgentPolicySpec struct {
 	// Approvals names tools that must declare an approval, by name or by target.
 	// +optional
 	Approvals *ApprovalsRule `json:"approvals,omitempty"`
+
+	// Memory caps how long the memories the agents use keep records.
+	// +optional
+	Memory *MemoryRule `json:"memory,omitempty"`
+}
+
+// MemoryRule caps memory retention. The gate keeps no record longer than maxRetention, whatever the
+// AgentMemory says; an agent using a memory with a longer ttl violates the rule.
+type MemoryRule struct {
+	// +required
+	Enforcement Enforcement `json:"enforcement"`
+
+	// MaxRetention is the longest retention.ttl a used memory may have.
+	// +required
+	MaxRetention metav1.Duration `json:"maxRetention"`
 }
 
 // ModelRule is an allowlist of models.

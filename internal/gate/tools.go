@@ -135,7 +135,7 @@ func (g *Gate) toolDefinitions(ctx context.Context, current *run) []protocol.Too
 	if g.cfg.ToolSearch != nil {
 		defs = append(defs, searchToolDefinitions...)
 	}
-	return defs
+	return append(defs, g.memoryToolDefinitions()...)
 }
 
 // modelTool is one declared tool as the model sees it. The description is always the Agent's: a server
@@ -154,6 +154,24 @@ func (g *Gate) modelTool(ctx context.Context, current *run, t Tool) protocol.Too
 
 // invokeTool validates, counts, and forwards one tool call (0002 §4.3). What the model can adapt to is a
 // 200 answer with an error; what ends the execution is a problem.
+// servedTool answers the tools the gate serves itself (tool search, memories); tools_call may leave
+// the declared tool it names, with its arguments, for invokeTool to call.
+func (g *Gate) servedTool(w http.ResponseWriter, r *http.Request, current *run, name *string,
+	inv *protocol.ToolInvocation, decoded *bool, answer func(code, detail string)) bool {
+	if g.cfg.ToolSearch != nil && (*name == ToolsSearch || *name == ToolsCall) {
+		var answered bool
+		if *name, answered = g.searchCall(w, r, current, *name, inv, *decoded, answer); answered {
+			return true
+		}
+		*decoded = len(inv.Arguments) > 0
+	}
+	if m, op := g.memoryTool(*name); m != nil {
+		g.memoryCall(w, r, current, m, op, *inv, *decoded, answer)
+		return true
+	}
+	return false
+}
+
 func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 	current := g.liveRun(w, r)
 	if current == nil {
@@ -165,12 +183,8 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var inv protocol.ToolInvocation
 	decoded := json.NewDecoder(io.LimitReader(r.Body, g.cfg.MaxBody)).Decode(&inv) == nil && len(inv.Arguments) > 0
-	if g.cfg.ToolSearch != nil && (name == ToolsSearch || name == ToolsCall) {
-		var answered bool
-		if name, answered = g.searchCall(w, r, current, name, &inv, decoded, answer); answered {
-			return
-		}
-		decoded = len(inv.Arguments) > 0
+	if g.servedTool(w, r, current, &name, &inv, &decoded, answer) {
+		return
 	}
 	t, ok := g.tools[name]
 	if !ok {
@@ -178,7 +192,7 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := current.toolCalls.Add(1)
-	if err := current.budget.take(dimToolCalls, 1); err != nil {
+	if err := current.budget.take(dimToolCalls); err != nil {
 		current.overBudget(w, err)
 		return
 	}

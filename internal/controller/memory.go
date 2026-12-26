@@ -1,0 +1,198 @@
+/*
+Copyright 2026 The CrewKube Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	"github.com/crewkube/crewkube/internal/gate"
+)
+
+// Memory defaults (0001 §6.9).
+const (
+	defaultMemoryTTL        = 90 * 24 * time.Hour
+	defaultMemoryMaxRecords = 1000
+	memoryStoreFile         = "memorystore-password"
+)
+
+// resolveMemories reads the AgentMemories an Agent names and the namespace's ready memory store.
+func resolveMemories(ctx context.Context, c client.Reader, a *crewkubev1alpha1.Agent, refs *references) error {
+	if len(a.Spec.Memory) == 0 {
+		return nil
+	}
+	refs.memories = map[string]*crewkubev1alpha1.AgentMemory{}
+	for _, ref := range a.Spec.Memory {
+		var m crewkubev1alpha1.AgentMemory
+		if err := c.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: ref.Name}, &m); err != nil {
+			if client.IgnoreNotFound(err) != nil {
+				return err
+			}
+			continue
+		}
+		refs.memories[ref.Name] = &m
+	}
+	var err error
+	refs.memoryStore, _, err = stateStore(ctx, c, a.Namespace, crewkubev1alpha1.PurposeMemory)
+	return err
+}
+
+// grantedMode is the highest mode the memory's access grants the Agent, or "" for none.
+func grantedMode(m *crewkubev1alpha1.AgentMemory, a *crewkubev1alpha1.Agent) crewkubev1alpha1.MemoryMode {
+	var mode crewkubev1alpha1.MemoryMode
+	for _, acc := range m.Spec.Access {
+		if selects(&acc.AgentSelector, a.Labels) && mode != crewkubev1alpha1.MemoryReadWrite {
+			mode = acc.Mode
+		}
+	}
+	return mode
+}
+
+// addMemories gives the gate the Agent's memories with the lower of both modes. A memory that is missing
+// or grants the Agent nothing (MemoryAccessDenied), or no ready store (MemoryStoreUnavailable), holds
+// the Agent back.
+func (e *effective) addMemories(a *crewkubev1alpha1.Agent, refs *references) error {
+	if len(a.Spec.Memory) == 0 {
+		return nil
+	}
+	for _, ref := range a.Spec.Memory {
+		m := refs.memories[ref.Name]
+		if m == nil || grantedMode(m, a) == "" {
+			return &invalidSpec{"MemoryAccessDenied", "AgentMemory " + ref.Name + " does not exist or grants the agent no access"}
+		}
+		// Checked here, not in CEL: a rule over tools × memories exceeds the API server's cost budget.
+		for _, t := range a.Spec.Tools {
+			if strings.HasPrefix(t.Name, ref.Name+"_") {
+				return &invalidSpec{reasonInvalidTool, "tool " + t.Name + " starts with " + ref.Name + "_, which memory " +
+					ref.Name + "'s tools use"}
+			}
+		}
+		ttl, maxRecords := defaultMemoryTTL, defaultMemoryMaxRecords
+		if r := m.Spec.Retention; r != nil {
+			if r.TTL != nil {
+				ttl = r.TTL.Duration
+			}
+			if r.MaxRecordsPerPartition != nil {
+				maxRecords = int(*r.MaxRecordsPerPartition)
+			}
+		}
+		partition := m.Spec.Partition
+		if partition == "" {
+			partition = crewkubev1alpha1.PartitionUser
+		}
+		e.gate.Memories = append(e.gate.Memories, gate.Memory{Name: m.Name, Description: m.Spec.Description,
+			Partition: string(partition), TTLSeconds: int(ttl / time.Second), MaxRecords: maxRecords, Guardrails: m.Spec.Guardrails,
+			Write: ref.Mode == crewkubev1alpha1.MemoryReadWrite && grantedMode(m, a) == crewkubev1alpha1.MemoryReadWrite})
+	}
+	store := refs.memoryStore
+	if store == nil {
+		return &invalidSpec{"MemoryStoreUnavailable", "the agent uses a memory, and no ready StateStore in namespace " +
+			a.Namespace + " serves memory"}
+	}
+	file := memoryStoreFile
+	for f, s := range map[string]*gate.StoreConfig{sessionStoreFile: e.gate.SessionStore, runStoreFile: e.gate.RunStore} {
+		if s != nil && s.URL == store.Spec.URL && s.Username == store.Spec.Username {
+			file = f // the same store and credential: one mounted password
+		}
+	}
+	ref := store.Spec.CredentialRef
+	e.toolSecrets[file] = corev1.SecretKeySelector{Name: ref.Name, Key: ref.Key}
+	e.gate.MemoryStore = &gate.StoreConfig{URL: store.Spec.URL, Username: store.Spec.Username,
+		PasswordFile: serviceAccountDir + file}
+	return nil
+}
+
+// AgentMemoryReconciler reports how many Agents use each AgentMemory with access granted.
+type AgentMemoryReconciler struct {
+	client.Client
+	Scheme *runtime.Scheme
+}
+
+// +kubebuilder:rbac:groups=crewkube.com,resources=agentmemories,verbs=get;list;watch
+// +kubebuilder:rbac:groups=crewkube.com,resources=agentmemories/status,verbs=get;update;patch
+
+func (r *AgentMemoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	var m crewkubev1alpha1.AgentMemory
+	if err := r.Get(ctx, req.NamespacedName, &m); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	var agents crewkubev1alpha1.AgentList
+	if err := r.List(ctx, &agents, client.InNamespace(m.Namespace)); err != nil {
+		return ctrl.Result{}, err
+	}
+	used := int32(0)
+	for i := range agents.Items {
+		a := &agents.Items[i]
+		for _, ref := range a.Spec.Memory {
+			if ref.Name == m.Name && grantedMode(&m, a) != "" {
+				used++
+			}
+		}
+	}
+	if m.Status.UsedBy == used && m.Status.ObservedGeneration == m.Generation {
+		return ctrl.Result{}, nil
+	}
+	m.Status.UsedBy, m.Status.ObservedGeneration = used, m.Generation
+	return ctrl.Result{}, r.Status().Update(ctx, &m)
+}
+
+func (r *AgentMemoryReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&crewkubev1alpha1.AgentMemory{}).
+		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(memoriesOfAgent)).
+		Named("agentmemory").
+		Complete(r)
+}
+
+// memoriesOfAgent maps an Agent to the memories it names.
+func memoriesOfAgent(_ context.Context, o client.Object) []reconcile.Request {
+	a, ok := o.(*crewkubev1alpha1.Agent)
+	if !ok {
+		return nil
+	}
+	var out []reconcile.Request
+	for _, ref := range a.Spec.Memory {
+		out = append(out, reconcile.Request{Namespace: a.Namespace, Name: ref.Name})
+	}
+	return out
+}
+
+// agentsUsingMemory maps an AgentMemory to the Agents of its namespace that name it.
+func (r *AgentReconciler) agentsUsingMemory(ctx context.Context, o client.Object) []reconcile.Request {
+	var agents crewkubev1alpha1.AgentList
+	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
+		return nil
+	}
+	var out []reconcile.Request
+	for _, a := range agents.Items {
+		for _, ref := range a.Spec.Memory {
+			if ref.Name == o.GetName() {
+				out = append(out, reconcile.Request{Namespace: a.Namespace, Name: a.Name})
+			}
+		}
+	}
+	return out
+}

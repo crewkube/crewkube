@@ -82,6 +82,15 @@ type AgentSpec struct {
 	// +optional
 	ToolSearch *ToolSearch `json:"toolSearch,omitempty"`
 
+	// Memory names the AgentMemories of the namespace the agent uses. The gate serves each as the tools
+	// <name>_search, and with readWrite also <name>_save and <name>_forget. The effective mode is the
+	// lower of this one and the memory's access for the agent.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=8
+	Memory []MemoryRef `json:"memory,omitempty"`
+
 	// Limits are the agent's own limits. Default: 60 s per call, 4 calls at once per replica.
 	// +optional
 	Limits *Limits `json:"limits,omitempty"`
@@ -423,6 +432,18 @@ type Caller struct {
 	// AssertsUser trusts the caller to send a user context; from any other caller, a call with one is refused.
 	// +optional
 	AssertsUser bool `json:"assertsUser,omitempty"`
+}
+
+// MemoryRef is one AgentMemory an agent uses.
+type MemoryRef struct {
+	// Name of an AgentMemory in the agent's namespace; its tools are named after it.
+	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9]{0,30}$`
+	Name string `json:"name"`
+
+	// Mode is read (default) or readWrite.
+	// +optional
+	// +kubebuilder:default=read
+	Mode MemoryMode `json:"mode,omitempty"`
 }
 
 // ToolSearch lets the model find tools instead of seeing them all.
