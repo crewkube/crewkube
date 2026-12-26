@@ -157,6 +157,7 @@ type Gate struct {
 	inflight      atomic.Int64
 	runnerMax     atomic.Int64 // the runner's maxConcurrency, once its descriptor was read
 	runnerStreams atomic.Bool  // the runner declares streaming (0002 §3.5)
+	runnerResumes atomic.Bool  // the runner declares checkpoints (0002 §3.6)
 	draining      atomic.Bool
 
 	mu   sync.Mutex
@@ -188,6 +189,8 @@ type run struct {
 	// history and state are a session turn's earlier turns and session state, sent to the runner.
 	history []protocol.Turn
 	state   json.RawMessage
+	// checkpoint, set when an interrupted async run resumes, goes to the runner's resume route (0002 §3.6).
+	checkpoint json.RawMessage
 	// onDelta, set for a caller's stream, receives the runner's text deltas (0001 §6.8).
 	onDelta func(string)
 	// userToken is the verified user token of the call, passed on only to peer agents, which verify it.
@@ -299,6 +302,7 @@ func (g *Gate) Internal() http.Handler {
 	mux.HandleFunc("POST /internal/otlp/v1/traces", g.otlp)
 	mux.HandleFunc("GET /internal/tools", g.listTools)
 	mux.HandleFunc("POST /internal/tools/{name}/invoke", g.invokeTool)
+	mux.HandleFunc("PUT /internal/checkpoints/{runId}", g.saveCheckpoint)
 	mux.Handle("/internal/mcp", g.mcpRoute())
 	return mux
 }
@@ -526,6 +530,7 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 	req, _ := json.Marshal(protocol.ExecuteRequest{
 		RunID: current.id, ExecutionToken: execToken, Interface: iface, Input: body, Deadline: current.deadline,
 		Limits: current.budget.runnerLimits(), History: current.history, State: current.state,
+		Checkpoint: current.checkpoint,
 	})
 	var resp *http.Response
 	var out []byte
@@ -533,7 +538,11 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 	if current.onDelta != nil && g.runnerStreams.Load() {
 		resp, out, err = g.executeStream(ctx, req, current.onDelta)
 	} else {
-		resp, out, err = g.execute(ctx, req)
+		path := "/v1/execute"
+		if current.checkpoint != nil {
+			path = "/v1/executions/resume"
+		}
+		resp, out, err = g.execute(ctx, path, req)
 	}
 	switch {
 	case current.cycle.Load():
@@ -669,8 +678,8 @@ func (g *Gate) known(iface protocol.Interface) bool {
 }
 
 // execute posts one execution to the runner and returns its response and body.
-func (g *Gate) execute(ctx context.Context, body []byte) (*http.Response, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.cfg.RunnerURL+"/v1/execute", bytes.NewReader(body))
+func (g *Gate) execute(ctx context.Context, path string, body []byte) (*http.Response, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.cfg.RunnerURL+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -748,6 +757,7 @@ func (g *Gate) checkDescriptor(ctx context.Context) error {
 	}
 	g.runnerMax.Store(int64(d.MaxConcurrency))
 	g.runnerStreams.Store(slices.Contains(d.Capabilities, protocol.Streaming))
+	g.runnerResumes.Store(slices.Contains(d.Capabilities, protocol.Checkpoints))
 	return nil
 }
 

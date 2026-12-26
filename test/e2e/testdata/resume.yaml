@@ -1,0 +1,67 @@
+# An Agent on the test runner with checkpoints, and a fake model that takes 30 s per answer: the spec
+# deletes the agent's Pod while the run waits for the model, after the runner saved its checkpoint.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fakemodel-30s
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: fakemodel-30s
+  template:
+    metadata:
+      labels:
+        app: fakemodel-30s
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: fakemodel
+          image: ghcr.io/crewkube/fakemodel:dev
+          args: ["-delay", "30s", "-text", "resumed answer"]
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fakemodel-30s
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: fakemodel-30s
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: model-30s
+  namespace: crewkube-demo
+spec:
+  type: openai-compatible
+  url: http://fakemodel-30s/v1
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: resumable
+  namespace: crewkube-demo
+spec:
+  instructions: Answer.
+  model:
+    provider: model-30s
+    name: fake
+  runner:
+    image: ghcr.io/crewkube/checkpointrunner:dev
+  callers:
+    - serviceAccount: caller

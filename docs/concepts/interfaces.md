@@ -231,7 +231,7 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
 
     CrewKube runs it as a CronJob. Each scheduled time starts one asynchronous run, also when the Job is retried, and the next time is skipped while a run is still going. The agent admits the trigger like any caller, with `trigger: nightly-report` in `allowedCallers`.
 
-If a Pod dies during a synchronous run, the caller can receive a connection error with an unknown outcome. An asynchronous run that had started is marked `Interrupted` and retains its recorded tool calls.
+If a Pod dies during a synchronous run, the caller can receive a connection error with an unknown outcome. An asynchronous run that had started is marked `Interrupted` and retains its recorded tool calls; with a PostgreSQL run store and a runner that saves checkpoints, its caller can resume it from the last one.
 
 ### Timeline and run events
 

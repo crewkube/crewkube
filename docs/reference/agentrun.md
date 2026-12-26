@@ -15,7 +15,7 @@ An asynchronous run, stored by the agent's gate when a caller sends `Prefer: res
 | `spec.callChain`, `spec.budget` | The incoming `Crewkube-Call-Chain` and `Crewkube-Budget`. |
 | `spec.input` | The request body, at most 256 KiB. |
 | `spec.cancelRequested` | Asks the gate that runs it to stop. |
-| `status.phase` | `Accepted`, `Running`, `Succeeded`, `Failed`, `Cancelled`, or `Interrupted` (the Pod or runner was lost; runs are not resumed). |
+| `status.phase` | `Accepted`, `Running`, `Succeeded`, `Failed`, `Cancelled`, or `Interrupted` (the Pod or runner was lost; AgentRuns are not resumed: checkpoints need a PostgreSQL [StateStore](statestore.md#runs)). |
 | `status.pod`, `status.revision` | The Pod and the agent revision that ran it. |
 | `status.servedModel` | The model that answered the last model call, as the provider or gateway reported it. |
 | `status.startTime`, `status.completionTime` | |

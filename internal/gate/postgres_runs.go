@@ -207,6 +207,26 @@ func applyMergePatch(doc, patch map[string]any) map[string]any {
 	return doc
 }
 
+// SaveCheckpoint keeps the runner's latest checkpoint of the run (0002 §3.6); it is not part of the run's
+// document, so reading a run never carries it.
+func (s *postgresRuns) SaveCheckpoint(ctx context.Context, name string, checkpoint json.RawMessage) error {
+	tag, err := s.db.Exec(ctx, `UPDATE runs SET checkpoint = $2 WHERE name = $1`, name, checkpoint)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errRunNotFound
+	}
+	return err
+}
+
+// Checkpoint is the run's latest checkpoint, or nil.
+func (s *postgresRuns) Checkpoint(ctx context.Context, name string) (json.RawMessage, error) {
+	var c []byte
+	err := s.db.QueryRow(ctx, `SELECT checkpoint FROM runs WHERE name = $1`, name).Scan(&c)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errRunNotFound
+	}
+	return c, err
+}
+
 // Watch reads the run every watchPoll and calls changed with each new version.
 // shortcut: polls (one query per watch every 500 ms) rather than LISTEN/NOTIFY, which would hold a
 // connection per watch; switch when many run event streams are open at once.

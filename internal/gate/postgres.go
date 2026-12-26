@@ -68,6 +68,7 @@ var migrations = []string{
 	`CREATE TABLE run_pods (
 		pod text PRIMARY KEY,
 		seen timestamptz NOT NULL)`,
+	`ALTER TABLE runs ADD COLUMN checkpoint jsonb`,
 }
 
 // openPostgres connects with the store's role to the namespace's schema and applies the migrations.

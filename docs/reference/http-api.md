@@ -12,6 +12,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `GET /v1/runs/{id}` | An asynchronous run: its status, and the output or error once it ended. |
 | `GET /v1/runs/{id}/events` | The run's timeline as `text/event-stream`: one `timeline` event per entry (its `id` is the entry's position), then a `result` event with the status and output or error. `Last-Event-ID` continues after that entry. |
 | `POST /v1/runs/{id}:cancel` | Cancels an asynchronous run. |
+| `POST /v1/runs/{id}:resume` | Resumes an `Interrupted` run from its runner's last checkpoint: `202` and the run is queued again. Only with a PostgreSQL run store and a runner that declares `checkpoints`; otherwise `409 ResumeUnsupported`. |
 | `GET /v1/sessions/{id}` | A [session](#sessions) of the caller (and user): its turns, turn count, and state. |
 | `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |
 | `GET /health/live`, `GET /health/ready` | Probes. |
@@ -35,7 +36,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 
 ## Asynchronous runs
 
-With `Prefer: respond-async`, the gate checks the call (token, caller, input schema, input guardrails), stores it as an [AgentRun](agentrun.md) (or, when a PostgreSQL [StateStore](statestore.md) serves `runs`, as a row in the namespace's schema), and answers `202 Accepted` with `{"runId", "status"}`, `Location: /v1/runs/{id}`, and `Crewkube-Run-Id`. Any replica of the agent runs it when a concurrency slot is free. Only the caller (and user) that started a run can read or cancel it; for anyone else it is `404 NotFound`. A run ends `Succeeded`, `Failed`, `Cancelled`, or `Interrupted`; an interrupted run is not resumed.
+With `Prefer: respond-async`, the gate checks the call (token, caller, input schema, input guardrails), stores it as an [AgentRun](agentrun.md) (or, when a PostgreSQL [StateStore](statestore.md) serves `runs`, as a row in the namespace's schema), and answers `202 Accepted` with `{"runId", "status"}`, `Location: /v1/runs/{id}`, and `Crewkube-Run-Id`. Any replica of the agent runs it when a concurrency slot is free. Only the caller (and user) that started a run can read or cancel it; for anyone else it is `404 NotFound`. A run ends `Succeeded`, `Failed`, `Cancelled`, or `Interrupted`. An interrupted run is not resumed by itself; its caller can resume it with `POST /v1/runs/{id}:resume` when the namespace keeps runs in PostgreSQL and the agent's runner saved a checkpoint ([runtime contract](custom-runners.md)). It goes on from that checkpoint, keeps its timeline, and numbers its tool calls after the recorded ones, so their `Idempotency-Key`s do not repeat.
 
 ## Streaming
 
@@ -58,6 +59,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 404 | `NotFound` | Unknown interface, version, or run. |
 | 404 | `SessionNotFound` | Unknown or expired session, or one of another owner or interface version. |
 | 409 | `SessionBusy` | Another turn of the session is running. |
+| 409 | `ResumeUnsupported` | The run is not `Interrupted`, the namespace's run store keeps no checkpoints, the agent's runner does not declare `checkpoints`, or it saved none. |
 | 412 | `SessionConflict` | `If-Match` names another turn count, or the session changed during the turn; the turn was not added. |
 | 413 | `PayloadTooLarge` | The body is larger than 1 MiB, or larger than 256 KiB for an asynchronous run. |
 | 422 | `BudgetExceeded` | The call reached a budget limit, here or in a peer agent below it. |

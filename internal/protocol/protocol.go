@@ -93,6 +93,12 @@ const (
 // ApprovalRejected is the tool error code of a rejected or timed-out approval (0002 §4.3).
 const ApprovalRejected = "ApprovalRejected"
 
+// Checkpoint problem codes (0002 §3.6).
+const (
+	CheckpointsUnavailable = "CheckpointsUnavailable"
+	ResumeUnsupported      = "ResumeUnsupported"
+)
+
 // Capabilities is the runner's capability descriptor, served at GET /v1/capabilities (0002 §6).
 type Capabilities struct {
 	Contract       string   `json:"contract"`
@@ -130,6 +136,8 @@ type ExecuteRequest struct {
 	State json.RawMessage `json:"state,omitempty"`
 	// UserContext is the call's user, only for runners with NativeTools.
 	UserContext *UserContext `json:"userContext,omitempty"`
+	// Checkpoint is the last value the runner saved, on POST /v1/executions/resume only (0002 §3.6).
+	Checkpoint json.RawMessage `json:"checkpoint,omitempty"`
 }
 
 // Turn is one earlier turn of a session: its validated input and output.

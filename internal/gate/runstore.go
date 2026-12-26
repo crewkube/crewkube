@@ -68,6 +68,12 @@ type RunStore interface {
 	Watch(ctx context.Context, name, resourceVersion string, changed func(*crewkubev1alpha1.AgentRun) bool) (bool, error)
 }
 
+// CheckpointStore is a RunStore that also keeps a runner's checkpoints (0002 §3.6): the PostgreSQL one.
+type CheckpointStore interface {
+	SaveCheckpoint(ctx context.Context, name string, checkpoint json.RawMessage) error
+	Checkpoint(ctx context.Context, name string) (json.RawMessage, error)
+}
+
 // kubeRunStore keeps runs as AgentRun objects through the API server, as the gate.
 type kubeRunStore struct {
 	client *http.Client

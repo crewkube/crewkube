@@ -317,6 +317,10 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 		finish(crewkubev1alpha1.RunFailed, nil, protocol.Internal, errCodeRunStore)
 		return
 	}
+	if err := g.resumeFrom(ctx, current, stored); err != nil {
+		finish(crewkubev1alpha1.RunFailed, nil, protocol.ResumeUnsupported, err.Error())
+		return
+	}
 	s := stored.Spec
 	iface := protocol.Interface{Name: s.Interface, Version: s.Version}
 	code, answered := "OK", http.StatusOK
@@ -599,9 +603,13 @@ func (g *Gate) runEvents(w http.ResponseWriter, r *http.Request) {
 	g.followRun(r.Context(), first.Name, emit)
 }
 
-// cancelRun serves POST /v1/runs/{id}:cancel. A queued run is cancelled at once; a running one is
-// stopped by the replica that runs it. A finished run stays as it is.
+// cancelRun serves POST /v1/runs/{id}:cancel, and :resume (resumeRun). A queued run is cancelled at once;
+// a running one is stopped by the replica that runs it. A finished run stays as it is.
 func (g *Gate) cancelRun(w http.ResponseWriter, r *http.Request) {
+	if id, ok := strings.CutSuffix(r.PathValue("op"), ":resume"); ok {
+		g.resumeRun(w, r, id)
+		return
+	}
 	id, ok := strings.CutSuffix(r.PathValue("op"), ":cancel")
 	if !ok {
 		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown run operation")

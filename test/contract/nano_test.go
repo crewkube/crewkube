@@ -17,11 +17,14 @@ limitations under the License.
 package contract
 
 import (
+	"io"
+	"log/slog"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/runner"
+	"github.com/crewkube/crewkube/test/checkpointrunner"
 )
 
 // Nano is the reference implementation of the runtime contract.
@@ -32,6 +35,20 @@ func TestNano(t *testing.T) {
 			t.Fatal(err)
 		}
 		srv := httptest.NewServer(n.Handler())
+		t.Cleanup(srv.Close)
+		return srv.URL
+	})
+}
+
+// TestCheckpointRunner checks the test runner with checkpoints, which proves the checkpoint rules (0002 §3.6).
+func TestCheckpointRunner(t *testing.T) {
+	Run(t, func(t *testing.T, cfg *protocol.AgentConfig) string {
+		n, err := runner.New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+		srv := httptest.NewServer(checkpointrunner.Handler(n.Handler(), cfg.GateURL, quiet))
 		t.Cleanup(srv.Close)
 		return srv.URL
 	})

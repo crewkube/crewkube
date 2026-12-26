@@ -85,7 +85,7 @@ func redisCLI(user, password string, args ...string) string {
 	return out
 }
 
-// Acceptance rows State store, State store on PostgreSQL, Async and Run events on PostgreSQL, Sessions, Session store missing, Group session, Session state,
+// Acceptance rows State store, State store on PostgreSQL, Async and Run events on PostgreSQL, Resume, Sessions, Session store missing, Group session, Session state,
 // Streaming, and Store partitioning (0001 §13).
 var _ = Describe("StateStore", Ordered, func() {
 	BeforeAll(func() {
@@ -288,6 +288,43 @@ spec:
 		out, err := cmd.CombinedOutput()
 		Expect(err).NotTo(HaveOccurred(), string(out))
 		Expect(string(out)).To(MatchRegexp(id + ` +Succeeded +ask/v1`))
+	})
+
+	It("Resume: a run whose Pod is deleted mid-way resumes from the runner's checkpoint", func() {
+		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/resume.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		kubectl("rollout", "status", "deployment/fakemodel-30s", "--timeout=3m")
+		waitAgentReady("resumable")
+		id := startRun("resume-start", "http://resumable/v1/interfaces/ask/v1")
+		sql := func(q string) string {
+			out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "exec", "deploy/postgres", "--", "psql", "-U", "crewkube",
+				"-d", "crewkube", "-tAc", q))
+			return strings.TrimSpace(out)
+		}
+		Eventually(func() string {
+			return sql("SELECT checkpoint IS NOT NULL FROM crewkube_crewkube_demo.runs WHERE name = '" + id + "'")
+		}, "1m", "1s").Should(Equal("t"))
+		kubectl("delete", "pod", "-l", "crewkube.com/agent=resumable", "--wait=false")
+		// The stopping gate marks its run Interrupted; were it killed, another gate would after 2 min.
+		Eventually(func() string {
+			return sql("SELECT phase FROM crewkube_crewkube_demo.runs WHERE name = '" + id + "'")
+		}, "4m", "3s").Should(Equal("Interrupted"))
+		waitAgentReady("resumable")
+
+		var status, body string
+		Eventually(func() string {
+			status, body = curlAs("resume", "", "-X", "POST", "-H", "Authorization: Bearer "+callerToken(),
+				"http://resumable/v1/runs/"+id+":resume")
+			return status
+		}, "2m", "3s").Should(Equal("202"), body)
+		var run asyncRun
+		Eventually(func() string {
+			_, run = readRun("resume-read", "resumable", "caller", id)
+			return run.Status
+		}, "3m", "5s").Should(Equal("Succeeded"))
+		Expect(string(run.Output)).To(ContainSubstring("resumed answer"))
+		logs := kubectl("logs", "-l", "crewkube.com/agent=resumable", "-c", "runner", "--tail=50")
+		Expect(logs).To(ContainSubstring("resumed from checkpoint"))
 	})
 })
 

@@ -80,6 +80,7 @@ func Run(t *testing.T, start Start) {
 	t.Run("state", func(t *testing.T) { state(t, start) })
 	t.Run("streaming", func(t *testing.T) { streaming(t, start) })
 	t.Run("approval wait", func(t *testing.T) { approvalWait(t, start) })
+	t.Run("checkpoints", func(t *testing.T) { checkpoints(t, start) })
 }
 
 // gate is a fake gate: the internal model passthrough backed by the fake model, and the tool route
@@ -91,10 +92,17 @@ type gate struct {
 	tools  []protocol.ToolDefinition
 	answer func(name string, args json.RawMessage) (status int, body string)
 
-	mu        sync.Mutex
-	calls     []call
-	cancelled []time.Time
-	toolReqs  []toolReq
+	mu          sync.Mutex
+	calls       []call
+	cancelled   []time.Time
+	toolReqs    []toolReq
+	checkpoints []checkpoint
+}
+
+// checkpoint is one checkpoint the runner saved, as the gate saw it.
+type checkpoint struct {
+	token, runID string
+	value        json.RawMessage
 }
 
 // toolReq is one request to the tool route as the gate saw it.
@@ -122,6 +130,14 @@ func newGate(t *testing.T, replies ...fakemodel.Reply) *gate {
 		}
 		if strings.HasPrefix(r.URL.Path, "/internal/tools") {
 			g.tool(w, r, token)
+			return
+		}
+		if id, ok := strings.CutPrefix(r.URL.Path, "/internal/checkpoints/"); ok && r.Method == http.MethodPut {
+			value, _ := io.ReadAll(r.Body)
+			g.mu.Lock()
+			g.checkpoints = append(g.checkpoints, checkpoint{token: token, runID: id, value: value})
+			g.mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		if r.URL.Path == "/internal/mcp" { // the tool route over MCP (0002 §4.4), with the gate's own adapter
@@ -467,6 +483,36 @@ func approvalWait(t *testing.T, start Start) {
 	reqs := g.model.Requests()
 	if len(reqs) < 2 || !strings.Contains(strings.Join(toolResults(reqs[1]), " "), protocol.ApprovalRejected) {
 		t.Errorf("the rejection did not reach the model")
+	}
+}
+
+// checkpoints: a runner with the capability saves a checkpoint with the execution's token, and resumes
+// from it with a valid output (0002 §3.6, from 0.4).
+func checkpoints(t *testing.T, start Start) {
+	g := newGate(t, fakemodel.Reply{Text: "first"}, fakemodel.Reply{Text: "resumed"})
+	runner := start(t, Config(g.url))
+	requires(t, runner, "0.4", protocol.Checkpoints)
+	if status, body, err := execute(t.Context(), runner, "token-cp", "work"); err != nil || status != http.StatusOK {
+		t.Fatalf("got %d %s %v", status, body, err)
+	}
+	g.mu.Lock()
+	saved := slices.Clone(g.checkpoints)
+	g.mu.Unlock()
+	if len(saved) == 0 || saved[len(saved)-1].token != "token-cp" || saved[len(saved)-1].runID != "run-token-cp" ||
+		!json.Valid(saved[len(saved)-1].value) {
+		t.Fatalf("no checkpoint saved with the execution's token: %+v", saved)
+	}
+	var req map[string]any
+	_ = json.Unmarshal(executeBody("token-resume", "work"), &req)
+	req["runId"], req["checkpoint"] = "run-token-cp", saved[len(saved)-1].value
+	body, _ := json.Marshal(req)
+	status, out, err := post(t.Context(), runner+"/v1/executions/resume", body)
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("resume: %d %s %v", status, out, err)
+	}
+	var resp protocol.ExecuteResponse
+	if err := json.Unmarshal(out, &resp); err != nil || resp.Output == nil {
+		t.Errorf("resume answered no output: %s", out)
 	}
 }
 

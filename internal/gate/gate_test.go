@@ -47,6 +47,7 @@ import (
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/runner"
+	"github.com/crewkube/crewkube/test/checkpointrunner"
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
 
@@ -121,6 +122,7 @@ type options struct {
 	userIssuers     *UserIssuers
 	requireVerified bool // ask/v1 needs a verified user token
 	policyPath      string
+	checkpoints     bool // the runner is the test runner with checkpoints
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -145,7 +147,11 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		}
 	}
 	if o.runnerURL == "" {
-		nano := httptest.NewServer(newNanoFor(t, agent, internal.URL+"/internal/models/local", internal.URL).Handler())
+		h := newNanoFor(t, agent, internal.URL+"/internal/models/local", internal.URL).Handler()
+		if o.checkpoints {
+			h = checkpointrunner.Handler(h, internal.URL, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		}
+		nano := httptest.NewServer(h)
 		t.Cleanup(nano.Close)
 		o.runnerURL = nano.URL
 	}
