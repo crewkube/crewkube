@@ -194,9 +194,11 @@ var _ = Describe("StateStore", Ordered, func() {
 		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/postgres.yaml"))
 		Expect(err).NotTo(HaveOccurred())
 		kubectl("rollout", "status", "deployment/postgres", "--timeout=3m")
+		// The Redis store is older and would keep sessions (StoreConflict): remove it first.
+		kubectl("delete", "statestore", "sessions")
 		applyStdin(postgresStore("pg-wide", "crewkube", "pg-owner"))
 		Eventually(reason("statestore", "pg-wide", "Ready"), "1m", "2s").Should(Equal("False/StoreNotIsolated"))
-		kubectl("delete", "statestore", "pg-wide", "sessions")
+		kubectl("delete", "statestore", "pg-wide")
 
 		generation := kubectl("get", "deployment", "chat", "-o", "jsonpath={.metadata.generation}")
 		applyStdin(postgresStore("pg", "crewkube_demo", "pg-sessions"))
