@@ -42,6 +42,8 @@ Every outbound call goes to the gate with the execution token, never to the inte
 - **Tools, over HTTP.** `GET {gateURL}/internal/tools` lists the agent's tools with their JSON Schemas; `POST {gateURL}/internal/tools/{name}/invoke` with `{"arguments": …}` calls one. Register each as a function tool of the library. An answer `{"error": …}` is a result the model should see; a problem ends the execution.
 - **Tools, over MCP.** A library that takes tools from MCP servers connects to `{gateURL}/internal/mcp` (Streamable HTTP) with `Authorization: Bearer <executionToken>`, one connection per execution. It gives the same tools with the same checks. A tool error comes back as an `isError` result; a problem that ends the execution comes back as a JSON-RPC error with code `-32000` and the problem in its data. The Pydantic AI example uses this form.
 
+- **Long tool calls.** A tool call can stay open until the execution's `deadline`, for example while a person approves it. Never end a tool call with a shorter timeout of your own; with MCP, set the client's request timeout to the remaining deadline. A rejected approval comes back as an `ApprovalRejected` tool error, which the model gets like any other (from contract `0.4`).
+
 Either way, every target (MCP server, HTTP service, peer agent) looks the same to the runner, and the gate checks the arguments, the budget, and the caller's permissions.
 
 ## Capabilities
@@ -59,7 +61,7 @@ Either way, every target (MCP server, HTTP service, peer agent) looks the same t
 
 `capabilities` lists the optional features the runner supports: `history` (sessions: `history` and `state`), `streaming`, `tokenProbabilities` (decision confidence), `nativeTools`, `skills`, `codeExecution`. An Agent that needs one the runner lacks is not served: `history` for an interface with a session, `tokenProbabilities` for `minConfidence`. The gate then stays not ready and reports `UnsupportedCapability` in the Agent's `Degraded` condition, under `runner`. Without `streaming`, the gate still serves streams, with the whole result as the only event.
 
-A gate runs runners of its own contract version and of the one before, so a runner keeps working across one CrewKube release. Everything a contract version adds is a capability.
+A gate runs runners of its own contract version and of the one before, so a runner keeps working across one CrewKube release. The v0.4 gate speaks contract `0.4` and runs `0.3` runners, such as the Pydantic AI example. Everything a contract version adds is a capability.
 
 ## Test it
 

@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -78,6 +79,7 @@ func Run(t *testing.T, start Start) {
 	t.Run("history", func(t *testing.T) { history(t, start) })
 	t.Run("state", func(t *testing.T) { state(t, start) })
 	t.Run("streaming", func(t *testing.T) { streaming(t, start) })
+	t.Run("approval wait", func(t *testing.T) { approvalWait(t, start) })
 }
 
 // gate is a fake gate: the internal model passthrough backed by the fake model, and the tool route
@@ -446,6 +448,32 @@ func toolError(t *testing.T, start Start) {
 	}
 }
 
+// approvalWait: a tool call held for an approval answers after several seconds, within the deadline,
+// and its rejection reaches the model as a tool result (0002 §4.3, from 0.4).
+func approvalWait(t *testing.T, start Start) {
+	g := newGate(t, callLookup("9"), fakemodel.Reply{Text: "not refunded"})
+	g.tools = []protocol.ToolDefinition{lookup}
+	g.answer = func(string, json.RawMessage) (int, string) {
+		time.Sleep(approvalDelay)
+		return http.StatusOK, `{"error":{"code":"` + protocol.ApprovalRejected +
+			`","detail":"rejected by alice: not this order"}}`
+	}
+	runner := start(t, Config(g.url))
+	requires(t, runner, "0.4", "")
+	status, body, err := execute(t.Context(), runner, "token-approval", "Refund 9")
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("got %d %s %v, want the execution to wait and go on", status, body, err)
+	}
+	reqs := g.model.Requests()
+	if len(reqs) < 2 || !strings.Contains(strings.Join(toolResults(reqs[1]), " "), protocol.ApprovalRejected) {
+		t.Errorf("the rejection did not reach the model")
+	}
+}
+
+// approvalDelay is how long the fake gate holds a tool call for an approval: longer than an HTTP
+// client's usual short timeout, far below the execution's deadline.
+const approvalDelay = 5 * time.Second
+
 func toolBudget(t *testing.T, start Start) {
 	// One subtest per code: a runner image binds the runner port of the host, so one must stop before the next starts.
 	for _, code := range []string{protocol.BudgetExceeded, protocol.CallCycle} {
@@ -492,16 +520,24 @@ func capabilities(t *testing.T, runnerURL string) protocol.Capabilities {
 	return d
 }
 
-// requires skips a runner of contract 0.2, or one without the capability, when capability is not empty.
-func requires(t *testing.T, runnerURL, capability string) {
+// requires skips a runner of a contract older than since, or one without the capability, when
+// capability is not empty.
+func requires(t *testing.T, runnerURL, since, capability string) {
 	t.Helper()
 	d := capabilities(t, runnerURL)
-	if d.Contract == protocol.PreviousContractVersion {
-		t.Skipf("contract %s", d.Contract)
+	if minor(d.Contract) < minor(since) {
+		t.Skipf("contract %s, the test needs %s", d.Contract, since)
 	}
 	if capability != "" && !slices.Contains(d.Capabilities, capability) {
 		t.Skipf("no %s capability", capability)
 	}
+}
+
+// minor is the minor version of a 0.x contract version.
+func minor(v string) int {
+	_, m, _ := strings.Cut(v, ".")
+	n, _ := strconv.Atoi(m)
+	return n
 }
 
 // modelBody is the first model request the fake gate saw.
@@ -520,7 +556,7 @@ func modelSettings(t *testing.T, start Start) {
 	temperature := 0.25
 	cfg.Model.Settings = &protocol.ModelSettings{Temperature: &temperature, MaxOutputTokens: 64}
 	runner := start(t, cfg)
-	requires(t, runner, "")
+	requires(t, runner, "0.3", "")
 	if status, body, err := execute(t.Context(), runner, "token-settings", "hi"); err != nil || status != http.StatusOK {
 		t.Fatalf("got %d %s %v", status, body, err)
 	}
@@ -545,7 +581,7 @@ func history(t *testing.T, start Start) {
 	cfg := Config(g.url)
 	cfg.Interfaces[0].Session = &protocol.Session{}
 	runner := start(t, cfg)
-	requires(t, runner, protocol.History)
+	requires(t, runner, "0.3", protocol.History)
 	turns := []protocol.Turn{
 		{Input: json.RawMessage(`{"prompt":"first-question"}`), Output: json.RawMessage(`{"text":"first-answer"}`)},
 		{Input: json.RawMessage(`{"prompt":"second-question"}`), Output: json.RawMessage(`{"text":"second-answer"}`)},
@@ -572,7 +608,7 @@ func state(t *testing.T, start Start) {
 	cfg.Interfaces[0].Session = &protocol.Session{StateSchema: json.RawMessage(
 		`{"type":"object","properties":{"ticket":{"type":"string"}},"required":["ticket"]}`)}
 	runner := start(t, cfg)
-	requires(t, runner, protocol.History)
+	requires(t, runner, "0.3", protocol.History)
 	status, body, err := post(t.Context(), runner+"/v1/execute",
 		sessionRequest("token-state", "next", []protocol.Turn{}, json.RawMessage(`{"ticket":"T-90210"}`)))
 	if err != nil || status != http.StatusOK {
@@ -593,7 +629,7 @@ func state(t *testing.T, start Start) {
 func streaming(t *testing.T, start Start) {
 	g := newGate(t, fakemodel.Reply{Text: "streamed"})
 	runner := start(t, Config(g.url))
-	requires(t, runner, protocol.Streaming)
+	requires(t, runner, "0.3", protocol.Streaming)
 	status, body, err := post(t.Context(), runner+"/v1/execute/stream", executeBody("token-stream", "hi"))
 	if err != nil || status != http.StatusOK {
 		t.Fatalf("got %d %s %v", status, body, err)

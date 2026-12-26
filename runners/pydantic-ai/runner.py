@@ -39,7 +39,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-CONTRACT = "0.3"
+CONTRACT = "0.3"  # one minor version behind the gate, which still runs it (0002 §6)
 VERSION = "0.3.0"
 CONFIG_PATH = os.environ.get("CREWKUBE_AGENT_CONFIG", "/etc/crewkube/agent/config.json")
 # JSON-RPC error code of a tool route problem that ends the execution (0002 §4.4).

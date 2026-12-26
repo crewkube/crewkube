@@ -55,10 +55,10 @@ const (
 )
 
 // ContractVersion is the runtime contract version (0002) this code implements.
-const ContractVersion = "0.3"
+const ContractVersion = "0.4"
 
 // PreviousContractVersion is the older minor version a gate still runs (0002 §6).
-const PreviousContractVersion = "0.2"
+const PreviousContractVersion = "0.3"
 
 // CompatibleConfig reports whether a runner of ContractVersion accepts a configuration of version v:
 // the same major version and its own or the next minor version (0002 §2).
@@ -86,7 +86,12 @@ const (
 	Streaming = "streaming"
 	// NativeTools: the runner has local tools and gets the user context (0002 §3.1).
 	NativeTools = "nativeTools"
+	// Checkpoints: the runner saves checkpoints and serves POST /v1/executions/resume (0002 §3.6).
+	Checkpoints = "checkpoints"
 )
+
+// ApprovalRejected is the tool error code of a rejected or timed-out approval (0002 §4.3).
+const ApprovalRejected = "ApprovalRejected"
 
 // Capabilities is the runner's capability descriptor, served at GET /v1/capabilities (0002 §6).
 type Capabilities struct {
