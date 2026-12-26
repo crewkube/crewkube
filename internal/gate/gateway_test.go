@@ -380,3 +380,33 @@ func TestTokenReviewVerifier(t *testing.T) {
 		t.Error("a missing CA file is an error")
 	}
 }
+
+type fixedVerifier string
+
+func (f fixedVerifier) Verify(context.Context, string) (*oidc.IDToken, error) {
+	return &oidc.IDToken{Subject: string(f)}, nil
+}
+
+func TestSwitchingVerifierMovesToLocalKeys(t *testing.T) {
+	var tries atomic.Int32
+	v := NewSwitchingVerifier(t.Context(), fixedVerifier("review"), 10*time.Millisecond, func(context.Context) (Verifier, error) {
+		if tries.Add(1) < 3 {
+			return nil, errors.New("keys unreachable")
+		}
+		return fixedVerifier("local"), nil
+	})
+	if id, _ := v.Verify(t.Context(), "x"); id.Subject != "review" {
+		t.Fatalf("starts with the fallback, got %s", id.Subject)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if id, _ := v.Verify(t.Context(), "x"); id.Subject == "local" {
+			if n := tries.Load(); n != 3 {
+				t.Errorf("stops trying after the switch: %d tries", n)
+			}
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("never switched to local verification")
+}

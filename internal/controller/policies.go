@@ -315,6 +315,7 @@ func callsByLabel(spec *crewkubev1alpha1.AgentSpec) bool {
 func (r *AgentReconciler) applyPolicies(ctx context.Context, a *crewkubev1alpha1.Agent, e *effective,
 	status *crewkubev1alpha1.AgentStatus, set func(t string, ok bool, reason, msg string)) (suspend string, done bool) {
 	p := e.policy
+	observeCompliance(client.ObjectKeyFromObject(a), len(p.names) > 0, len(p.violations) == 0)
 	status.Policies, status.EffectiveBudget = p.names, nil
 	if len(p.names) == 0 {
 		meta.RemoveStatusCondition(&status.Conditions, condPolicyCompliant)

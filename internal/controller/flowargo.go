@@ -48,12 +48,14 @@ const (
 	argoSucceeded = "Succeeded"
 	argoFailed    = "Failed"
 
-	keyName       = "name"
-	keyPath       = "path"
-	keyOutputs    = "outputs"
-	keySpec       = "spec"
-	keyValue      = "value"
-	keyParameters = "parameters"
+	keyName    = "name"
+	keyPath    = "path"
+	keyOutputs = "outputs"
+
+	annotationFlowSpec = "crewkube.com/flow-spec"
+	keySpec            = "spec"
+	keyValue           = "value"
+	keyParameters      = "parameters"
 )
 
 // argo runs a FlowRun on Argo Workflows (0005 §2.4): it creates the run's Workflow once, mirrors its
@@ -68,14 +70,26 @@ func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1alpha1.Flow, run *cr
 		if wf, err = e.argoWorkflow(ctx, f, run); err != nil {
 			return ctrl.Result{}, err
 		}
+		spec, err := json.Marshal(f.Spec)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		wf.SetAnnotations(map[string]string{annotationFlowSpec: string(spec)}) // the Flow this run keeps
 		if err := e.Create(ctx, wf); err != nil && !apierrors.IsAlreadyExists(err) {
 			return ctrl.Result{}, err
 		}
-		status.Phase = crewkubev1alpha1.FlowRunRunning
+		status.Phase, status.FlowGeneration = crewkubev1alpha1.FlowRunRunning, f.Generation
 		return ctrl.Result{RequeueAfter: e.Poll}, e.writeStatus(ctx, run, status)
 	}
 	if err != nil {
 		return ctrl.Result{}, err
+	}
+	if raw, ok := wf.GetAnnotations()[annotationFlowSpec]; ok && f.Generation != status.FlowGeneration {
+		var spec crewkubev1alpha1.FlowSpec
+		if err := json.Unmarshal([]byte(raw), &spec); err != nil {
+			return ctrl.Result{}, fmt.Errorf("the Flow kept on Workflow %s is unreadable: %w", wf.GetName(), err)
+		}
+		f.Spec = spec
 	}
 
 	steps, outcomes, changed, waiting, wait := e.mirror(f, run, status, wf, now)

@@ -120,11 +120,16 @@ func main() {
 	var verifier gate.Verifier
 	verifier, err = gate.KubernetesVerifier(ctx, *apiURL, saDir+"ca.crt", saDir+"token", f.Audience)
 	if err != nil {
-		// shortcut: the fallback is chosen once at startup; a cluster that loses issuer key access later needs a restart.
+		// Keys that become reachable later are picked up within 10 minutes. Losing them while the gate
+		// verifies locally affects only tokens signed with a key it has not fetched yet.
 		log.Warn("issuer keys unavailable, verifying caller tokens with TokenReview", "error", err)
-		if verifier, err = gate.NewTokenReviewVerifier(*apiURL, saDir+"ca.crt", saDir+"token", f.Audience); err != nil {
+		review, err := gate.NewTokenReviewVerifier(*apiURL, saDir+"ca.crt", saDir+"token", f.Audience)
+		if err != nil {
 			fail("caller token verification unavailable", err)
 		}
+		verifier = gate.NewSwitchingVerifier(ctx, review, 10*time.Minute, func(ctx context.Context) (gate.Verifier, error) {
+			return gate.KubernetesVerifier(ctx, *apiURL, saDir+"ca.crt", saDir+"token", f.Audience)
+		})
 	}
 	attrs := telemetry.AgentAttributes(agent.Agent.Namespace, agent.Agent.Name)
 	flush, err := telemetry.Setup(ctx, "crewkube-gate", attrs...)

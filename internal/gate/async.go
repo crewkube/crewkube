@@ -216,29 +216,68 @@ func (g *Gate) claim(ctx context.Context) bool {
 	return false
 }
 
+// timelineInterval is how often a tool call reaches the stored timeline at most (0001 §6.1).
+var timelineInterval = time.Second
+
 // asyncRun is the stored state of a run this gate executes; tool calls append to its timeline.
 type asyncRun struct {
+	name string
+
 	mu       sync.Mutex
-	name     string
 	timeline []crewkubev1alpha1.TimelineEntry
+	last     time.Time   // last timeline write
+	flush    *time.Timer // a delayed write of tool calls, when one is due
+
+	wmu sync.Mutex // writes go one at a time, each with the whole timeline, so none overwrites a newer one
 }
 
-func (a *asyncRun) add(e crewkubev1alpha1.TimelineEntry) []crewkubev1alpha1.TimelineEntry {
+// write appends e (when not nil) and stores status with the whole timeline. Phase changes and results
+// are written at once; they also carry any tool calls still waiting for a delayed write.
+func (a *asyncRun) write(ctx context.Context, runs RunStore, e *crewkubev1alpha1.TimelineEntry, status map[string]any) error {
+	a.wmu.Lock()
+	defer a.wmu.Unlock()
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	e.Time = metav1.Now()
-	a.timeline = append(a.timeline, e)
-	return slices.Clone(a.timeline)
+	if e != nil {
+		e.Time = metav1.Now()
+		a.timeline = append(a.timeline, *e)
+	}
+	if a.flush != nil {
+		a.flush.Stop()
+		a.flush = nil
+	}
+	a.last = time.Now()
+	status[fieldTimeline] = slices.Clone(a.timeline)
+	a.mu.Unlock()
+	return runs.PatchStatus(ctx, a.name, status)
 }
 
-// recordToolCall writes a tool call to a stored run's timeline at once, so a Pod that dies leaves the
-// tool calls made so far (0001 §6.1).
+// recordToolCall adds a tool call to a stored run's timeline. It is written at most once per
+// timelineInterval, so a Pod that dies loses at most the last second of tool calls (0001 §6.1).
 func (g *Gate) recordToolCall(ctx context.Context, current *run, e crewkubev1alpha1.TimelineEntry) {
-	if current.stored == nil {
+	a := current.stored
+	if a == nil {
 		return
 	}
-	timeline := current.stored.add(e)
-	if err := g.cfg.Runs.PatchStatus(ctx, current.stored.name, map[string]any{fieldTimeline: timeline}); err != nil {
+	ctx = context.WithoutCancel(ctx) // a delayed write outlives the tool request
+	a.mu.Lock()
+	e.Time = metav1.Now()
+	a.timeline = append(a.timeline, e)
+	if a.flush != nil { // the due write takes this entry too
+		a.mu.Unlock()
+		return
+	}
+	wait := time.Until(a.last.Add(timelineInterval))
+	if wait > 0 {
+		a.flush = time.AfterFunc(wait, func() { g.storeTimeline(ctx, current) })
+		a.mu.Unlock()
+		return
+	}
+	a.mu.Unlock()
+	g.storeTimeline(ctx, current)
+}
+
+func (g *Gate) storeTimeline(ctx context.Context, current *run) {
+	if err := current.stored.write(ctx, g.cfg.Runs, nil, map[string]any{}); err != nil {
 		slog.Warn("run timeline not stored", "runId", current.id, "error", err)
 	}
 }
@@ -251,8 +290,7 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 	g.trackAsync(current, true)
 	defer g.trackAsync(current, false)
 	finish := func(phase crewkubev1alpha1.RunPhase, output json.RawMessage, code, detail string) {
-		status := map[string]any{fieldPhase: phase, fieldCompletion: metav1.Now(),
-			fieldTimeline: current.stored.add(crewkubev1alpha1.TimelineEntry{Phase: phase})}
+		status := map[string]any{fieldPhase: phase, fieldCompletion: metav1.Now()}
 		if output != nil {
 			status["output"] = output
 		}
@@ -262,7 +300,7 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 		if code != "" {
 			status["error"] = crewkubev1alpha1.RunError{Code: code, Detail: detail}
 		}
-		if err := g.cfg.Runs.PatchStatus(ctx, name, status); err != nil {
+		if err := current.stored.write(ctx, g.cfg.Runs, &crewkubev1alpha1.TimelineEntry{Phase: phase}, status); err != nil {
 			slog.Warn("run result not stored", "runId", name, "error", err)
 		}
 		if err := g.cfg.Runs.SetPhase(ctx, name, "", phase, nil); err != nil {
@@ -279,9 +317,8 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 	iface := protocol.Interface{Name: s.Interface, Version: s.Version}
 	code, answered := "OK", http.StatusOK
 	defer func() { g.audit(iface, s.Caller, current, answered, code, time.Since(start)) }()
-	_ = g.cfg.Runs.PatchStatus(ctx, name, map[string]any{fieldPhase: crewkubev1alpha1.RunRunning, "pod": g.cfg.Pod,
-		"revision": g.cfg.Revision, "startTime": metav1.Now(),
-		fieldTimeline: current.stored.add(crewkubev1alpha1.TimelineEntry{Phase: crewkubev1alpha1.RunRunning})})
+	_ = current.stored.write(ctx, g.cfg.Runs, &crewkubev1alpha1.TimelineEntry{Phase: crewkubev1alpha1.RunRunning},
+		map[string]any{fieldPhase: crewkubev1alpha1.RunRunning, "pod": g.cfg.Pod, "revision": g.cfg.Revision, "startTime": metav1.Now()})
 
 	sc, ok := g.interfaces[iface]
 	current.user, current.userIssuer = s.User, s.UserIssuer
@@ -417,9 +454,8 @@ func (g *Gate) interruptOwn(ctx context.Context, detail string) {
 
 func (g *Gate) markInterrupted(ctx context.Context, name string, a *asyncRun, detail string) {
 	phase := crewkubev1alpha1.RunInterrupted
-	_ = g.cfg.Runs.PatchStatus(ctx, name, map[string]any{fieldPhase: phase, fieldCompletion: metav1.Now(),
-		"error":       crewkubev1alpha1.RunError{Code: string(phase), Detail: detail},
-		fieldTimeline: a.add(crewkubev1alpha1.TimelineEntry{Phase: phase})})
+	_ = a.write(ctx, g.cfg.Runs, &crewkubev1alpha1.TimelineEntry{Phase: phase}, map[string]any{fieldPhase: phase,
+		fieldCompletion: metav1.Now(), "error": crewkubev1alpha1.RunError{Code: string(phase), Detail: detail}})
 	_ = g.cfg.Runs.SetPhase(ctx, name, "", phase, nil)
 }
 

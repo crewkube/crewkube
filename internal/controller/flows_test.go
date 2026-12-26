@@ -229,6 +229,18 @@ var _ = Describe("Flows", func() {
 		user, _ = flowTargetsServer.seen("logs")
 		Expect(user).To(BeEmpty(), "and nowhere else")
 
+		By("keeping the run on the Flow it started with when the Flow changes")
+		started := got.Status.FlowGeneration
+		Expect(started).NotTo(BeZero())
+		Eventually(func() error {
+			var f crewkubev1alpha1.Flow
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "incident"}, &f); err != nil {
+				return err
+			}
+			f.Spec.Steps[4].Input = in(`{"report":"changed"}`)
+			return k8sClient.Update(ctx, &f)
+		}).Should(Succeed())
+
 		Eventually(func() error {
 			r := runOf(ns, "incident-1")()
 			r.Spec.Approvals = []crewkubev1alpha1.FlowApproval{{Step: "approve", Decision: crewkubev1alpha1.Approve, User: "alice"}}
@@ -239,6 +251,7 @@ var _ = Describe("Flows", func() {
 		Expect(got.Status.Steps[3].ApprovedBy).To(Equal("alice"))
 		_, body = flowTargetsServer.seen("status-page")
 		Expect(body).To(Equal(`{"report":{"text":"classify: logs: INC-7 / metrics: INC-7"}}`))
+		Expect(got.Status.FlowGeneration).To(Equal(started))
 		Expect(flowTargetsServer.maxPosts()).To(Equal(1), "no call is made twice")
 		var outputs corev1.Secret
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: got.Status.Outputs}, &outputs)).To(Succeed())
@@ -365,6 +378,7 @@ var _ = Describe("Flows", func() {
 		wf.SetGroupVersionKind(argoWorkflow)
 		Eventually(func() error { return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "on-argo"}, wf) }).Should(Succeed())
 		Expect(wf.Object["spec"]).To(HaveKeyWithValue("serviceAccountName", "flow-incident"))
+		Expect(wf.GetAnnotations()).To(HaveKey(annotationFlowSpec), "the run keeps the Flow it started with")
 		templates, _, _ := unstructured.NestedSlice(wf.Object, "spec", "templates")
 		Expect(templates).To(HaveLen(6))
 		dag := templates[0].(map[string]any)["dag"].(map[string]any)["tasks"].([]any)

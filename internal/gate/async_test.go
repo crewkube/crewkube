@@ -500,3 +500,50 @@ func TestRunEvents(t *testing.T) {
 		t.Errorf("another caller's run: %d", resp.StatusCode)
 	}
 }
+
+// countingStore counts status writes.
+type countingStore struct {
+	*memStore
+	writes atomic.Int32
+}
+
+func (s *countingStore) PatchStatus(ctx context.Context, name string, status map[string]any) error {
+	s.writes.Add(1)
+	return s.memStore.PatchStatus(ctx, name, status)
+}
+
+func TestTimelineWritesAreBatched(t *testing.T) {
+	defer func(d time.Duration) { timelineInterval = d }(timelineInterval)
+	timelineInterval = 200 * time.Millisecond
+	store := &countingStore{memStore: newMemStore()}
+	if err := store.Create(t.Context(), &crewkubev1alpha1.AgentRun{Name: "r1", Labels: map[string]string{}}); err != nil {
+		t.Fatal(err)
+	}
+	g := &Gate{cfg: Config{Runs: store}}
+	current := &run{id: "r1", stored: &asyncRun{name: "r1"}}
+	ctx := t.Context()
+	_ = current.stored.write(ctx, store, &crewkubev1alpha1.TimelineEntry{Phase: crewkubev1alpha1.RunRunning}, map[string]any{})
+	for i := range 5 {
+		g.recordToolCall(ctx, current, crewkubev1alpha1.TimelineEntry{Tool: fmt.Sprint("t", i)})
+	}
+	if n := store.writes.Load(); n != 1 {
+		t.Fatalf("tool calls right after a write must wait for the interval: %d writes", n)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for store.writes.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	r, _ := store.Get(ctx, "r1")
+	if n := store.writes.Load(); n != 2 || len(r.Status.Timeline) != 6 {
+		t.Fatalf("one delayed write with every tool call: %d writes, %d entries", n, len(r.Status.Timeline))
+	}
+
+	// A result is written at once and carries tool calls still waiting; the delayed write is dropped.
+	g.recordToolCall(ctx, current, crewkubev1alpha1.TimelineEntry{Tool: "late"})
+	_ = current.stored.write(ctx, store, &crewkubev1alpha1.TimelineEntry{Phase: crewkubev1alpha1.RunSucceeded}, map[string]any{})
+	time.Sleep(2 * timelineInterval)
+	r, _ = store.Get(ctx, "r1")
+	if n := store.writes.Load(); n != 3 || len(r.Status.Timeline) != 8 || r.Status.Timeline[7].Phase != crewkubev1alpha1.RunSucceeded {
+		t.Fatalf("result write: %d writes, timeline %+v", n, r.Status.Timeline)
+	}
+}

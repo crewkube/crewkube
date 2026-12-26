@@ -31,6 +31,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -263,4 +264,40 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n]
+}
+
+// SwitchingVerifier verifies with a fallback until local verification becomes available, then
+// switches to it for good: a gate started while the issuer keys were unreachable recovers without
+// a restart.
+type SwitchingVerifier struct {
+	current atomic.Pointer[Verifier]
+}
+
+// NewSwitchingVerifier verifies with fallback and calls local every interval until it succeeds.
+func NewSwitchingVerifier(ctx context.Context, fallback Verifier, interval time.Duration,
+	local func(context.Context) (Verifier, error)) *SwitchingVerifier {
+	s := &SwitchingVerifier{}
+	s.current.Store(&fallback)
+	go func() {
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			if v, err := local(ctx); err == nil {
+				s.current.Store(&v)
+				slog.Info("issuer keys available again, verifying caller tokens locally")
+				return
+			}
+		}
+	}()
+	return s
+}
+
+// Verify verifies with the current verifier.
+func (s *SwitchingVerifier) Verify(ctx context.Context, raw string) (*oidc.IDToken, error) {
+	return (*s.current.Load()).Verify(ctx, raw)
 }

@@ -53,3 +53,19 @@ func TestObserveEvaluation(t *testing.T) {
 		t.Errorf("%d series after delete", n)
 	}
 }
+
+func TestObserveCompliance(t *testing.T) {
+	key := types.NamespacedName{Namespace: "metrics-test", Name: "triage"}
+	observeCompliance(key, true, false)
+	if got := testutil.ToFloat64(policyCompliant.WithLabelValues(key.Namespace, key.Name)); got != 0 {
+		t.Errorf("violating: %v", got)
+	}
+	observeCompliance(key, true, true)
+	if got := testutil.ToFloat64(policyCompliant.WithLabelValues(key.Namespace, key.Name)); got != 1 {
+		t.Errorf("compliant: %v", got)
+	}
+	observeCompliance(key, false, false)
+	if n := testutil.CollectAndCount(policyCompliant); n != 0 {
+		t.Errorf("%d series without a policy", n)
+	}
+}

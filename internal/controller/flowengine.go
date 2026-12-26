@@ -47,6 +47,7 @@ const (
 	maxFlowOutputs    = 256 << 10
 	defaultRetention  = 7 * 24 * time.Hour
 	outputKey         = "output"
+	flowKey           = "flow" // the Flow spec the run started with
 	annotationCaller  = "crewkube.com/caller"
 	reasonFlowMissing = "FlowNotFound"
 	fieldDecision     = "decision"
@@ -103,7 +104,6 @@ func (e *FlowEngine) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		e.finish(status, crewkubev1alpha1.FlowRunFailed, reasonFlowMissing+": Flow "+run.Spec.Flow+" does not exist", now)
 		return ctrl.Result{}, e.writeStatus(ctx, &run, status)
 	}
-	// shortcut: a run follows the Flow as it is now, so a Flow edited mid-run changes the rest of the run; pin the generation when that bites.
 	if status.StartTime == nil {
 		if ready := findCondition(f.Status.Conditions, condReady); ready == nil || ready.Status != metav1.ConditionTrue ||
 			ready.ObservedGeneration != f.Generation {
@@ -118,6 +118,9 @@ func (e *FlowEngine) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 	memo, err := e.loadMemo(ctx, &run)
 	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if err := pinFlow(&f, memo, status); err != nil {
 		return ctrl.Result{}, err
 	}
 	c := &engineCaller{engine: e, run: &run, flow: &f, memo: memo, now: now}
@@ -372,18 +375,46 @@ func (m *memo) set(key string, e memoEntry) {
 
 func (m *memo) calls() int {
 	n := len(m.data)
-	if _, ok := m.data[outputKey]; ok {
-		n--
+	for _, k := range []string{outputKey, flowKey} {
+		if _, ok := m.data[k]; ok {
+			n--
+		}
 	}
 	return n
 }
 
+// size counts step outputs and the run's output, not the Flow kept with them.
 func (m *memo) size() int {
 	n := 0
-	for _, v := range m.data {
-		n += len(v)
+	for k, v := range m.data {
+		if k != flowKey {
+			n += len(v)
+		}
 	}
 	return n
+}
+
+// pinFlow keeps a run on the Flow it started with: the first pass stores the spec with the run's
+// outputs; later passes use it once the Flow has changed.
+func pinFlow(f *crewkubev1alpha1.Flow, m *memo, status *crewkubev1alpha1.FlowRunStatus) error {
+	raw, ok := m.data[flowKey]
+	if !ok {
+		b, err := json.Marshal(f.Spec)
+		if err != nil {
+			return err
+		}
+		m.data[flowKey], m.dirty, status.FlowGeneration = b, true, f.Generation
+		return nil
+	}
+	if f.Generation == status.FlowGeneration {
+		return nil
+	}
+	var spec crewkubev1alpha1.FlowSpec
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return fmt.Errorf("the Flow kept with run outputs is unreadable: %w", err)
+	}
+	f.Spec = spec
+	return nil
 }
 
 func memoName(run *crewkubev1alpha1.FlowRun) string { return run.Name + "-outputs" }

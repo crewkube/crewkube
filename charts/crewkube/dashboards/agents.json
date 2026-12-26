@@ -586,6 +586,42 @@
           "legendFormat": "{{agent}} {{evaluation}}"
         }
       ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Agents violating a policy",
+      "description": "Agents whose AgentPolicies report a violation (operator metrics); Agents without a policy are not counted.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 56
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count by (namespace) (crewkube_agent_policy_compliant{namespace=~\"$namespace\", agent=~\"$agent\"} == 0)",
+          "legendFormat": "{{namespace}}"
+        }
+      ]
     }
   ]
 }

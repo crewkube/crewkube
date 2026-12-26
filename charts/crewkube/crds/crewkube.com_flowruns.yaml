@@ -128,6 +128,12 @@ spec:
               error:
                 description: 'Error of a failed run: the failed step and its reason.'
                 type: string
+              flowGeneration:
+                description: |-
+                  FlowGeneration is the generation of the Flow the run started with. The built-in engine keeps
+                  running that version when the Flow changes during the run.
+                format: int64
+                type: integer
               outputs:
                 description: Outputs is the Secret holding step outputs and the run's
                   output.

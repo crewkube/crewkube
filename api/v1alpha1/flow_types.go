@@ -435,6 +435,11 @@ type FlowRunStatus struct {
 	// +optional
 	CompletionTime *metav1.Time `json:"completionTime,omitempty"`
 
+	// FlowGeneration is the generation of the Flow the run started with. The built-in engine keeps
+	// running that version when the Flow changes during the run.
+	// +optional
+	FlowGeneration int64 `json:"flowGeneration,omitempty"`
+
 	// Steps in the Flow's order.
 	// +optional
 	// +listType=map

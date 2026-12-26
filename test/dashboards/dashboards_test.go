@@ -30,7 +30,7 @@ var metricName = regexp.MustCompile(`crewkube_[a-z_]+`)
 
 func TestDashboardsUseOnlyExportedMetrics(t *testing.T) {
 	var src []byte
-	for _, f := range []string{"../../internal/gate/metrics.go", "../../internal/controller/evaluationmetrics.go"} {
+	for _, f := range []string{"../../internal/gate/metrics.go", "../../internal/controller/metrics.go"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

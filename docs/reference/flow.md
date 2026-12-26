@@ -149,6 +149,7 @@ The Flow reports `Ready` (reasons on [Condition reasons](conditions.md)), `url`,
 | `phase` | `Pending` (the Flow is not ready yet), `Running`, `AwaitingApproval`, `Succeeded`, `Failed`. |
 | `steps[]` | Per step: `phase` (`Pending`, `Running`, `AwaitingApproval`, `Succeeded`, `Failed`, `Skipped`), start and completion time, `case` of a route, `items`, `attempts`, `accepted`, `revisions` of the agents that served it, `approvedBy`, and `reason` with `message` when it failed (`NoRoute`, `TooManyItems`, `NotAccepted`, `Rejected`, `ApprovalTimeout`, `CallFailed`, `InvalidExpression`). |
 | `calls` | Calls made, attempts and retries included. |
+| `flowGeneration` | The generation of the Flow the run started with and keeps running. |
 | `outputs` | The Secret with every call's result and the run's output, owned by the run and readable only by the flow engine. |
 | `error` | The failed step and its reason. `FlowNotFound`, `TooManyCalls`, and `OutputTooLarge` fail the whole run. |
 
@@ -158,7 +159,7 @@ The flow engine is a separate Deployment, `crewkube-flow-engine`, installed by t
 
 Limits: 20 steps per Flow, 50 items per `forEach`, 5 attempts per `evaluate`, 200 calls per run, 256 KiB of call results per run, 100 active runs per namespace over HTTP, retention 7 days. The engine has no open loops, sub-flows, or compensation steps; use another engine for more.
 
-The engine mints tokens only for Flow ServiceAccounts: in each namespace with Flows, the operator keeps a Role that allows creating tokens for exactly those ServiceAccounts, and binds the engine to read and write its output Secrets there. A Flow edited while a run is going changes the rest of that run.
+The engine mints tokens only for Flow ServiceAccounts: in each namespace with Flows, the operator keeps a Role that allows creating tokens for exactly those ServiceAccounts, and binds the engine to read and write its output Secrets there. A run keeps the Flow it started with: the engine stores the Flow with the run's outputs, and a Flow edited during the run applies only to later runs. On Argo, the Workflow created at the start holds the Flow.
 
 ## Argo Workflows
 
