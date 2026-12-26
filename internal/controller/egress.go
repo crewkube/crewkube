@@ -55,10 +55,10 @@ func destinations(e *effective, otlpEndpoint string) []destination {
 	} else {
 		out = append(out, destination{url: e.gate.ModelURL})
 	}
-	for _, m := range e.gate.Memories {
-		if em := m.Embedding; em != nil && em.TokenFile != "" {
+	for _, em := range e.embeddings() {
+		if em.TokenFile != "" {
 			out = append(out, destination{url: em.URL, pods: gatewayLabels()})
-		} else if em != nil {
+		} else {
 			out = append(out, destination{url: em.URL})
 		}
 	}

@@ -129,6 +129,7 @@ var _ = BeforeSuite(func() {
 	Expect((&AgentPolicyReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&AgentProfileReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&AgentMemoryReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())
+	Expect((&AgentKnowledgeReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&AgentTriggerReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), GateImage: "gate:test"}).
 		SetupWithManager(mgr)).To(Succeed())
 	Expect((&AgentEvaluationReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), GateImage: "gate:test"}).

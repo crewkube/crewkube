@@ -20,6 +20,7 @@ import (
 	stdcmp "cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"math"
 	"net/http"
@@ -39,11 +40,63 @@ import (
 // recordStore is a MemoryStore in memory for tests: a record matches when its text contains a query word;
 // with a vector, every record matches, nearest by cosine distance first.
 type recordStore struct {
-	mu   sync.Mutex
-	recs map[string][]MemoryRecord // by memory + "|" + partition, oldest first
+	mu        sync.Mutex
+	recs      map[string][]MemoryRecord    // by memory + "|" + partition, oldest first
+	knowledge map[string][]KnowledgeRecord // by knowledge, oldest write first
 }
 
-func newRecordStore() *recordStore { return &recordStore{recs: map[string][]MemoryRecord{}} }
+func newRecordStore() *recordStore {
+	return &recordStore{recs: map[string][]MemoryRecord{}, knowledge: map[string][]KnowledgeRecord{}}
+}
+
+func (s *recordStore) PutKnowledge(_ context.Context, knowledge string, rec KnowledgeRecord, max int) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	recs := s.knowledge[knowledge]
+	i := slices.IndexFunc(recs, func(r KnowledgeRecord) bool { return r.Key == rec.Key })
+	if i < 0 && len(recs) >= max {
+		return "", errKnowledgeFull
+	}
+	if i >= 0 {
+		rec.Previous = recs[i].Digest
+		recs = slices.Delete(recs, i, i+1)
+	}
+	s.knowledge[knowledge] = append(recs, rec)
+	return rec.Previous, nil
+}
+
+func (s *recordStore) DeleteKnowledge(_ context.Context, knowledge, key string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := len(s.knowledge[knowledge])
+	s.knowledge[knowledge] = slices.DeleteFunc(s.knowledge[knowledge], func(r KnowledgeRecord) bool { return r.Key == key })
+	return len(s.knowledge[knowledge]) < n, nil
+}
+
+func (s *recordStore) SearchKnowledge(_ context.Context, knowledge, query string, vector []float32,
+	limit int) ([]KnowledgeRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	recs := slices.Clone(s.knowledge[knowledge])
+	slices.Reverse(recs)
+	if vector != nil {
+		slices.SortStableFunc(recs, func(a, b KnowledgeRecord) int {
+			return stdcmp.Compare(cosine(vector, a.Embedding), cosine(vector, b.Embedding))
+		})
+		query = ""
+	}
+	var out []KnowledgeRecord
+	for _, r := range recs {
+		match := query == ""
+		for w := range strings.SplitSeq(searchQuery(query), " | ") {
+			match = match || w != "" && strings.Contains(strings.ToLower(r.Text), strings.TrimSuffix(w, ":*"))
+		}
+		if match && (r.Expires == nil || r.Expires.After(time.Now())) && len(out) < limit {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
 
 func (s *recordStore) Save(_ context.Context, memory, partition string, rec MemoryRecord, keep int) error {
 	s.mu.Lock()
@@ -368,9 +421,9 @@ func TestOwnMemory(t *testing.T) {
 	}
 }
 
-// TestMemoryBackends checks the store semantics the memory tools rely on, in memory and on PostgreSQL.
-func TestMemoryBackends(t *testing.T) {
-	backends := map[string]func(t *testing.T) MemoryStore{
+// memoryBackends are the memory stores under test: in memory, and on PostgreSQL with vectors.
+func memoryBackends() map[string]func(t *testing.T) MemoryStore {
+	return map[string]func(t *testing.T) MemoryStore{
 		"memory": func(*testing.T) MemoryStore { return newRecordStore() },
 		"postgresql": func(t *testing.T) MemoryStore {
 			s, err := NewMemoryStore(t.Context(), testPostgres(t, "memory-test"), "memory-test", true)
@@ -380,7 +433,11 @@ func TestMemoryBackends(t *testing.T) {
 			return s
 		},
 	}
-	for name, open := range backends {
+}
+
+// TestMemoryBackends checks the store semantics the memory tools rely on, in memory and on PostgreSQL.
+func TestMemoryBackends(t *testing.T) {
+	for name, open := range memoryBackends() {
 		t.Run(name, func(t *testing.T) {
 			s, ctx := open(t), t.Context()
 			now := time.Now()
@@ -442,6 +499,64 @@ func TestMemoryBackends(t *testing.T) {
 			}
 			if got := ids(s.Search(ctx, "places", "alice", "unrelated", []float32{0.1, 0.9}, "", 10)); got != "y,x,z" {
 				t.Errorf("vector search: %s", got)
+			}
+
+		})
+	}
+}
+
+// TestKnowledgeBackends checks the knowledge semantics of the memory stores: one record per key, the
+// previous digest kept, maxRecords for new keys only.
+func TestKnowledgeBackends(t *testing.T) {
+	for name, open := range memoryBackends() {
+		t.Run(name, func(t *testing.T) {
+			s, ctx, now := open(t), t.Context(), time.Now()
+
+			keys := func(recs []KnowledgeRecord, err error) string {
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := make([]string, 0, len(recs))
+				for _, r := range recs {
+					out = append(out, r.Key)
+				}
+				return strings.Join(out, ",")
+			}
+			put := func(key, text, digest string, vector []float32, age time.Duration) (string, error) {
+				return s.PutKnowledge(ctx, "faq", KnowledgeRecord{Key: key, Text: text, Editor: "sync", Updated: now.Add(-age),
+					Digest: digest, Embedding: vector}, 2)
+			}
+			if prev, err := put("hours", "Support in German", "d1", []float32{0, 1}, 2*time.Minute); prev != "" || err != nil {
+				t.Errorf("new key: %q %v", prev, err)
+			}
+			if prev, err := put("hours", "Support in German, 9 to 17", "d2", []float32{0, 1}, time.Minute); prev != "d1" || err != nil {
+				t.Errorf("same key: %q %v", prev, err)
+			}
+			if _, err := put("plans", "Plans: basic and pro", "d3", []float32{1, 0}, 0); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := put("third", "x", "d4", nil, 0); !errors.Is(err, errKnowledgeFull) {
+				t.Errorf("over maxRecords: %v", err)
+			}
+			if got := keys(s.SearchKnowledge(ctx, "faq", "", nil, 10)); got != "plans,hours" {
+				t.Errorf("newest first: %s", got)
+			}
+			if got := keys(s.SearchKnowledge(ctx, "faq", "german", nil, 10)); got != "hours" {
+				t.Errorf("word search: %s", got)
+			}
+			if got := keys(s.SearchKnowledge(ctx, "faq", "x", []float32{0.1, 0.9}, 10)); got != "hours,plans" {
+				t.Errorf("vector search: %s", got)
+			}
+			if got := keys(s.SearchKnowledge(ctx, "other", "", nil, 10)); got != "" {
+				t.Errorf("other knowledge: %s", got)
+			}
+			past := now.Add(-time.Second)
+			if ok, err := s.DeleteKnowledge(ctx, "faq", "plans"); !ok || err != nil {
+				t.Errorf("delete: %v %v", ok, err)
+			}
+			_, _ = s.PutKnowledge(ctx, "faq", KnowledgeRecord{Key: "old", Text: "German too", Updated: now, Digest: "d5", Expires: &past}, 2)
+			if got := keys(s.SearchKnowledge(ctx, "faq", "german", nil, 10)); got != "hours" {
+				t.Errorf("expired: %s", got)
 			}
 		})
 	}

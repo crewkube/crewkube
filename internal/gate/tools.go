@@ -135,7 +135,7 @@ func (g *Gate) toolDefinitions(ctx context.Context, current *run) []protocol.Too
 	if g.cfg.ToolSearch != nil {
 		defs = append(defs, searchToolDefinitions...)
 	}
-	return append(defs, g.memoryToolDefinitions()...)
+	return append(append(defs, g.memoryToolDefinitions()...), g.knowledgeToolDefinitions()...)
 }
 
 // modelTool is one declared tool as the model sees it. The description is always the Agent's: a server
@@ -154,7 +154,7 @@ func (g *Gate) modelTool(ctx context.Context, current *run, t Tool) protocol.Too
 
 // invokeTool validates, counts, and forwards one tool call (0002 §4.3). What the model can adapt to is a
 // 200 answer with an error; what ends the execution is a problem.
-// servedTool answers the tools the gate serves itself (tool search, memories); tools_call may leave
+// servedTool answers the tools the gate serves itself (tool search, memories, knowledge); tools_call may leave
 // the declared tool it names, with its arguments, for invokeTool to call.
 func (g *Gate) servedTool(w http.ResponseWriter, r *http.Request, current *run, name *string,
 	inv *protocol.ToolInvocation, decoded *bool, answer func(code, detail string)) bool {
@@ -167,6 +167,10 @@ func (g *Gate) servedTool(w http.ResponseWriter, r *http.Request, current *run, 
 	}
 	if m, op := g.memoryTool(*name); m != nil {
 		g.memoryCall(w, r, current, m, op, *inv, *decoded, answer)
+		return true
+	}
+	if k := g.knowledgeTool(*name); k != nil {
+		g.knowledgeCall(w, r, current, k, *inv, *decoded, answer)
 		return true
 	}
 	return false

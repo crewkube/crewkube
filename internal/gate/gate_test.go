@@ -125,6 +125,7 @@ type options struct {
 	checkpoints     bool // the runner is the test runner with checkpoints
 	memories        []Memory
 	memoryStore     MemoryStore
+	knowledge       []Knowledge
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -193,6 +194,7 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		PolicyPath:          o.policyPath,
 		Memories:            o.memories,
 		MemoryStore:         o.memoryStore,
+		Knowledge:           o.knowledge,
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)

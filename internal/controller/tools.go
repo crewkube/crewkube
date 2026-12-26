@@ -48,7 +48,9 @@ type references struct {
 	// memories are the AgentMemories the Agent names that exist; memoryStore the ready store serving memory.
 	memories    map[string]*crewkubev1alpha1.AgentMemory
 	memoryStore *crewkubev1alpha1.StateStore
-	// embedders are the ModelProviders that vector memories name for their embeddings, those that exist.
+	// knowledge are the AgentKnowledges the Agent names that exist; their records are in memoryStore.
+	knowledge map[string]*crewkubev1alpha1.AgentKnowledge
+	// embedders are the ModelProviders that vector memories and knowledge name for their embeddings, those that exist.
 	embedders map[string]*crewkubev1alpha1.ModelProvider
 	// policies are the AgentPolicies that cover the Agent; namespaceAgents the namespace's Agents, read
 	// when a caller names Agents by label.

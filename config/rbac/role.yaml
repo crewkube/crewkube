@@ -97,6 +97,7 @@ rules:
   - crewkube.com
   resources:
   - agentevaluations
+  - agentknowledges
   - agentmemories
   - agentpolicies
   - agentprofiles
@@ -116,6 +117,7 @@ rules:
   - crewkube.com
   resources:
   - agentevaluations/status
+  - agentknowledges/status
   - agentmemories/status
   - agentpolicies/status
   - agentprofiles/status

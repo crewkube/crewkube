@@ -1,6 +1,7 @@
 # Memory isolation and hygiene (0001 §13): a fake model that calls every offered tool once, each string
 # argument the user's prompt, so writer searches, saves the prompt, and forgets (an unknown id) in both
-# memories, and reader searches them. The namespace's PostgreSQL StateStore serves memory.
+# memories, and reader searches them and the shared knowledge faq, which only knowledge-sync writes.
+# The namespace's PostgreSQL StateStore serves memory and knowledge.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -164,6 +165,8 @@ spec:
       mode: readWrite
     - name: scratch
     - name: notes
+  knowledge:
+    - name: faq
 ---
 # Not granted by the memory: never rolled out.
 apiVersion: crewkube.com/v1alpha1
@@ -180,3 +183,42 @@ spec:
     - serviceAccount: caller
   memory:
     - name: customer
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: knowledge-sync
+  namespace: crewkube-demo
+---
+apiVersion: crewkube.com/v1alpha1
+kind: AgentKnowledge
+metadata:
+  name: faq
+  namespace: crewkube-demo
+spec:
+  description: Support hours and plans.
+  guardrails:
+    - check: secrets
+      action: block
+  editors:
+    - serviceAccount: knowledge-sync
+  access:
+    - agentSelector:
+        matchLabels:
+          app: memory-reader
+---
+# Not granted by the knowledge: never rolled out.
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: loner
+  namespace: crewkube-demo
+spec:
+  instructions: Look things up.
+  model:
+    provider: memory-model
+    name: fake
+  callers:
+    - serviceAccount: caller
+  knowledge:
+    - name: faq

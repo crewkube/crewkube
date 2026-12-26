@@ -305,26 +305,51 @@ func (a *KubernetesAdmitter) lookup(ctx context.Context, namespace, agentName, p
 	return ProviderAdmits(&p, agent.Labels)
 }
 
-// embedsWith says whether one of the Agent's memories grants it access and embeds with the provider.
+// embedsWith says whether one of the Agent's memories or knowledge grants it access and embeds with the provider.
 func (a *KubernetesAdmitter) embedsWith(ctx context.Context, namespace string, agent *crewkubev1alpha1.Agent,
 	provider string) (bool, error) {
+	grants := func(e *crewkubev1alpha1.MemoryEmbedding, selectors []*metav1.LabelSelector) (bool, error) {
+		if e == nil || e.Provider != provider {
+			return false, nil
+		}
+		for _, s := range selectors {
+			sel, err := metav1.LabelSelectorAsSelector(s)
+			if err != nil || sel.Matches(labels.Set(agent.Labels)) {
+				return err == nil, err
+			}
+		}
+		return false, nil
+	}
 	for _, ref := range agent.Spec.Memory {
 		var m crewkubev1alpha1.AgentMemory
-		found, err := a.get(ctx, namespace, "agentmemories", ref.Name, &m)
-		if err != nil {
-			return false, err
-		}
-		if !found || m.Spec.Embedding == nil || m.Spec.Embedding.Provider != provider {
-			continue
-		}
-		for _, acc := range m.Spec.Access {
-			sel, err := metav1.LabelSelectorAsSelector(&acc.AgentSelector)
+		if found, err := a.get(ctx, namespace, "agentmemories", ref.Name, &m); err != nil || !found {
 			if err != nil {
 				return false, err
 			}
-			if sel.Matches(labels.Set(agent.Labels)) {
-				return true, nil
+			continue
+		}
+		var selectors []*metav1.LabelSelector
+		for i := range m.Spec.Access {
+			selectors = append(selectors, &m.Spec.Access[i].AgentSelector)
+		}
+		if ok, err := grants(m.Spec.Embedding, selectors); ok || err != nil {
+			return ok, err
+		}
+	}
+	for _, ref := range agent.Spec.Knowledge {
+		var k crewkubev1alpha1.AgentKnowledge
+		if found, err := a.get(ctx, namespace, "agentknowledges", ref.Name, &k); err != nil || !found {
+			if err != nil {
+				return false, err
 			}
+			continue
+		}
+		var selectors []*metav1.LabelSelector
+		for i := range k.Spec.Access {
+			selectors = append(selectors, &k.Spec.Access[i].AgentSelector)
+		}
+		if ok, err := grants(k.Spec.Embedding, selectors); ok || err != nil {
+			return ok, err
 		}
 	}
 	return false, nil

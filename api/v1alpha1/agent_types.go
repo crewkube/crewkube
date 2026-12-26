@@ -91,6 +91,14 @@ type AgentSpec struct {
 	// +kubebuilder:validation:MaxItems=8
 	Memory []MemoryRef `json:"memory,omitempty"`
 
+	// Knowledge names the AgentKnowledges of the namespace the agent searches. The gate serves each as
+	// the tool <name>_search; agents never write knowledge.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=8
+	Knowledge []KnowledgeRef `json:"knowledge,omitempty"`
+
 	// Limits are the agent's own limits. Default: 60 s per call, 4 calls at once per replica.
 	// +optional
 	Limits *Limits `json:"limits,omitempty"`
@@ -444,6 +452,14 @@ type MemoryRef struct {
 	// +optional
 	// +kubebuilder:default=read
 	Mode MemoryMode `json:"mode,omitempty"`
+}
+
+// KnowledgeRef is one AgentKnowledge an agent searches.
+type KnowledgeRef struct {
+	// Name of an AgentKnowledge in the agent's namespace; its search tool is named after it, and no
+	// memory of the agent may have the same name.
+	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9]{0,30}$`
+	Name string `json:"name"`
 }
 
 // ToolSearch lets the model find tools instead of seeing them all.

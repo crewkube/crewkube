@@ -1,0 +1,343 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agentknowledges.crewkube.com
+spec:
+  group: crewkube.com
+  names:
+    kind: AgentKnowledge
+    listKind: AgentKnowledgeList
+    plural: agentknowledges
+    singular: agentknowledge
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.search
+      name: Search
+      type: string
+    - jsonPath: .spec.maxRecords
+      name: Max Records
+      type: integer
+    - jsonPath: .status.usedBy
+      name: Used By
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AgentKnowledge is shared knowledge that editors write and agents
+          search through a gate-served tool.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              AgentKnowledgeSpec is shared knowledge: curated records that its editors write and the Agents it grants
+              access only read (0001 §6.10).
+            properties:
+              access:
+                description: Access lists the Agents of the namespace that may search
+                  the knowledge.
+                items:
+                  description: KnowledgeAccess grants the Agents a selector picks
+                    the search tool.
+                  properties:
+                    agentSelector:
+                      description: |-
+                        A label selector is a label query over a set of resources. The result of matchLabels and
+                        matchExpressions are ANDed. An empty label selector matches all objects. A null
+                        label selector matches no objects.
+                      properties:
+                        matchExpressions:
+                          description: matchExpressions is a list of label selector
+                            requirements. The requirements are ANDed.
+                          items:
+                            description: |-
+                              A label selector requirement is a selector that contains values, a key, and an operator that
+                              relates the key and values.
+                            properties:
+                              key:
+                                description: key is the label key that the selector
+                                  applies to.
+                                type: string
+                              operator:
+                                description: |-
+                                  operator represents a key's relationship to a set of values.
+                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                type: string
+                              values:
+                                description: |-
+                                  values is an array of string values. If the operator is In or NotIn,
+                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                  the values array must be empty. This array is replaced during a strategic
+                                  merge patch.
+                                items:
+                                  type: string
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            required:
+                            - key
+                            - operator
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        matchLabels:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                          type: object
+                      type: object
+                      x-kubernetes-map-type: atomic
+                  required:
+                  - agentSelector
+                  type: object
+                maxItems: 16
+                minItems: 1
+                type: array
+              description:
+                description: Description tells the model what the knowledge holds;
+                  it becomes the description of its search tool.
+                maxLength: 1024
+                minLength: 1
+                type: string
+              editors:
+                description: |-
+                  Editors are the ServiceAccounts of the namespace that may write records, such as a sync job's.
+                  Agents never can.
+                items:
+                  description: KnowledgeEditor is one identity that may write records.
+                  properties:
+                    serviceAccount:
+                      description: ServiceAccount of the knowledge's namespace.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  required:
+                  - serviceAccount
+                  type: object
+                maxItems: 16
+                minItems: 1
+                type: array
+              embedding:
+                description: |-
+                  Embedding is the model that turns records and queries into vectors, for search: vector. Editors'
+                  writes are not charged to any run.
+                properties:
+                  dimensions:
+                    description: |-
+                      Dimensions is the length of the model's vectors; it is sent with every request, and a change needs
+                      a new memory, because stored vectors keep their length.
+                    format: int32
+                    maximum: 4096
+                    minimum: 1
+                    type: integer
+                  model:
+                    description: Model is the embedding model's name at the provider.
+                    minLength: 1
+                    type: string
+                  provider:
+                    description: |-
+                      Provider names the ModelProvider; it must admit every Agent that uses the memory, and speak the
+                      OpenAI embeddings API (type openai or openai-compatible).
+                    minLength: 1
+                    type: string
+                required:
+                - dimensions
+                - model
+                - provider
+                type: object
+              guardrails:
+                description: 'Guardrails apply to every written record: a block refuses
+                  the write, a redact stores the redacted text.'
+                items:
+                  description: 'Guardrail is one check: a built-in check, a CEL rule,
+                    or a guard agent.'
+                  properties:
+                    action:
+                      description: |-
+                        Action on a match: block (default), redact (replace each match with [REDACTED:<type>]; built-in
+                        checks but size), or flag (only record it).
+                      enum:
+                      - block
+                      - redact
+                      - flag
+                      type: string
+                    agent:
+                      description: |-
+                        Agent is a guard: an Agent of the namespace whose interface answers {"allow": bool, "reason": string}
+                        for the JSON value it gets as input. It must allow this agent as a caller. A guard that does not
+                        answer counts as a block. Its calls are not charged to the run's budget.
+                      maxLength: 253
+                      type: string
+                    cel:
+                      description: |-
+                        CEL is a rule on the JSON value, named self, that must be true, such as "self.refund.amount <= 500".
+                        A rule that cannot be evaluated, for example on a missing field, fails.
+                      maxLength: 2048
+                      type: string
+                    check:
+                      description: |-
+                        Check is a built-in check of every string in the JSON: secrets (private keys, cloud, Git host,
+                        and model provider tokens, JWTs), pii (see types), size, or denylist.
+                      enum:
+                      - secrets
+                      - pii
+                      - size
+                      - denylist
+                      type: string
+                    interface:
+                      description: 'Interface of the guard agent. Default: check.'
+                      maxLength: 63
+                      type: string
+                    maxBytes:
+                      description: MaxBytes bounds the whole JSON value (size check).
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    maxLength:
+                      description: MaxLength bounds every string, in characters (size
+                        check).
+                      format: int32
+                      minimum: 1
+                      type: integer
+                    patterns:
+                      description: Patterns the denylist check matches, as RE2 regular
+                        expressions.
+                      items:
+                        type: string
+                      maxItems: 64
+                      type: array
+                    types:
+                      description: 'Types limits the pii check: email, phone, iban,
+                        card, ip. Default: all.'
+                      items:
+                        enum:
+                        - email
+                        - phone
+                        - iban
+                        - card
+                        - ip
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: set
+                    version:
+                      description: 'Version of the guard agent''s interface. Default:
+                        v1.'
+                      maxLength: 63
+                      type: string
+                    words:
+                      description: Words the denylist check matches as whole words,
+                        ignoring case.
+                      items:
+                        type: string
+                      maxItems: 256
+                      type: array
+                  type: object
+                  x-kubernetes-validations:
+                  - message: a guardrail is exactly one of check, cel, or agent
+                    rule: '[has(self.check), has(self.cel), has(self.agent)].exists_one(x,
+                      x)'
+                  - message: interface and version are for a guard agent
+                    rule: has(self.agent) || (!has(self.interface) && !has(self.version))
+                  - message: redact works only with the secrets, pii, and denylist
+                      checks
+                    rule: '!has(self.action) || self.action != ''redact'' || (has(self.check)
+                      && self.check != ''size'')'
+                  - message: types is for the pii check
+                    rule: '!has(self.types) || (has(self.check) && self.check == ''pii'')'
+                  - message: maxBytes and maxLength are for the size check
+                    rule: (!has(self.maxBytes) && !has(self.maxLength)) || (has(self.check)
+                      && self.check == 'size')
+                  - message: the size check needs maxBytes or maxLength
+                    rule: '!has(self.check) || self.check != ''size'' || has(self.maxBytes)
+                      || has(self.maxLength)'
+                  - message: words and patterns are for the denylist check
+                    rule: (!has(self.words) && !has(self.patterns)) || (has(self.check)
+                      && self.check == 'denylist')
+                  - message: the denylist check needs words or patterns
+                    rule: '!has(self.check) || self.check != ''denylist'' || has(self.words)
+                      || has(self.patterns)'
+                maxItems: 16
+                type: array
+              maxRecords:
+                description: |-
+                  MaxRecords is the most records the knowledge keeps; a write of a new key over it is refused.
+                  Default 10000.
+                format: int32
+                maximum: 100000
+                minimum: 1
+                type: integer
+              retention:
+                description: |-
+                  Retention, when set, expires records a while after their last write. Default: records are kept
+                  until an editor deletes them.
+                properties:
+                  ttl:
+                    description: TTL is how long a record is kept from its last write.
+                    type: string
+                required:
+                - ttl
+                type: object
+              search:
+                default: fulltext
+                description: |-
+                  Search is how records are found: fulltext, PostgreSQL full-text search, or vector, by meaning
+                  with the embedding model (pgvector).
+                enum:
+                - fulltext
+                - vector
+                type: string
+            required:
+            - access
+            - description
+            - editors
+            type: object
+            x-kubernetes-validations:
+            - message: knowledge guardrails are built-in checks or CEL; guard agents
+                are not supported here
+              rule: '!has(self.guardrails) || self.guardrails.all(g, !has(g.agent))'
+            - message: 'search: vector needs an embedding, and an embedding needs
+                search: vector'
+              rule: (has(self.search) && self.search == 'vector') == has(self.embedding)
+          status:
+            description: AgentKnowledgeStatus is the observed state of an AgentKnowledge.
+            properties:
+              observedGeneration:
+                format: int64
+                type: integer
+              usedBy:
+                description: UsedBy is the number of Agents in the namespace that
+                  use the knowledge with access granted.
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

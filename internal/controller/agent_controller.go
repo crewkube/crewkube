@@ -502,6 +502,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&crewkubev1alpha1.AgentPolicy{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Watches(&crewkubev1alpha1.AgentProfile{}, handler.EnqueueRequestsFromMapFunc(r.agentsNamingProfile)).
 		Watches(&crewkubev1alpha1.AgentMemory{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingMemory)).
+		Watches(&crewkubev1alpha1.AgentKnowledge{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingKnowledge)).
 		Watches(&discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.onDemandAgents)).
 		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Watches(&crewkubev1alpha1.AgentEvaluation{}, handler.EnqueueRequestsFromMapFunc(evaluatedAgent)).
@@ -544,7 +545,7 @@ func (r *AgentReconciler) agentsUsing(ctx context.Context, o client.Object) []re
 	withProfiles(ctx, r.Client, agents.Items)
 	var reqs []reconcile.Request
 	for _, a := range agents.Items {
-		if a.Spec.Model.Provider == o.GetName() || len(a.Spec.Memory) > 0 { // a memory may embed with it
+		if a.Spec.Model.Provider == o.GetName() || len(a.Spec.Memory)+len(a.Spec.Knowledge) > 0 { // they may embed with it
 			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&a)})
 		}
 	}

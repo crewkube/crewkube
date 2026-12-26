@@ -495,7 +495,7 @@ var _ = Describe("ModelProvider reconciler", func() {
 		var roles rbacv1.RoleList
 		Expect(k8sClient.List(ctx, &roles, client.InNamespace(ns))).To(Succeed())
 		Expect(roles.Items).To(HaveLen(1))
-		Expect(roles.Items[0].Rules[0].Resources).To(Equal([]string{"agents", "agentprofiles", "agentmemories", "modelproviders"}))
+		Expect(roles.Items[0].Rules[0].Resources).To(Equal([]string{"agents", "agentprofiles", "agentmemories", "agentknowledges", "modelproviders"}))
 
 		By("removing the last provider that needs it")
 		Expect(k8sClient.Delete(ctx, p)).To(Succeed())

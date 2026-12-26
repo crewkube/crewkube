@@ -25,6 +25,7 @@ kind: Agent
 | `spec.toolSearch.threshold` | int, 1–64 | With more declared tools than this, the model sees only the pinned tools plus `tools_search` and `tools_call`, served by the gate ([Many tools](https://crewkube.com/concepts/tools/#many-tools)). |
 | `spec.toolSearch.pinned[]` | strings | Declared tools the model always sees, at most 16. |
 | `spec.memory[]` | list | The [AgentMemories](#agentmemory) of the namespace the agent uses, at most 8: `name` and `mode`, `read` (default) or `readWrite`. The gate serves each as tools; the effective mode is the lower of this one and the memory's `access`. A memory that is missing or grants no access holds the Agent back (`MemoryAccessDenied`). From v0.4. |
+| `spec.knowledge[]` | list | The [AgentKnowledges](#agentknowledge) of the namespace the agent searches, at most 8: `name`. The gate serves each as the tool `<name>_search`; agents never write knowledge. A knowledge that is missing or grants no access holds the Agent back (`KnowledgeAccessDenied`). From v0.4. |
 | `spec.applicationRef.name` | string | Makes the agent a member of an [Application](#application) in its namespace. |
 | `spec.limits.concurrency` | int | Calls one replica serves at once, synchronous and asynchronous together. Default 4. More synchronous calls get `503 Overloaded` with `Retry-After`. |
 | `spec.limits.budget.maxDuration` | duration | Deadline of one call, at least `1s`. Default `60s`. |
@@ -181,7 +182,7 @@ apiVersion: crewkube.com/v1alpha1
 kind: StateStore
 ```
 
-One connection to a Redis or PostgreSQL server that holds the state of its namespace's agents: sessions on either, asynchronous runs on PostgreSQL; long-term memory on PostgreSQL follows in v0.4. Agents need no field: an Agent with a session-enabled interface uses the store serving `sessions`. Unlike a ToolProvider, the operator connects to the store itself, to check it before any data lands.
+One connection to a Redis or PostgreSQL server that holds the state of its namespace's agents: sessions on either, asynchronous runs on PostgreSQL; long-term memory and knowledge on PostgreSQL. Agents need no field: an Agent with a session-enabled interface uses the store serving `sessions`. Unlike a ToolProvider, the operator connects to the store itself, to check it before any data lands.
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -337,9 +338,10 @@ Agent:
 | `SkillToolMissing` | `ResolvedRefs` | A skill requires a tool the Agent does not declare. |
 | `RunStoreUnavailable` | `ResolvedRefs` | A StateStore in the namespace serves `runs`, and it is not ready. The Agent's async runs never move silently to another store; a running Agent keeps its last configuration. |
 | `MemoryAccessDenied` | `ResolvedRefs` | An [AgentMemory](#agentmemory) the Agent names does not exist or grants it no access. |
-| `MemoryStoreUnavailable` | `ResolvedRefs` | The Agent uses a memory, but no ready StateStore in the namespace serves `memory`. |
-| `StoreUnsuitable` | `ResolvedRefs` | The Agent uses a vector memory, but the StateStore serving `memory` has no pgvector (`status.vectorSearch` is false). |
-| `EmbeddingUnsupported` | `ResolvedRefs` | A vector memory's embedding provider is not of type `openai` or `openai-compatible`. A missing or not admitting provider is `ModelProviderNotFound` or `ModelProviderAccessDenied`. |
+| `KnowledgeAccessDenied` | `ResolvedRefs` | An [AgentKnowledge](#agentknowledge) the Agent names does not exist or grants it no access. |
+| `MemoryStoreUnavailable` | `ResolvedRefs` | The Agent uses a memory or knowledge, but no ready StateStore in the namespace serves `memory`. |
+| `StoreUnsuitable` | `ResolvedRefs` | The Agent uses a vector memory or knowledge, but the StateStore serving `memory` has no pgvector (`status.vectorSearch` is false). |
+| `EmbeddingUnsupported` | `ResolvedRefs` | A vector memory's or knowledge's embedding provider is not of type `openai` or `openai-compatible`. A missing or not admitting provider is `ModelProviderNotFound` or `ModelProviderAccessDenied`. |
 | `SessionStoreUnavailable` | `ResolvedRefs` | An interface has a `session`, but no ready StateStore in the namespace serves `sessions`. |
 | `UnsupportedCapability` | `ResolvedRefs` | A skill has scripts, the runner cannot run code, and `ignoreScripts` is not set. |
 | `ToolTargetNotFound` | `ResolvedRefs` | A tool's peer Agent, its interface version, or its Service or port does not exist. |
@@ -391,6 +393,9 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |
 | `GET /v1/memory/{name}` | The caller's (or user's) records of an [AgentMemory](#agentmemory) the agent uses: `{"records": [...]}` with text, kind, times, and provenance, newest first, at most 1,000. See [Memory](#memory). |
 | `DELETE /v1/memory/{name}` | Deletes all of them: `{"deleted": <count>}`. |
+| `GET /v1/knowledge/{name}` | For an editor of an [AgentKnowledge](#agentknowledge) the agent uses: `{"records": [...]}` with key, text, source, editor, times, and digests, newest first, at most 1,000. See [Knowledge](#knowledge). |
+| `PUT /v1/knowledge/{name}/records/{key}` | Writes one record, `{"text", "source"?}`: `201` for a new key, `200` for a replaced one, `{"key", "digest", "previous"}`. |
+| `DELETE /v1/knowledge/{name}/records/{key}` | Deletes one record: `{"deleted": <key>}`, or `404`. |
 | `GET /health/live`, `GET /health/ready` | Probes. |
 
 ### Headers
@@ -426,6 +431,10 @@ An interface with a `session` keeps a conversation ([Sessions](https://crewkube.
 
 `/v1/memory/{name}` is scoped exactly like the memory's tools: a `user` memory answers the records of the user in the user context (`Crewkube-User` from a caller with `assertsUser`, or a verified `Crewkube-User-Token`), a `caller` memory those of the caller, for requests without a user. The caller must be allowed on one of the agent's interfaces. The other partition kind is `403 MemoryAccessDenied`.
 
+### Knowledge
+
+`/v1/knowledge/{name}` answers only the knowledge's `editors`, any other caller `403 Forbidden`; being allowed on an interface is neither needed nor enough. A write runs the knowledge's guardrails (`422 GuardrailViolation`), and a text over 8 KiB or an invalid key is `400 InvalidInput`. In a vector knowledge, the gate embeds the text before it stores it; a failing embedding model is `502 ModelUnavailable`.
+
 ### Errors
 
 Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with a `code`:
@@ -437,6 +446,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 401 | `Unauthenticated` | No token, or a token that is invalid, expired, or for another audience; also an invalid `Crewkube-User-Token`. |
 | 403 | `Forbidden` | The caller is not allowed on this interface, or sent a user context without `assertsUser`. |
 | 403 | `MemoryAccessDenied` | On `/v1/memory`: a `user` memory without a user context, or a `caller` memory with one. |
+| 409 | `KnowledgeFull` | On `/v1/knowledge`: a new key in a knowledge that holds its `maxRecords`. |
 | 404 | `NotFound` | Unknown interface, version, or run. |
 | 404 | `SessionNotFound` | Unknown or expired session, or one of another owner or interface version. |
 | 409 | `SessionBusy` | Another turn of the session is running. |

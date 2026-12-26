@@ -166,7 +166,8 @@ func main() {
 		}
 	}
 	if f.MemoryStore != nil {
-		vectors := slices.ContainsFunc(f.Memories, func(m gate.Memory) bool { return m.Embedding != nil })
+		vectors := slices.ContainsFunc(f.Memories, func(m gate.Memory) bool { return m.Embedding != nil }) ||
+			slices.ContainsFunc(f.Knowledge, func(k gate.Knowledge) bool { return k.Embedding != nil })
 		cfg.MemoryStore, err = gate.NewMemoryStore(ctx, f.MemoryStore, agent.Agent.Namespace, vectors)
 		if err != nil {
 			fail("memory store unavailable", err)

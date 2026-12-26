@@ -169,6 +169,7 @@ rules:
       - agentpolicies
       - agentprofiles
       - agentmemories
+      - agentknowledges
       - agenttriggers
       - agentevaluations
       - flows
@@ -193,6 +194,7 @@ rules:
       - agentpolicies/status
       - agentprofiles/status
       - agentmemories/status
+      - agentknowledges/status
       - agenttriggers/status
       - agentevaluations/status
       - flows/status

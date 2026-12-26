@@ -59,10 +59,12 @@ func NewMemoryStore(ctx context.Context, cfg *StoreConfig, namespace string, vec
 		// One column of any length: a memory's vectors keep the length of its dimensions.
 		// shortcut: no ANN index (it needs a fixed length), so a search scans the partition's rows; add a
 		// per-memory partial index when partitions grow past tens of thousands of records.
-		if _, err := db.Exec(ctx, `ALTER TABLE memory_records ADD COLUMN IF NOT EXISTS embedding `+s.vector); err != nil {
-			if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "42701" { // another replica added it
-				db.Close()
-				return nil, err
+		for _, table := range []string{"memory_records", "knowledge_records"} {
+			if _, err := db.Exec(ctx, `ALTER TABLE `+table+` ADD COLUMN IF NOT EXISTS embedding `+s.vector); err != nil {
+				if pgErr, ok := errors.AsType[*pgconn.PgError](err); !ok || pgErr.Code != "42701" { // another replica added it
+					db.Close()
+					return nil, err
+				}
 			}
 		}
 	}
@@ -155,8 +157,76 @@ func (s *postgresMemory) expire(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		if _, err := s.db.Exec(ctx, `DELETE FROM memory_records WHERE expires <= now()`); err != nil {
-			slog.Warn("expired memory records not deleted", "error", err)
+		for _, table := range []string{"memory_records", "knowledge_records"} {
+			if _, err := s.db.Exec(ctx, `DELETE FROM `+table+` WHERE expires <= now()`); err != nil {
+				slog.Warn("expired records not deleted", "table", table, "error", err)
+			}
 		}
 	}
+}
+
+func (s *postgresMemory) PutKnowledge(ctx context.Context, knowledge string, rec KnowledgeRecord, max int) (string, error) {
+	var previous string
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// One writer per knowledge at a time, so concurrent new keys cannot pass maxRecords together.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('crewkube.knowledge'), hashtext(current_schema() || $1))`,
+			knowledge); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `SELECT digest FROM knowledge_records WHERE knowledge = $1 AND key = $2`, knowledge, rec.Key).
+			Scan(&previous)
+		if errors.Is(err, pgx.ErrNoRows) {
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM knowledge_records WHERE knowledge = $1
+				AND (expires IS NULL OR expires > now())`, knowledge).Scan(&n); err != nil {
+				return err
+			}
+			if n >= max {
+				return errKnowledgeFull
+			}
+		} else if err != nil {
+			return err
+		}
+		columns, values, set, args := "", "", "", []any{knowledge, rec.Key, rec.Text, rec.Source, rec.Editor, rec.Updated,
+			rec.Expires, rec.Digest, previous}
+		if s.vector != "" {
+			columns, values, set = ", embedding", ", $10::"+s.vector, ", embedding = EXCLUDED.embedding"
+			args = append(args, vectorLiteral(rec.Embedding))
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO knowledge_records (knowledge, key, text, source, editor, updated, expires, digest,
+			previous`+columns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9`+values+`) ON CONFLICT (knowledge, key) DO UPDATE SET
+			text = EXCLUDED.text, source = EXCLUDED.source, editor = EXCLUDED.editor, updated = EXCLUDED.updated,
+			expires = EXCLUDED.expires, digest = EXCLUDED.digest, previous = EXCLUDED.previous`+set, args...)
+		return err
+	})
+	return previous, err
+}
+
+func (s *postgresMemory) DeleteKnowledge(ctx context.Context, knowledge, key string) (bool, error) {
+	tag, err := s.db.Exec(ctx, `DELETE FROM knowledge_records WHERE knowledge = $1 AND key = $2`, knowledge, key)
+	return tag.RowsAffected() > 0, err
+}
+
+func (s *postgresMemory) SearchKnowledge(ctx context.Context, knowledge, query string, vector []float32,
+	limit int) ([]KnowledgeRecord, error) {
+	const columns = `SELECT key, text, source, editor, updated, expires, digest, previous FROM knowledge_records
+		WHERE knowledge = $1 AND (expires IS NULL OR expires > now())`
+	var rows pgx.Rows
+	var err error
+	if vector != nil && s.vector != "" {
+		rows, err = s.db.Query(ctx, columns+` ORDER BY embedding `+s.distance+` $2::`+s.vector+`, updated DESC LIMIT $3`,
+			knowledge, vectorLiteral(vector), limit)
+	} else {
+		rows, err = s.db.Query(ctx, columns+` AND ($2 = '' OR words @@ to_tsquery('simple', $2))
+			ORDER BY CASE WHEN $2 = '' THEN 0 ELSE ts_rank(words, to_tsquery('simple', $2)) END DESC, updated DESC
+			LIMIT $3`, knowledge, searchQuery(query), limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (KnowledgeRecord, error) {
+		var r KnowledgeRecord
+		err := row.Scan(&r.Key, &r.Text, &r.Source, &r.Editor, &r.Updated, &r.Expires, &r.Digest, &r.Previous)
+		return r, err
+	})
 }

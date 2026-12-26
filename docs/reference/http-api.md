@@ -18,6 +18,9 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |
 | `GET /v1/memory/{name}` | The caller's (or user's) records of an [AgentMemory](agentmemory.md) the agent uses: `{"records": [...]}` with text, kind, times, and provenance, newest first, at most 1,000. See [Memory](#memory). |
 | `DELETE /v1/memory/{name}` | Deletes all of them: `{"deleted": <count>}`. |
+| `GET /v1/knowledge/{name}` | For an editor of an [AgentKnowledge](agentknowledge.md) the agent uses: `{"records": [...]}` with key, text, source, editor, times, and digests, newest first, at most 1,000. See [Knowledge](#knowledge). |
+| `PUT /v1/knowledge/{name}/records/{key}` | Writes one record, `{"text", "source"?}`: `201` for a new key, `200` for a replaced one, `{"key", "digest", "previous"}`. |
+| `DELETE /v1/knowledge/{name}/records/{key}` | Deletes one record: `{"deleted": <key>}`, or `404`. |
 | `GET /health/live`, `GET /health/ready` | Probes. |
 
 ## Headers
@@ -53,6 +56,10 @@ An interface with a `session` keeps a conversation ([Sessions](../concepts/inter
 
 `/v1/memory/{name}` is scoped exactly like the memory's tools: a `user` memory answers the records of the user in the user context (`Crewkube-User` from a caller with `assertsUser`, or a verified `Crewkube-User-Token`), a `caller` memory those of the caller, for requests without a user. The caller must be allowed on one of the agent's interfaces. The other partition kind is `403 MemoryAccessDenied`.
 
+## Knowledge
+
+`/v1/knowledge/{name}` answers only the knowledge's `editors`, any other caller `403 Forbidden`; being allowed on an interface is neither needed nor enough. A write runs the knowledge's guardrails (`422 GuardrailViolation`), and a text over 8 KiB or an invalid key is `400 InvalidInput`. In a vector knowledge, the gate embeds the text before it stores it; a failing embedding model is `502 ModelUnavailable`.
+
 ## Errors
 
 Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with a `code`:
@@ -64,6 +71,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 401 | `Unauthenticated` | No token, or a token that is invalid, expired, or for another audience; also an invalid `Crewkube-User-Token`. |
 | 403 | `Forbidden` | The caller is not allowed on this interface, or sent a user context without `assertsUser`. |
 | 403 | `MemoryAccessDenied` | On `/v1/memory`: a `user` memory without a user context, or a `caller` memory with one. |
+| 409 | `KnowledgeFull` | On `/v1/knowledge`: a new key in a knowledge that holds its `maxRecords`. |
 | 404 | `NotFound` | Unknown interface, version, or run. |
 | 404 | `SessionNotFound` | Unknown or expired session, or one of another owner or interface version. |
 | 409 | `SessionBusy` | Another turn of the session is running. |

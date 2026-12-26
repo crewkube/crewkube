@@ -87,6 +87,14 @@ type MemoryStore interface {
 	Forget(ctx context.Context, memory, partition, id string) (bool, error)
 	// Erase deletes every record of the partition and returns how many.
 	Erase(ctx context.Context, memory, partition string) (int64, error)
+
+	// PutKnowledge writes a knowledge record by its key and returns the digest of the version it
+	// replaced, empty for a new key; a new key in a knowledge holding max records is errKnowledgeFull.
+	PutKnowledge(ctx context.Context, knowledge string, rec KnowledgeRecord, max int) (string, error)
+	// DeleteKnowledge deletes one record and reports whether it existed.
+	DeleteKnowledge(ctx context.Context, knowledge, key string) (bool, error)
+	// SearchKnowledge returns at most limit unexpired records, best first like Search.
+	SearchKnowledge(ctx context.Context, knowledge, query string, vector []float32, limit int) ([]KnowledgeRecord, error)
 }
 
 // The memory tools' operations and record kinds (0001 §6.9).
@@ -213,8 +221,8 @@ func (g *Gate) memoryCall(w http.ResponseWriter, r *http.Request, current *run, 
 		}
 		var vector []float32
 		if m.Embedding != nil && args.Query != "" {
-			if vector, err = g.embed(ctx, current, m, args.Query); err != nil {
-				g.embeddingFailed(w, current, m, err, answer)
+			if vector, err = g.embed(ctx, current, m.Embedding, args.Query); err != nil {
+				g.embeddingFailed(w, current, "memory/"+m.Name, err, answer)
 				return
 			}
 		}
@@ -244,8 +252,8 @@ func (g *Gate) memoryCall(w http.ResponseWriter, r *http.Request, current *run, 
 			Expires: now.Add(g.memoryTTL(m)), Agent: g.cfg.Agent.Agent.Name, Revision: g.cfg.Revision,
 			RunID: current.id, SessionID: current.session}
 		if m.Embedding != nil {
-			if rec.Embedding, err = g.embed(ctx, current, m, rec.Text); err != nil {
-				g.embeddingFailed(w, current, m, err, answer)
+			if rec.Embedding, err = g.embed(ctx, current, m.Embedding, rec.Text); err != nil {
+				g.embeddingFailed(w, current, "memory/"+m.Name, err, answer)
 				return
 			}
 		}
@@ -270,15 +278,16 @@ func (g *Gate) memoryCall(w http.ResponseWriter, r *http.Request, current *run, 
 	protocol.WriteJSON(w, http.StatusOK, protocol.ToolAnswer{Result: body})
 }
 
-// embed turns a text into the memory's vector with its embedding model, charged to the run's tokens and
-// cost like a model answer.
-func (g *Gate) embed(ctx context.Context, current *run, m *memory, text string) ([]float32, error) {
+// embed turns a text into a vector with the embedding model, charged to the run's tokens and cost like a
+// model answer; without a run (an editor's write of knowledge) it is charged to none.
+func (g *Gate) embed(ctx context.Context, current *run, e *Embedding, text string) ([]float32, error) {
 	for _, dim := range []string{dimTokens, dimCost} {
-		if err := current.budget.check(dim); err != nil {
-			return nil, err
+		if current != nil {
+			if err := current.budget.check(dim); err != nil {
+				return nil, err
+			}
 		}
 	}
-	e := m.Embedding
 	body, _ := json.Marshal(map[string]any{"model": e.Model, "input": text, "dimensions": e.Dimensions})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(e.URL, "/")+"/embeddings", bytes.NewReader(body))
 	if err != nil {
@@ -286,7 +295,9 @@ func (g *Gate) embed(ctx context.Context, current *run, m *memory, text string) 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Crewkube-Agent", g.cfg.Agent.Agent.Namespace+"/"+g.cfg.Agent.Agent.Name)
-	req.Header.Set("Crewkube-Run-Id", current.id)
+	if current != nil {
+		req.Header.Set("Crewkube-Run-Id", current.id)
+	}
 	if e.TokenFile != "" {
 		token, err := os.ReadFile(e.TokenFile)
 		if err != nil {
@@ -311,23 +322,25 @@ func (g *Gate) embed(ctx context.Context, current *run, m *memory, text string) 
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&answer); err != nil {
 		return nil, fmt.Errorf("invalid embedding answer: %w", err)
 	}
-	g.charge(current, answer.Usage, resp.Header.Get(costHeader), e.Pricing)
+	if current != nil {
+		g.charge(current, answer.Usage, resp.Header.Get(costHeader), e.Pricing)
+	}
 	if len(answer.Data) != 1 || len(answer.Data[0].Embedding) != e.Dimensions {
 		return nil, fmt.Errorf("the embedding model did not return one vector of %d dimensions", e.Dimensions)
 	}
 	return answer.Data[0].Embedding, nil
 }
 
-// embeddingFailed answers a memory call whose embedding failed: over budget like any model call,
-// otherwise a tool error the model can adapt to, reported as a failing dependency.
-func (g *Gate) embeddingFailed(w http.ResponseWriter, current *run, m *memory, err error, answer func(code, detail string)) {
+// embeddingFailed answers a memory or knowledge call whose embedding failed: over budget like any model
+// call, otherwise a tool error the model can adapt to, reported as a failing dependency.
+func (g *Gate) embeddingFailed(w http.ResponseWriter, current *run, dependency string, err error, answer func(code, detail string)) {
 	if errors.Is(err, errBudget) {
 		current.overBudget(w, err)
 		return
 	}
-	slog.Warn("embedding failed", "memory", m.Name, "error", err)
-	g.cfg.Dependencies.Observe("memory/"+m.Name, "the embedding model failed: "+err.Error())
-	answer(protocol.ToolFailed, "the memory's embedding model did not answer")
+	slog.Warn("embedding failed", "dependency", dependency, "error", err)
+	g.cfg.Dependencies.Observe(dependency, "the embedding model failed: "+err.Error())
+	answer(protocol.ToolFailed, "the embedding model did not answer")
 }
 
 // memoryTTL is a memory's retention, capped by the AgentPolicy's maxRetention.

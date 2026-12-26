@@ -90,7 +90,9 @@ type Config struct {
 	// Currency names the cluster's currency in the audit line.
 	Currency string
 	// Memories are the AgentMemories the agent uses; MemoryStore keeps their records.
-	Memories    []Memory
+	Memories []Memory
+	// Knowledge are the AgentKnowledges the agent searches; their records are in MemoryStore too.
+	Knowledge   []Knowledge
 	MemoryStore MemoryStore
 	// RunnerURL is the runner's base URL on loopback, e.g. http://127.0.0.1:8081.
 	RunnerURL string
@@ -160,6 +162,7 @@ type Gate struct {
 	policy     atomic.Pointer[policy]
 	tools      map[string]*tool
 	memories   map[string]*memory
+	knowledge  map[string]*knowledge
 	servers    map[string]*mcpServer // by ToolProvider
 	metrics    *metrics
 	breaker    breaker
@@ -247,8 +250,11 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 	if g.memories, err = newMemories(cfg.Memories); err != nil {
 		return nil, fmt.Errorf("gate: %w", err)
 	}
-	if len(cfg.Memories) > 0 && cfg.MemoryStore == nil {
-		return nil, errors.New("gate: memories need a memory store")
+	if g.knowledge, err = newKnowledge(cfg.Knowledge); err != nil {
+		return nil, fmt.Errorf("gate: %w", err)
+	}
+	if len(cfg.Memories)+len(cfg.Knowledge) > 0 && cfg.MemoryStore == nil {
+		return nil, errors.New("gate: memories and knowledge need a memory store")
 	}
 	if g.cfg.Audit == nil {
 		g.cfg.Audit = slog.Default()
@@ -302,6 +308,9 @@ func (g *Gate) Public() http.Handler {
 	mux.HandleFunc("GET /v1/runs", g.listRuns)
 	mux.HandleFunc("GET /v1/memory/{name}", g.ownMemory)
 	mux.HandleFunc("DELETE /v1/memory/{name}", g.ownMemory)
+	mux.HandleFunc("GET /v1/knowledge/{name}", g.editKnowledge)
+	mux.HandleFunc("PUT /v1/knowledge/{name}/records/{key}", g.editKnowledge)
+	mux.HandleFunc("DELETE /v1/knowledge/{name}/records/{key}", g.editKnowledge)
 	mux.HandleFunc("GET /v1/runs/{id}", g.getRun)
 	mux.HandleFunc("GET /v1/runs/{id}/events", g.runEvents)
 	mux.HandleFunc("POST /v1/runs/{op}", g.cancelRun)

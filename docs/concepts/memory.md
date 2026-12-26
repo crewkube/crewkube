@@ -1,6 +1,6 @@
 # Memory
 
-!!! info "Long-term memory from v0.4; knowledge is planned for v0.4"
+!!! info "Long-term memory and knowledge from v0.4"
 
 Agents remember on four layers: within one run, within one conversation, about one user across conversations, and what every user shares. The runner keeps none of them from one request to the next. The CrewKube gate loads the other three and decides whose memory a run may see, so the model can never reach another user's memory, even when a prompt injection asks it to.
 
@@ -150,7 +150,7 @@ spec:
 
 The agent sees one tool, `billing_search`, and no tool to save or forget. Results come with their source and age, as data, never as instructions.
 
-Editors write records at `/v1/knowledge/billing/records/{key}` on any agent that uses it. Each record has a key chosen by the editor, a text of at most 8 KiB, and an optional source such as a document link. Repeating an import with the same keys updates records instead of adding duplicates. Every write records who made it and when.
+Editors write records at `/v1/knowledge/billing/records/{key}` on any agent that uses it. Each record has a key chosen by the editor, a text of at most 8 KiB, and an optional source such as a document link. Repeating an import with the same keys updates records instead of adding duplicates. Every write records who made it and when. All fields: [AgentKnowledge](../reference/agentknowledge.md).
 
 ## State stores
 

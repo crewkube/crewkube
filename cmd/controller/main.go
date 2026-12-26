@@ -325,6 +325,10 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "agentmemory")
 		os.Exit(1)
 	}
+	if err := (&controller.AgentKnowledgeReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "agentknowledge")
+		os.Exit(1)
+	}
 	// +kubebuilder:scaffold:builder
 	if runCountsAddr != "" {
 		if err := mgr.Add(&controller.RunCountServer{Addr: runCountsAddr, Reader: mgr.GetCache(),

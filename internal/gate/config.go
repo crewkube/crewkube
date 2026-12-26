@@ -79,7 +79,9 @@ type File struct {
 	RunStore *StoreConfig `json:"runStore,omitempty"`
 	// Memories are the AgentMemories the agent uses, served as tools (0001 §6.9).
 	Memories []Memory `json:"memories,omitempty"`
-	// MemoryStore is the namespace's PostgreSQL StateStore serving memory; set with Memories.
+	// Knowledge are the AgentKnowledges the agent searches, served as tools (0001 §6.10).
+	Knowledge []Knowledge `json:"knowledge,omitempty"`
+	// MemoryStore is the namespace's PostgreSQL StateStore serving memory; set with Memories or Knowledge.
 	MemoryStore *StoreConfig `json:"memoryStore,omitempty"`
 
 	modelURL *url.URL
@@ -219,6 +221,7 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		Pricing:             f.Pricing,
 		Currency:            f.Currency,
 		Memories:            f.Memories,
+		Knowledge:           f.Knowledge,
 		RunnerURL:           runnerURL,
 		ModelURL:            f.modelURL,
 		ModelToken:          f.ModelTokenFile,

@@ -86,6 +86,21 @@ var migrations = []string{
 	`CREATE INDEX memory_records_partition ON memory_records (memory, partition_key, created)`,
 	`CREATE INDEX memory_records_words ON memory_records USING gin (words)`,
 	`CREATE INDEX memory_records_expires ON memory_records (expires)`,
+	// Shared knowledge (0001 §6.10): one row per editor-chosen key; expires is NULL without a TTL.
+	`CREATE TABLE knowledge_records (
+		knowledge text NOT NULL,
+		key text NOT NULL,
+		text text NOT NULL,
+		words tsvector GENERATED ALWAYS AS (to_tsvector('simple', text)) STORED,
+		source text NOT NULL,
+		editor text NOT NULL,
+		updated timestamptz NOT NULL,
+		expires timestamptz,
+		digest text NOT NULL,
+		previous text NOT NULL,
+		PRIMARY KEY (knowledge, key))`,
+	`CREATE INDEX knowledge_records_words ON knowledge_records USING gin (words)`,
+	`CREATE INDEX knowledge_records_expires ON knowledge_records (expires)`,
 }
 
 // openPostgres connects with the store's role to the namespace's schema and applies the migrations.

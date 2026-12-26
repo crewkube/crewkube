@@ -394,6 +394,24 @@ spec:
 			To(Equal("writer true"))
 		Expect(sql("DELETE FROM " + records + " WHERE revision = '" + revision + "'")).To(HavePrefix("DELETE"))
 		Expect(sql("SELECT count(*) FROM " + records + " WHERE revision = '" + revision + "'")).To(Equal("0"))
+
+		// Knowledge is read-only for agents: only its editor writes, through any agent that uses it, and
+		// every run finds the record, with or without a user.
+		Eventually(reason("agent", "loner", "ResolvedRefs"), "1m", "2s").Should(Equal("False/KnowledgeAccessDenied"))
+		put := func(name, sa, key, body string) (string, string) {
+			return curlAs(name, "", "-X", "PUT", "-H", "Content-Type: application/json",
+				"-H", "Authorization: Bearer "+token(sa, "crewkube.com/"+agentNS), "-d", body, "http://reader/v1/knowledge/faq/records/"+key)
+		}
+		status, body := put("kn-agent", "reader", "hours", `{"text":"x"}`)
+		Expect(status).To(Equal("403"), "the agent's own identity: "+body)
+		status, body = put("kn-secret", "knowledge-sync", "key", `{"text":"-----BEGIN PRIVATE KEY-----not-a-key-----END PRIVATE KEY-----"}`)
+		Expect(status).To(Equal("422"), body)
+		status, body = put("kn-put", "knowledge-sync", "hours", `{"text":"Support in German runs 9 to 17.","source":"https://example.com/hours"}`)
+		Expect(status).To(Equal("201"), body)
+		Expect(sql("SELECT editor || ' ' || source FROM crewkube_crewkube_demo.knowledge_records WHERE knowledge = 'faq' AND key = 'hours'")).
+			To(Equal("system:serviceaccount:crewkube-demo:knowledge-sync https://example.com/hours"))
+		Expect(ask("kn-ask", "reader", "", "german")).To(ContainSubstring("Support in German runs 9 to 17."))
+		Expect(ask("kn-ask-bob", "reader", "bob", "german")).To(ContainSubstring("Support in German runs 9 to 17."))
 	})
 })
 

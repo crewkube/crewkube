@@ -776,6 +776,27 @@ spec:
                 - name
                 - version
                 x-kubernetes-list-type: map
+              knowledge:
+                description: |-
+                  Knowledge names the AgentKnowledges of the namespace the agent searches. The gate serves each as
+                  the tool <name>_search; agents never write knowledge.
+                items:
+                  description: KnowledgeRef is one AgentKnowledge an agent searches.
+                  properties:
+                    name:
+                      description: |-
+                        Name of an AgentKnowledge in the agent's namespace; its search tool is named after it, and no
+                        memory of the agent may have the same name.
+                      pattern: ^[a-z][a-z0-9]{0,30}$
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 8
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               limits:
                 description: 'Limits are the agent''s own limits. Default: 60 s per
                   call, 4 calls at once per replica.'
