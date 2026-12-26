@@ -12,3 +12,7 @@
 # Re-include Go module files
 !go.mod
 !go.sum
+
+# Never walk these for Go files: the build context stays small, and .git is not read at all.
+.git
+bin
