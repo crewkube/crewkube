@@ -5,7 +5,7 @@ apiVersion: crewkube.com/v1alpha1
 kind: StateStore
 ```
 
-One connection to a Redis or PostgreSQL server that holds the state of its namespace's agents: sessions on either; long-term memory and asynchronous runs on PostgreSQL follow in v0.4. Agents need no field: an Agent with a session-enabled interface uses the store serving `sessions`. Unlike a ToolProvider, the operator connects to the store itself, to check it before any data lands.
+One connection to a Redis or PostgreSQL server that holds the state of its namespace's agents: sessions on either, asynchronous runs on PostgreSQL; long-term memory on PostgreSQL follows in v0.4. Agents need no field: an Agent with a session-enabled interface uses the store serving `sessions`. Unlike a ToolProvider, the operator connects to the store itself, to check it before any data lands.
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -29,7 +29,7 @@ spec:
 | `spec.url` | string, required | `redis://host:port`, or `rediss://` for TLS; `postgresql://host:port/database`, with parameters such as `?sslmode=require`. No user or password in the URL. Use the Service's full name, such as `redis.data.svc`: the operator and the gates resolve it from their own namespaces. |
 | `spec.username` | string | The Redis ACL user, default `default`; the PostgreSQL role, required. |
 | `spec.credentialRef` | `{name, key}`, required | The user's password. The Secret must list `statestore/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
-| `spec.serves` | list, required | The state the store holds: `sessions`. |
+| `spec.serves` | list, required | The state the store holds: `sessions`, `runs` (PostgreSQL only). |
 | `status.serves` | list | The purposes it holds: those of `spec.serves` that no older StateStore claims. |
 | `status.lastChecked` | time | When the operator last checked the store. |
 | `status.conditions` | list | `Ready`. |
@@ -61,5 +61,9 @@ CREATE ROLE crewkube_support LOGIN PASSWORD 'PASSWORD';
 CREATE SCHEMA crewkube_support;
 GRANT USAGE, CREATE ON SCHEMA crewkube_support TO crewkube_support;
 ```
+
+### Runs
+
+A PostgreSQL store serving `runs` holds the namespace's new asynchronous runs instead of [AgentRun](agentrun.md) objects: `kubectl get agentruns` no longer shows them, and the gate's HTTP API (`GET /v1/runs`, `kubectl crewkube runs`) is the way to read them. The gates claim queued runs with a conditional update, as with AgentRuns; each gate marks its Pod alive every 30 seconds, and a running run whose Pod was last seen 2 minutes ago is `Interrupted`. Runs are deleted 7 days after they were accepted. Runs of a deleted Agent stay until then. The operator counts queued runs for [OnDemand](../concepts/agent.md#ondemand) agents with the store's credential. Runs already stored as AgentRuns are not moved.
 
 There is no in-memory store for development; one Redis or PostgreSQL Pod is enough. Whoever may change a StateStore decides where users' conversations are kept: grant that like access to Secrets. Sessions are not moved when the store changes.

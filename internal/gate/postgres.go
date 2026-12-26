@@ -56,6 +56,18 @@ var migrations = []string{
 		token text NOT NULL,
 		until timestamptz NOT NULL,
 		PRIMARY KEY (agent, id))`,
+	`CREATE TABLE runs (
+		name text PRIMARY KEY,
+		agent text NOT NULL,
+		phase text NOT NULL,
+		doc jsonb NOT NULL,
+		version bigint NOT NULL,
+		created timestamptz NOT NULL)`,
+	`CREATE INDEX runs_agent_phase ON runs (agent, phase)`,
+	`CREATE INDEX runs_created ON runs (created)`,
+	`CREATE TABLE run_pods (
+		pod text PRIMARY KEY,
+		seen timestamptz NOT NULL)`,
 }
 
 // openPostgres connects with the store's role to the namespace's schema and applies the migrations.

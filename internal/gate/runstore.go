@@ -162,14 +162,14 @@ func (s *kubeRunStore) List(ctx context.Context, selector string) ([]RunMeta, er
 
 func (s *kubeRunStore) SetPhase(ctx context.Context, name, resourceVersion string, phase crewkubev1alpha1.RunPhase,
 	annotations map[string]string) error {
-	meta := map[string]any{"labels": map[string]string{RunLabelPhase: string(phase)}}
+	meta := map[string]any{keyLabels: map[string]string{RunLabelPhase: string(phase)}}
 	if resourceVersion != "" {
 		meta["resourceVersion"] = resourceVersion // a precondition: the patch fails with 409 if the run changed
 	}
 	if len(annotations) > 0 {
 		meta["annotations"] = annotations
 	}
-	return s.do(ctx, http.MethodPatch, "/"+url.PathEscape(name), mergePatch, map[string]any{"metadata": meta}, "", nil)
+	return s.do(ctx, http.MethodPatch, "/"+url.PathEscape(name), mergePatch, map[string]any{keyMetadata: meta}, "", nil)
 }
 
 func (s *kubeRunStore) PatchStatus(ctx context.Context, name string, status map[string]any) error {
@@ -178,7 +178,7 @@ func (s *kubeRunStore) PatchStatus(ctx context.Context, name string, status map[
 
 func (s *kubeRunStore) RequestCancel(ctx context.Context, name string) error {
 	return s.do(ctx, http.MethodPatch, "/"+url.PathEscape(name), mergePatch,
-		map[string]any{"spec": map[string]bool{"cancelRequested": true}}, "", nil)
+		map[string]any{keySpec: map[string]bool{"cancelRequested": true}}, "", nil)
 }
 
 func (s *kubeRunStore) Watch(ctx context.Context, name, resourceVersion string,

@@ -69,6 +69,8 @@ type File struct {
 	Sessions map[string]*SessionConfig `json:"sessions,omitempty"`
 	// SessionStore is the namespace's StateStore serving sessions; set with Sessions.
 	SessionStore *StoreConfig `json:"sessionStore,omitempty"`
+	// RunStore is the namespace's PostgreSQL StateStore serving runs; without it, runs are AgentRun objects.
+	RunStore *StoreConfig `json:"runStore,omitempty"`
 
 	modelURL *url.URL
 }

@@ -42,6 +42,9 @@ type references struct {
 	toolProviders map[string]*crewkubev1alpha1.ToolProvider
 	// sessionStore is the namespace's ready StateStore serving sessions, for an Agent with sessions.
 	sessionStore *crewkubev1alpha1.StateStore
+	// runStore is the namespace's ready StateStore serving runs; runsClaimed tells whether one claims them.
+	runStore    *crewkubev1alpha1.StateStore
+	runsClaimed bool
 	// policies are the AgentPolicies that cover the Agent; namespaceAgents the namespace's Agents, read
 	// when a caller names Agents by label.
 	policies        []crewkubev1alpha1.AgentPolicy

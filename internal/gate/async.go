@@ -53,6 +53,10 @@ const (
 	fieldTimeline   = "timeline"
 	fieldCompletion = "completionTime"
 	fieldPhase      = "phase"
+	fieldError      = "error"
+	keyMetadata     = "metadata"
+	keyLabels       = "labels"
+	keySpec         = "spec"
 )
 
 // errCancelled is the cause of a cancelled run's context.
@@ -298,7 +302,7 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 			status["servedModel"] = served
 		}
 		if code != "" {
-			status["error"] = crewkubev1alpha1.RunError{Code: code, Detail: detail}
+			status[fieldError] = crewkubev1alpha1.RunError{Code: code, Detail: detail}
 		}
 		if err := current.stored.write(ctx, g.cfg.Runs, &crewkubev1alpha1.TimelineEntry{Phase: phase}, status); err != nil {
 			slog.Warn("run result not stored", "runId", name, "error", err)
@@ -455,7 +459,7 @@ func (g *Gate) interruptOwn(ctx context.Context, detail string) {
 func (g *Gate) markInterrupted(ctx context.Context, name string, a *asyncRun, detail string) {
 	phase := crewkubev1alpha1.RunInterrupted
 	_ = a.write(ctx, g.cfg.Runs, &crewkubev1alpha1.TimelineEntry{Phase: phase}, map[string]any{fieldPhase: phase,
-		fieldCompletion: metav1.Now(), "error": crewkubev1alpha1.RunError{Code: string(phase), Detail: detail}})
+		fieldCompletion: metav1.Now(), fieldError: crewkubev1alpha1.RunError{Code: string(phase), Detail: detail}})
 	_ = g.cfg.Runs.SetPhase(ctx, name, "", phase, nil)
 }
 
@@ -529,6 +533,43 @@ func (g *Gate) getRun(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// maxListedRuns bounds GET /v1/runs: the newest runs of the agent that are read for their owner.
+const maxListedRuns = 100
+
+// listRuns serves GET /v1/runs: the caller's own runs of this agent (and user's, with a user context),
+// newest first, among the agent's newest maxListedRuns; status and times only, no input or output.
+func (g *Gate) listRuns(w http.ResponseWriter, r *http.Request) {
+	subject, refused := g.authenticate(r)
+	if refused != "" {
+		protocol.WriteProblem(w, http.StatusUnauthorized, protocol.Unauthenticated, refused)
+		return
+	}
+	user, _, _, status, code, detail := g.requestUser(r)
+	if code != "" {
+		protocol.WriteProblem(w, status, code, detail)
+		return
+	}
+	views := []runView{}
+	if g.cfg.Runs != nil {
+		metas, err := g.cfg.Runs.List(r.Context(), crewkubev1alpha1.RunLabelAgent+"="+g.cfg.Agent.Agent.Name)
+		if err != nil {
+			protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.Internal, errCodeRunStore)
+			return
+		}
+		slices.SortFunc(metas, func(a, b RunMeta) int { return int(b.Created - a.Created) })
+		for _, m := range metas[:min(len(metas), maxListedRuns)] {
+			run, err := g.cfg.Runs.Get(r.Context(), m.Name)
+			if err != nil || run.Spec.Caller != subject || run.Spec.User != user {
+				continue
+			}
+			v := viewOf(run)
+			v.Output, v.Timeline = nil, nil
+			views = append(views, v)
+		}
+	}
+	protocol.WriteJSON(w, http.StatusOK, map[string]any{"runs": views})
+}
+
 // runEvents serves GET /v1/runs/{id}/events (0001 §6.1): the run's timeline as a stream, one timeline
 // event per entry with its position as id, then one result event with the run's status and output or
 // error. Last-Event-ID continues after that entry. Any replica serves it by watching the stored run.
@@ -578,7 +619,7 @@ func (g *Gate) cancelRun(w http.ResponseWriter, r *http.Request) {
 		g.cfg.Runs.SetPhase(ctx, id, run.ResourceVersion, crewkubev1alpha1.RunCancelled, nil) == nil:
 		phase = crewkubev1alpha1.RunCancelled
 		_ = g.cfg.Runs.PatchStatus(ctx, id, map[string]any{fieldPhase: phase, fieldCompletion: metav1.Now(),
-			"error":       crewkubev1alpha1.RunError{Code: string(phase), Detail: "the caller cancelled the run"},
+			fieldError:    crewkubev1alpha1.RunError{Code: string(phase), Detail: "the caller cancelled the run"},
 			fieldTimeline: []crewkubev1alpha1.TimelineEntry{{Time: metav1.Now(), Phase: phase}}})
 	default: // running, or claimed meanwhile
 		if err := g.cfg.Runs.RequestCancel(ctx, id); err != nil {

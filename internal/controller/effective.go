@@ -207,6 +207,9 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	if err := e.addSessions(a, refs.sessionStore); err != nil {
 		return nil, err
 	}
+	if err := e.addRunStore(a, refs.runStore, refs.runsClaimed); err != nil {
+		return nil, err
+	}
 	if err := e.addSkills(a, refs.skills); err != nil {
 		return nil, err
 	}

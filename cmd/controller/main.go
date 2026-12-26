@@ -316,7 +316,8 @@ func main() {
 	}
 	// +kubebuilder:scaffold:builder
 	if runCountsAddr != "" {
-		if err := mgr.Add(&controller.RunCountServer{Addr: runCountsAddr, Reader: mgr.GetCache()}); err != nil {
+		if err := mgr.Add(&controller.RunCountServer{Addr: runCountsAddr, Reader: mgr.GetCache(),
+			APIReader: mgr.GetAPIReader()}); err != nil {
 			setupLog.Error(err, "Failed to set up the run counts")
 			os.Exit(1)
 		}

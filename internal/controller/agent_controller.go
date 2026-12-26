@@ -280,6 +280,9 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 			return nil, err
 		}
 	}
+	if refs.runStore, refs.runsClaimed, err = stateStore(ctx, r.Client, a.Namespace, crewkubev1alpha1.PurposeRuns); err != nil {
+		return nil, err
+	}
 	resolved, err := withContracts(ctx, r.Client, a)
 	if err != nil {
 		return nil, err
@@ -485,7 +488,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Watches(&corev1.Service{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Watches(&crewkubev1alpha1.ToolProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
-		Watches(&crewkubev1alpha1.StateStore{}, handler.EnqueueRequestsFromMapFunc(r.agentsInNamespace)).
+		Watches(&crewkubev1alpha1.StateStore{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Watches(&crewkubev1alpha1.AgentPolicy{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Watches(&discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.onDemandAgents)).
 		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).

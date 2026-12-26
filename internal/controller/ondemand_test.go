@@ -128,7 +128,7 @@ func TestRunCounts(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(run("a", "helper", "Accepted"), run("b", "helper", "Running"),
 		run("c", "helper", "Succeeded"), run("d", "other", "Accepted")).Build()
 	rec := httptest.NewRecorder()
-	RunCounts(c).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/runs/shop/helper", nil))
+	RunCounts(c, c).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/runs/shop/helper", nil))
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"runs":2}` {
 		t.Errorf("got %d %s, want 200 {\"runs\":2}", rec.Code, rec.Body)
 	}

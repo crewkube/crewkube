@@ -118,7 +118,7 @@ test-postgres: ## Run the PostgreSQL store tests against a throwaway PostgreSQL 
 		-e POSTGRES_USER=crewkube -e POSTGRES_PASSWORD=test-only -e POSTGRES_DB=crewkube $(POSTGRES_IMAGE) >/dev/null
 	rc=0; for i in $$(seq 30); do $(CONTAINER_TOOL) exec crewkube-test-postgres pg_isready -U crewkube -d crewkube >/dev/null 2>&1 && break; sleep 1; done; \
 	sleep 1; CREWKUBE_TEST_POSTGRES_URL=postgresql://crewkube:test-only@127.0.0.1:$(POSTGRES_PORT)/crewkube \
-		go test -race -count=1 -run 'Postgres|SessionBackends' ./internal/... || rc=$$?; \
+		go test -race -count=1 -run 'Postgres|Backends|TestAsyncRun' ./internal/... || rc=$$?; \
 	$(CONTAINER_TOOL) rm -f crewkube-test-postgres >/dev/null; exit $$rc
 
 .PHONY: smoke

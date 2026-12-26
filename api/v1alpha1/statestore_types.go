@@ -32,16 +32,21 @@ const (
 	StateStorePostgreSQL StateStoreType = "postgresql"
 )
 
-// StatePurpose is state a StateStore holds: sessions in v0.3; memory and runs from v0.4.
-// +kubebuilder:validation:Enum=sessions
+// StatePurpose is state a StateStore holds: sessions; runs on PostgreSQL; memory from v0.4.
+// +kubebuilder:validation:Enum=sessions;runs
 type StatePurpose string
 
-// PurposeSessions is the conversation history and state of session-enabled interfaces.
-const PurposeSessions StatePurpose = "sessions"
+const (
+	// PurposeSessions is the conversation history and state of session-enabled interfaces.
+	PurposeSessions StatePurpose = "sessions"
+	// PurposeRuns is the async runs of the namespace's agents, which are then no AgentRun objects.
+	PurposeRuns StatePurpose = "runs"
+)
 
 // StateStoreSpec is one database connection for the namespace's state (0003 §4).
 // +kubebuilder:validation:XValidation:rule="self.type == 'redis' ? self.url.matches('^rediss?://') : self.url.matches('^postgres(ql)?://')",message="url must be redis:// or rediss:// for redis, postgres:// or postgresql:// for postgresql"
 // +kubebuilder:validation:XValidation:rule="self.type != 'postgresql' || has(self.username)",message="username is required for postgresql"
+// +kubebuilder:validation:XValidation:rule="self.type == 'postgresql' || !('runs' in self.serves)",message="runs need type postgresql"
 type StateStoreSpec struct {
 	// Type of the database.
 	Type StateStoreType `json:"type"`

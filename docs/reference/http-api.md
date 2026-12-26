@@ -8,6 +8,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `GET /v1/interfaces` | The interfaces the caller may call. |
 | `GET /v1/interfaces/{name}/{version}` | One interface with its input and output schema. |
 | `GET /v1/openapi.json` | An OpenAPI 3.1 document of every interface version the caller may call. |
+| `GET /v1/runs` | The caller's (and user's) asynchronous runs of the agent, newest first, among its 100 newest: `{"runs": [...]}` with ID, status, interface, version, and times, without input, output, or timeline. |
 | `GET /v1/runs/{id}` | An asynchronous run: its status, and the output or error once it ended. |
 | `GET /v1/runs/{id}/events` | The run's timeline as `text/event-stream`: one `timeline` event per entry (its `id` is the entry's position), then a `result` event with the status and output or error. `Last-Event-ID` continues after that entry. |
 | `POST /v1/runs/{id}:cancel` | Cancels an asynchronous run. |
@@ -34,7 +35,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 
 ## Asynchronous runs
 
-With `Prefer: respond-async`, the gate checks the call (token, caller, input schema, input guardrails), stores it as an [AgentRun](agentrun.md), and answers `202 Accepted` with `{"runId", "status"}`, `Location: /v1/runs/{id}`, and `Crewkube-Run-Id`. Any replica of the agent runs it when a concurrency slot is free. Only the caller (and user) that started a run can read or cancel it; for anyone else it is `404 NotFound`. A run ends `Succeeded`, `Failed`, `Cancelled`, or `Interrupted`; an interrupted run is not resumed.
+With `Prefer: respond-async`, the gate checks the call (token, caller, input schema, input guardrails), stores it as an [AgentRun](agentrun.md) (or, when a PostgreSQL [StateStore](statestore.md) serves `runs`, as a row in the namespace's schema), and answers `202 Accepted` with `{"runId", "status"}`, `Location: /v1/runs/{id}`, and `Crewkube-Run-Id`. Any replica of the agent runs it when a concurrency slot is free. Only the caller (and user) that started a run can read or cancel it; for anyone else it is `404 NotFound`. A run ends `Succeeded`, `Failed`, `Cancelled`, or `Interrupted`; an interrupted run is not resumed.
 
 ## Streaming
 

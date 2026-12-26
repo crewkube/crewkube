@@ -5,7 +5,7 @@ apiVersion: crewkube.com/v1alpha1
 kind: AgentRun
 ```
 
-An asynchronous run, stored by the agent's gate when a caller sends `Prefer: respond-async` (see [HTTP API](http-api.md#asynchronous-runs)). Only gates write AgentRuns; callers read them through the HTTP API, which checks that they started the run. Payloads are user data: grant `agentruns` only to those who may read every input and output of the namespace (the chart's `crewkube-author` role does not include them).
+An asynchronous run, stored by the agent's gate when a caller sends `Prefer: respond-async` (see [HTTP API](http-api.md#asynchronous-runs)), unless a PostgreSQL [StateStore](statestore.md#runs) serves the namespace's runs. Only gates write AgentRuns; callers read them through the HTTP API, which checks that they started the run. Payloads are user data: grant `agentruns` only to those who may read every input and output of the namespace (the chart's `crewkube-author` role does not include them).
 
 | Field | Meaning |
 |---|---|

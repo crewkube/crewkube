@@ -175,7 +175,7 @@ apiVersion: crewkube.com/v1alpha1
 kind: StateStore
 ```
 
-One connection to a Redis or PostgreSQL server that holds the state of its namespace's agents: sessions on either; long-term memory and asynchronous runs on PostgreSQL follow in v0.4. Agents need no field: an Agent with a session-enabled interface uses the store serving `sessions`. Unlike a ToolProvider, the operator connects to the store itself, to check it before any data lands.
+One connection to a Redis or PostgreSQL server that holds the state of its namespace's agents: sessions on either, asynchronous runs on PostgreSQL; long-term memory on PostgreSQL follows in v0.4. Agents need no field: an Agent with a session-enabled interface uses the store serving `sessions`. Unlike a ToolProvider, the operator connects to the store itself, to check it before any data lands.
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -199,7 +199,7 @@ spec:
 | `spec.url` | string, required | `redis://host:port`, or `rediss://` for TLS; `postgresql://host:port/database`, with parameters such as `?sslmode=require`. No user or password in the URL. Use the Service's full name, such as `redis.data.svc`: the operator and the gates resolve it from their own namespaces. |
 | `spec.username` | string | The Redis ACL user, default `default`; the PostgreSQL role, required. |
 | `spec.credentialRef` | `{name, key}`, required | The user's password. The Secret must list `statestore/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
-| `spec.serves` | list, required | The state the store holds: `sessions`. |
+| `spec.serves` | list, required | The state the store holds: `sessions`, `runs` (PostgreSQL only). |
 | `status.serves` | list | The purposes it holds: those of `spec.serves` that no older StateStore claims. |
 | `status.lastChecked` | time | When the operator last checked the store. |
 | `status.conditions` | list | `Ready`. |
@@ -231,6 +231,10 @@ CREATE ROLE crewkube_support LOGIN PASSWORD 'PASSWORD';
 CREATE SCHEMA crewkube_support;
 GRANT USAGE, CREATE ON SCHEMA crewkube_support TO crewkube_support;
 ```
+
+#### Runs
+
+A PostgreSQL store serving `runs` holds the namespace's new asynchronous runs instead of [AgentRun](#agentrun) objects: `kubectl get agentruns` no longer shows them, and the gate's HTTP API (`GET /v1/runs`, `kubectl crewkube runs`) is the way to read them. The gates claim queued runs with a conditional update, as with AgentRuns; each gate marks its Pod alive every 30 seconds, and a running run whose Pod was last seen 2 minutes ago is `Interrupted`. Runs are deleted 7 days after they were accepted. Runs of a deleted Agent stay until then. The operator counts queued runs for [OnDemand](https://crewkube.com/concepts/agent/#ondemand) agents with the store's credential. Runs already stored as AgentRuns are not moved.
 
 There is no in-memory store for development; one Redis or PostgreSQL Pod is enough. Whoever may change a StateStore decides where users' conversations are kept: grant that like access to Secrets. Sessions are not moved when the store changes.
 
@@ -283,7 +287,7 @@ apiVersion: crewkube.com/v1alpha1
 kind: AgentRun
 ```
 
-An asynchronous run, stored by the agent's gate when a caller sends `Prefer: respond-async` (see [HTTP API](#asynchronous-runs)). Only gates write AgentRuns; callers read them through the HTTP API, which checks that they started the run. Payloads are user data: grant `agentruns` only to those who may read every input and output of the namespace (the chart's `crewkube-author` role does not include them).
+An asynchronous run, stored by the agent's gate when a caller sends `Prefer: respond-async` (see [HTTP API](#asynchronous-runs)), unless a PostgreSQL [StateStore](#runs) serves the namespace's runs. Only gates write AgentRuns; callers read them through the HTTP API, which checks that they started the run. Payloads are user data: grant `agentruns` only to those who may read every input and output of the namespace (the chart's `crewkube-author` role does not include them).
 
 | Field | Meaning |
 |---|---|
@@ -322,6 +326,7 @@ Agent:
 | `ConfidenceUnsupported` | `ResolvedRefs` | `minConfidence` is set, but the provider has no token probabilities. |
 | `SkillNotFound`, `SkillNotReady`, `SkillsTooLarge` | `ResolvedRefs` | A skill is missing, invalid, or not fetched yet, or the inline skills together are too large. |
 | `SkillToolMissing` | `ResolvedRefs` | A skill requires a tool the Agent does not declare. |
+| `RunStoreUnavailable` | `ResolvedRefs` | A StateStore in the namespace serves `runs`, and it is not ready. The Agent's async runs never move silently to another store; a running Agent keeps its last configuration. |
 | `SessionStoreUnavailable` | `ResolvedRefs` | An interface has a `session`, but no ready StateStore in the namespace serves `sessions`. |
 | `UnsupportedCapability` | `ResolvedRefs` | A skill has scripts, the runner cannot run code, and `ignoreScripts` is not set. |
 | `ToolTargetNotFound` | `ResolvedRefs` | A tool's peer Agent, its interface version, or its Service or port does not exist. |
@@ -363,6 +368,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `GET /v1/interfaces` | The interfaces the caller may call. |
 | `GET /v1/interfaces/{name}/{version}` | One interface with its input and output schema. |
 | `GET /v1/openapi.json` | An OpenAPI 3.1 document of every interface version the caller may call. |
+| `GET /v1/runs` | The caller's (and user's) asynchronous runs of the agent, newest first, among its 100 newest: `{"runs": [...]}` with ID, status, interface, version, and times, without input, output, or timeline. |
 | `GET /v1/runs/{id}` | An asynchronous run: its status, and the output or error once it ended. |
 | `GET /v1/runs/{id}/events` | The run's timeline as `text/event-stream`: one `timeline` event per entry (its `id` is the entry's position), then a `result` event with the status and output or error. `Last-Event-ID` continues after that entry. |
 | `POST /v1/runs/{id}:cancel` | Cancels an asynchronous run. |
@@ -389,7 +395,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 
 ### Asynchronous runs
 
-With `Prefer: respond-async`, the gate checks the call (token, caller, input schema, input guardrails), stores it as an [AgentRun](#agentrun), and answers `202 Accepted` with `{"runId", "status"}`, `Location: /v1/runs/{id}`, and `Crewkube-Run-Id`. Any replica of the agent runs it when a concurrency slot is free. Only the caller (and user) that started a run can read or cancel it; for anyone else it is `404 NotFound`. A run ends `Succeeded`, `Failed`, `Cancelled`, or `Interrupted`; an interrupted run is not resumed.
+With `Prefer: respond-async`, the gate checks the call (token, caller, input schema, input guardrails), stores it as an [AgentRun](#agentrun) (or, when a PostgreSQL [StateStore](#statestore) serves `runs`, as a row in the namespace's schema), and answers `202 Accepted` with `{"runId", "status"}`, `Location: /v1/runs/{id}`, and `Crewkube-Run-Id`. Any replica of the agent runs it when a concurrency slot is free. Only the caller (and user) that started a run can read or cancel it; for anyone else it is `404 NotFound`. A run ends `Succeeded`, `Failed`, `Cancelled`, or `Interrupted`; an interrupted run is not resumed.
 
 ### Streaming
 
@@ -468,6 +474,7 @@ One line per call from the gate (`"msg":"audit"`): agent, revision, interface, v
 
 ```text
 kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-f <file>|-] [-n <namespace>]
+kubectl crewkube runs <agent> --caller <serviceaccount> [-n <namespace>]
 kubectl crewkube catalog [--application <name>] [-n <namespace>]
 kubectl crewkube eval run <evaluation> [--wait] [--timeout <duration>] [-n <namespace>]
 kubectl crewkube flow run <flow> [--input <json>] [--wait] [--timeout <duration>] [-n <namespace>]
@@ -475,6 +482,8 @@ kubectl crewkube flow approve <run> <step> [--reject] [--reason <text>] [-n <nam
 ```
 
 `call` creates a 10-minute token for the caller ServiceAccount, port-forwards to a ready Pod of the agent, sends the input from the file or standard input, and prints the output. An error status is printed with its problem details. You need permission to create tokens for the ServiceAccount and to port-forward to Pods.
+
+`runs` lists the caller's newest asynchronous runs of the agent the same way, through the gate's `GET /v1/runs`: run ID, status, interface, creation time, and duration, never input or output. It works whether the namespace keeps runs as AgentRun objects or in a PostgreSQL [StateStore](#statestore).
 
 `catalog` prints one OpenAPI 3.1 document with the interfaces of every Agent in the namespace, or of one [Application](#application)'s Agents. Paths, operation IDs, and schemas are prefixed with the agent's name. It reads the ConfigMap `crewkube-catalog`, which the operator keeps current; you need permission to read it.
 

@@ -276,6 +276,7 @@ func (g *Gate) Drain() { g.draining.Store(true) }
 func (g *Gate) Public() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/interfaces/{name}/{version}", g.invoke)
+	mux.HandleFunc("GET /v1/runs", g.listRuns)
 	mux.HandleFunc("GET /v1/runs/{id}", g.getRun)
 	mux.HandleFunc("GET /v1/runs/{id}/events", g.runEvents)
 	mux.HandleFunc("POST /v1/runs/{op}", g.cancelRun)

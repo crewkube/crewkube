@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -32,6 +34,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -192,7 +195,7 @@ func onDemandObjects(e *effective) []client.Object {
 				// Queued and running asynchronous runs, one replica per concurrency slot.
 				trigger("metrics-api", map[string]any{
 					"url":           fmt.Sprintf("%s/v1/runs/%s/%s", o.queueURL, e.namespace, e.name),
-					"valueLocation": "runs",
+					"valueLocation": runCountKey,
 					"targetValue":   strconv.Itoa(e.gate.Concurrency),
 					"format":        "json",
 				}),
@@ -280,6 +283,8 @@ func (r *AgentReconciler) onDemandAgents(ctx context.Context, o client.Object) [
 type RunCountServer struct {
 	Addr   string
 	Reader client.Reader
+	// APIReader reads a PostgreSQL run store's Secret uncached.
+	APIReader client.Reader
 }
 
 // NeedLeaderElection is false: the counts come from the cache, which every replica has.
@@ -287,7 +292,7 @@ func (s *RunCountServer) NeedLeaderElection() bool { return false }
 
 // Start serves until ctx ends.
 func (s *RunCountServer) Start(ctx context.Context) error {
-	srv := &http.Server{Addr: s.Addr, Handler: RunCounts(s.Reader), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: s.Addr, Handler: RunCounts(s.Reader, s.APIReader), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close()
@@ -298,12 +303,31 @@ func (s *RunCountServer) Start(ctx context.Context) error {
 	return nil
 }
 
+// runCountKey is the field of the run count answer that KEDA reads.
+const runCountKey = "runs"
+
 // RunCounts serves KEDA's metrics-api trigger: GET /v1/runs/{namespace}/{agent} answers {"runs": n}, the
-// agent's queued and running AgentRuns. It shows counts only, never a run's content.
+// agent's queued and running runs: AgentRuns, or rows of the namespace's PostgreSQL run store, read with
+// the store's credential. It shows counts only, never a run's content.
 // shortcut: no authentication (KEDA's metrics-api would need a token Secret per namespace); add authModes if counts become sensitive.
-func RunCounts(c client.Reader) http.Handler {
+func RunCounts(c, apiReader client.Reader) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/runs/{namespace}/{agent}", func(w http.ResponseWriter, req *http.Request) {
+		store, claimed, err := stateStore(req.Context(), c, req.PathValue("namespace"), crewkubev1alpha1.PurposeRuns)
+		if err == nil && claimed {
+			n := 0
+			if store == nil {
+				err = errors.New("the run store is not ready")
+			} else {
+				n, err = postgresRunCount(req.Context(), apiReader, store, req.PathValue("agent"))
+			}
+			if err != nil {
+				protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.Internal, "the runs could not be counted")
+				return
+			}
+			protocol.WriteJSON(w, http.StatusOK, map[string]int{runCountKey: n})
+			return
+		}
 		var runs crewkubev1alpha1.AgentRunList
 		if err := c.List(req.Context(), &runs, client.InNamespace(req.PathValue("namespace")),
 			client.MatchingLabels{crewkubev1alpha1.RunLabelAgent: req.PathValue("agent")}); err != nil {
@@ -316,7 +340,35 @@ func RunCounts(c client.Reader) http.Handler {
 				n++
 			}
 		}
-		protocol.WriteJSON(w, http.StatusOK, map[string]int{"runs": n})
+		protocol.WriteJSON(w, http.StatusOK, map[string]int{runCountKey: n})
 	})
 	return mux
+}
+
+// postgresRunCount counts the agent's queued and running runs in the store; no table yet means no run.
+// shortcut: connects per request (KEDA asks every polling interval per agent); keep a pool per store when
+// many OnDemand agents share one.
+func postgresRunCount(ctx context.Context, apiReader client.Reader, s *crewkubev1alpha1.StateStore, agent string) (int, error) {
+	var secret corev1.Secret
+	ref := s.Spec.CredentialRef
+	if err := apiReader.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: ref.Name}, &secret); err != nil {
+		return 0, err
+	}
+	cfg, err := pgx.ParseConfig(s.Spec.URL)
+	if err != nil {
+		return 0, err
+	}
+	cfg.User, cfg.Password, cfg.ConnectTimeout = s.Spec.Username, string(secret.Data[ref.Key]), 5*time.Second
+	cfg.RuntimeParams["search_path"] = gate.PostgresSchema(s.Namespace)
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	var n int
+	err = conn.QueryRow(ctx, `SELECT count(*) FROM runs WHERE agent = $1 AND phase IN ('Accepted', 'Running')`, agent).Scan(&n)
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "42P01" {
+		return 0, nil
+	}
+	return n, err
 }

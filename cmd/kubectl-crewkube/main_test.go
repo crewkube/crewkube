@@ -48,8 +48,13 @@ func TestParse(t *testing.T) {
 	if err != nil || o.command != commandCatalog || o.application != "shop" {
 		t.Errorf("catalog: %+v %v", o, err)
 	}
-	for _, bad := range []string{"", "call support", "get support ask/v1 --caller web", "call support ask --caller web",
-		"call support ask/v1", "call support ask/v1 --nope", "catalog shop"} {
+	o, err = parse(strings.Fields("runs support --caller web"), io.Discard)
+	if err != nil || o.command != commandRuns || o.agent != "support" || o.caller != "web" {
+		t.Errorf("runs: %+v %v", o, err)
+	}
+	for _, bad := range []string{"", "call support", "runs support", "runs --caller web",
+		"get support ask/v1 --caller web", "call support ask --caller web", "call support ask/v1",
+		"call support ask/v1 --nope", "catalog shop"} {
 		if _, err := parse(strings.Fields(bad), io.Discard); err == nil {
 			t.Errorf("%q: accepted", bad)
 		}

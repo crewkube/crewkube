@@ -261,8 +261,20 @@ func work(t *testing.T, g *Gate) {
 	go g.Work(ctx)
 }
 
+// TestAsyncRun runs against the in-memory store (the API server's behaviour) and, with make test-postgres,
+// the PostgreSQL run store.
 func TestAsyncRun(t *testing.T) {
-	store := newMemStore()
+	t.Run("memory", func(t *testing.T) { testAsyncRun(t, newMemStore()) })
+	t.Run("postgresql", func(t *testing.T) {
+		store, err := NewPostgresRunStore(t.Context(), testPostgres(t, "async-test"), "async-test", "pod-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		testAsyncRun(t, store)
+	})
+}
+
+func testAsyncRun(t *testing.T, store RunStore) {
 	e := newEnv(t, options{runs: store, pod: "pod-a"}, fakemodel.Reply{Text: "done"})
 	tok := token(t, e.key, nil)
 	status, id, resp := asyncCall(t, e, tok, map[string]string{"Idempotency-Key": "k1"})
@@ -309,6 +321,30 @@ func TestAsyncRun(t *testing.T) {
 	}
 	if status, _ := getRunView(t, e, tok, "missing"); status != http.StatusNotFound {
 		t.Errorf("unknown run: %d", status)
+	}
+
+	// The list holds the caller's runs, newest first, without payloads; another caller's list is empty.
+	listRuns := func(bearer string) []runView {
+		req, _ := http.NewRequest(http.MethodGet, e.public.URL+"/v1/runs", nil)
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var out struct{ Runs []runView }
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("list: %d %v", resp.StatusCode, err)
+		}
+		return out.Runs
+	}
+	mine := listRuns(tok)
+	if len(mine) != 3 || mine[len(mine)-1].RunID != id || mine[len(mine)-1].Output != nil ||
+		mine[len(mine)-1].Status != crewkubev1alpha1.RunSucceeded {
+		t.Errorf("own runs: %+v", mine)
+	}
+	if theirs := listRuns(other); len(theirs) != 0 {
+		t.Errorf("another caller lists %+v", theirs)
 	}
 }
 

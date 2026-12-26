@@ -33,6 +33,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
@@ -53,6 +54,7 @@ or start and approve flow runs.
 
 Usage:
   kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-f <file>|-] [flags]
+  kubectl crewkube runs <agent> --caller <serviceaccount> [flags]
   kubectl crewkube catalog [--application <name>] [flags]
   kubectl crewkube eval run <evaluation> [--wait] [flags]
   kubectl crewkube flow run <flow> [--input <json>] [--wait] [flags]
@@ -60,6 +62,8 @@ Usage:
 
 call requests a short-lived token for the ServiceAccount (you need permission to create tokens
 for it), port-forwards to one of the agent's Pods, sends the input, and prints the output.
+
+runs lists that caller's newest async runs of the agent the same way, wherever the namespace keeps runs.
 
 catalog prints one OpenAPI 3.1 document with the interfaces of every Agent in the namespace, or of
 one Application's Agents, from the ConfigMap crewkube-catalog (you need permission to read it).
@@ -131,9 +135,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return code
 	}
 	do := call
-	if o.command == commandCatalog {
+	switch o.command {
+	case commandCatalog:
 		do = func(ctx context.Context, o *options, _ io.Reader, stdout io.Writer) error {
 			return catalog(ctx, o, stdout)
+		}
+	case commandRuns:
+		do = func(ctx context.Context, o *options, _ io.Reader, stdout io.Writer) error {
+			return listRuns(ctx, o, stdout)
 		}
 	}
 	if err := do(ctx, o, stdin, stdout); err != nil {
@@ -193,10 +202,17 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 		o.command = commandCatalog
 		return o, nil
 	}
+	if len(positional) == 2 && positional[0] == commandRuns {
+		if o.caller == "" {
+			return nil, errors.New("--caller is required: the ServiceAccount whose runs to list")
+		}
+		o.command, o.agent = commandRuns, positional[1]
+		return o, nil
+	}
 	if len(positional) != 3 || positional[0] != "call" {
 		fs.Usage()
-		return nil, errors.New("expected: call <agent> <interface>/<version>, catalog, eval run <evaluation>, " +
-			"flow run <flow>, or flow approve <run> <step>")
+		return nil, errors.New("expected: call <agent> <interface>/<version>, runs <agent>, catalog, " +
+			"eval run <evaluation>, flow run <flow>, or flow approve <run> <step>")
 	}
 	o.command, o.agent = positional[0], positional[1]
 	var ok bool
@@ -209,7 +225,10 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	return o, nil
 }
 
-const commandCatalog = "catalog"
+const (
+	commandCatalog = "catalog"
+	commandRuns    = "runs"
+)
 
 // connect loads the kubeconfig and sets the namespace to the context's when none was given.
 func connect(o *options) (*rest.Config, *kubernetes.Clientset, error) {
@@ -262,9 +281,64 @@ func call(ctx context.Context, o *options, stdin io.Reader, stdout io.Writer) er
 	if err != nil {
 		return err
 	}
-	cfg, clients, err := connect(o)
+	base, token, stop, err := reach(ctx, o)
 	if err != nil {
 		return err
+	}
+	defer stop()
+	return invoke(ctx, base, token, o.iface, o.version, input, stdout)
+}
+
+// listRuns prints the caller's async runs of the agent, newest first, as the gate lists them: from
+// AgentRun objects or the namespace's PostgreSQL run store alike.
+func listRuns(ctx context.Context, o *options, stdout io.Writer) error {
+	base, token, stop, err := reach(ctx, o)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/runs", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("the agent answered %s: %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+	var list struct {
+		Runs []struct {
+			RunID, Status, Interface, Version string
+			CreatedAt                         time.Time
+			CompletionTime                    *time.Time
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(stdout, 0, 0, 3, ' ', 0)
+	_, _ = fmt.Fprintln(w, "RUN\tSTATUS\tINTERFACE\tCREATED\tDURATION")
+	for _, r := range list.Runs {
+		took := ""
+		if r.CompletionTime != nil {
+			took = r.CompletionTime.Sub(r.CreatedAt).Round(time.Second).String()
+		}
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s/%s\t%s\t%s\n", r.RunID, r.Status, r.Interface, r.Version,
+			r.CreatedAt.Local().Format(time.DateTime), took)
+	}
+	return w.Flush()
+}
+
+// reach port-forwards to a ready Pod of the agent with a short-lived token of the caller.
+func reach(ctx context.Context, o *options) (base, token string, stop func(), err error) {
+	cfg, clients, err := connect(o)
+	if err != nil {
+		return "", "", nil, err
 	}
 
 	// The audience every caller token of the namespace carries (0001 §7.2); 600 s is the shortest allowed.
@@ -272,24 +346,23 @@ func call(ctx context.Context, o *options, stdin io.Reader, stdout io.Writer) er
 		Audiences: []string{"crewkube.com/" + o.namespace}, ExpirationSeconds: new(int64(600))}}
 	tr, err := clients.CoreV1().ServiceAccounts(o.namespace).CreateToken(ctx, o.caller, request, metav1.CreateOptions{})
 	if err != nil {
-		return fmt.Errorf("a token for ServiceAccount %s: %w", o.caller, err)
+		return "", "", nil, fmt.Errorf("a token for ServiceAccount %s: %w", o.caller, err)
 	}
 
 	pods, err := clients.CoreV1().Pods(o.namespace).List(ctx,
 		metav1.ListOptions{LabelSelector: "crewkube.com/agent=" + o.agent})
 	if err != nil {
-		return err
+		return "", "", nil, err
 	}
 	pod := readyPod(pods.Items)
 	if pod == "" {
-		return fmt.Errorf("agent %s has no ready Pod in namespace %s", o.agent, o.namespace)
+		return "", "", nil, fmt.Errorf("agent %s has no ready Pod in namespace %s", o.agent, o.namespace)
 	}
 	port, stop, err := forward(ctx, cfg, clients, o.namespace, pod)
 	if err != nil {
-		return fmt.Errorf("port-forward to Pod %s: %w", pod, err)
+		return "", "", nil, fmt.Errorf("port-forward to Pod %s: %w", pod, err)
 	}
-	defer stop()
-	return invoke(ctx, fmt.Sprintf("http://127.0.0.1:%d", port), tr.Status.Token, o.iface, o.version, input, stdout)
+	return fmt.Sprintf("http://127.0.0.1:%d", port), tr.Status.Token, stop, nil
 }
 
 func readInput(name string, stdin io.Reader) ([]byte, error) {

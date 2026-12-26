@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
@@ -69,5 +70,37 @@ func TestSessionsNeedAStore(t *testing.T) {
 	}
 	if d := destinations(e, ""); !strings.Contains(d[len(d)-1].url, "redis.data.svc") {
 		t.Errorf("no egress to the store: %+v", d)
+	}
+}
+
+// TestRunStoreChoice: without a store claiming runs the gate keeps AgentRuns; a claimed store that is
+// not ready holds the Agent back; a ready one is the gate's run store, sharing the session store's
+// mounted password when it is the same store and role.
+func TestRunStoreChoice(t *testing.T) {
+	a := testAgent()
+	store := &crewkubev1alpha1.StateStore{Spec: crewkubev1alpha1.StateStoreSpec{Type: crewkubev1alpha1.StateStorePostgreSQL,
+		URL: "postgresql://pg.data.svc:5432/crewkube", Username: "crewkube_shop",
+		CredentialRef: crewkubev1alpha1.SecretKeyRef{Name: "pg", Key: "password"}}}
+	newEffective := func() *effective {
+		return &effective{toolSecrets: map[string]corev1.SecretKeySelector{}}
+	}
+
+	e := newEffective()
+	if err := e.addRunStore(a, nil, false); err != nil || e.gate.RunStore != nil {
+		t.Errorf("unclaimed: %+v %v", e.gate.RunStore, err)
+	}
+	var invalid *invalidSpec
+	if err := newEffective().addRunStore(a, nil, true); !errors.As(err, &invalid) || invalid.reason != "RunStoreUnavailable" {
+		t.Errorf("claimed, not ready: %v", err)
+	}
+	e = newEffective()
+	if err := e.addRunStore(a, store, true); err != nil || e.gate.RunStore.PasswordFile != serviceAccountDir+runStoreFile ||
+		e.toolSecrets[runStoreFile].Name != "pg" {
+		t.Errorf("ready: %+v %v", e.gate.RunStore, err)
+	}
+	e = newEffective()
+	e.gate.SessionStore = &gate.StoreConfig{URL: store.Spec.URL, Username: store.Spec.Username}
+	if _ = e.addRunStore(a, store, true); e.gate.RunStore.PasswordFile != serviceAccountDir+sessionStoreFile {
+		t.Errorf("same store as sessions: %+v", e.gate.RunStore)
 	}
 }

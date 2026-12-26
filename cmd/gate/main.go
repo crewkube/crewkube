@@ -146,7 +146,11 @@ func main() {
 		}
 		cfg.Dependencies = gate.NewDependencies(reporter)
 		go cfg.Dependencies.Run(ctx)
-		cfg.Runs, err = gate.NewKubernetesRunStore(*apiURL, saDir+"ca.crt", saDir+"token", agent.Agent.Namespace)
+		if f.RunStore != nil {
+			cfg.Runs, err = gate.NewPostgresRunStore(ctx, f.RunStore, agent.Agent.Namespace, pod)
+		} else {
+			cfg.Runs, err = gate.NewKubernetesRunStore(*apiURL, saDir+"ca.crt", saDir+"token", agent.Agent.Namespace)
+		}
 		if err != nil {
 			fail("run store unavailable", err)
 		}

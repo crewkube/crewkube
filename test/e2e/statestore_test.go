@@ -45,7 +45,7 @@ spec:
   credentialRef:
     name: ` + secret + `
     key: password
-  serves: [sessions]
+  serves: [` + strings.Join(serves, ", ") + `]
 `
 }
 
@@ -83,7 +83,7 @@ func redisCLI(user, password string, args ...string) string {
 	return out
 }
 
-// Acceptance rows State store, State store on PostgreSQL, Sessions, Session store missing, Group session, Session state,
+// Acceptance rows State store, State store on PostgreSQL, Async and Run events on PostgreSQL, Sessions, Session store missing, Group session, Session state,
 // Streaming, and Store partitioning (0001 §13).
 var _ = Describe("StateStore", Ordered, func() {
 	BeforeAll(func() {
@@ -196,12 +196,12 @@ var _ = Describe("StateStore", Ordered, func() {
 		kubectl("rollout", "status", "deployment/postgres", "--timeout=3m")
 		// The Redis store is older and would keep sessions (StoreConflict): remove it first.
 		kubectl("delete", "statestore", "sessions")
-		applyStdin(postgresStore("pg-wide", "crewkube", "pg-owner"))
+		applyStdin(postgresStore("pg-wide", "crewkube", "pg-owner", "sessions"))
 		Eventually(reason("statestore", "pg-wide", "Ready"), "1m", "2s").Should(Equal("False/StoreNotIsolated"))
 		kubectl("delete", "statestore", "pg-wide")
 
 		generation := kubectl("get", "deployment", "chat", "-o", "jsonpath={.metadata.generation}")
-		applyStdin(postgresStore("pg", "crewkube_demo", "pg-sessions"))
+		applyStdin(postgresStore("pg", "crewkube_demo", "pg-sessions", "sessions", "runs"))
 		Eventually(reason("statestore", "pg", "Ready"), "1m", "2s").Should(Equal("True/Ready"))
 		Expect(message("statestore", "pg", "Ready")).To(ContainSubstring("schema crewkube_crewkube_demo"))
 		// The store is part of the gate's config: the agent rolls out to the new store.
@@ -239,10 +239,53 @@ var _ = Describe("StateStore", Ordered, func() {
 		Expect(psql("crewkube_demo", "pg-sessions-test-password", "CREATE SCHEMA crewkube_x")).
 			To(ContainSubstring("permission denied"))
 	})
+
+	It("Async and Run events on PostgreSQL: runs are rows in the namespace's schema, read through the gate", func() {
+		applyStdin(`apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: pgasync
+  namespace: crewkube-demo
+spec:
+  instructions: Answer.
+  model:
+    provider: echo-model
+    name: fake
+  callers:
+    - serviceAccount: caller
+`)
+		waitAgentReady("pgasync")
+		id := startRun("pg-async", "http://pgasync/v1/interfaces/ask/v1", "Idempotency-Key: pg-4711")
+		Expect(startRun("pg-async-again", "http://pgasync/v1/interfaces/ask/v1", "Idempotency-Key: pg-4711")).To(Equal(id))
+		var run asyncRun
+		Eventually(func() string {
+			_, run = readRun("pg-read", "pgasync", "caller", id)
+			return run.Status
+		}, "2m", "3s").Should(Equal("Succeeded"))
+		Expect(string(run.Output)).To(ContainSubstring("Say hello"))
+		status, _ := readRun("pg-read-other", "pgasync", "stranger", id)
+		Expect(status).To(Equal("404"))
+
+		// Not an AgentRun: the row in the schema is the run.
+		Expect(kubectl("get", "agentruns", "-o", "name")).NotTo(ContainSubstring(id))
+		rows, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "exec", "deploy/postgres", "--", "psql", "-U", "crewkube",
+			"-d", "crewkube", "-tAc", "SELECT phase FROM crewkube_crewkube_demo.runs WHERE name = '"+id+"'"))
+		Expect(strings.TrimSpace(rows)).To(Equal("Succeeded"))
+
+		_, events := curlAs("pg-events", "", "-N", "-H", "Authorization: Bearer "+callerToken(),
+			"http://pgasync/v1/runs/"+id+"/events")
+		Expect(events).To(ContainSubstring("event: timeline"))
+		Expect(events).To(ContainSubstring("event: result"))
+		Expect(events).To(ContainSubstring(`"status":"Succeeded"`))
+
+		out, err := exec.Command("kubectl", "crewkube", "runs", "pgasync", "--caller", "caller", "-n", agentNS).CombinedOutput()
+		Expect(err).NotTo(HaveOccurred(), string(out))
+		Expect(string(out)).To(MatchRegexp(id + ` +Succeeded +ask/v1`))
+	})
 })
 
-// postgresStore is a StateStore serving sessions from the test PostgreSQL as the role.
-func postgresStore(name, role, secret string) string {
+// postgresStore is a StateStore serving the purposes from the test PostgreSQL as the role.
+func postgresStore(name, role, secret string, serves ...string) string {
 	return `apiVersion: crewkube.com/v1alpha1
 kind: StateStore
 metadata:
