@@ -21,12 +21,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"flag"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"slices"
+	"sync"
 	"syscall"
 	"time"
 
@@ -66,6 +68,8 @@ func main() {
 		"run the AgentEvaluation in this file and serve its mocked tools on -listen (0004)")
 	flowStep := flag.String("flow-step", "",
 		"run the Flow step in env CREWKUBE_FLOW_STEP (base64 JSON) and write its outcome to this file (0005 §2.4)")
+	erase := flag.String("erase", "",
+		"erase or export one user's data in the namespace's stores (JSON configuration) and exit (0001 §14.3 D8)")
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -73,6 +77,9 @@ func main() {
 	fail := func(msg string, err error) {
 		log.Error(msg, "error", err)
 		os.Exit(1)
+	}
+	if *erase != "" {
+		runErase(log, fail, *erase)
 	}
 	if *call != "" {
 		runCall(log, gate.CallOptions{URL: *call, Input: json.RawMessage(*callInput), Trigger: *callTrigger, Key: *callKey,
@@ -227,6 +234,66 @@ func runCall(log *slog.Logger, o gate.CallOptions) {
 	if res.Status != crewkubev1alpha1.RunSucceeded {
 		os.Exit(1)
 	}
+	os.Exit(0)
+}
+
+// exportAddr is where the -erase mode serves an export: loopback only, reached by kubectl port-forward.
+const exportAddr = "127.0.0.1:8080"
+
+// runErase erases or exports the user's data and writes the counts, never contents, as the termination
+// message. An export is served once on exportAddr; the mode ends when it was fetched or after 5 minutes.
+func runErase(log *slog.Logger, fail func(string, error), raw string) {
+	f, err := gate.ParseEraseFile([]byte(raw))
+	if err != nil {
+		fail("invalid -erase", err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	counts, export, err := gate.Erase(ctx, f)
+	if err != nil {
+		_ = os.WriteFile("/dev/termination-log", []byte(err.Error()), 0o600)
+		fail("cannot erase or export", err)
+	}
+	if export != nil {
+		body, err := json.Marshal(export)
+		if err != nil {
+			fail("cannot write the export", err)
+		}
+		fetched := make(chan struct{})
+		var once sync.Once
+		srv := &http.Server{Addr: exportAddr, ReadHeaderTimeout: 10 * time.Second,
+			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.URL.Path != "/export" {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if _, err := w.Write(body); err == nil {
+					once.Do(func() { close(fetched) })
+				}
+			})}
+		go func() {
+			if err := srv.ListenAndServe(); err != http.ErrServerClosed {
+				fail("export server stopped", err)
+			}
+		}()
+		select {
+		case <-fetched:
+		case <-time.After(5 * time.Minute):
+			_ = os.WriteFile("/dev/termination-log", []byte("the export was not fetched in 5 minutes"), 0o600)
+			fail("export not fetched", errors.New("timeout"))
+		case <-ctx.Done():
+			fail("export not fetched", ctx.Err())
+		}
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdown)
+	}
+	if b, err := json.Marshal(counts); err == nil {
+		_ = os.WriteFile("/dev/termination-log", b, 0o600)
+	}
+	log.Info("user data done", "export", f.Export, "sessions", counts.Sessions, "runs", counts.Runs,
+		"runsInProgress", counts.RunsInProgress, "memoryRecords", counts.MemoryRecords)
 	os.Exit(0)
 }
 

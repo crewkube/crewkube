@@ -413,6 +413,60 @@ spec:
 		Expect(ask("kn-ask", "reader", "", "german")).To(ContainSubstring("Support in German runs 9 to 17."))
 		Expect(ask("kn-ask-bob", "reader", "bob", "german")).To(ContainSubstring("Support in German runs 9 to 17."))
 	})
+
+	It("Erasure and export: one user's sessions, runs, and memory records are exported, then erased; another user's stay", func() {
+		sql := func(q string) string {
+			out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "exec", "deploy/postgres", "--", "psql", "-U", "crewkube",
+				"-d", "crewkube", "-tAc", q))
+			return strings.TrimSpace(out)
+		}
+		// carol has an async run (whose prompt writer also saves to memory) and a session; dave has both too.
+		id := startRun("er-run", "http://writer/v1/interfaces/ask/v1", "Crewkube-User: carol")
+		// Only carol may read her run through the gate: look in the store.
+		Eventually(func() string { return sql("SELECT phase FROM crewkube_crewkube_demo.runs WHERE name = '" + id + "'") },
+			"2m", "3s").Should(Equal("Succeeded"))
+		startRun("er-run-dave", "http://writer/v1/interfaces/ask/v1", "Crewkube-User: dave")
+		for _, user := range []string{"carol", "dave"} {
+			Eventually(func() string {
+				status, _, _ := turn("er-chat-"+user, "/v1/interfaces/chat/v1", user, "", "hello from "+user)
+				return status
+			}, "1m", "3s").Should(Equal("200"))
+		}
+		const carol = "partition_key = 'user:' || chr(10) || 'carol'"
+		Eventually(func() string { return sql("SELECT count(*) > 0 FROM crewkube_crewkube_demo.memory_records WHERE " + carol) },
+			"1m", "2s").Should(Equal("t"))
+
+		_, err := utils.Run(exec.Command("make", "build-plugin"))
+		Expect(err).NotTo(HaveOccurred())
+		dir, _ := utils.GetProjectDir()
+		plugin := func(args ...string) string {
+			cmd := exec.Command("kubectl", append([]string{"crewkube", "user"}, args...)...)
+			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			Expect(err).NotTo(HaveOccurred(), string(out))
+			return string(out)
+		}
+		export := plugin("export", "--username", "carol", "-n", agentNS)
+		Expect(export).To(ContainSubstring(`"user": "carol"`))
+		Expect(export).To(ContainSubstring(id), "the run")
+		Expect(export).To(ContainSubstring("hello from carol"), "the session")
+		Expect(export).To(ContainSubstring(`"memory": "customer"`))
+		Expect(export).NotTo(ContainSubstring("dave"))
+		Expect(sql("SELECT count(*) FROM crewkube_crewkube_demo.runs WHERE name = '" + id + "'")).To(Equal("1"), "export changes nothing")
+
+		Expect(plugin("erase", "--username", "carol", "-n", agentNS)).
+			To(MatchRegexp(`erased in namespace crewkube-demo: 1 sessions, 1 runs, [1-9][0-9]* memory records`))
+		Expect(sql("SELECT count(*) FROM crewkube_crewkube_demo.memory_records WHERE " + carol)).To(Equal("0"))
+		Expect(sql("SELECT count(*) FROM crewkube_crewkube_demo.runs WHERE doc->'spec'->>'user' = 'carol'")).To(Equal("0"))
+		Expect(sql("SELECT count(*) FROM crewkube_crewkube_demo.sessions WHERE record->>'owner' LIKE '%carol'")).To(Equal("0"))
+		Expect(sql("SELECT count(*) > 0 FROM crewkube_crewkube_demo.memory_records WHERE partition_key = 'user:' || chr(10) || 'dave'")).
+			To(Equal("t"))
+		Expect(sql("SELECT count(*) FROM crewkube_crewkube_demo.runs WHERE doc->'spec'->>'user' = 'dave'")).To(Equal("1"))
+		Expect(sql("SELECT count(*) FROM crewkube_crewkube_demo.sessions WHERE record->>'owner' LIKE '%dave'")).To(Equal("1"))
+		// The Job named the user: it is gone with its Pod.
+		Eventually(func() string { return kubectl("get", "jobs,pods", "-l", "app.kubernetes.io/name=crewkube-user", "-o", "name") },
+			"1m", "2s").ShouldNot(ContainSubstring("crewkube-user-"))
+	})
 })
 
 // postgresStore is a StateStore serving the purposes from the test PostgreSQL as the role.

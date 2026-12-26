@@ -244,7 +244,7 @@ GRANT USAGE, CREATE ON SCHEMA crewkube_support TO crewkube_support;
 
 A PostgreSQL store serving `runs` holds the namespace's new asynchronous runs instead of [AgentRun](#agentrun) objects: `kubectl get agentruns` no longer shows them, and the gate's HTTP API (`GET /v1/runs`, `kubectl crewkube runs`) is the way to read them. The gates claim queued runs with a conditional update, as with AgentRuns; each gate marks its Pod alive every 30 seconds, and a running run whose Pod was last seen 2 minutes ago is `Interrupted`. Runs are deleted 7 days after they were accepted. Runs of a deleted Agent stay until then. The operator counts queued runs for [OnDemand](https://crewkube.com/concepts/agent/#ondemand) agents with the store's credential. Runs already stored as AgentRuns are not moved. Only this store keeps a runner's checkpoints, so only its `Interrupted` runs can be resumed (`POST /v1/runs/{id}:resume`).
 
-There is no in-memory store for development; one Redis or PostgreSQL Pod is enough. Whoever may change a StateStore decides where users' conversations are kept: grant that like access to Secrets. Sessions are not moved when the store changes.
+There is no in-memory store for development; one Redis or PostgreSQL Pod is enough. Whoever may change a StateStore decides where users' conversations are kept: grant that like access to Secrets. Sessions are not moved when the store changes. `kubectl crewkube user erase` deletes one user's sessions, runs, and memory records from the namespace's stores ([kubectl plugin](#kubectl-crewkube)); on Redis it finds a user's sessions through a set per user under `crewkube:<namespace>:users:`, named by a digest of the user, since the credential may not `SCAN`.
 
 ## Skill
 
@@ -515,6 +515,7 @@ kubectl crewkube catalog [--application <name>] [-n <namespace>]
 kubectl crewkube eval run <evaluation> [--wait] [--timeout <duration>] [-n <namespace>]
 kubectl crewkube flow run <flow> [--input <json>] [--wait] [--timeout <duration>] [-n <namespace>]
 kubectl crewkube flow approve <run> <step> [--reject] [--reason <text>] [-n <namespace>]
+kubectl crewkube user erase|export --username <name> [--issuer <issuer>] [--image <gate image>] [-n <namespace>]
 ```
 
 `call` creates a 10-minute token for the caller ServiceAccount, port-forwards to a ready Pod of the agent, sends the input from the file or standard input, and prints the output. An error status is printed with its problem details. You need permission to create tokens for the ServiceAccount and to port-forward to Pods.
@@ -526,6 +527,10 @@ kubectl crewkube flow approve <run> <step> [--reject] [--reason <text>] [-n <nam
 `eval run` starts a new run of an [AgentEvaluation](#agentevaluation) by setting its annotation `crewkube.com/run-requested`; you need permission to patch it. With `--wait` it waits for the run's result (default timeout 35 minutes), prints the phase and the failed cases, and exits `0` when it passed, `1` when it failed, and `2` when it could not run.
 
 `flow run` creates a [FlowRun](#flow) of the Flow with the input (default `{}`) and your Kubernetes user as its user context, and prints its name. With `--wait` it waits until the run ends (default timeout 2 minutes; a run waiting for approval needs a longer one), prints each step's phase, and exits `0` when it succeeded, `1` when it failed, and `2` when it could not run. `flow approve` approves a waiting approval step, or rejects it with `--reject`; you must be one of the step's approvers. Both need the role `crewkube-flowrun` in the namespace.
+
+`user erase` deletes one user's data in the namespace and prints the counts: the sessions they own or spoke in (a group session goes as a whole), their finished asynchronous runs, and the records of their partition in every [AgentMemory](#agentmemory). Runs still in progress are kept and counted; erase again once they ended. `user export` prints the same data as one JSON document (`user`, `issuer`, `sessions`, `runs`, `memoryRecords`) and changes nothing. `--issuer` is the user context's issuer, empty for an unverified user; alice of one issuer is not alice of another. [Knowledge](#agentknowledge) is shared, not personal, and is never touched. One namespace per command: loop over namespaces for a whole cluster.
+
+A [StateStore](#statestore) is reached only from the cluster, so for each one serving the namespace the command runs a Job with the gate image (by default the one the namespace's agents run; `--image` sets it) and the stores' credentials. The Job writes only counts to its termination message. An export is served on the Pod's loopback address and fetched through a port-forward, so the data never reaches a log. The Job and its Pod are deleted when the command ends, since their arguments name the user. Without a store serving runs, the command reads and deletes the AgentRun objects itself. A StateStore that is not ready stops the command: it may hold the user's data. You need permission to create and delete Jobs, list Deployments, Pods, and StateStores, port-forward to Pods (export), and list and delete AgentRuns when the namespace keeps runs as objects. The default timeout is 11 minutes.
 
 ## API versioning
 

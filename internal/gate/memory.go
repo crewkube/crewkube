@@ -177,7 +177,7 @@ func partitionOf(m *memory, user, issuer, caller string) (string, string) {
 	case user == "":
 		return "", "a user memory needs a run for a user"
 	}
-	return "user:" + issuer + "\n" + user, ""
+	return userKey(issuer, user), ""
 }
 
 // memoryCall serves one call of a memory tool. Like any tool call it counts against the budget; what

@@ -18,7 +18,8 @@ limitations under the License.
 // --caller <serviceaccount> -f <input> calls an agent as one of its allowed callers (0001 §7.2);
 // kubectl crewkube catalog prints the namespace's interface catalog (0001 §3, Discovery);
 // kubectl crewkube eval run <evaluation> [--wait] runs an AgentEvaluation again (proposal 0004);
-// kubectl crewkube flow run|approve starts a FlowRun or decides one of its approval steps (proposal 0005).
+// kubectl crewkube flow run|approve starts a FlowRun or decides one of its approval steps (proposal 0005);
+// kubectl crewkube user erase|export erases or exports one user's data in a namespace (0001 §14.3 D8).
 package main
 
 import (
@@ -50,7 +51,7 @@ import (
 )
 
 const usage = `Call a CrewKube agent as one of its allowed callers, print the interface catalog, run an evaluation,
-or start and approve flow runs.
+start and approve flow runs, or erase and export a user's data.
 
 Usage:
   kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-f <file>|-] [flags]
@@ -59,6 +60,7 @@ Usage:
   kubectl crewkube eval run <evaluation> [--wait] [flags]
   kubectl crewkube flow run <flow> [--input <json>] [--wait] [flags]
   kubectl crewkube flow approve <run> <step> [--reject] [--reason <text>] [flags]
+  kubectl crewkube user erase|export --username <name> [--issuer <issuer>] [--image <gate image>] [flags]
 
 call requests a short-lived token for the ServiceAccount (you need permission to create tokens
 for it), port-forwards to one of the agent's Pods, sends the input, and prints the output.
@@ -76,6 +78,13 @@ flow run creates a FlowRun as you: its user context is your Kubernetes user. Wit
 steps when the run ends and exits 0 when it succeeded, 1 when it failed, and 2 when it could not run.
 flow approve approves (or with --reject rejects) a waiting approval step; you must be one of its approvers.
 Both need the role crewkube-flowrun in the namespace.
+
+user erase deletes one user's sessions, finished runs, and memory records in the namespace and prints
+the counts; user export prints them as JSON and changes nothing. --issuer is the user context's issuer,
+empty for an unverified user. Stores are reached by a short-lived Job with the gate image (by default the
+one the namespace's agents run); you need permission to create Jobs, list Pods and StateStores, and
+port-forward (export), and to list and delete AgentRuns when the namespace keeps runs as objects.
+Knowledge is shared, not personal, and never touched.
 
 Flags:
 `
@@ -96,6 +105,8 @@ type options struct {
 	flow, flowInput        string
 	run, step, reason      string
 	reject                 bool
+	username, issuer       string
+	image                  string
 }
 
 func main() {
@@ -144,6 +155,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		do = func(ctx context.Context, o *options, _ io.Reader, stdout io.Writer) error {
 			return listRuns(ctx, o, stdout)
 		}
+	case commandUser + " erase", commandUser + " export":
+		do = func(ctx context.Context, o *options, _ io.Reader, stdout io.Writer) error {
+			return userData(ctx, o, stdout)
+		}
 	}
 	if err := do(ctx, o, stdin, stdout); err != nil {
 		_, _ = fmt.Fprintln(stderr, "error:", err)
@@ -165,11 +180,14 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	fs.StringVar(&o.namespace, "namespace", "", "the namespace (default: the current context's)")
 	fs.StringVar(&o.kubeContext, "context", "", "the kubeconfig context")
 	fs.StringVar(&o.kubeconfig, "kubeconfig", "", "the kubeconfig file")
-	fs.DurationVar(&o.timeout, "timeout", 0, "how long to wait for the answer (default 2m, eval run 35m)")
+	fs.DurationVar(&o.timeout, "timeout", 0, "how long to wait for the answer (default 2m, eval run 35m, user 11m)")
 	fs.BoolVar(&o.wait, "wait", false, "eval run, flow run: wait for the result")
 	fs.StringVar(&o.flowInput, "input", "", "flow run: the flow input as a JSON object (default {})")
 	fs.BoolVar(&o.reject, "reject", false, "flow approve: reject instead of approve")
 	fs.StringVar(&o.reason, "reason", "", "flow approve: the reason, recorded in the run")
+	fs.StringVar(&o.username, "username", "", "user erase|export: the user context's username")
+	fs.StringVar(&o.issuer, "issuer", "", "user erase|export: the user context's issuer (empty for an unverified user)")
+	fs.StringVar(&o.image, "image", "", "user erase|export: the gate image (default: the namespace's agents')")
 	var positional []string
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -186,6 +204,9 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 		}
 		o.command, o.evaluation = commandEval, positional[2]
 		return o, nil
+	}
+	if len(positional) == 2 && positional[0] == commandUser {
+		return parseUser(o, positional[1])
 	}
 	if o.timeout == 0 {
 		o.timeout = 2 * time.Minute
@@ -212,7 +233,7 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	if len(positional) != 3 || positional[0] != "call" {
 		fs.Usage()
 		return nil, errors.New("expected: call <agent> <interface>/<version>, runs <agent>, catalog, " +
-			"eval run <evaluation>, flow run <flow>, or flow approve <run> <step>")
+			"eval run <evaluation>, flow run <flow>, flow approve <run> <step>, or user erase|export")
 	}
 	o.command, o.agent = positional[0], positional[1]
 	var ok bool
@@ -222,6 +243,21 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	if o.caller == "" {
 		return nil, errors.New("--caller is required: an allowed caller's ServiceAccount")
 	}
+	return o, nil
+}
+
+// parseUser checks user erase|export.
+func parseUser(o *options, action string) (*options, error) {
+	if action != "erase" && action != "export" {
+		return nil, errors.New("expected: user erase or user export")
+	}
+	if o.username == "" {
+		return nil, errors.New("--username is required: whose data to " + action)
+	}
+	if o.timeout == 0 {
+		o.timeout = 11 * time.Minute // the Job's deadline is 10 minutes
+	}
+	o.command = commandUser + " " + action
 	return o, nil
 }
 

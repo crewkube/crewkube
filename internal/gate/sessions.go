@@ -75,7 +75,8 @@ func NewSessionStore(ctx context.Context, cfg *StoreConfig, namespace, agent str
 	opts.CredentialsProvider = func() (string, string) {
 		return cfg.Username, readPassword(cfg.PasswordFile)
 	}
-	return &redisSessions{c: redis.NewClient(opts), prefix: "crewkube:" + namespace + ":session:" + agent + ":"}, nil
+	return &redisSessions{c: redis.NewClient(opts), namespace: namespace, agent: agent,
+		prefix: "crewkube:" + namespace + ":session:" + agent + ":"}, nil
 }
 
 func readPassword(file string) string {
@@ -86,8 +87,9 @@ func readPassword(file string) string {
 // redisSessions keeps the agent's sessions in Redis under crewkube:<namespace>:session:<agent>:, the
 // namespace's key prefix, which its credential is limited to.
 type redisSessions struct {
-	c      *redis.Client
-	prefix string
+	c                *redis.Client
+	namespace, agent string
+	prefix           string
 }
 
 // sessionRecord is one session as stored: its interface version, owner, turn count, the kept turns, and state.
@@ -163,7 +165,17 @@ func (s *redisSessions) save(ctx context.Context, id string, rec *sessionRecord,
 		if stored != count {
 			return errTurnCount
 		}
-		_, err = tx.TxPipelined(ctx, func(p redis.Pipeliner) error { return p.Set(ctx, key, data, ttl).Err() })
+		_, err = tx.TxPipelined(ctx, func(p redis.Pipeliner) error {
+			p.Set(ctx, key, data, ttl)
+			// Each user's index of the sessions holding their data, for erasure, lives as long as the longest.
+			for _, u := range sessionUsers(rec) {
+				index := userIndex(s.namespace, u)
+				p.SAdd(ctx, index, s.agent+":"+id)
+				p.ExpireNX(ctx, index, ttl)
+				p.ExpireGT(ctx, index, ttl)
+			}
+			return nil
+		})
 		return err
 	}, key)
 }
@@ -185,7 +197,7 @@ type turn struct {
 // for owner user, else the caller.
 func sessionOwner(cfg *SessionConfig, subject string, current *run) string {
 	if cfg.Owner != "caller" && current.user != "" {
-		return "user:" + current.userIssuer + "\n" + current.user
+		return userKey(current.userIssuer, current.user)
 	}
 	return "caller:" + subject
 }

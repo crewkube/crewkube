@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -52,7 +53,17 @@ func TestParse(t *testing.T) {
 	if err != nil || o.command != commandRuns || o.agent != "support" || o.caller != "web" {
 		t.Errorf("runs: %+v %v", o, err)
 	}
+	o, err = parse(strings.Fields("user erase --username alice --issuer https://idp.example.com -n shop"), io.Discard)
+	if err != nil || o.command != commandUser+" erase" || o.username != "alice" || o.issuer != "https://idp.example.com" ||
+		o.timeout != 11*time.Minute {
+		t.Errorf("user erase: %+v %v", o, err)
+	}
+	o, err = parse(strings.Fields("user export --username alice --timeout 1m"), io.Discard)
+	if err != nil || o.command != commandUser+" export" || o.timeout != time.Minute {
+		t.Errorf("user export: %+v %v", o, err)
+	}
 	for _, bad := range []string{"", "call support", "runs support", "runs --caller web",
+		"user erase", "user delete --username a",
 		"get support ask/v1 --caller web", "call support ask --caller web", "call support ask/v1",
 		"call support ask/v1 --nope", "catalog shop"} {
 		if _, err := parse(strings.Fields(bad), io.Discard); err == nil {

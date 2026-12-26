@@ -119,7 +119,7 @@ test-postgres: ## Run the PostgreSQL store tests against a throwaway PostgreSQL 
 	rc=0; for i in $$(seq 30); do $(CONTAINER_TOOL) exec crewkube-test-postgres pg_isready -U crewkube -d crewkube >/dev/null 2>&1 && break; sleep 1; done; \
 	sleep 1; $(CONTAINER_TOOL) exec crewkube-test-postgres psql -U crewkube -d crewkube -qc 'CREATE EXTENSION vector' || rc=$$?; \
 	CREWKUBE_TEST_POSTGRES_URL=postgresql://crewkube:test-only@127.0.0.1:$(POSTGRES_PORT)/crewkube \
-		go test -race -count=1 -run 'Postgres|Backends|TestAsyncRun|TestResume' ./internal/... || rc=$$?; \
+		go test -race -count=1 -run 'Postgres|Backends|TestAsyncRun|TestResume|TestErase' ./internal/... || rc=$$?; \
 	$(CONTAINER_TOOL) rm -f crewkube-test-postgres >/dev/null; exit $$rc
 
 .PHONY: smoke

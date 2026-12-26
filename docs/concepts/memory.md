@@ -110,6 +110,8 @@ Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when 
 
 An [AgentPolicy](policies.md) can cap how long memories keep records.
 
+To answer a data protection request, `kubectl crewkube user export` prints everything a namespace keeps of one user (sessions, stored runs, memory records) and `kubectl crewkube user erase` deletes it ([kubectl plugin](../reference/kubectl-plugin.md)).
+
 ## Knowledge
 
 An **AgentKnowledge** holds facts that are the same for every user, such as plans and prices, escalation rules, or a product glossary. People or a sync job write it; agents only read it, so no conversation can change what other users are told.
