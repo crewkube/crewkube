@@ -11,6 +11,7 @@ On port 9090 at `/metrics`, admitted only from the namespaces in the chart value
 | `crewkube_gate_async_runs_queued` | Asynchronous runs waiting for a replica. |
 | `crewkube_gate_model_retries_total`, `crewkube_gate_model_breaker_open` | Retries after a provider `429`, and whether the circuit breaker is open. |
 | `crewkube_gate_model_answers_total` | Model answers by requested and served model. |
+| `crewkube_gate_cost_total` | Cost of the agent's own model answers in the cluster's currency: estimated from the model's pricing, or as a model gateway reports it. Peer agents count their own. |
 | `crewkube_decisions_total` | Decisions by interface, version, option, and `unsure`. |
 | `crewkube_guardrail_decisions_total` | Guardrail matches by point, check, and action. |
 | `crewkube_gate_session_turns_total` | Session turns appended, by interface, version, and `turn`: `first` starts a session, `later` continues one. |
@@ -32,4 +33,4 @@ With OpenTelemetry (GenAI semantic conventions) when the chart value `agents.otl
 
 ## Audit log
 
-One line per call from the gate (`"msg":"audit"`): agent, revision, interface, version, caller, run ID, status, error code, duration, model calls, tool calls, skills loaded, the digest of the tool definitions per ToolProvider (`toolDefinitions`), requested and served model, and guardrail decisions. Never the input, output, or user context; never sampled.
+One line per call from the gate (`"msg":"audit"`): agent, revision, interface, version, caller, run ID, status, error code, duration, model calls, tool calls, skills loaded, the digest of the tool definitions per ToolProvider (`toolDefinitions`), requested and served model, guardrail decisions, and the cost of the agent's own model answers with the chart's currency (`cost`, `currency`). Never the input, output, or user context; never sampled.

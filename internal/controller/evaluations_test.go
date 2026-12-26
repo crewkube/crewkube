@@ -18,6 +18,7 @@ package controller
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -37,15 +38,15 @@ import (
 
 func TestThresholds(t *testing.T) {
 	m := &crewkubev1alpha1.EvaluationMetrics{PassRate: new(0.5), SchemaCompliance: new(1.0),
-		P95Latency: &metav1.Duration{Duration: 3 * time.Second}, Tokens: 900}
+		P95Latency: &metav1.Duration{Duration: 3 * time.Second}, Tokens: 900, Cost: "0.25"}
 	if got := thresholdsMissed(nil, m); len(got) != 1 || got[0] != "passRate 0.5 < 1" {
 		t.Errorf("no thresholds: every case must pass: %v", got)
 	}
 	th := &crewkubev1alpha1.EvaluationThresholds{PassRate: new(0.5), Accuracy: new(0.9), SchemaCompliance: new(0.99),
-		P95Latency: &metav1.Duration{Duration: 2 * time.Second}, MaxTokens: new(int64(800))}
+		P95Latency: &metav1.Duration{Duration: 2 * time.Second}, MaxTokens: new(int64(800)), MaxCost: "0.2"}
 	got := thresholdsMissed(th, m)
 	// Accuracy is not measured without decisions, so it holds.
-	if want := []string{"p95Latency 3s > 2s", "tokens 900 > 800"}; len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+	if want := []string{"p95Latency 3s > 2s", "tokens 900 > 800", "cost 0.25 > 0.2"}; !slices.Equal(got, want) {
 		t.Errorf("got %v", got)
 	}
 }
@@ -55,14 +56,14 @@ func TestRecord(t *testing.T) {
 		Thresholds: &crewkubev1alpha1.EvaluationThresholds{PassRate: new(0.9)}}}
 	var s crewkubev1alpha1.AgentEvaluationStatus
 	record(&s, ev, gate.EvaluationResult{Total: 3, Passed: 2, Answered: 3, SchemaValid: 3, Decisions: 2, Correct: 1,
-		Confusion: map[string]map[string]int{"incident": {"incident": 1}, "billing": {"incident": 1}}, P95Millis: 4200, Tokens: 2310,
+		Confusion: map[string]map[string]int{"incident": {"incident": 1}, "billing": {"incident": 1}}, P95Millis: 4200, Tokens: 2310, Cost: 1_500_000,
 		Failed: []gate.EvaluationFailure{{Case: "refund", Reason: "decision: expected billing, got incident"}}})
 	c := meta.FindStatusCondition(s.Conditions, condPassed)
 	if s.Phase != crewkubev1alpha1.EvaluationFailed || c.Reason != reasonThresholdNotMet || c.Message != "passRate 0.667 < 0.9" {
 		t.Errorf("%s %+v", s.Phase, c)
 	}
 	if *s.Metrics.Accuracy != 0.5 || s.Metrics.P95Latency.Duration != 4200*time.Millisecond || s.Confusion["billing"]["incident"] != 1 ||
-		s.Cases.Failed != 1 || s.Failed[0].Case != "refund" {
+		s.Cases.Failed != 1 || s.Failed[0].Case != "refund" || s.Metrics.Cost != "1.5" {
 		t.Errorf("%+v %+v", s.Metrics, s)
 	}
 	record(&s, ev, gate.EvaluationResult{Error: "the candidate was not ready within 5m0s"})

@@ -208,6 +208,11 @@ spec:
                     maximum: 1
                     minimum: 0
                     type: number
+                  maxCost:
+                    description: MaxCost is the most all cases together may cost,
+                      in the cluster's currency.
+                    pattern: ^[0-9]{1,12}(\.[0-9]{1,6})?$
+                    type: string
                   maxTokens:
                     description: MaxTokens is the most model tokens all cases together
                       may use.
@@ -380,6 +385,10 @@ spec:
                 properties:
                   accuracy:
                     type: number
+                  cost:
+                    description: Cost of all cases, in the cluster's currency; omitted
+                      when no model has a price.
+                    type: string
                   p95Latency:
                     type: string
                   passRate:

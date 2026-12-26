@@ -507,6 +507,13 @@ spec:
                         format: int32
                         minimum: 1
                         type: integer
+                      maxCost:
+                        description: |-
+                          MaxCost is the most one call may cost across its call tree, in the cluster's currency, such as
+                          "0.50". The gate estimates each model answer's cost from the prices on the ModelProvider, or takes
+                          the cost a model gateway reports.
+                        pattern: ^[0-9]{1,12}(\.[0-9]{1,6})?$
+                        type: string
                       maxDelegationDepth:
                         description: MaxDelegationDepth is how many levels of peer
                           agent calls may follow below this agent; 0 allows none.

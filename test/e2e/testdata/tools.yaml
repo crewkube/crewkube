@@ -105,6 +105,22 @@ spec:
     budget:
       maxDuration: 30s
 ---
+# The fake model with a price: 10 prompt and 5 completion tokens per answer at 1000 per million each
+# cost 0.015, for the cost budget spec.
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: priced
+  namespace: crewkube-demo
+spec:
+  type: openai-compatible
+  url: http://fakemodel/v1
+  models:
+    - name: qwen3:0.6b
+      pricing:
+        input: "1000"
+        output: "1000"
+---
 # chief asks worker once; both call the model. With maxModelCalls 4 the tree fits (chief 2, worker
 # at most its share of 1); with 2, worker's share is 0 and the whole call fails with BudgetExceeded.
 apiVersion: crewkube.com/v1alpha1

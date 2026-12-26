@@ -65,6 +65,8 @@ type AgentReconciler struct {
 	MetricsNamespaces []string
 	// OTLPEndpoint is the collector's OTLP/HTTP base URL for every agent's traces; empty exports none.
 	OTLPEndpoint string
+	// CostCurrency names the one currency of every price and cost amount (0001 §6.4), for audit lines.
+	CostCurrency string
 	// UserIssuers, when the cluster trusts issuers of user tokens, writes their keys to agent namespaces.
 	UserIssuers *UserIssuers
 	// KEDANamespace holds KEDA and its HTTP add-on; QueueURL is the operator's run-count endpoint for
@@ -295,6 +297,7 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 	if err != nil {
 		return nil, err
 	}
+	e.gate.Currency = r.CostCurrency
 	e.policy = e.evaluatePolicies(a, refs.policies, refs)
 	if e.onDemand != nil {
 		if err := r.resolveOnDemand(ctx, e); err != nil {

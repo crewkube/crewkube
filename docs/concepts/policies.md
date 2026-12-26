@@ -46,6 +46,7 @@ spec:
       maxDuration: 2m
       maxModelCalls: 20
       maxTokens: 200000
+      maxCost: "2"               # in the cluster's currency (v0.4)
   sessions:
     enforcement: Hard
     maxTtl: 168h

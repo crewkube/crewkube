@@ -306,14 +306,23 @@ func TestModelSettings(t *testing.T) {
 	a, p := testAgent(), testProvider()
 	p.Spec.Models = []crewkubev1alpha1.ModelSettings{
 		{Name: "other", Temperature: new(1.0)},
-		{Name: a.Spec.Model.Name, Temperature: new(0.2), MaxOutputTokens: new(int32(512))},
+		{Name: a.Spec.Model.Name, Temperature: new(0.2), MaxOutputTokens: new(int32(512)),
+			Pricing: &crewkubev1alpha1.ModelPricing{Input: "3", Output: "0.15"}},
 	}
+	a.Spec.Limits = &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxCost: "0.25"}}
 	e, err := effectiveConfig(a, p, nil, "r")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s := e.agent.Model.Settings; s == nil || *s.Temperature != 0.2 || s.MaxOutputTokens != 512 {
 		t.Errorf("settings %+v", s)
+	}
+	// The price reaches only the gate, per token in millionths; the runner never sees it.
+	if pr := e.gate.Pricing; pr == nil || pr.Input != 3 || pr.Output != 0.15 || e.gate.MaxCost != 250_000 {
+		t.Errorf("pricing %+v, maxCost %d", pr, e.gate.MaxCost)
+	}
+	if b, _ := json.Marshal(e.agent); strings.Contains(string(b), "pricing") {
+		t.Errorf("agent.json has the price: %s", b)
 	}
 	p.Spec.Models = p.Spec.Models[:1]
 	if e, _ := effectiveConfig(a, p, nil, "r"); e.agent.Model.Settings != nil {

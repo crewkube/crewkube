@@ -188,11 +188,13 @@ func (g *Gate) executeStream(ctx context.Context, body []byte, onDelta func(stri
 // message_delta), read as the events go through unchanged.
 type streamUsage struct {
 	io.ReadCloser
-	current              *run
-	pending              []byte
-	total, input, output int64
-	model                string
-	once                 sync.Once
+	current  *run
+	gate     *Gate
+	reported string // a model gateway's cost header
+	pending  []byte
+	usage    usage
+	model    string
+	once     sync.Once
 }
 
 func (s *streamUsage) Read(p []byte) (int, error) {
@@ -222,11 +224,6 @@ func (s *streamUsage) line(line []byte) {
 	if !ok || !bytes.Contains(data, []byte(`"usage"`)) && !bytes.Contains(data, []byte(`"model"`)) {
 		return
 	}
-	type usage struct {
-		TotalTokens  int64 `json:"total_tokens"`
-		InputTokens  int64 `json:"input_tokens"`
-		OutputTokens int64 `json:"output_tokens"`
-	}
 	var event struct {
 		Model   string `json:"model"`
 		Usage   *usage `json:"usage"`
@@ -247,13 +244,15 @@ func (s *streamUsage) line(line []byte) {
 	}
 	if u != nil {
 		// Anthropic's output_tokens is a running total; take the largest of each.
-		s.total, s.input, s.output = max(s.total, u.TotalTokens), max(s.input, u.InputTokens), max(s.output, u.OutputTokens)
+		a := &s.usage
+		a.TotalTokens, a.PromptTokens, a.CompletionTokens = max(a.TotalTokens, u.TotalTokens), max(a.PromptTokens, u.PromptTokens), max(a.CompletionTokens, u.CompletionTokens)
+		a.InputTokens, a.OutputTokens = max(a.InputTokens, u.InputTokens), max(a.OutputTokens, u.OutputTokens)
 	}
 }
 
 func (s *streamUsage) finish() {
 	s.once.Do(func() {
-		s.current.budget.charge(dimTokens, max(s.total, s.input+s.output))
+		s.gate.chargeAnswer(s.current, s.usage, s.reported)
 		s.current.setServedModel(s.model)
 	})
 }

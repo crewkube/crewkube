@@ -61,6 +61,18 @@ spec:
 
 Settings belong to the provider, not the Agent, because they depend on the model: a decision interface wants a low temperature, but some models accept only their default, and output limits differ per model. The runner sends `maxOutputTokens` as `max_tokens`; OpenAI's reasoning models accept only `max_completion_tokens`, so leave it out for them. Without it, the built-in runner asks the Anthropic API for at most 4,096 output tokens, because that API requires a cap.
 
+**Prices and cost budgets (from v0.4).** Give a model its `pricing`, per million input and output tokens, and Agents can cap what a call may cost with `limits.budget.maxCost`:
+
+```yaml
+  models:
+    - name: gpt-5
+      pricing:
+        input: "1.25"         # per million input tokens
+        output: "10"          # per million output tokens
+```
+
+All amounts are plain decimals in one currency per cluster, the chart value `cost.currency` (default `USD`), which only names them in the audit line. The gate estimates each answer's cost from its token counts and these prices, so the estimate is as good as the prices you keep here. A gateway that reports the cost of each answer is taken at its word instead (below). Like the other budgets, `maxCost` covers the whole call tree: each peer agent gets a share and reports what it spent, and the call ends with `BudgetExceeded` when the money is gone. A model without a price costs nothing. The audit line and the metric `crewkube_gate_cost_total` show what each agent spent.
+
 Switching models changes the agent's `model` field, never its callers. Re-run your evaluation after a switch, because quality changes with the model. An [AgentPolicy](policies.md) can limit which providers and models agents may use.
 
 ## The model gateway
@@ -93,7 +105,7 @@ spec:
     key: api-key
 ```
 
-CrewKube works with any gateway that offers the OpenAI-compatible API, answers `429` with `Retry-After`, honours deadlines, reports the model that answered, and passes token probabilities through for [decisions](interfaces.md#decisions). The gate records which model actually answered, so a switch behind an alias shows up in metrics, and it asks the gateway not to cache answers for runs on behalf of a user.
+CrewKube works with any gateway that offers the OpenAI-compatible API, answers `429` with `Retry-After`, honours deadlines, reports the model that answered, and passes token probabilities through for [decisions](interfaces.md#decisions). A gateway that knows the exact cost of an answer can report it in the response header `Crewkube-Cost`, a decimal amount in the cluster's currency; the gate then counts that instead of its estimate. The gate records which model actually answered, so a switch behind an alias shows up in metrics, and it asks the gateway not to cache answers for runs on behalf of a user.
 
 ## Small and local models
 

@@ -18,7 +18,7 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 | `interfaces` | [Interfaces](interfaces.md): operations callers can invoke: name, version, input and output schemas, and allowed callers. |
 | `tools` | [Tools](tools.md): operations the agent may call. Each has a description and exactly one target. |
 | `memory` | Long-term [memories](memory.md) the agent uses, by name, read-only or read-write (v0.4). |
-| `limits` | The agent's own limits: a budget for the whole request (duration, delegation depth, agent, tool, and model calls, tokens), concurrency, allowed native tools for custom runners. An [AgentPolicy](policies.md) can set ceilings. |
+| `limits` | The agent's own limits: a budget for the whole request (duration, delegation depth, agent, tool, and model calls, tokens, cost from v0.4), concurrency, allowed native tools for custom runners. An [AgentPolicy](policies.md) can set ceilings. |
 | `workload` | Execution mode, replicas or autoscaling, and compute resources. |
 | `profile` | Optional. An [AgentProfile](#profiles) whose model, runner, limits, and workload are the agent's defaults (v0.4). |
 

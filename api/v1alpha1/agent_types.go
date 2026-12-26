@@ -649,6 +649,13 @@ type Budget struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	MaxToolCalls *int32 `json:"maxToolCalls,omitempty"`
+
+	// MaxCost is the most one call may cost across its call tree, in the cluster's currency, such as
+	// "0.50". The gate estimates each model answer's cost from the prices on the ModelProvider, or takes
+	// the cost a model gateway reports.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^[0-9]{1,12}(\.[0-9]{1,6})?$`
+	MaxCost string `json:"maxCost,omitempty"`
 }
 
 // WorkloadMode says how the agent's Pods run (0001 §9).

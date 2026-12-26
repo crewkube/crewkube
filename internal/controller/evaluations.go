@@ -44,6 +44,7 @@ import (
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/gate"
+	"github.com/crewkube/crewkube/internal/protocol"
 )
 
 // AgentEvaluation (proposal 0004): every run gets a candidate copy of the target Agent, whose tools all point
@@ -521,6 +522,9 @@ func record(status *crewkubev1alpha1.AgentEvaluationStatus, ev *crewkubev1alpha1
 	m := &crewkubev1alpha1.EvaluationMetrics{PassRate: share(res.Passed, res.Total), SchemaCompliance: share(res.SchemaValid, res.Answered),
 		Accuracy: share(res.Correct, res.Decisions), P95Latency: &metav1.Duration{Duration: time.Duration(res.P95Millis) * time.Millisecond},
 		Tokens: res.Tokens}
+	if res.Cost > 0 {
+		m.Cost = protocol.FormatAmount(res.Cost)
+	}
 	status.Metrics = m
 	status.Cases = &crewkubev1alpha1.EvaluationCounts{Total: int32(res.Total), Passed: int32(res.Passed), Failed: int32(res.Total - res.Passed)}
 	status.Confusion = nil
@@ -565,6 +569,12 @@ func thresholdsMissed(t *crewkubev1alpha1.EvaluationThresholds, m *crewkubev1alp
 	}
 	if t.MaxTokens != nil && m.Tokens > *t.MaxTokens {
 		missed = append(missed, fmt.Sprintf("tokens %d > %d", m.Tokens, *t.MaxTokens))
+	}
+	if t.MaxCost != "" {
+		limit, _ := protocol.ParseAmount(t.MaxCost) // the CRD's pattern admits only amounts
+		if cost, _ := protocol.ParseAmount(m.Cost); m.Cost != "" && cost > limit {
+			missed = append(missed, fmt.Sprintf("cost %s > %s", m.Cost, t.MaxCost))
+		}
 	}
 	return missed
 }

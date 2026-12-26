@@ -92,6 +92,21 @@ type ModelSettings struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	MaxOutputTokens *int32 `json:"maxOutputTokens,omitempty"`
+
+	// Pricing is what the model costs, for cost budgets.
+	// +optional
+	Pricing *ModelPricing `json:"pricing,omitempty"`
+}
+
+// ModelPricing is a model's price per million tokens, in the cluster's currency, such as "3" or "0.15".
+type ModelPricing struct {
+	// Input is the price per million input (prompt) tokens.
+	// +kubebuilder:validation:Pattern=`^[0-9]{1,12}(\.[0-9]{1,6})?$`
+	Input string `json:"input"`
+
+	// Output is the price per million output (completion) tokens.
+	// +kubebuilder:validation:Pattern=`^[0-9]{1,12}(\.[0-9]{1,6})?$`
+	Output string `json:"output"`
 }
 
 // ModelCapability is a capability of a provider's models.

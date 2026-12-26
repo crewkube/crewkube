@@ -54,7 +54,7 @@ func candidate(t *testing.T, mocks string) *httptest.Server {
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		run := fmt.Sprintf("run-%d", n.Add(1))
 		w.Header().Set("Crewkube-Run-Id", run)
-		w.Header().Set(budgetUsedHeader, "modelCalls=1, tokens=10, toolCalls=0, agentInvocations=0")
+		w.Header().Set(budgetUsedHeader, "modelCalls=1, tokens=10, toolCalls=0, agentInvocations=0, cost=0.01")
 		if in.Tool != "" {
 			req, _ := http.NewRequest(http.MethodPost, mocks+"/tools/"+in.Tool, strings.NewReader(`{"q":1}`))
 			req.Header.Set("Idempotency-Key", run+"-1")
@@ -145,8 +145,8 @@ func TestEvaluator(t *testing.T) {
 		t.Errorf("counts: %+v", res)
 	}
 	// Two repetitions each; the injection's GuardrailViolation is no answer.
-	if res.Answered != 18 || res.SchemaValid != 16 || res.Tokens != 200 {
-		t.Errorf("answered %d valid %d tokens %d", res.Answered, res.SchemaValid, res.Tokens)
+	if res.Answered != 18 || res.SchemaValid != 16 || res.Tokens != 200 || res.Cost != 200_000 {
+		t.Errorf("answered %d valid %d tokens %d cost %d", res.Answered, res.SchemaValid, res.Tokens, res.Cost)
 	}
 	if res.Decisions != 2 || res.Correct != 1 || res.Confusion["incident"]["billing"] != 1 || res.Confusion["billing"]["billing"] != 1 {
 		t.Errorf("decisions: %+v", res)

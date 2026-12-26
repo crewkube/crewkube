@@ -195,6 +195,11 @@ type EvaluationThresholds struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	MaxTokens *int64 `json:"maxTokens,omitempty"`
+
+	// MaxCost is the most all cases together may cost, in the cluster's currency.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^[0-9]{1,12}(\.[0-9]{1,6})?$`
+	MaxCost string `json:"maxCost,omitempty"`
 }
 
 // AgentEvaluationStatus is the result of the last run.
@@ -263,6 +268,9 @@ type EvaluationMetrics struct {
 	P95Latency *metav1.Duration `json:"p95Latency,omitempty"`
 	// +optional
 	Tokens int64 `json:"tokens,omitempty"`
+	// Cost of all cases, in the cluster's currency; omitted when no model has a price.
+	// +optional
+	Cost string `json:"cost,omitempty"`
 }
 
 // EvaluationFailure is one failed case.

@@ -179,7 +179,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	e.gate = gate.File{
 		Audience: "crewkube.com/" + a.Namespace, Callers: callers, ModelURL: providerURL(p),
 		UserCallers: userCallers, RequireUser: requireUser, RequireVerifiedUser: requireVerified, Guardrails: guardrails,
-		MaxBodyBytes: defaultMaxBody,
+		MaxBodyBytes: defaultMaxBody, Pricing: modelPricing(p, spec.Model.Name),
 	}
 	if e.viaGateway = viaGateway(p); e.viaGateway {
 		e.gate.ModelURL = gatewayURL(a.Namespace, p.Name)
@@ -271,6 +271,7 @@ func (e *effective) applyBudget(b *crewkubev1alpha1.Budget) error {
 	if b.MaxAgentInvocations != nil {
 		e.gate.MaxAgentInvocations = int(*b.MaxAgentInvocations)
 	}
+	e.gate.MaxCost, _ = protocol.ParseAmount(b.MaxCost) // empty is unlimited; the CRD's pattern admits only amounts
 	if b.MaxModelCalls == nil && b.MaxTokens == nil && b.MaxToolCalls == nil {
 		return nil
 	}
@@ -532,6 +533,18 @@ func modelSettings(p *crewkubev1alpha1.ModelProvider, model string) *protocol.Mo
 		s.MaxOutputTokens = int(*m.MaxOutputTokens)
 	}
 	return s
+}
+
+// modelPricing is the provider's price for the agent's model name, for the gate only, or nil (0001 §6.4).
+func modelPricing(p *crewkubev1alpha1.ModelProvider, model string) *gate.Pricing {
+	i := slices.IndexFunc(p.Spec.Models, func(m crewkubev1alpha1.ModelSettings) bool { return m.Name == model })
+	if i < 0 || p.Spec.Models[i].Pricing == nil {
+		return nil
+	}
+	// A price per million tokens is the same number as millionths of the currency per token.
+	in, _ := protocol.ParseAmount(p.Spec.Models[i].Pricing.Input)
+	out, _ := protocol.ParseAmount(p.Spec.Models[i].Pricing.Output)
+	return &gate.Pricing{Input: float64(in) / 1e6, Output: float64(out) / 1e6}
 }
 
 // callerSubjects maps allowed callers to the token subjects of their ServiceAccounts, and lists those

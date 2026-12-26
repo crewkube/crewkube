@@ -53,6 +53,7 @@ spec:
             - --flow-engine-url=http://crewkube-flows.{{ .Release.Namespace }}.svc
             - --flow-engine-service-account={{ .Release.Namespace }}/crewkube-flow-engine
             {{- end }}
+            - --cost-currency={{ .Values.cost.currency }}
             {{- with .Values.agents.otlpEndpoint }}
             - --otlp-endpoint={{ . }}
             {{- end }}

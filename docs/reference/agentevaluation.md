@@ -125,6 +125,7 @@ All optional; without `thresholds`, every case must pass (`passRate: 1`).
 | `accuracy` | The share of right decisions is lower. |
 | `p95Latency` | The 95th percentile of call latencies is higher. |
 | `maxTokens` | All cases together used more model tokens. |
+| `maxCost` | All cases together cost more, a decimal amount in the cluster's currency (from v0.4). Holds when no model has a price. |
 
 ## Status
 
@@ -134,7 +135,7 @@ All optional; without `thresholds`, every case must pass (`passRate: 1`).
 | `status.revision` | The Agent revision the last run evaluated. |
 | `status.job` | The last run's Job; `kubectl logs job/<job>` shows every case. The last 5 Jobs are kept. |
 | `status.cases` | `{total, passed, failed}`. |
-| `status.metrics` | `passRate`, `schemaCompliance`, `accuracy`, `p95Latency`, `tokens`. A share no case measures is left out. |
+| `status.metrics` | `passRate`, `schemaCompliance`, `accuracy`, `p95Latency`, `tokens`, `cost` (when a model has a price). A share no case measures is left out. |
 | `status.confusion` | For decision interfaces: expected option, answered option, number of cases. |
 | `status.failed[]` | At most 20 failed cases, `{case, reason}`. |
 | `status.conditions` | `Passed`. |

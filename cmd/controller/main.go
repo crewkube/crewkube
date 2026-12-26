@@ -94,10 +94,12 @@ func main() {
 	opts := zap.Options{
 		Development: true,
 	}
-	var gateImage, runnerImage, metricsNamespaces, otlpEndpoint, userIssuers string
+	var gateImage, runnerImage, metricsNamespaces, otlpEndpoint, userIssuers, costCurrency string
 	var kedaNamespace, runCountsAddr, runCountsURL string
 	flag.StringVar(&userIssuers, "user-issuers", "",
 		`The OIDC issuers trusted for verified user tokens, as JSON: [{"issuer", "audience", "usernameClaim"}].`)
+	flag.StringVar(&costCurrency, "cost-currency", "USD",
+		"The currency of every model price and cost amount; it only names them in audit lines.")
 	flag.StringVar(&otlpEndpoint, "otlp-endpoint", "",
 		"The OTLP/HTTP collector URL every agent's gate sends traces to, "+
 			"e.g. http://collector.monitoring:4318; empty sends none.")
@@ -248,6 +250,7 @@ func main() {
 		RunnerImage:       runnerImage,
 		MetricsNamespaces: scrapers,
 		OTLPEndpoint:      otlpEndpoint,
+		CostCurrency:      costCurrency,
 		UserIssuers:       issuers,
 		KEDANamespace:     kedaNamespace,
 		QueueURL:          runCountsURL,

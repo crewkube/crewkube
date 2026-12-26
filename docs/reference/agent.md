@@ -26,6 +26,7 @@ kind: Agent
 | `spec.limits.budget.maxModelCalls` | int | Most model calls one call may make. |
 | `spec.limits.budget.maxTokens` | int | Most tokens one call may use. |
 | `spec.limits.budget.maxToolCalls` | int | Most tool calls one call may make. |
+| `spec.limits.budget.maxCost` | string | Most one call may cost across its call tree, a decimal amount in the cluster's currency such as `"0.50"` (at most six places). The gate estimates each answer's cost from the model's [pricing](modelprovider.md), or takes the cost a model gateway reports; a model without a price costs nothing. From v0.4. |
 | `spec.limits.budget.maxDelegationDepth` | int, 0–32 | How many levels of peer agent calls may follow below this agent; `0` allows none. |
 | `spec.limits.budget.maxAgentInvocations` | int | Most peer agent calls the whole call tree below this agent may make. |
 | `spec.workload.mode` | string | `Deployment` (default) or `OnDemand`: scaled to zero with KEDA and its HTTP add-on, see [OnDemand](../concepts/agent.md#ondemand). |

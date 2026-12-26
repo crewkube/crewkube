@@ -29,7 +29,6 @@ import (
 	"os"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -84,6 +83,7 @@ type EvaluationResult struct {
 	Confusion    map[string]map[string]int `json:"confusion,omitempty"`
 	P95Millis    int64                     `json:"p95Ms"`
 	Tokens       int64                     `json:"tokens"`
+	Cost         int64                     `json:"costMicros,omitempty"` // millionths of the currency
 	Failed       []EvaluationFailure       `json:"failed,omitempty"`
 	FailedOmited int                       `json:"failedOmitted,omitempty"`
 }
@@ -180,6 +180,7 @@ type evalAnswer struct {
 	output   json.RawMessage
 	latency  time.Duration
 	tokens   int64
+	cost     int64
 	runID    string
 	tools    []toolCall
 	callFail error // the call could not be made at all
@@ -246,6 +247,7 @@ func (e *Evaluator) Run(ctx context.Context) EvaluationResult {
 		for _, a := range v.answers {
 			latencies = append(latencies, a.latency)
 			res.Tokens += a.tokens
+			res.Cost += a.cost
 			if a.status == http.StatusOK || a.code == protocol.InvalidOutput {
 				res.Answered++
 				if a.status == http.StatusOK {
@@ -337,7 +339,8 @@ func (e *Evaluator) call(ctx context.Context, c EvaluationCase) evalAnswer {
 		return evalAnswer{callFail: err}
 	}
 	a := evalAnswer{status: resp.StatusCode, latency: time.Since(start), runID: resp.Header.Get("Crewkube-Run-Id")}
-	a.tokens = usedTokens(resp.Header.Get(budgetUsedHeader))
+	used, _ := parseUsed(resp.Header.Get(budgetUsedHeader))
+	a.tokens, a.cost = used[dimTokens], used[dimCost]
 	if resp.StatusCode == http.StatusOK {
 		a.output = body
 	} else {
@@ -349,16 +352,6 @@ func (e *Evaluator) call(ctx context.Context, c EvaluationCase) evalAnswer {
 	}
 	a.tools = e.Mocks.take(a.runID)
 	return a
-}
-
-func usedTokens(header string) int64 {
-	for part := range strings.SplitSeq(header, ",") {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(part), dimTokens+"="); ok {
-			n, _ := strconv.ParseInt(v, 10, 64)
-			return n
-		}
-	}
-	return 0
 }
 
 func (e *Evaluator) post(ctx context.Context, target string, body []byte, headers func(http.Header)) (*http.Response, []byte, error) {

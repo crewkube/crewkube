@@ -41,7 +41,7 @@ func testPolicy(name string, change func(*crewkubev1alpha1.AgentPolicySpec)) cre
 
 func TestPolicyMerge(t *testing.T) {
 	a := testAgent()
-	a.Spec.Limits = &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxModelCalls: new(int32(30))}}
+	a.Spec.Limits = &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxModelCalls: new(int32(30)), MaxCost: "0.5"}}
 	a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "ask", Version: "v1", InputSchema: jsonOf(askInput),
 		OutputSchema: new(jsonOf(askOutput)), AllowedCallers: []crewkubev1alpha1.Caller{{ServiceAccount: "frontend"}},
 		Guardrails: &crewkubev1alpha1.Guardrails{
@@ -67,7 +67,8 @@ func TestPolicyMerge(t *testing.T) {
 			s.Models = &crewkubev1alpha1.ModelRule{Enforcement: crewkubev1alpha1.EnforcementHard,
 				Allowed: []crewkubev1alpha1.AllowedModel{{Provider: "local"}}}
 			s.Limits = &crewkubev1alpha1.LimitsRule{Enforcement: crewkubev1alpha1.EnforcementSoft,
-				Budget: crewkubev1alpha1.Budget{MaxModelCalls: new(int32(20)), MaxDuration: &metav1.Duration{Duration: 2 * time.Minute}}}
+				Budget: crewkubev1alpha1.Budget{MaxModelCalls: new(int32(20)), MaxDuration: &metav1.Duration{Duration: 2 * time.Minute},
+					MaxCost: "0.4"}}
 			s.Guardrails = &crewkubev1alpha1.Guardrails{Input: []crewkubev1alpha1.Guardrail{{Check: "pii", Action: "redact"}},
 				Output: []crewkubev1alpha1.Guardrail{{Check: "secrets"}}}
 		}),
@@ -76,7 +77,7 @@ func TestPolicyMerge(t *testing.T) {
 				Allowed: []crewkubev1alpha1.AllowedModel{{Provider: "local", Name: "qwen3:4b"}}}
 			s.Limits = &crewkubev1alpha1.LimitsRule{Enforcement: crewkubev1alpha1.EnforcementHard,
 				Budget: crewkubev1alpha1.Budget{MaxModelCalls: new(int32(40)), MaxToolCalls: new(int32(5)),
-					MaxDuration: &metav1.Duration{Duration: 30 * time.Second}}}
+					MaxDuration: &metav1.Duration{Duration: 30 * time.Second}, MaxCost: "1"}}
 			s.Sessions = &crewkubev1alpha1.SessionsRule{Enforcement: crewkubev1alpha1.EnforcementSoft,
 				MaxTTL: metav1.Duration{Duration: 24 * time.Hour}}
 			s.Approvals = &crewkubev1alpha1.ApprovalsRule{Enforcement: crewkubev1alpha1.EnforcementSoft,
@@ -87,17 +88,18 @@ func TestPolicyMerge(t *testing.T) {
 
 	// a allows the model, b allows another one only: the intersection refuses it, under b's Soft rule.
 	// a's ceiling of 20 model calls is below the Agent's 30: a violation of a's Soft rule; b's 40 is not.
-	want := []string{"AgentPolicy a: limits rule, spec.limits.budget.maxModelCalls",
+	want := []string{"AgentPolicy a: limits rule, spec.limits.budget.maxModelCalls", "AgentPolicy a: limits rule, spec.limits.budget.maxCost",
 		"AgentPolicy b: models rule, spec.model", "AgentPolicy b: sessions rule, spec.interfaces[0].session.ttl",
 		"AgentPolicy b: approvals rule, spec.tools[1].approval"}
 	if strings.Join(res.violations, "|") != strings.Join(want, "|") || len(res.hard) != 0 {
 		t.Errorf("violations %q, hard %q", res.violations, res.hard)
 	}
 	f := res.file
-	if f.TimeoutSeconds != 30 || f.Limits.ModelCalls != 20 || f.Limits.ToolCalls != 5 {
+	if f.TimeoutSeconds != 30 || f.Limits.ModelCalls != 20 || f.Limits.ToolCalls != 5 || f.MaxCost != 400_000 {
 		t.Errorf("the lowest ceilings: %+v", f)
 	}
-	if *res.budget.MaxModelCalls != 20 || *res.budget.MaxToolCalls != 5 || res.budget.MaxDuration.Duration != 30*time.Second {
+	if *res.budget.MaxModelCalls != 20 || *res.budget.MaxToolCalls != 5 || res.budget.MaxDuration.Duration != 30*time.Second ||
+		res.budget.MaxCost != "0.4" {
 		t.Errorf("effective budget: %+v", res.budget)
 	}
 	g := f.Guardrails["ask/v1"]

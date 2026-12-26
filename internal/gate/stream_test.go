@@ -135,23 +135,25 @@ func TestStreamSessionTurn(t *testing.T) {
 }
 
 func TestStreamUsageCharged(t *testing.T) {
-	g := &Gate{cfg: Config{}}
+	g := &Gate{cfg: Config{Pricing: &Pricing{Input: 3, Output: 15}}, metrics: newMetrics()}
 	for name, events := range map[string]string{
-		"openai":    "data: {\"model\":\"m-1\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"total_tokens\":15}}\n\ndata: [DONE]\n\n",
+		"openai":    "data: {\"model\":\"m-1\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}\n\ndata: [DONE]\n\n",
 		"anthropic": "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"m-1\",\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":5}}\n\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			current := &run{budget: g.newRunBudget(noBudget)}
 			resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}},
 				Body: io.NopCloser(strings.NewReader(events))}
-			if err := countTokens(resp, current); err != nil {
+			if err := g.countTokens(resp, current); err != nil {
 				t.Fatal(err)
 			}
 			if b, _ := io.ReadAll(resp.Body); string(b) != events {
 				t.Errorf("the stream changed: %q", b)
 			}
 			_ = resp.Body.Close()
-			if used := current.budget.usedHeader(); !strings.Contains(used, "tokens=15") || current.servedModel() != "m-1" {
+			// 10 input tokens at 3 and 5 output tokens at 15 per million: 105 millionths.
+			if used := current.budget.usedHeader(); !strings.Contains(used, "tokens=15") || !strings.Contains(used, "cost=0.000105") ||
+				current.servedModel() != "m-1" {
 				t.Errorf("used %s, model %q", used, current.servedModel())
 			}
 		})

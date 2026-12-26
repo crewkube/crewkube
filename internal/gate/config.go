@@ -59,6 +59,12 @@ type File struct {
 	// MaxDelegationDepth and MaxAgentInvocations bound the call tree below the agent; unset is unlimited.
 	MaxDelegationDepth  *int `json:"maxDelegationDepth,omitempty"`
 	MaxAgentInvocations int  `json:"maxAgentInvocations,omitempty"`
+	// MaxCost bounds each call's cost across its call tree, in millionths of Currency; 0 is unlimited.
+	MaxCost int64 `json:"maxCostMicros,omitempty"`
+	// Pricing is the agent's model's price, for cost budgets; without it the gate counts only reported cost.
+	Pricing *Pricing `json:"pricing,omitempty"`
+	// Currency names the cluster's currency in the audit line, set when the agent counts cost (0001 §6.4).
+	Currency string `json:"currency,omitempty"`
 	// Revision is the digest of the agent's effective configuration, for the audit line.
 	Revision string `json:"revision,omitempty"`
 	// Tools are the agent's tools with their resolved targets (0001 §3, Tools).
@@ -73,6 +79,13 @@ type File struct {
 	RunStore *StoreConfig `json:"runStore,omitempty"`
 
 	modelURL *url.URL
+}
+
+// Pricing is a model's price in millionths of the currency per token, which is the same number as the
+// price per million tokens.
+type Pricing struct {
+	Input  float64 `json:"input"`
+	Output float64 `json:"output"`
 }
 
 // SessionConfig is one interface's session settings.
@@ -198,6 +211,9 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		Limits:              f.Limits,
 		MaxDelegationDepth:  f.MaxDelegationDepth,
 		MaxAgentInvocations: f.MaxAgentInvocations,
+		MaxCost:             f.MaxCost,
+		Pricing:             f.Pricing,
+		Currency:            f.Currency,
 		RunnerURL:           runnerURL,
 		ModelURL:            f.modelURL,
 		ModelToken:          f.ModelTokenFile,

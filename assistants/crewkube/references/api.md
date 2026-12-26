@@ -30,6 +30,7 @@ kind: Agent
 | `spec.limits.budget.maxModelCalls` | int | Most model calls one call may make. |
 | `spec.limits.budget.maxTokens` | int | Most tokens one call may use. |
 | `spec.limits.budget.maxToolCalls` | int | Most tool calls one call may make. |
+| `spec.limits.budget.maxCost` | string | Most one call may cost across its call tree, a decimal amount in the cluster's currency such as `"0.50"` (at most six places). The gate estimates each answer's cost from the model's [pricing](#modelprovider), or takes the cost a model gateway reports; a model without a price costs nothing. From v0.4. |
 | `spec.limits.budget.maxDelegationDepth` | int, 0–32 | How many levels of peer agent calls may follow below this agent; `0` allows none. |
 | `spec.limits.budget.maxAgentInvocations` | int | Most peer agent calls the whole call tree below this agent may make. |
 | `spec.workload.mode` | string | `Deployment` (default) or `OnDemand`: scaled to zero with KEDA and its HTTP add-on, see [OnDemand](https://crewkube.com/concepts/agent/#ondemand). |
@@ -139,7 +140,8 @@ kind: ModelProvider
 | `spec.credentialRef` | `{name, key}` | The Secret key with the API key. The Secret must name this provider in its annotation `crewkube.com/usable-by: modelprovider/<name>` (comma-separated for several, or `*` for every provider). The admission webhook refuses a reference by a user who cannot read the Secret. |
 | `spec.access[].agentSelector` | LabelSelector | Which Agents of the namespace may use the provider; an Agent matching any entry may. Default: every Agent. |
 | `spec.capabilities[]` | strings | `tokenProbabilities`: an `openai-compatible` provider returns token probabilities (logprobs), which decision confidence needs. `openai` and `azure-openai` have them by type. |
-| `spec.models[]` | list, map keyed by `name` | Settings for single model names, sent with every request for that model: `name` (required, as in an Agent's `model.name`), `temperature` (0 to 2), `maxOutputTokens` (at least 1; capped by the run's token limit). A model not listed gets the provider's defaults. At most 64. |
+| `spec.models[]` | list, map keyed by `name` | Settings for single model names, sent with every request for that model: `name` (required, as in an Agent's `model.name`), `temperature` (0 to 2), `maxOutputTokens` (at least 1; capped by the run's token limit), `pricing` (below). A model not listed gets the provider's defaults. At most 64. |
+| `spec.models[].pricing.input`, `.output` | strings, required | The model's price per million input (prompt) and output (completion) tokens, decimal amounts in the cluster's currency such as `"3"` or `"0.15"`, for [cost budgets](#agent). Only the gate sees them, never the runner. From v0.4. |
 | `status.gateway` | bool | `true` when Agents reach the provider through the namespace's model gateway. |
 | `status.usedBy` | int | Number of Agents using the provider. |
 | `status.conditions` | list | `Ready`. |
@@ -393,7 +395,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `Ce-Specversion`, `Ce-Id`, `Ce-Source`, `Ce-Type` | request | A [CloudEvent](https://cloudevents.io/) in binary mode: the body (its data) is the input, and the call is asynchronous without `Prefer`. Without `Idempotency-Key`, the (`source`, `id`) pair is the key, so a redelivered event returns its run. |
 | `Crewkube-User`, `Crewkube-User-Issuer` | request | The end user the call acts for, percent-encoded. Accepted only from callers with `assertsUser`, passed unchanged to every tool call, never to the model. |
 | `Crewkube-User-Token` | request | The end user's OIDC token. The gate verifies it against the chart's `userIssuers` and takes the user from it (no `assertsUser` needed); `Crewkube-User` and `-Issuer`, if sent, must match it. Passed on only to peer agents. An invalid token is `401 Unauthenticated`. |
-| `Crewkube-Budget` | request | The remaining budget of the caller's call tree, such as `duration=40s, depth=2, toolCalls=10, modelCalls=5, tokens=20000, agentInvocations=3`. It lowers the agent's limits for this call. Gates send it on peer calls. |
+| `Crewkube-Budget` | request | The remaining budget of the caller's call tree, such as `duration=40s, depth=2, toolCalls=10, modelCalls=5, tokens=20000, agentInvocations=3, cost=0.25` (cost a decimal amount). It lowers the agent's limits for this call. Gates send it on peer calls. |
 | `Crewkube-Budget-Used` | response | What the call used, in the same form; the calling gate refunds the rest of the share it reserved. |
 | `Crewkube-Call-Chain` | request | The agents the call passed through, comma-separated. A chain that already holds this agent is refused with `CallCycle`. |
 | `Crewkube-Session-Id` | request, response | The [session](#sessions) of a turn. Leave it out to start one; the response names it. |
@@ -456,6 +458,7 @@ On port 9090 at `/metrics`, admitted only from the namespaces in the chart value
 | `crewkube_gate_async_runs_queued` | Asynchronous runs waiting for a replica. |
 | `crewkube_gate_model_retries_total`, `crewkube_gate_model_breaker_open` | Retries after a provider `429`, and whether the circuit breaker is open. |
 | `crewkube_gate_model_answers_total` | Model answers by requested and served model. |
+| `crewkube_gate_cost_total` | Cost of the agent's own model answers in the cluster's currency: estimated from the model's pricing, or as a model gateway reports it. Peer agents count their own. |
 | `crewkube_decisions_total` | Decisions by interface, version, option, and `unsure`. |
 | `crewkube_guardrail_decisions_total` | Guardrail matches by point, check, and action. |
 | `crewkube_gate_session_turns_total` | Session turns appended, by interface, version, and `turn`: `first` starts a session, `later` continues one. |
@@ -477,7 +480,7 @@ With OpenTelemetry (GenAI semantic conventions) when the chart value `agents.otl
 
 ### Audit log
 
-One line per call from the gate (`"msg":"audit"`): agent, revision, interface, version, caller, run ID, status, error code, duration, model calls, tool calls, skills loaded, the digest of the tool definitions per ToolProvider (`toolDefinitions`), requested and served model, and guardrail decisions. Never the input, output, or user context; never sampled.
+One line per call from the gate (`"msg":"audit"`): agent, revision, interface, version, caller, run ID, status, error code, duration, model calls, tool calls, skills loaded, the digest of the tool definitions per ToolProvider (`toolDefinitions`), requested and served model, guardrail decisions, and the cost of the agent's own model answers with the chart's currency (`cost`, `currency`). Never the input, output, or user context; never sampled.
 
 ## kubectl crewkube
 

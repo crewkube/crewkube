@@ -83,6 +83,12 @@ type Config struct {
 	MaxDelegationDepth *int
 	// MaxAgentInvocations bounds the peer calls of the whole call tree below this agent; 0 means unlimited.
 	MaxAgentInvocations int
+	// MaxCost bounds each call's cost across its call tree in millionths of the currency; 0 means unlimited.
+	MaxCost int64
+	// Pricing estimates each model answer's cost; nil counts only the cost a model gateway reports.
+	Pricing *Pricing
+	// Currency names the cluster's currency in the audit line.
+	Currency string
 	// RunnerURL is the runner's base URL on loopback, e.g. http://127.0.0.1:8081.
 	RunnerURL string
 	// ModelURL is where calls to the agent's model provider are forwarded.
@@ -178,6 +184,7 @@ type run struct {
 	modelCalls       atomic.Int64
 	toolCalls        atomic.Int64
 	guardCalls       atomic.Int64 // counted apart from the budget, so the cost of guarding is visible
+	cost             atomic.Int64 // this agent's own model cost in millionths, for the audit line
 	skillsLoaded     []string
 	// cycle is set when a peer refused a tool call as a call cycle; the call then fails with CallCycle.
 	cycle atomic.Bool
@@ -610,7 +617,7 @@ func (g *Gate) audit(iface protocol.Interface, subject string, r *run, status in
 		"status", status, "code", code, "durationMs", took.Milliseconds(), "modelCalls", r.modelCalls.Load(),
 		"toolCalls", r.toolCalls.Load(), "guardCalls", r.guardCalls.Load(), "skillsLoaded", r.skillsLoaded, "toolDefinitions", r.seenTools(),
 		"model", g.cfg.Agent.Model.Name, "servedModel", r.servedModel(), "guardrails", r.guardrailDecisions(),
-		"policy", g.currentPolicy().digest)
+		"policy", g.currentPolicy().digest, "cost", protocol.FormatAmount(r.cost.Load()), "currency", g.cfg.Currency)
 }
 
 // maxModelName bounds a served model name from a provider, which ends up in logs, metrics, and run records.
@@ -842,9 +849,11 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 			"the model provider keeps failing; calls fail fast until it recovers")
 		return
 	}
-	if err := current.budget.check(dimTokens); err != nil {
-		current.overBudget(w, err)
-		return
+	for _, dim := range []string{dimTokens, dimCost} {
+		if err := current.budget.check(dim); err != nil {
+			current.overBudget(w, err)
+			return
+		}
 	}
 	if err := current.budget.take(dimModelCalls, 1); err != nil {
 		current.overBudget(w, err)
@@ -889,7 +898,7 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 		ModifyResponse: func(resp *http.Response) error {
 			failed := resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests
 			g.recordModel(!failed, "the model provider answered "+resp.Status)
-			if err := countTokens(resp, current); err != nil {
+			if err := g.countTokens(resp, current); err != nil {
 				return err
 			}
 			if resp.StatusCode == http.StatusOK {

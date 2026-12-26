@@ -74,4 +74,25 @@ var _ = Describe("Tools", Ordered, Label("tools"), func() {
 		Eventually(func() string { status, body = call("call-budget-no-depth"); return status + body }, "2m", "5s").
 			Should(And(HavePrefix("422"), ContainSubstring("no delegation depth left")))
 	})
+
+	It("Budgets: a call tree that exceeds its cost fails with BudgetExceeded", func() {
+		call := func(name string) (string, string) {
+			return post(name, "http://chief/v1/interfaces/ask/v1", callerToken())
+		}
+		// Each answer of the priced model costs 0.015; only the cost is limited now.
+		kubectl("patch", "agent", "worker", "--type=merge", "-p", `{"spec":{"model":{"provider":"priced"}}}`)
+		kubectl("patch", "agent", "chief", "--type=merge", "-p",
+			`{"spec":{"model":{"provider":"priced"},"limits":{"budget":{"maxModelCalls":null,"maxDelegationDepth":null,"maxCost":"0.1"}}}}`)
+		var status, body string
+		Eventually(func() string { status, body = call("call-cost-fits"); return status }, "2m", "5s").Should(Equal("200"))
+		// chief's two answers cost 0.03; worker's answer is in worker's own audit line.
+		Eventually(func() string { return kubectl("logs", "deployment/chief", "-c", "crewkube-gate") }, "30s", "3s").
+			Should(MatchRegexp(`"msg":"audit".*"status":200.*"cost":"0.03","currency":"USD"`))
+		Expect(kubectl("logs", "deployment/worker", "-c", "crewkube-gate")).To(MatchRegexp(`"msg":"audit".*"cost":"0.015"`))
+
+		// With 0.015 chief's first answer uses it all: worker's share is 0, and the whole call fails.
+		kubectl("patch", "agent", "chief", "--type=merge", "-p", `{"spec":{"limits":{"budget":{"maxCost":"0.015"}}}}`)
+		Eventually(func() string { status, body = call("call-cost-exceeded"); return status }, "2m", "5s").Should(Equal("422"))
+		Expect(body).To(And(ContainSubstring(`"code":"BudgetExceeded"`), ContainSubstring("a peer agent used up its share")))
+	})
 })

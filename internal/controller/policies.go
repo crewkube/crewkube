@@ -66,7 +66,7 @@ func selects(s *metav1.LabelSelector, labels map[string]string) bool {
 	return err == nil && sel.Matches(k8slabels.Set(labels))
 }
 
-// budgetFields are the budget's fields as numbers (durations in nanoseconds), for ceilings.
+// budgetFields are the budget's fields as numbers (durations in nanoseconds, cost in millionths), for ceilings.
 var budgetFields = []struct {
 	name string
 	get  func(*crewkubev1alpha1.Budget) (int64, bool)
@@ -90,6 +90,10 @@ var budgetFields = []struct {
 		return *b.MaxTokens, true
 	}, func(b *crewkubev1alpha1.Budget, v int64) { b.MaxTokens = new(v) }},
 	int32Field("maxToolCalls", func(b *crewkubev1alpha1.Budget) **int32 { return &b.MaxToolCalls }),
+	{"maxCost", func(b *crewkubev1alpha1.Budget) (int64, bool) {
+		v, err := protocol.ParseAmount(b.MaxCost)
+		return v, err == nil // empty is unset; the CRD's pattern admits only amounts
+	}, func(b *crewkubev1alpha1.Budget, v int64) { b.MaxCost = protocol.FormatAmount(v) }},
 }
 
 func int32Field(name string, f func(*crewkubev1alpha1.Budget) **int32) struct {
@@ -240,6 +244,7 @@ func (e *effective) evaluatePolicies(a *crewkubev1alpha1.Agent, policies []crewk
 		res.file.MaxDelegationDepth = new(int(*ceil.MaxDelegationDepth))
 	}
 	res.file.MaxAgentInvocations = n(ceil.MaxAgentInvocations)
+	res.file.MaxCost, _ = protocol.ParseAmount(ceil.MaxCost)
 
 	if len(required) > 0 {
 		res.file.Guardrails = map[string]*crewkubev1alpha1.Guardrails{}

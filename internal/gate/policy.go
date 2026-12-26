@@ -52,6 +52,7 @@ type PolicyFile struct {
 	Limits              protocol.Limits `json:"limits,omitzero"`
 	MaxDelegationDepth  *int            `json:"maxDelegationDepth,omitempty"`
 	MaxAgentInvocations int             `json:"maxAgentInvocations,omitempty"`
+	MaxCost             int64           `json:"maxCostMicros,omitempty"`
 }
 
 // policy is a validated policy file, as the gate applies it.

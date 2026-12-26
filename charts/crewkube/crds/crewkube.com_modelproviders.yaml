@@ -169,6 +169,23 @@ spec:
                       maxLength: 253
                       minLength: 1
                       type: string
+                    pricing:
+                      description: Pricing is what the model costs, for cost budgets.
+                      properties:
+                        input:
+                          description: Input is the price per million input (prompt)
+                            tokens.
+                          pattern: ^[0-9]{1,12}(\.[0-9]{1,6})?$
+                          type: string
+                        output:
+                          description: Output is the price per million output (completion)
+                            tokens.
+                          pattern: ^[0-9]{1,12}(\.[0-9]{1,6})?$
+                          type: string
+                      required:
+                      - input
+                      - output
+                      type: object
                     temperature:
                       description: Temperature for every request; leave it out for
                         models that accept only their default.

@@ -31,15 +31,15 @@ import (
 )
 
 func TestParseBudget(t *testing.T) {
-	in, err := parseBudget("duration=40s, depth=2, toolCalls=10,tokens=500, future=7")
+	in, err := parseBudget("duration=40s, depth=2, toolCalls=10,tokens=500, cost=0.25, future=7")
 	if err != nil || in.duration != 40*time.Second || in.depth != 2 || in.limits[dimToolCalls] != 10 ||
-		in.limits[dimTokens] != 500 || len(in.limits) != 2 {
+		in.limits[dimTokens] != 500 || in.limits[dimCost] != 250_000 || len(in.limits) != 3 {
 		t.Errorf("got %+v %v", in, err)
 	}
 	if in, _ := parseBudget(""); in.depth != -1 || in.duration != -1 || len(in.limits) != 0 {
 		t.Errorf("no header is unlimited: %+v", in)
 	}
-	for _, bad := range []string{"toolCalls=-1", "depth=x", "duration=soon", "modelCalls"} {
+	for _, bad := range []string{"toolCalls=-1", "depth=x", "duration=soon", "modelCalls", "cost=-1", "cost=1e3"} {
 		if _, err := parseBudget(bad); err == nil {
 			t.Errorf("%q: no error", bad)
 		}
@@ -112,6 +112,45 @@ func TestModelCallBudget(t *testing.T) {
 	}
 }
 
+func TestModelCallCostBudget(t *testing.T) {
+	// fakemodel reports 10 prompt and 5 completion tokens: 15 millionths at a price of 1 per million each.
+	e := newEnv(t, options{}, fakemodel.Reply{Text: "a"}, fakemodel.Reply{Text: "b"}, fakemodel.Reply{Text: "c"})
+	e.gate.cfg.Pricing = &Pricing{Input: 1, Output: 1}
+	internal := httptest.NewServer(e.gate.Internal())
+	defer internal.Close()
+	live := &run{id: "run-1", budget: newBudget(map[string]int64{dimCost: 20}, -1, noBudget)}
+	e.gate.mu.Lock()
+	e.gate.runs["live"] = live
+	e.gate.mu.Unlock()
+	models := internal.URL + "/internal/models/local/chat/completions"
+	for i, want := range []int{200, 200, 422} { // the second answer overdraws the cost, the third is refused
+		resp, body := call(t, models, "live", `{"model":"small","messages":[]}`)
+		if resp.StatusCode != want {
+			t.Errorf("call %d: got %d %s", i, resp.StatusCode, body)
+		}
+	}
+	if !strings.Contains(live.overBudgetDetail(), dimCost) || live.budget.used[dimCost] != 30 || live.cost.Load() != 30 {
+		t.Errorf("exceeded %q, used %v", live.overBudgetDetail(), live.budget.used)
+	}
+}
+
+func TestReportedCostWinsOverTheEstimate(t *testing.T) {
+	g := &Gate{cfg: Config{Pricing: &Pricing{Input: 3, Output: 15}}, metrics: newMetrics()}
+	u := usage{PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15}
+	for reported, want := range map[string]int64{"0.002": 2000, "": 105, "a lot": 105} {
+		current := &run{budget: newBudget(nil, -1, noBudget)}
+		g.chargeAnswer(current, u, reported)
+		if current.budget.used[dimCost] != want || current.budget.used[dimTokens] != 15 {
+			t.Errorf("reported %q: used %v, want cost %d", reported, current.budget.used, want)
+		}
+	}
+	unpriced := &Gate{metrics: newMetrics()}
+	current := &run{budget: newBudget(nil, -1, noBudget)}
+	if unpriced.chargeAnswer(current, u, ""); current.budget.used[dimCost] != 0 {
+		t.Errorf("a model without a price costs nothing: %v", current.budget.used)
+	}
+}
+
 func peerTool(t *testing.T, target string) Tool {
 	tl := lookupTool(t, target)
 	tl.Peer = true
@@ -121,19 +160,19 @@ func peerTool(t *testing.T, target string) Tool {
 func TestPeerCallCarriesAndSettlesTheBudget(t *testing.T) {
 	p := &peer{status: http.StatusOK, body: `{"status":"shipped"}`}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(budgetUsedHeader, "modelCalls=100, tokens=40, toolCalls=0, agentInvocations=0")
+		w.Header().Set(budgetUsedHeader, "modelCalls=100, tokens=40, toolCalls=0, agentInvocations=0, cost=0.3")
 		p.ServeHTTP(w, r)
 	}))
 	defer srv.Close()
 	g := toolGate(t, nil, nil, peerTool(t, srv.URL))
 	live := g.runs["live"]
-	live.budget = newBudget(map[string]int64{dimModelCalls: 12, dimAgentInvocations: 3}, 2, noBudget)
+	live.budget = newBudget(map[string]int64{dimModelCalls: 12, dimAgentInvocations: 3, dimCost: 1_000_000}, 2, noBudget)
 
 	if status, body := invokeTool(t, g, "lookupOrder", `{"arguments":{"orderId":"4711"}}`); status != 200 {
 		t.Fatalf("got %d %s", status, body)
 	}
 	sent := p.seen()[0].Header.Get(budgetHeader)
-	for _, want := range []string{"depth=1", "modelCalls=6", "agentInvocations=1", "duration="} {
+	for _, want := range []string{"depth=1", "modelCalls=6", "agentInvocations=1", "cost=0.5", "duration="} {
 		if !strings.Contains(sent, want) {
 			t.Errorf("Crewkube-Budget %q lacks %s", sent, want)
 		}
@@ -142,10 +181,10 @@ func TestPeerCallCarriesAndSettlesTheBudget(t *testing.T) {
 		t.Errorf("an unlimited dimension is not sent: %q", sent)
 	}
 	// modelCalls clamped to 6; the invocation unused below is refunded; unlimited tokens are still counted.
-	if got := live.budget.usedHeader(); got != "modelCalls=6, tokens=40, toolCalls=1, agentInvocations=1" {
+	if got := live.budget.usedHeader(); got != "modelCalls=6, tokens=40, toolCalls=1, agentInvocations=1, cost=0.3" {
 		t.Errorf("used: %s", got)
 	}
-	if live.budget.left[dimModelCalls] != 6 || live.budget.left[dimAgentInvocations] != 2 {
+	if live.budget.left[dimModelCalls] != 6 || live.budget.left[dimAgentInvocations] != 2 || live.budget.left[dimCost] != 700_000 {
 		t.Errorf("left: %v", live.budget.left)
 	}
 }
@@ -194,7 +233,7 @@ func TestIncomingBudgetLowersTheLimits(t *testing.T) {
 	if l := got.Limits; l == nil || l.ModelCalls != 1 || l.Tokens != 900 || l.ToolCalls != 4 || time.Until(got.Deadline) > 5*time.Second {
 		t.Errorf("runner got limits %+v, deadline in %s", got.Limits, time.Until(got.Deadline))
 	}
-	if resp.Header.Get(budgetUsedHeader) != "modelCalls=0, tokens=0, toolCalls=0, agentInvocations=0" {
+	if resp.Header.Get(budgetUsedHeader) != "modelCalls=0, tokens=0, toolCalls=0, agentInvocations=0, cost=0" {
 		t.Errorf("used: %q", resp.Header.Get(budgetUsedHeader))
 	}
 	for budget, want := range map[string]int{"toolCalls=x": 400, "duration=0s": 422} {

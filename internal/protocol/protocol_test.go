@@ -72,3 +72,20 @@ func TestCompatibleConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestAmounts(t *testing.T) {
+	for in, want := range map[string]int64{"0": 0, "3": 3_000_000, "0.15": 150_000, "12.000001": 12_000_001, "0.5": 500_000} {
+		got, err := ParseAmount(in)
+		if err != nil || got != want {
+			t.Errorf("ParseAmount(%q) = %d, %v; want %d", in, got, err, want)
+		}
+		if back := FormatAmount(got); back != in {
+			t.Errorf("FormatAmount(%d) = %q; want %q", got, back, in)
+		}
+	}
+	for _, in := range []string{"", ".5", "1.", "1.1234567", "-1", "1e3", "1.2.3", "abc"} {
+		if _, err := ParseAmount(in); err == nil {
+			t.Errorf("ParseAmount(%q) succeeded", in)
+		}
+	}
+}

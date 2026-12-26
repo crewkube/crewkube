@@ -22,6 +22,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -44,9 +46,13 @@ const (
 	dimTokens           = "tokens"
 	dimToolCalls        = "toolCalls"
 	dimAgentInvocations = "agentInvocations"
+	dimCost             = "cost" // millionths of the cluster's currency, a decimal amount in the headers
 )
 
-var dimensions = []string{dimModelCalls, dimTokens, dimToolCalls, dimAgentInvocations}
+var dimensions = []string{dimModelCalls, dimTokens, dimToolCalls, dimAgentInvocations, dimCost}
+
+// costHeader is the cost a model gateway reports for one answer, a decimal amount (0001 §5, gateway contract).
+const costHeader = "Crewkube-Cost"
 
 // incoming is a parsed Crewkube-Budget header; a missing value is unlimited.
 type incoming struct {
@@ -71,6 +77,14 @@ func parseBudget(header string) (incoming, error) {
 				return in, fmt.Errorf("%s: duration must be a duration such as 40s", budgetHeader)
 			}
 			in.duration = d
+			continue
+		}
+		if key == dimCost {
+			n, err := protocol.ParseAmount(value)
+			if err != nil {
+				return in, fmt.Errorf("%s: %w", budgetHeader, err)
+			}
+			in.limits[key] = n
 			continue
 		}
 		n, err := strconv.ParseInt(value, 10, 64)
@@ -221,7 +235,7 @@ func (b *budget) childHeader(allot map[string]int64, remaining time.Duration) st
 	b.mu.Unlock()
 	for _, dim := range dimensions {
 		if n, ok := allot[dim]; ok {
-			parts = append(parts, fmt.Sprintf("%s=%d", dim, n))
+			parts = append(parts, dim+"="+headerValue(dim, n))
 		}
 	}
 	return strings.Join(parts, ", ")
@@ -233,9 +247,17 @@ func (b *budget) usedHeader() string {
 	defer b.mu.Unlock()
 	parts := make([]string, 0, len(dimensions))
 	for _, dim := range dimensions {
-		parts = append(parts, fmt.Sprintf("%s=%d", dim, b.used[dim]))
+		parts = append(parts, dim+"="+headerValue(dim, b.used[dim]))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// headerValue writes a dimension's amount for a budget header: cost as a decimal, the others as counts.
+func headerValue(dim string, n int64) string {
+	if dim == dimCost {
+		return protocol.FormatAmount(max(n, 0))
+	}
+	return strconv.FormatInt(n, 10)
 }
 
 // limit is a dimension's remaining amount for the runner's limits; 0 means unlimited.
@@ -259,6 +281,7 @@ func (g *Gate) newRunBudget(in incoming) *budget {
 	own[dimModelCalls] = ceiling(int64(l.ModelCalls), int64(p.Limits.ModelCalls))
 	own[dimTokens] = ceiling(int64(l.Tokens), int64(p.Limits.Tokens))
 	own[dimToolCalls] = ceiling(int64(l.ToolCalls), int64(p.Limits.ToolCalls))
+	own[dimCost] = ceiling(g.cfg.MaxCost, p.MaxCost)
 	depth := int64(-1)
 	if d := g.cfg.MaxDelegationDepth; d != nil {
 		depth = int64(*d)
@@ -291,12 +314,13 @@ func (r *run) overBudgetDetail() string {
 	return d
 }
 
-// countTokens charges a model answer's tokens to the budget. It reads the usage of a JSON answer in
-// either protocol (OpenAI's total_tokens, Anthropic's input and output tokens); a streamed answer is
-// charged once it has passed (streamUsage).
-func countTokens(resp *http.Response, current *run) error {
+// countTokens charges a model answer's tokens and cost to the budget. It reads the usage of a JSON
+// answer in either protocol (OpenAI's prompt and completion tokens, Anthropic's input and output
+// tokens); a streamed answer is charged once it has passed (streamUsage).
+func (g *Gate) countTokens(resp *http.Response, current *run) error {
+	reported := resp.Header.Get(costHeader)
 	if resp.StatusCode == http.StatusOK && strings.HasPrefix(resp.Header.Get("Content-Type"), eventStreamType) {
-		resp.Body = &streamUsage{ReadCloser: resp.Body, current: current}
+		resp.Body = &streamUsage{ReadCloser: resp.Body, current: current, gate: g, reported: reported}
 		return nil
 	}
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
@@ -310,18 +334,44 @@ func countTokens(resp *http.Response, current *run) error {
 	}
 	var answer struct {
 		Model string `json:"model"`
-		Usage struct {
-			TotalTokens  int64 `json:"total_tokens"`
-			InputTokens  int64 `json:"input_tokens"`
-			OutputTokens int64 `json:"output_tokens"`
-		} `json:"usage"`
+		Usage usage  `json:"usage"`
 	}
 	if json.Unmarshal(body, &answer) == nil {
-		u := answer.Usage
-		current.budget.charge(dimTokens, max(u.TotalTokens, u.InputTokens+u.OutputTokens))
+		g.chargeAnswer(current, answer.Usage, reported)
 		current.setServedModel(answer.Model)
 	}
 	return nil
+}
+
+// usage is a model answer's token counts in either protocol.
+type usage struct {
+	TotalTokens      int64 `json:"total_tokens"`
+	PromptTokens     int64 `json:"prompt_tokens"`
+	CompletionTokens int64 `json:"completion_tokens"`
+	InputTokens      int64 `json:"input_tokens"`
+	OutputTokens     int64 `json:"output_tokens"`
+}
+
+// chargeAnswer charges one model answer: its tokens, and its cost as a model gateway reports it or,
+// without a report, as estimated from the model's price (0001 §6.4). An answer without either costs nothing.
+func (g *Gate) chargeAnswer(current *run, u usage, reported string) {
+	in, out := max(u.PromptTokens, u.InputTokens), max(u.CompletionTokens, u.OutputTokens)
+	current.budget.charge(dimTokens, max(u.TotalTokens, in+out))
+	cost, err := protocol.ParseAmount(strings.TrimSpace(reported))
+	switch {
+	case reported != "" && err != nil:
+		slog.Warn("model gateway reported an invalid cost; estimating it", "error", err)
+		fallthrough
+	case reported == "":
+		if p := g.cfg.Pricing; p != nil {
+			cost = int64(math.Ceil(float64(in)*p.Input + float64(out)*p.Output))
+		}
+	}
+	if cost > 0 {
+		current.budget.charge(dimCost, cost)
+		current.cost.Add(cost)
+		g.metrics.cost.Add(float64(cost) / 1e6)
+	}
 }
 
 // noBudget is a call without a Crewkube-Budget header.
