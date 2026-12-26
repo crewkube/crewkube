@@ -103,7 +103,7 @@ The **tool adapter** is the part of the runner that offers the agent's tools to 
 
 ## Approval
 
-!!! info "Planned for v0.4"
+!!! info "From v0.4"
 
 Some calls should not happen without a person: a refund, a deletion, a message to a customer. Mark the tool:
 
@@ -119,9 +119,9 @@ tools:
       service: …
 ```
 
-When the agent calls it, the gate holds the call and the run shows `AwaitingApproval` with the tool and its arguments. An approver, for example a support console acting for a user, answers with `POST /v1/runs/{id}:approve` or `:reject`. Approved, the call goes out unchanged. Rejected or timed out, the agent gets a tool result that says so and why, and can continue another way. Every decision goes into the run's [timeline](interfaces.md#timeline-and-run-events) and the audit log.
+When the agent calls it, the gate holds the call and the run shows `AwaitingApproval` with the tool and its arguments. An approver, for example a support console acting for a user, reads them with `GET /v1/runs/{id}` and answers with `POST /v1/runs/{id}:approve` or `:reject`, optionally with `{"reason": "..."}`. The run's own caller can read the waiting call but approve it only if it is listed as an approver. Approved, the call goes out unchanged. Rejected or timed out, the agent gets a tool result that says so and why, and can continue another way. Every decision goes into the run's [timeline](interfaces.md#timeline-and-run-events) and the audit log.
 
-The agent waits while the call is held, so approval works in asynchronous runs and within the run's deadline. For approvals that take hours or days, use an approval step in a [Flow](flows.md). An [agent policy](policies.md) can require approval for matching tools.
+The agent waits while the call is held, so approval works in asynchronous runs and within the run's deadline; `timeout` defaults to the rest of the deadline and cannot go past it. In a synchronous call the agent gets the rejection `approval needs an asynchronous run` at once. A Pod that ends during the wait interrupts the run like any other. For approvals that take hours or days, use an approval step in a [Flow](flows.md). An [agent policy](policies.md) can require approval for matching tools.
 
 ## Many tools
 

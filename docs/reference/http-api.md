@@ -12,6 +12,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `GET /v1/runs/{id}` | An asynchronous run: its status, and the output or error once it ended. |
 | `GET /v1/runs/{id}/events` | The run's timeline as `text/event-stream`: one `timeline` event per entry (its `id` is the entry's position), then a `result` event with the status and output or error. `Last-Event-ID` continues after that entry. |
 | `POST /v1/runs/{id}:cancel` | Cancels an asynchronous run. |
+| `POST /v1/runs/{id}:approve`, `:reject` | Answers a tool call that waits for an [approval](../concepts/tools.md#approval); only an approver of its tool may, and may also read the run with `GET /v1/runs/{id}` while the call waits. Body (optional): `{"call": "<idempotency key>", "reason": "..."}`; without `call`, the run's only waiting call. `204`; `409 ApprovalNotPending` when no such call waits for this approver. |
 | `POST /v1/runs/{id}:resume` | Resumes an `Interrupted` run from its runner's last checkpoint: `202` and the run is queued again. Only with a PostgreSQL run store and a runner that declares `checkpoints`; otherwise `409 ResumeUnsupported`. |
 | `GET /v1/sessions/{id}` | A [session](#sessions) of the caller (and user): its turns, turn count, and state. |
 | `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |
@@ -59,6 +60,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 404 | `NotFound` | Unknown interface, version, or run. |
 | 404 | `SessionNotFound` | Unknown or expired session, or one of another owner or interface version. |
 | 409 | `SessionBusy` | Another turn of the session is running. |
+| 409 | `ApprovalNotPending` | No call of the run waits for this approver, or several do and `call` names none of them. |
 | 409 | `ResumeUnsupported` | The run is not `Interrupted`, the namespace's run store keeps no checkpoints, the agent's runner does not declare `checkpoints`, or it saved none. |
 | 412 | `SessionConflict` | `If-Match` names another turn count, or the session changed during the turn; the turn was not added. |
 | 413 | `PayloadTooLarge` | The body is larger than 1 MiB, or larger than 256 KiB for an asynchronous run. |

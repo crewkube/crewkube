@@ -192,6 +192,7 @@ spec:
                     enum:
                     - Accepted
                     - Running
+                    - AwaitingApproval
                     - Succeeded
                     - Failed
                     - Cancelled

@@ -52,6 +52,15 @@ func TestPolicyMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The rule matches refund by name (it has an approval) and charge by its Service; lookup matches neither.
+	a.Spec.Tools = []crewkubev1alpha1.Tool{
+		{Name: "refund", Target: crewkubev1alpha1.ToolTarget{Service: &crewkubev1alpha1.ServiceTarget{
+			ServiceRef: crewkubev1alpha1.ServiceRef{Name: "billing"}}},
+			Approval: &crewkubev1alpha1.ToolApproval{Approvers: []crewkubev1alpha1.Caller{{ServiceAccount: "console"}}}},
+		{Name: "charge", Target: crewkubev1alpha1.ToolTarget{Service: &crewkubev1alpha1.ServiceTarget{
+			ServiceRef: crewkubev1alpha1.ServiceRef{Name: "billing"}}}},
+		{Name: "lookup", Target: crewkubev1alpha1.ToolTarget{Agent: &crewkubev1alpha1.AgentTarget{Name: "orders"}}},
+	}
 	a.Spec.Interfaces[0].Session = &crewkubev1alpha1.Session{TTL: &metav1.Duration{Duration: 48 * time.Hour}} // only the spec counts
 	policies := []crewkubev1alpha1.AgentPolicy{
 		testPolicy("a", func(s *crewkubev1alpha1.AgentPolicySpec) {
@@ -70,6 +79,8 @@ func TestPolicyMerge(t *testing.T) {
 					MaxDuration: &metav1.Duration{Duration: 30 * time.Second}}}
 			s.Sessions = &crewkubev1alpha1.SessionsRule{Enforcement: crewkubev1alpha1.EnforcementSoft,
 				MaxTTL: metav1.Duration{Duration: 24 * time.Hour}}
+			s.Approvals = &crewkubev1alpha1.ApprovalsRule{Enforcement: crewkubev1alpha1.EnforcementSoft,
+				Tools: []string{"refund"}, Services: []string{"billing"}}
 		}),
 	}
 	res := e.evaluatePolicies(a, policies, &references{})
@@ -77,7 +88,8 @@ func TestPolicyMerge(t *testing.T) {
 	// a allows the model, b allows another one only: the intersection refuses it, under b's Soft rule.
 	// a's ceiling of 20 model calls is below the Agent's 30: a violation of a's Soft rule; b's 40 is not.
 	want := []string{"AgentPolicy a: limits rule, spec.limits.budget.maxModelCalls",
-		"AgentPolicy b: models rule, spec.model", "AgentPolicy b: sessions rule, spec.interfaces[0].session.ttl"}
+		"AgentPolicy b: models rule, spec.model", "AgentPolicy b: sessions rule, spec.interfaces[0].session.ttl",
+		"AgentPolicy b: approvals rule, spec.tools[1].approval"}
 	if strings.Join(res.violations, "|") != strings.Join(want, "|") || len(res.hard) != 0 {
 		t.Errorf("violations %q, hard %q", res.violations, res.hard)
 	}

@@ -140,6 +140,13 @@ func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error 
 				return err
 			}
 		}
+		if t.Approval != nil {
+			approvers, _ := callerSubjects(a, t.Approval.Approvers, refs.namespaceAgents)
+			gt.Approval = &gate.ToolApproval{Approvers: approvers}
+			if t.Approval.Timeout != nil {
+				gt.Approval.TimeoutSeconds = int(t.Approval.Timeout.Seconds())
+			}
+		}
 		if len(gt.InputSchema) > 0 { // an MCP tool without a pinned schema gets its schema from the server
 			if _, err := compiler.Compile("tool/"+t.Name+"/input", gt.InputSchema); err != nil {
 				return invalid("input schema: %v", err)

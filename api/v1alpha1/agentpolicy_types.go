@@ -55,6 +55,10 @@ type AgentPolicySpec struct {
 	// the Agent's own, output guardrails after them, tool-result guardrails before them.
 	// +optional
 	Guardrails *Guardrails `json:"guardrails,omitempty"`
+
+	// Approvals names tools that must declare an approval, by name or by target.
+	// +optional
+	Approvals *ApprovalsRule `json:"approvals,omitempty"`
 }
 
 // ModelRule is an allowlist of models.
@@ -92,6 +96,31 @@ type LimitsRule struct {
 }
 
 // SessionsRule bounds the session settings of an Agent's interfaces.
+// ApprovalsRule requires `approval` on the Agents' tools it matches: by tool name, or by the peer Agent,
+// Service, or ToolProvider the tool calls.
+// +kubebuilder:validation:XValidation:rule="[has(self.tools), has(self.agents), has(self.services), has(self.toolProviders)].exists(x, x)",message="name at least one tool, agent, service, or toolProvider"
+type ApprovalsRule struct {
+	// +required
+	Enforcement Enforcement `json:"enforcement"`
+
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	Tools []string `json:"tools,omitempty"`
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	Agents []string `json:"agents,omitempty"`
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	Services []string `json:"services,omitempty"`
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MinItems=1
+	ToolProviders []string `json:"toolProviders,omitempty"`
+}
+
 type SessionsRule struct {
 	// +required
 	Enforcement Enforcement `json:"enforcement"`

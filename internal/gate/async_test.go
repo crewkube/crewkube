@@ -183,7 +183,7 @@ func (s *memStore) PatchStatus(_ context.Context, name string, status map[string
 	patch, _ := json.Marshal(status)
 	var p map[string]any
 	_ = json.Unmarshal(patch, &p)
-	maps.Copy(merged, p)
+	merged = applyMergePatch(merged, p)
 	b, _ := json.Marshal(merged)
 	r.Status = crewkubev1alpha1.AgentRunStatus{}
 	if err := json.Unmarshal(b, &r.Status); err != nil {

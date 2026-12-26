@@ -915,6 +915,117 @@ spec:
                     Tool is one outbound operation of the agent. The gate validates its arguments, calls the target with
                     the agent's identity, and counts the call; the model sees only the name, description, and input schema.
                   properties:
+                    approval:
+                      description: Approval holds each call of the tool until an approver
+                        approves it (async runs only).
+                      properties:
+                        approvers:
+                          description: |-
+                            Approvers may approve or reject a waiting call, in the form of allowedCallers. They see the call's
+                            arguments, which are user data.
+                          items:
+                            description: |-
+                              Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, an
+                              AgentTrigger, or a Flow, of the same namespace.
+                            properties:
+                              agent:
+                                description: Agent of the agent's namespace; it calls
+                                  with its own ServiceAccount.
+                                maxLength: 253
+                                type: string
+                              agentSelector:
+                                description: |-
+                                  AgentSelector allows every Agent of the namespace with these labels; empty allows every Agent.
+                                  One guard agent can so serve all the Agents a policy covers.
+                                properties:
+                                  matchExpressions:
+                                    description: matchExpressions is a list of label
+                                      selector requirements. The requirements are
+                                      ANDed.
+                                    items:
+                                      description: |-
+                                        A label selector requirement is a selector that contains values, a key, and an operator that
+                                        relates the key and values.
+                                      properties:
+                                        key:
+                                          description: key is the label key that the
+                                            selector applies to.
+                                          type: string
+                                        operator:
+                                          description: |-
+                                            operator represents a key's relationship to a set of values.
+                                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                                          type: string
+                                        values:
+                                          description: |-
+                                            values is an array of string values. If the operator is In or NotIn,
+                                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                            the values array must be empty. This array is replaced during a strategic
+                                            merge patch.
+                                          items:
+                                            type: string
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                      required:
+                                      - key
+                                      - operator
+                                      type: object
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                  matchLabels:
+                                    additionalProperties:
+                                      type: string
+                                    description: |-
+                                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                    type: object
+                                type: object
+                                x-kubernetes-map-type: atomic
+                              assertsUser:
+                                description: AssertsUser trusts the caller to send
+                                  a user context; from any other caller, a call with
+                                  one is refused.
+                                type: boolean
+                              flow:
+                                description: Flow of the agent's namespace; its steps
+                                  call with the Flow's ServiceAccount, flow-<name>.
+                                maxLength: 58
+                                type: string
+                              serviceAccount:
+                                description: ServiceAccount of the agent's namespace.
+                                maxLength: 253
+                                type: string
+                              trigger:
+                                description: Trigger is an AgentTrigger of the agent's
+                                  namespace; it calls with its own ServiceAccount.
+                                maxLength: 52
+                                type: string
+                            type: object
+                            x-kubernetes-validations:
+                            - message: a caller names exactly one of serviceAccount,
+                                agent, agentSelector, trigger, or flow
+                              rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger),
+                                has(self.agentSelector), has(self.flow)].exists_one(x,
+                                x)'
+                            - message: a trigger sends no user context
+                              rule: '!has(self.trigger) || !has(self.assertsUser)
+                                || !self.assertsUser'
+                            - message: agents chosen by label cannot assert a user
+                                context
+                              rule: '!has(self.agentSelector) || !has(self.assertsUser)
+                                || !self.assertsUser'
+                          maxItems: 16
+                          minItems: 1
+                          type: array
+                        timeout:
+                          description: |-
+                            Timeout is how long a call waits; a call not answered by then is rejected. Default and maximum:
+                            the run's remaining deadline.
+                          type: string
+                      required:
+                      - approvers
+                      type: object
                     budgetShare:
                       description: |-
                         BudgetShare is the percent of the remaining budget a call to this peer agent gets. Without it, each

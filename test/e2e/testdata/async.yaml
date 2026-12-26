@@ -89,3 +89,4 @@ spec:
     name: qwen3:0.6b
   callers:
     - agent: slow
+    - agent: guarded

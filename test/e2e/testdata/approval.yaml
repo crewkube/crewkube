@@ -1,0 +1,26 @@
+# An Agent whose peer call needs an approval by the ServiceAccount stranger (standing in for a console).
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: guarded
+  namespace: crewkube-demo
+spec:
+  instructions: Ask quick.
+  model:
+    provider: local
+    name: qwen3:0.6b
+  callers:
+    - serviceAccount: caller
+  limits:
+    budget:
+      maxDuration: 180s
+  tools:
+    - name: askQuick
+      description: Ask quick.
+      approval:
+        approvers:
+          - serviceAccount: stranger
+        timeout: 2m
+      target:
+        agent:
+          name: quick

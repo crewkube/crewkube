@@ -96,6 +96,42 @@ spec:
           status:
             description: AgentRunStatus is what became of the run.
             properties:
+              approvals:
+                additionalProperties:
+                  description: ToolCallApproval is one tool call that waits for, or
+                    got, an approval.
+                  properties:
+                    arguments:
+                      description: Arguments are the call's arguments, as the model
+                        sent them; an approval cannot change them.
+                      x-kubernetes-preserve-unknown-fields: true
+                    by:
+                      type: string
+                    decision:
+                      description: Decision is approved, rejected, or timedOut once
+                        answered.
+                      type: string
+                    expires:
+                      description: Expires is when the call is rejected unless answered.
+                      format: date-time
+                      type: string
+                    reason:
+                      maxLength: 1024
+                      type: string
+                    time:
+                      format: date-time
+                      type: string
+                    tool:
+                      type: string
+                  required:
+                  - arguments
+                  - expires
+                  - tool
+                  type: object
+                description: |-
+                  Approvals are the run's tool calls that needed an approval, by idempotency key: the call while it
+                  waits, then its answer.
+                type: object
               completionTime:
                 format: date-time
                 type: string
@@ -118,6 +154,7 @@ spec:
                 enum:
                 - Accepted
                 - Running
+                - AwaitingApproval
                 - Succeeded
                 - Failed
                 - Cancelled
@@ -143,6 +180,13 @@ spec:
                   description: 'TimelineEntry is one thing that happened in a run:
                     a phase change or a tool call. It never holds payloads.'
                   properties:
+                    approval:
+                      description: |-
+                        Approval is the answer to a tool call that needed one: approved, rejected, or timedOut; By is the
+                        approver's ServiceAccount.
+                      type: string
+                    by:
+                      type: string
                     durationMs:
                       format: int64
                       type: integer
@@ -156,6 +200,7 @@ spec:
                       enum:
                       - Accepted
                       - Running
+                      - AwaitingApproval
                       - Succeeded
                       - Failed
                       - Cancelled

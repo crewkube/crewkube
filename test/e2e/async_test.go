@@ -99,7 +99,7 @@ func runTools(id string) func() string {
 	}
 }
 
-// Acceptance rows Async and Run events (0001 §13), and the v0.2 part of Upgrade during a run.
+// Acceptance rows Async, Run events, and Tool approval (0001 §13), and the v0.2 part of Upgrade during a run.
 var _ = Describe("Async", Ordered, Label("tools"), func() {
 	BeforeAll(func() {
 		deployAgent()
@@ -125,6 +125,34 @@ var _ = Describe("Async", Ordered, Label("tools"), func() {
 		}
 		status, _ := readRun("async-stranger", "slow", "stranger", id)
 		Expect(status).To(Equal("404"))
+	})
+
+	It("Tool approval: a held call goes on once an approver approves; the caller cannot; a sync run is refused at once", func() {
+		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/approval.yaml"))
+		Expect(err).NotTo(HaveOccurred())
+		waitAgentReady("guarded")
+		const url = "http://guarded/v1/interfaces/ask/v1"
+		id := startRun("approval-start", url)
+		Eventually(runPhase(id), "1m", "1s").Should(Equal("AwaitingApproval"))
+		Expect(runTools(id)()).To(BeEmpty()) // held, not called
+		approve := func(name, sa string) (string, string) {
+			return curlAs(name, "", "-X", "POST", "-H", "Authorization: Bearer "+token(sa, "crewkube.com/"+agentNS),
+				"-H", "Content-Type: application/json", "-d", `{"reason":"checked"}`, "http://guarded/v1/runs/"+id+":approve")
+		}
+		status, body := approve("approval-by-caller", "caller")
+		Expect(status).To(Equal("409"), body)
+		status, body = approve("approval-by-console", "stranger")
+		Expect(status).To(Equal("204"), body)
+		Eventually(runPhase(id), "2m", "2s").Should(Equal("Succeeded"))
+		Expect(kubectl("get", "agentrun", id, "-o", "jsonpath={.status.approvals.*.decision} {.status.approvals.*.by}")).
+			To(Equal("approved system:serviceaccount:" + agentNS + ":stranger"))
+		Expect(runTools(id)()).To(ContainSubstring("askQuick"))
+
+		status, body = curlAs("approval-sync", "", "-H", "Authorization: Bearer "+callerToken(),
+			"-H", "Content-Type: application/json", "-d", `{"prompt":"Say hello"}`, url)
+		Expect(status).To(Equal("200"), body)
+		_, err = utils.Run(exec.Command("kubectl", "delete", "-f", "test/e2e/testdata/approval.yaml"))
+		Expect(err).NotTo(HaveOccurred())
 	})
 
 	It("Run events: the timeline streams as the run goes; another replica continues after Last-Event-ID", func() {

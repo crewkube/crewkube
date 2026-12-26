@@ -5,7 +5,7 @@ apiVersion: crewkube.com/v1alpha1
 kind: AgentPolicy
 ```
 
-Rules for the Agents of its namespace: allowed models, ceilings for limits, session bounds, and required guardrails. The operator evaluates it; each agent's gate enforces it. A policy never grants access. See [Policies](../concepts/policies.md) for how rules combine and take effect.
+Rules for the Agents of its namespace: allowed models, ceilings for limits, session bounds, required guardrails, and tools that need an approval. The operator evaluates it; each agent's gate enforces it. A policy never grants access. See [Policies](../concepts/policies.md) for how rules combine and take effect.
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -36,6 +36,10 @@ spec:
       - check: pii
         action: redact
       - agent: prompt-guard
+  approvals:
+    enforcement: Hard
+    tools: [refundOrder]
+    services: [billing]
 ```
 
 | Field | Type | Meaning |
@@ -47,6 +51,8 @@ spec:
 | `limits.budget` | the `spec.limits.budget` fields of an [Agent](agent.md) | Ceilings. An Agent value above one is a violation; an unset value becomes the ceiling. The gate also caps every budget a caller sends at them. |
 | `sessions.enforcement` | `Hard` or `Soft`, required | |
 | `sessions.maxTtl` | duration, required | The longest session `ttl` an interface may set (default `ttl` 24h counts). |
+| `approvals.enforcement` | `Hard` or `Soft`, required | |
+| `approvals.tools[]`, `.agents[]`, `.services[]`, `.toolProviders[]` | names, at least one list | Tools that must declare [`approval`](agent.md#tool): by tool name, or by the peer Agent, Service, or ToolProvider they call. A matching tool without one is a violation. |
 | `guardrails` | [Guardrails](agent.md#guardrail) | Required on every interface of the covered Agents, always applied. Input and tool-result guardrails run before the Agent's own, output guardrails after them; the same check twice keeps the stronger action. A guard agent the operator cannot resolve is left out, and the gate then blocks, as for a guard that does not answer. |
 
 ## Several policies

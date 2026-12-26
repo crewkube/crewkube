@@ -99,6 +99,48 @@ spec:
                     type: object
                 type: object
                 x-kubernetes-map-type: atomic
+              approvals:
+                description: Approvals names tools that must declare an approval,
+                  by name or by target.
+                properties:
+                  agents:
+                    items:
+                      type: string
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: set
+                  enforcement:
+                    description: Enforcement says what a violated rule does (0001
+                      §7.4).
+                    enum:
+                    - Hard
+                    - Soft
+                    type: string
+                  services:
+                    items:
+                      type: string
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: set
+                  toolProviders:
+                    items:
+                      type: string
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: set
+                  tools:
+                    items:
+                      type: string
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-type: set
+                required:
+                - enforcement
+                type: object
+                x-kubernetes-validations:
+                - message: name at least one tool, agent, service, or toolProvider
+                  rule: '[has(self.tools), has(self.agents), has(self.services), has(self.toolProviders)].exists(x,
+                    x)'
               guardrails:
                 description: |-
                   Guardrails are required on every interface of the Agents, always applied: input guardrails before

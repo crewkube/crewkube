@@ -231,6 +231,7 @@ type asyncRun struct {
 	timeline []crewkubev1alpha1.TimelineEntry
 	last     time.Time   // last timeline write
 	flush    *time.Timer // a delayed write of tool calls, when one is due
+	awaiting int         // tool calls waiting for an approval
 
 	wmu sync.Mutex // writes go one at a time, each with the whole timeline, so none overwrites a newer one
 }
@@ -470,27 +471,34 @@ func (g *Gate) markInterrupted(ctx context.Context, name string, a *asyncRun, de
 // runView is the answer of GET /v1/runs/{id}.
 type runView struct {
 	runRef
-	Interface      string                           `json:"interface"`
-	Version        string                           `json:"version"`
-	Output         json.RawMessage                  `json:"output,omitempty"`
-	Error          *crewkubev1alpha1.RunError       `json:"error,omitempty"`
-	Timeline       []crewkubev1alpha1.TimelineEntry `json:"timeline,omitempty"`
-	CreatedAt      metav1.Time                      `json:"createdAt"`
-	CompletionTime *metav1.Time                     `json:"completionTime,omitempty"`
-	Revision       string                           `json:"revision,omitempty"`
+	Interface      string                                       `json:"interface"`
+	Version        string                                       `json:"version"`
+	Output         json.RawMessage                              `json:"output,omitempty"`
+	Error          *crewkubev1alpha1.RunError                   `json:"error,omitempty"`
+	Timeline       []crewkubev1alpha1.TimelineEntry             `json:"timeline,omitempty"`
+	Approvals      map[string]crewkubev1alpha1.ToolCallApproval `json:"approvals,omitempty"`
+	CreatedAt      metav1.Time                                  `json:"createdAt"`
+	CompletionTime *metav1.Time                                 `json:"completionTime,omitempty"`
+	Revision       string                                       `json:"revision,omitempty"`
 }
 
 // ownRun authenticates the caller and reads the run it names. Another caller's run, or another user's,
 // is NotFound, like a run that does not exist.
 func (g *Gate) ownRun(w http.ResponseWriter, r *http.Request, id string) *crewkubev1alpha1.AgentRun {
+	run, _ := g.findRun(w, r, id, false)
+	return run
+}
+
+// findRun is ownRun that, with approvers, also serves an approver of one of the run's waiting tool calls.
+func (g *Gate) findRun(w http.ResponseWriter, r *http.Request, id string, approvers bool) (*crewkubev1alpha1.AgentRun, string) {
 	subject, refused := g.authenticate(r)
 	if refused != "" {
 		protocol.WriteProblem(w, http.StatusUnauthorized, protocol.Unauthenticated, refused)
-		return nil
+		return nil, ""
 	}
-	notFound := func() *crewkubev1alpha1.AgentRun {
+	notFound := func() (*crewkubev1alpha1.AgentRun, string) {
 		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown run")
-		return nil
+		return nil, ""
 	}
 	if g.cfg.Runs == nil {
 		return notFound()
@@ -501,13 +509,19 @@ func (g *Gate) ownRun(w http.ResponseWriter, r *http.Request, id string) *crewku
 		return notFound()
 	case err != nil:
 		protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.Internal, errCodeRunStore)
-		return nil
+		return nil, ""
 	}
-	user, _, _, _, refusedUser, _ := g.requestUser(r)
-	if refusedUser != "" || run.Spec.Agent != g.cfg.Agent.Agent.Name || run.Spec.Caller != subject || run.Spec.User != user {
+	if run.Spec.Agent != g.cfg.Agent.Agent.Name {
 		return notFound()
 	}
-	return run
+	if approvers && len(g.waitingCalls(run, subject)) > 0 {
+		return run, subject
+	}
+	user, _, _, _, refusedUser, _ := g.requestUser(r)
+	if refusedUser != "" || run.Spec.Caller != subject || run.Spec.User != user {
+		return notFound()
+	}
+	return run, subject
 }
 
 func phaseOf(run *crewkubev1alpha1.AgentRun) crewkubev1alpha1.RunPhase {
@@ -523,16 +537,18 @@ func phaseOf(run *crewkubev1alpha1.AgentRun) crewkubev1alpha1.RunPhase {
 func viewOf(run *crewkubev1alpha1.AgentRun) runView {
 	v := runView{RunID: run.Name, Status: phaseOf(run), Interface: run.Spec.Interface,
 		Version: run.Spec.Version, Error: run.Status.Error, Timeline: run.Status.Timeline,
-		CreatedAt: run.CreationTimestamp, CompletionTime: run.Status.CompletionTime, Revision: run.Status.Revision}
+		CreatedAt: run.CreationTimestamp, CompletionTime: run.Status.CompletionTime, Revision: run.Status.Revision,
+		Approvals: run.Status.Approvals}
 	if run.Status.Output != nil {
 		v.Output = run.Status.Output.Raw
 	}
 	return v
 }
 
-// getRun serves GET /v1/runs/{id}: status, output or error, and timeline.
+// getRun serves GET /v1/runs/{id}: status, output or error, timeline, and approvals, also to an
+// approver of a waiting call.
 func (g *Gate) getRun(w http.ResponseWriter, r *http.Request) {
-	if run := g.ownRun(w, r, r.PathValue("id")); run != nil {
+	if run, _ := g.findRun(w, r, r.PathValue("id"), true); run != nil {
 		protocol.WriteJSON(w, http.StatusOK, viewOf(run))
 	}
 }
@@ -606,8 +622,17 @@ func (g *Gate) runEvents(w http.ResponseWriter, r *http.Request) {
 // cancelRun serves POST /v1/runs/{id}:cancel, and :resume (resumeRun). A queued run is cancelled at once;
 // a running one is stopped by the replica that runs it. A finished run stays as it is.
 func (g *Gate) cancelRun(w http.ResponseWriter, r *http.Request) {
-	if id, ok := strings.CutSuffix(r.PathValue("op"), ":resume"); ok {
+	op := r.PathValue("op")
+	if id, ok := strings.CutSuffix(op, ":resume"); ok {
 		g.resumeRun(w, r, id)
+		return
+	}
+	if id, ok := strings.CutSuffix(op, ":approve"); ok {
+		g.answerApproval(w, r, id, decisionApproved)
+		return
+	}
+	if id, ok := strings.CutSuffix(op, ":reject"); ok {
+		g.answerApproval(w, r, id, decisionRejected)
 		return
 	}
 	id, ok := strings.CutSuffix(r.PathValue("op"), ":cancel")

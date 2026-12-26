@@ -113,6 +113,8 @@ Removing a caller revokes its access as soon as the agent's gate has the new con
 | `description` | string, required | What the tool does and when to use it. The model sees this description, never a server's. |
 | `target` | required | Exactly one of `agent`, `service`, or `toolProvider`. |
 | `budgetShare` | int, 1–100 | For an `agent` target: the percent of the remaining budget a call gets. Default: an equal share of what remains among the calls in flight and the caller. |
+| `approval.approvers[]` | list of [Caller](#caller), 1–16, required in `approval` | Who may approve or reject a held call ([Approval](https://crewkube.com/concepts/tools/#approval)). They see the call's arguments. |
+| `approval.timeout` | duration | How long a call waits; unanswered, it is rejected. Default and maximum: the run's remaining deadline. |
 
 | Target | Fields | Meaning |
 |---|---|---|
@@ -297,13 +299,14 @@ An asynchronous run, stored by the agent's gate when a caller sends `Prefer: res
 | `spec.callChain`, `spec.budget` | The incoming `Crewkube-Call-Chain` and `Crewkube-Budget`. |
 | `spec.input` | The request body, at most 256 KiB. |
 | `spec.cancelRequested` | Asks the gate that runs it to stop. |
-| `status.phase` | `Accepted`, `Running`, `Succeeded`, `Failed`, `Cancelled`, or `Interrupted` (the Pod or runner was lost; AgentRuns are not resumed: checkpoints need a PostgreSQL [StateStore](#runs)). |
+| `status.phase` | `Accepted`, `Running`, `AwaitingApproval` (a tool call waits for an approver), `Succeeded`, `Failed`, `Cancelled`, or `Interrupted` (the Pod or runner was lost; AgentRuns are not resumed: checkpoints need a PostgreSQL [StateStore](#runs)). |
 | `status.pod`, `status.revision` | The Pod and the agent revision that ran it. |
 | `status.servedModel` | The model that answered the last model call, as the provider or gateway reported it. |
 | `status.startTime`, `status.completionTime` | |
 | `status.output` | Output of a succeeded run. |
 | `status.error` | `{code, detail}` of a failed, cancelled, or interrupted run. |
-| `status.timeline[]` | Phase changes and tool calls (tool, idempotency key, status, duration, peer run ID), never payloads. |
+| `status.timeline[]` | Phase changes and tool calls (tool, idempotency key, status, duration, peer run ID), and approval answers (`approval`: `approved`, `rejected`, or `timedOut`; `by`), never payloads. |
+| `status.approvals` | The tool calls that needed an approval, by idempotency key: `tool`, `arguments`, `expires`, then `decision`, `by`, `reason`, `time`. The arguments are user data: approvers read them through the gate. |
 
 Limits: 100 accepted or running runs per agent and 1,000 per namespace (more get `429 RateLimited`); runs are deleted seven days after acceptance or with their Agent.
 
@@ -372,6 +375,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `GET /v1/runs/{id}` | An asynchronous run: its status, and the output or error once it ended. |
 | `GET /v1/runs/{id}/events` | The run's timeline as `text/event-stream`: one `timeline` event per entry (its `id` is the entry's position), then a `result` event with the status and output or error. `Last-Event-ID` continues after that entry. |
 | `POST /v1/runs/{id}:cancel` | Cancels an asynchronous run. |
+| `POST /v1/runs/{id}:approve`, `:reject` | Answers a tool call that waits for an [approval](https://crewkube.com/concepts/tools/#approval); only an approver of its tool may, and may also read the run with `GET /v1/runs/{id}` while the call waits. Body (optional): `{"call": "<idempotency key>", "reason": "..."}`; without `call`, the run's only waiting call. `204`; `409 ApprovalNotPending` when no such call waits for this approver. |
 | `POST /v1/runs/{id}:resume` | Resumes an `Interrupted` run from its runner's last checkpoint: `202` and the run is queued again. Only with a PostgreSQL run store and a runner that declares `checkpoints`; otherwise `409 ResumeUnsupported`. |
 | `GET /v1/sessions/{id}` | A [session](#sessions) of the caller (and user): its turns, turn count, and state. |
 | `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |
@@ -419,6 +423,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 404 | `NotFound` | Unknown interface, version, or run. |
 | 404 | `SessionNotFound` | Unknown or expired session, or one of another owner or interface version. |
 | 409 | `SessionBusy` | Another turn of the session is running. |
+| 409 | `ApprovalNotPending` | No call of the run waits for this approver, or several do and `call` names none of them. |
 | 409 | `ResumeUnsupported` | The run is not `Interrupted`, the namespace's run store keeps no checkpoints, the agent's runner does not declare `checkpoints`, or it saved none. |
 | 412 | `SessionConflict` | `If-Match` names another turn count, or the session changed during the turn; the turn was not added. |
 | 413 | `PayloadTooLarge` | The body is larger than 1 MiB, or larger than 256 KiB for an asynchronous run. |

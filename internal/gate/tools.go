@@ -182,17 +182,17 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		current.overBudget(w, err)
 		return
 	}
-	if !decoded {
-		answer(protocol.InvalidInput, "the request needs arguments")
+	if detail := t.checkArguments(decoded, inv.Arguments); detail != "" {
+		answer(protocol.InvalidInput, detail)
 		return
 	}
-	if t.input != nil {
-		if detail := schema.Validate(t.input, inv.Arguments); detail != "" {
-			answer(protocol.InvalidInput, detail)
+
+	if t.Approval != nil {
+		if detail := g.awaitApproval(r.Context(), current, t, n, inv.Arguments); detail != "" {
+			answer(protocol.ApprovalRejected, detail)
 			return
 		}
 	}
-
 	ctx, cancel := context.WithDeadline(r.Context(), current.deadline)
 	defer cancel()
 	if t.MCP != nil {
@@ -258,6 +258,17 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g.toolResult(w, current, t, body, answer)
+}
+
+// checkArguments answers why the call's arguments are refused, or "".
+func (t *tool) checkArguments(decoded bool, args json.RawMessage) string {
+	if !decoded {
+		return "the request needs arguments"
+	}
+	if t.input != nil {
+		return schema.Validate(t.input, args)
+	}
+	return ""
 }
 
 // searchCall serves tools_search, and turns tools_call into the declared tool it names, whose name it returns

@@ -23,17 +23,19 @@ import (
 )
 
 // RunPhase is where an async run stands (0001 §6.1). An empty phase is Accepted.
-// +kubebuilder:validation:Enum=Accepted;Running;Succeeded;Failed;Cancelled;Interrupted
+// +kubebuilder:validation:Enum=Accepted;Running;AwaitingApproval;Succeeded;Failed;Cancelled;Interrupted
 type RunPhase string
 
 // Run phases.
 const (
-	RunAccepted    RunPhase = "Accepted"
-	RunRunning     RunPhase = "Running"
-	RunSucceeded   RunPhase = "Succeeded"
-	RunFailed      RunPhase = "Failed"
-	RunCancelled   RunPhase = "Cancelled"
-	RunInterrupted RunPhase = "Interrupted"
+	RunAccepted RunPhase = "Accepted"
+	RunRunning  RunPhase = "Running"
+	// RunAwaitingApproval is a running run whose tool call waits for an approver.
+	RunAwaitingApproval RunPhase = "AwaitingApproval"
+	RunSucceeded        RunPhase = "Succeeded"
+	RunFailed           RunPhase = "Failed"
+	RunCancelled        RunPhase = "Cancelled"
+	RunInterrupted      RunPhase = "Interrupted"
 )
 
 // Finished says whether the phase is final.
@@ -92,6 +94,25 @@ type RunError struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// ToolCallApproval is one tool call that waits for, or got, an approval.
+type ToolCallApproval struct {
+	Tool string `json:"tool"`
+	// Arguments are the call's arguments, as the model sent them; an approval cannot change them.
+	Arguments apiextensionsv1.JSON `json:"arguments"`
+	// Expires is when the call is rejected unless answered.
+	Expires metav1.Time `json:"expires"`
+	// Decision is approved, rejected, or timedOut once answered.
+	// +optional
+	Decision string `json:"decision,omitempty"`
+	// +optional
+	By string `json:"by,omitempty"`
+	// +optional
+	// +kubebuilder:validation:MaxLength=1024
+	Reason string `json:"reason,omitempty"`
+	// +optional
+	Time *metav1.Time `json:"time,omitempty"`
+}
+
 // TimelineEntry is one thing that happened in a run: a phase change or a tool call. It never holds payloads.
 type TimelineEntry struct {
 	Time metav1.Time `json:"time"`
@@ -107,6 +128,12 @@ type TimelineEntry struct {
 	Status int32 `json:"status,omitempty"`
 	// +optional
 	DurationMs int64 `json:"durationMs,omitempty"`
+	// Approval is the answer to a tool call that needed one: approved, rejected, or timedOut; By is the
+	// approver's ServiceAccount.
+	// +optional
+	Approval string `json:"approval,omitempty"`
+	// +optional
+	By string `json:"by,omitempty"`
 	// PeerRunID is the run ID a peer agent answered with.
 	// +optional
 	PeerRunID string `json:"peerRunId,omitempty"`
@@ -141,6 +168,11 @@ type AgentRunStatus struct {
 	// Timeline of the run, oldest first.
 	// +optional
 	Timeline []TimelineEntry `json:"timeline,omitempty"`
+
+	// Approvals are the run's tool calls that needed an approval, by idempotency key: the call while it
+	// waits, then its answer.
+	// +optional
+	Approvals map[string]ToolCallApproval `json:"approvals,omitempty"`
 }
 
 // +kubebuilder:object:root=true

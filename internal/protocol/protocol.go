@@ -93,6 +93,9 @@ const (
 // ApprovalRejected is the tool error code of a rejected or timed-out approval (0002 §4.3).
 const ApprovalRejected = "ApprovalRejected"
 
+// ApprovalNotPending answers an approval for a call that waits for none of the approver (409).
+const ApprovalNotPending = "ApprovalNotPending"
+
 // Checkpoint problem codes (0002 §3.6).
 const (
 	CheckpointsUnavailable = "CheckpointsUnavailable"

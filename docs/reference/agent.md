@@ -109,6 +109,8 @@ Removing a caller revokes its access as soon as the agent's gate has the new con
 | `description` | string, required | What the tool does and when to use it. The model sees this description, never a server's. |
 | `target` | required | Exactly one of `agent`, `service`, or `toolProvider`. |
 | `budgetShare` | int, 1–100 | For an `agent` target: the percent of the remaining budget a call gets. Default: an equal share of what remains among the calls in flight and the caller. |
+| `approval.approvers[]` | list of [Caller](#caller), 1–16, required in `approval` | Who may approve or reject a held call ([Approval](../concepts/tools.md#approval)). They see the call's arguments. |
+| `approval.timeout` | duration | How long a call waits; unanswered, it is rejected. Default and maximum: the run's remaining deadline. |
 
 | Target | Fields | Meaning |
 |---|---|---|

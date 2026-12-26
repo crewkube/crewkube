@@ -41,6 +41,7 @@ const (
 	condPolicyCompliant                  = "PolicyCompliant"
 	reasonPolicyViolation                = "PolicyViolation"
 	ruleModels, ruleLimits, ruleSessions = "models", "limits", "sessions"
+	ruleApprovals                        = "approvals"
 )
 
 // policiesFor lists the AgentPolicies of the Agent's namespace that cover it, by name (0001 §7.4).
@@ -150,7 +151,23 @@ func policyViolations(p *crewkubev1alpha1.AgentPolicy, a *crewkubev1alpha1.Agent
 			}
 		}
 	}
+	if r := p.Spec.Approvals; r != nil {
+		for i, t := range a.Spec.Tools {
+			if t.Approval == nil && approvalRequired(r, &t) {
+				add(ruleApprovals, fmt.Sprintf("spec.tools[%d].approval", i), r.Enforcement)
+			}
+		}
+	}
 	return out
+}
+
+// approvalRequired reports whether the rule matches the tool, by name or by its target.
+func approvalRequired(r *crewkubev1alpha1.ApprovalsRule, t *crewkubev1alpha1.Tool) bool {
+	target := t.Target
+	return slices.Contains(r.Tools, t.Name) ||
+		target.Agent != nil && slices.Contains(r.Agents, target.Agent.Name) ||
+		target.Service != nil && slices.Contains(r.Services, target.Service.ServiceRef.Name) ||
+		target.ToolProvider != nil && slices.Contains(r.ToolProviders, target.ToolProvider.Name)
 }
 
 // policyResult is what the covering policies make of an Agent.

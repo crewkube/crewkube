@@ -114,6 +114,15 @@ type Tool struct {
 	Peer bool `json:"peer,omitempty"`
 	// BudgetShare is the percent of the remaining budget a peer call gets; 0 means an equal share.
 	BudgetShare int `json:"budgetShare,omitempty"`
+	// Approval, when set, holds each call until an approver answers (0001 §3, Tools).
+	Approval *ToolApproval `json:"approval,omitempty"`
+}
+
+// ToolApproval names the token subjects that may answer a held call, and how long it waits at most;
+// 0 means until the run's deadline.
+type ToolApproval struct {
+	Approvers      []string `json:"approvers"`
+	TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
 }
 
 // MCPTool is one granted tool of an MCP server. InputSchema of the Tool, when set, is the pinned schema.

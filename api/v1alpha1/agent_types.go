@@ -453,6 +453,24 @@ type Tool struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=100
 	BudgetShare *int32 `json:"budgetShare,omitempty"`
+
+	// Approval holds each call of the tool until an approver approves it (async runs only).
+	// +optional
+	Approval *ToolApproval `json:"approval,omitempty"`
+}
+
+// ToolApproval names who may approve a tool's calls and how long a call waits (0001 §3, Tools).
+type ToolApproval struct {
+	// Approvers may approve or reject a waiting call, in the form of allowedCallers. They see the call's
+	// arguments, which are user data.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=16
+	Approvers []Caller `json:"approvers"`
+
+	// Timeout is how long a call waits; a call not answered by then is rejected. Default and maximum:
+	// the run's remaining deadline.
+	// +optional
+	Timeout *metav1.Duration `json:"timeout,omitempty"`
 }
 
 // ToolTarget is exactly one of a peer Agent's interface, an HTTP operation of a Service, or one tool of a ToolProvider.
