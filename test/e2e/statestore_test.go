@@ -20,7 +20,9 @@ limitations under the License.
 package e2e
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -278,7 +280,12 @@ spec:
 		Expect(events).To(ContainSubstring("event: result"))
 		Expect(events).To(ContainSubstring(`"status":"Succeeded"`))
 
-		out, err := exec.Command("kubectl", "crewkube", "runs", "pgasync", "--caller", "caller", "-n", agentNS).CombinedOutput()
+		_, err := utils.Run(exec.Command("make", "build-plugin"))
+		Expect(err).NotTo(HaveOccurred())
+		dir, _ := utils.GetProjectDir()
+		cmd := exec.Command("kubectl", "crewkube", "runs", "pgasync", "--caller", "caller", "-n", agentNS)
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
 		Expect(err).NotTo(HaveOccurred(), string(out))
 		Expect(string(out)).To(MatchRegexp(id + ` +Succeeded +ask/v1`))
 	})
