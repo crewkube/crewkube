@@ -20,6 +20,7 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 | `memory` | Long-term [memories](memory.md) the agent uses, by name, read-only or read-write (v0.4). |
 | `limits` | The agent's own limits: a budget for the whole request (duration, delegation depth, agent, tool, and model calls, tokens), concurrency, allowed native tools for custom runners. An [AgentPolicy](policies.md) can set ceilings. |
 | `workload` | Execution mode, replicas or autoscaling, and compute resources. |
+| `profile` | Optional. An [AgentProfile](#profiles) whose model, runner, limits, and workload are the agent's defaults (v0.4). |
 
 ## Agent patterns
 
@@ -132,6 +133,37 @@ The operator generates a KEDA `ScaledObject` and an `InterceptorRoute` for the a
 Agents report the conditions `ResolvedRefs`, `WorkloadReady`, `Ready`, and `Degraded` (a model, peer, or tool is failing), each with actionable reasons, plus the agent's endpoint and current revision. Readiness and liveness never depend on a model provider, so a provider outage causes errors, not restart storms.
 
 For a failed rollout, start with the Agent's `ResolvedRefs`, `WorkloadReady`, and `Ready` conditions and their observed generation. Then inspect Pod events, followed by gate and runner logs. If the Pod is ready but calls fail, inspect caller authorization, the downstream error code, and the gate audit record. Treat a provider outage separately from probe failures.
+
+## Profiles
+
+!!! info "From v0.4"
+
+When a team's agents share a model, limits, and resources, put them in an **AgentProfile** and name it in each agent:
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: AgentProfile
+metadata:
+  name: small-local
+spec:
+  model:
+    provider: local
+    name: qwen3:4b
+  limits:
+    concurrency: 8
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: router
+spec:
+  profile: small-local
+  instructions: Route support tickets.
+  callers:
+    - serviceAccount: support-api
+```
+
+The agent's own values win, field by field, and an [AgentPolicy](policies.md) still sets the ceilings. A profile holds only defaults for `model`, `runner`, `limits`, and `workload`; what an agent does and who may call it stay in the agent. Changing a profile rolls out exactly the agents that name it. Fields: [AgentProfile](../reference/agentprofile.md).
 
 ## Grouping agents in an Application
 

@@ -98,6 +98,7 @@ rules:
   resources:
   - agentevaluations
   - agentpolicies
+  - agentprofiles
   - agenttriggers
   - applications
   - flows
@@ -115,6 +116,7 @@ rules:
   resources:
   - agentevaluations/status
   - agentpolicies/status
+  - agentprofiles/status
   - agentruns/status
   - agents/status
   - agenttriggers/status

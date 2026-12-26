@@ -12,8 +12,9 @@ kind: Agent
 | Field | Type | Meaning |
 |---|---|---|
 | `spec.instructions` | string, required | The system prompt handed to the runner. |
-| `spec.model.provider` | string, required | Name of a [ModelProvider](#modelprovider) in the agent's namespace. |
-| `spec.model.name` | string, required | The model's name at the provider, for example `qwen3:0.6b` or `gpt-5`. |
+| `spec.profile` | string | An [AgentProfile](#agentprofile) of the agent's namespace whose `model`, `runner`, `limits`, and `workload` are this agent's defaults; the agent's own values win, field by field. |
+| `spec.model.provider` | string, required unless the profile sets a model | Name of a [ModelProvider](#modelprovider) in the agent's namespace. |
+| `spec.model.name` | string, required with `model` | The model's name at the provider, for example `qwen3:0.6b` or `gpt-5`. |
 | `spec.runner.harness` | string | The built-in runner, `nano` (default). A custom runner leaves it unset. |
 | `spec.runner.image` | string | A runner image: a [custom runner](#custom-runners) that implements the runtime contract, or another build of nano. |
 | `spec.skills[].name` | string | A [Skill](#skill) in the agent's namespace. |
@@ -326,6 +327,7 @@ Agent:
 | `OnDemandUnavailable` | `ResolvedRefs` | `workload.mode: OnDemand`, but KEDA, its HTTP add-on, or the add-on's interceptor is missing. The Agent is not rolled out. |
 | `DependencyFailing`, `Healthy` | `Degraded` | A gate reported its model, a tool, or a tool server failing within the last five minutes; the message names them (`model`, `tool/<name>`, `toolprovider/<name>`, or `runner` with `UnsupportedCapability` when the runner lacks a capability the Agent needs; such a gate stays not ready). `Degraded` never changes readiness or traffic. |
 | `ModelProviderNotFound`, `ModelProviderNotReady`, `ModelProviderAccessDenied` | `ResolvedRefs` | The ModelProvider is missing, not ready, or does not admit this Agent. |
+| `ProfileNotFound` | `ResolvedRefs` | The [AgentProfile](#agentprofile) the Agent names does not exist. |
 | `ConfidenceUnsupported` | `ResolvedRefs` | `minConfidence` is set, but the provider has no token probabilities. |
 | `SkillNotFound`, `SkillNotReady`, `SkillsTooLarge` | `ResolvedRefs` | A skill is missing, invalid, or not fetched yet, or the inline skills together are too large. |
 | `SkillToolMissing` | `ResolvedRefs` | A skill requires a tool the Agent does not declare. |

@@ -350,6 +350,36 @@ var _ = Describe("Skills", func() {
 		Eventually(digest("helper")).ShouldNot(Equal(userBefore))
 		Consistently(digest("other"), "500ms").Should(Equal(otherBefore))
 	})
+
+	It("takes the model from its profile, rolls out on a profile change, and waits for a missing profile", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		m := testAgent().Spec.Model
+		p := &crewkubev1alpha1.AgentProfile{Name: "small", Namespace: ns,
+			Spec: crewkubev1alpha1.AgentProfileSpec{Model: &m}}
+		a := agent(ns)
+		a.Spec.Model, a.Spec.Profile = crewkubev1alpha1.ModelRef{}, "small"
+		Expect(k8sClient.Create(ctx, a)).To(Succeed())
+		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "ProfileNotFound"))
+
+		Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionTrue, "Resolved"))
+		Eventually(func() string { return configMapRef(deploymentOf(ns)()) }).ShouldNot(BeEmpty())
+		first := configMapRef(deploymentOf(ns)())
+		Eventually(func() int32 {
+			_ = k8sClient.Get(ctx, client.ObjectKeyFromObject(p), p)
+			return p.Status.UsedBy
+		}).Should(Equal(int32(1)))
+
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(p), p); err != nil {
+				return err
+			}
+			p.Spec.Model.Name = "other-model"
+			return k8sClient.Update(ctx, p)
+		}).Should(Succeed())
+		Eventually(func() string { return configMapRef(deploymentOf(ns)()) }).ShouldNot(Equal(first))
+	})
 })
 
 var _ = Describe("ModelProvider reconciler", func() {
@@ -445,7 +475,7 @@ var _ = Describe("ModelProvider reconciler", func() {
 		var roles rbacv1.RoleList
 		Expect(k8sClient.List(ctx, &roles, client.InNamespace(ns))).To(Succeed())
 		Expect(roles.Items).To(HaveLen(1))
-		Expect(roles.Items[0].Rules[0].Resources).To(Equal([]string{"agents", "modelproviders"}))
+		Expect(roles.Items[0].Rules[0].Resources).To(Equal([]string{"agents", "agentprofiles", "modelproviders"}))
 
 		By("removing the last provider that needs it")
 		Expect(k8sClient.Delete(ctx, p)).To(Succeed())

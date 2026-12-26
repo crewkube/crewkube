@@ -1,0 +1,320 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: agentprofiles.crewkube.com
+spec:
+  group: crewkube.com
+  names:
+    kind: AgentProfile
+    listKind: AgentProfileList
+    plural: agentprofiles
+    singular: agentprofile
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.model.name
+      name: Model
+      type: string
+    - jsonPath: .status.usedBy
+      name: Used By
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: AgentProfile is a team's defaults for its Agents' model, runner,
+          limits, and workload.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              AgentProfileSpec holds defaults for four sections of the Agents that name the profile (0003 §7). An
+              Agent's own value wins, field by field; lists are never merged. What an agent does and who may reach
+              it stay in the Agent.
+            properties:
+              limits:
+                description: Limits are the agent's own limits, enforced by the gate.
+                properties:
+                  budget:
+                    description: Budget bounds one call.
+                    properties:
+                      maxAgentInvocations:
+                        description: MaxAgentInvocations is the most peer agent calls
+                          the whole call tree below this agent may make.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      maxDelegationDepth:
+                        description: MaxDelegationDepth is how many levels of peer
+                          agent calls may follow below this agent; 0 allows none.
+                        format: int32
+                        maximum: 32
+                        minimum: 0
+                        type: integer
+                      maxDuration:
+                        description: MaxDuration is the call's deadline. Default 60s.
+                        type: string
+                      maxModelCalls:
+                        description: MaxModelCalls is the most model calls one call
+                          may make.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                      maxTokens:
+                        description: MaxTokens is the most tokens one call may use.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      maxToolCalls:
+                        description: MaxToolCalls is the most tool calls one call
+                          may make; the gate counts them.
+                        format: int32
+                        minimum: 1
+                        type: integer
+                    type: object
+                  concurrency:
+                    description: Concurrency is the number of calls one replica serves
+                      at once. Default 4.
+                    format: int32
+                    maximum: 1024
+                    minimum: 1
+                    type: integer
+                type: object
+              model:
+                description: ModelRef names the agent's model.
+                properties:
+                  name:
+                    description: Name is the model's name at the provider, for example
+                      qwen3:0.6b or gpt-5.
+                    maxLength: 256
+                    minLength: 1
+                    type: string
+                  provider:
+                    description: Provider is the name of a ModelProvider in the agent's
+                      namespace.
+                    maxLength: 253
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                - provider
+                type: object
+              runner:
+                description: Runner selects the harness that runs the agent.
+                properties:
+                  harness:
+                    description: 'Harness is the runner''s name: nano, the built-in
+                      runner. A custom runner keeps it and sets Image.'
+                    maxLength: 63
+                    type: string
+                  image:
+                    description: Image overrides the runner image.
+                    maxLength: 512
+                    type: string
+                type: object
+              workload:
+                description: Workload sets the mode, replicas, and compute resources.
+                properties:
+                  mode:
+                    description: |-
+                      Mode is Deployment (default) or OnDemand: scaled to zero by KEDA and its HTTP add-on, which hold
+                      a call while the first Pod starts; queued asynchronous runs start it too. Needs KEDA installed.
+                    enum:
+                    - Deployment
+                    - OnDemand
+                    type: string
+                  onDemand:
+                    description: OnDemand settings, for mode OnDemand.
+                    properties:
+                      idleTimeout:
+                        description: IdleTimeout after the last call or run before
+                          the agent scales to zero. Default 5m.
+                        type: string
+                      maxReplicas:
+                        description: MaxReplicas KEDA may start. Default 10.
+                        format: int32
+                        maximum: 100
+                        minimum: 1
+                        type: integer
+                    type: object
+                  replicas:
+                    description: |-
+                      Replicas of the agent. Unset, the agent starts with one replica and the operator leaves the count
+                      to a HorizontalPodAutoscaler (or kubectl scale) on its Deployment.
+                    format: int32
+                    maximum: 100
+                    minimum: 0
+                    type: integer
+                  resources:
+                    description: Resources of the gate and the runner containers.
+                    properties:
+                      gate:
+                        description: ResourceRequirements describes the compute resource
+                          requirements.
+                        properties:
+                          claims:
+                            description: |-
+                              Claims lists the names of resources, defined in spec.resourceClaims,
+                              that are used by this container.
+
+                              This field depends on the
+                              DynamicResourceAllocation feature gate.
+
+                              This field is immutable. It can only be set for containers.
+                            items:
+                              description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name must match the name of one entry in pod.spec.resourceClaims of
+                                    the Pod where this field is used. It makes that resource available
+                                    inside a container.
+                                  type: string
+                                request:
+                                  description: |-
+                                    Request is the name chosen for a request in the referenced claim.
+                                    If empty, everything from the claim is made available, otherwise
+                                    only the result of this request.
+                                  type: string
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Limits describes the maximum amount of compute resources allowed.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Requests describes the minimum amount of compute resources required.
+                              If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                              otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                        type: object
+                      runner:
+                        description: ResourceRequirements describes the compute resource
+                          requirements.
+                        properties:
+                          claims:
+                            description: |-
+                              Claims lists the names of resources, defined in spec.resourceClaims,
+                              that are used by this container.
+
+                              This field depends on the
+                              DynamicResourceAllocation feature gate.
+
+                              This field is immutable. It can only be set for containers.
+                            items:
+                              description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                              properties:
+                                name:
+                                  description: |-
+                                    Name must match the name of one entry in pod.spec.resourceClaims of
+                                    the Pod where this field is used. It makes that resource available
+                                    inside a container.
+                                  type: string
+                                request:
+                                  description: |-
+                                    Request is the name chosen for a request in the referenced claim.
+                                    If empty, everything from the claim is made available, otherwise
+                                    only the result of this request.
+                                  type: string
+                              required:
+                              - name
+                              type: object
+                            type: array
+                            x-kubernetes-list-map-keys:
+                            - name
+                            x-kubernetes-list-type: map
+                          limits:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Limits describes the maximum amount of compute resources allowed.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                          requests:
+                            additionalProperties:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                            description: |-
+                              Requests describes the minimum amount of compute resources required.
+                              If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                              otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                              More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                            type: object
+                        type: object
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: an OnDemand agent's replicas are set by KEDA; use onDemand.maxReplicas
+                  rule: '!has(self.mode) || self.mode != ''OnDemand'' || !has(self.replicas)'
+                - message: onDemand is for mode OnDemand
+                  rule: '!has(self.onDemand) || (has(self.mode) && self.mode == ''OnDemand'')'
+            type: object
+            x-kubernetes-validations:
+            - message: a profile sets at least one of model, runner, limits, or workload
+              rule: has(self.model) || has(self.runner) || has(self.limits) || has(self.workload)
+          status:
+            properties:
+              observedGeneration:
+                format: int64
+                type: integer
+              usedBy:
+                description: UsedBy is the number of Agents in the namespace that
+                  name the profile.
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

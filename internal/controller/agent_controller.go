@@ -231,7 +231,11 @@ func (r *AgentReconciler) writeStatus(ctx context.Context, a *crewkubev1alpha1.A
 }
 
 // resolve finds the agent's ModelProvider and builds the effective configuration.
+// It first fills in the Agent's profile, in memory.
 func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent) (*effective, error) {
+	if err := applyProfile(ctx, r.Client, a); err != nil {
+		return nil, err
+	}
 	var p crewkubev1alpha1.ModelProvider
 	err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Spec.Model.Provider}, &p)
 	if apierrors.IsNotFound(err) {
@@ -490,6 +494,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&crewkubev1alpha1.ToolProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Watches(&crewkubev1alpha1.StateStore{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Watches(&crewkubev1alpha1.AgentPolicy{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
+		Watches(&crewkubev1alpha1.AgentProfile{}, handler.EnqueueRequestsFromMapFunc(r.agentsNamingProfile)).
 		Watches(&discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.onDemandAgents)).
 		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Watches(&crewkubev1alpha1.AgentEvaluation{}, handler.EnqueueRequestsFromMapFunc(evaluatedAgent)).
@@ -529,6 +534,7 @@ func (r *AgentReconciler) agentsUsing(ctx context.Context, o client.Object) []re
 		logf.FromContext(ctx).Error(err, "listing agents for a ModelProvider")
 		return nil
 	}
+	withProfiles(ctx, r.Client, agents.Items)
 	var reqs []reconcile.Request
 	for _, a := range agents.Items {
 		if a.Spec.Model.Provider == o.GetName() {

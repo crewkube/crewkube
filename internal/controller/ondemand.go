@@ -219,8 +219,11 @@ func interceptorOf(ctx context.Context, r client.Reader, namespace, agent, kedaN
 	if agent == "" {
 		return nil, nil
 	}
-	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: agent}, &a); err != nil || !isOnDemand(&a) {
+	if err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: agent}, &a); err != nil {
 		return nil, client.IgnoreNotFound(err)
+	}
+	if _ = applyProfile(ctx, r, &a); !isOnDemand(&a) {
+		return nil, nil
 	}
 	var svc corev1.Service
 	if err := r.Get(ctx, client.ObjectKey{Namespace: kedaNamespace, Name: interceptorService}, &svc); err != nil {
@@ -270,6 +273,7 @@ func (r *AgentReconciler) onDemandAgents(ctx context.Context, o client.Object) [
 	if err := r.List(ctx, &agents); err != nil {
 		return nil
 	}
+	withProfiles(ctx, r.Client, agents.Items)
 	var reqs []reconcile.Request
 	for i := range agents.Items {
 		if isOnDemand(&agents.Items[i]) {

@@ -69,6 +69,7 @@ func (r *ModelProviderReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	if err := r.List(ctx, &agents, client.InNamespace(ns)); err != nil {
 		return ctrl.Result{}, err
 	}
+	withProfiles(ctx, r.Client, agents.Items)
 
 	conds := map[string]metav1.Condition{}
 	var gatewayed []*crewkubev1alpha1.ModelProvider
@@ -200,6 +201,7 @@ func (r *ModelProviderReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named("modelprovider").
 		Watches(&crewkubev1alpha1.ModelProvider{}, toNamespace).
 		Watches(&crewkubev1alpha1.Agent{}, toNamespace).
+		Watches(&crewkubev1alpha1.AgentProfile{}, toNamespace).
 		Watches(&appsv1.Deployment{}, toNamespace, builder.WithPredicates(isGateway)).
 		Watches(&corev1.Secret{}, toNamespace, builder.OnlyMetadata).
 		Complete(r)

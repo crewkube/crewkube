@@ -167,6 +167,7 @@ rules:
       - statestores
       - interfacecontracts
       - agentpolicies
+      - agentprofiles
       - agenttriggers
       - agentevaluations
       - flows
@@ -189,6 +190,7 @@ rules:
       - statestores/status
       - interfacecontracts/status
       - agentpolicies/status
+      - agentprofiles/status
       - agenttriggers/status
       - agentevaluations/status
       - flows/status

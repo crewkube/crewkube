@@ -147,7 +147,7 @@ func renderGateway(namespace string, providers []*crewkubev1alpha1.ModelProvider
 		APIVersion: "rbac.authorization.k8s.io/v1", Kind: kindRole, ObjectMeta: gatewayMeta(namespace),
 		// The gateway reads the Agent and the ModelProvider to check access; never Secrets, which are mounted.
 		Rules: []rbacv1.PolicyRule{{APIGroups: []string{crewkubev1alpha1.GroupVersion.Group},
-			Resources: []string{"agents", "modelproviders"}, Verbs: []string{verbGet}}},
+			Resources: []string{"agents", "agentprofiles", "modelproviders"}, Verbs: []string{verbGet}}},
 	}
 	binding := &rbacv1.RoleBinding{
 		APIVersion: "rbac.authorization.k8s.io/v1", Kind: "RoleBinding", ObjectMeta: gatewayMeta(namespace),

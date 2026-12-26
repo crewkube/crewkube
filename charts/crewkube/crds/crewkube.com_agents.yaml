@@ -826,8 +826,9 @@ spec:
                     type: integer
                 type: object
               model:
-                description: Model names a ModelProvider of the agent's namespace
-                  and the model to use.
+                description: |-
+                  Model names a ModelProvider of the agent's namespace and the model to use. Optional with a profile
+                  that sets one.
                 properties:
                   name:
                     description: Name is the model's name at the provider, for example
@@ -845,6 +846,12 @@ spec:
                 - name
                 - provider
                 type: object
+              profile:
+                description: |-
+                  Profile names an AgentProfile of the agent's namespace whose model, runner, limits, and workload are
+                  the agent's defaults; the agent's own values win, field by field.
+                maxLength: 253
+                type: string
               runner:
                 description: 'Runner selects the harness. Default: the built-in runner
                   nano.'
@@ -1355,12 +1362,13 @@ spec:
                   rule: '!has(self.onDemand) || (has(self.mode) && self.mode == ''OnDemand'')'
             required:
             - instructions
-            - model
             type: object
             x-kubernetes-validations:
             - message: callers is the shorthand for the default interface; with interfaces,
                 set allowedCallers on each interface
               rule: '!has(self.interfaces) || !has(self.callers)'
+            - message: an agent needs a model, or a profile that sets one
+              rule: has(self.model) || has(self.profile)
           status:
             description: AgentStatus is the observed state of an Agent.
             properties:

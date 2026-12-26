@@ -26,14 +26,23 @@ import (
 // AgentSpec declares one agent. Defaults are applied in the operator's effective
 // configuration, never written back into the spec, so GitOps tools see no drift.
 // +kubebuilder:validation:XValidation:rule="!has(self.interfaces) || !has(self.callers)",message="callers is the shorthand for the default interface; with interfaces, set allowedCallers on each interface"
+// +kubebuilder:validation:XValidation:rule="has(self.model) || has(self.profile)",message="an agent needs a model, or a profile that sets one"
 type AgentSpec struct {
 	// Instructions is the system prompt handed to the runner.
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=65536
 	Instructions string `json:"instructions"`
 
-	// Model names a ModelProvider of the agent's namespace and the model to use.
-	Model ModelRef `json:"model"`
+	// Profile names an AgentProfile of the agent's namespace whose model, runner, limits, and workload are
+	// the agent's defaults; the agent's own values win, field by field.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	Profile string `json:"profile,omitempty"`
+
+	// Model names a ModelProvider of the agent's namespace and the model to use. Optional with a profile
+	// that sets one.
+	// +optional
+	Model ModelRef `json:"model,omitzero"`
 
 	// Runner selects the harness. Default: the built-in runner nano.
 	// +optional

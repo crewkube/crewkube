@@ -284,6 +284,15 @@ func (a *KubernetesAdmitter) lookup(ctx context.Context, namespace, agentName, p
 	if found, err := a.get(ctx, namespace, "agents", agentName, &agent); err != nil || !found {
 		return false, err
 	}
+	if agent.Spec.Model.Provider == "" && agent.Spec.Profile != "" { // the model comes from the Agent's profile
+		var profile crewkubev1alpha1.AgentProfile
+		if found, err := a.get(ctx, namespace, "agentprofiles", agent.Spec.Profile, &profile); err != nil || !found {
+			return false, err
+		}
+		if profile.Spec.Model != nil {
+			agent.Spec.Model = *profile.Spec.Model
+		}
+	}
 	if agent.Spec.Model.Provider != provider {
 		return false, nil
 	}

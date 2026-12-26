@@ -287,6 +287,13 @@ func TestKubernetesAdmitter(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"team": "sales"}},
 				Spec:       crewkubev1alpha1.AgentSpec{Model: crewkubev1alpha1.ModelRef{Provider: "openai"}},
 			},
+			"/apis/crewkube.com/v1alpha1/namespaces/shop/agents/profiled": crewkubev1alpha1.Agent{
+				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"team": "support"}},
+				Spec:       crewkubev1alpha1.AgentSpec{Profile: "small"},
+			},
+			"/apis/crewkube.com/v1alpha1/namespaces/shop/agentprofiles/small": crewkubev1alpha1.AgentProfile{
+				Spec: crewkubev1alpha1.AgentProfileSpec{Model: &crewkubev1alpha1.ModelRef{Provider: "openai"}},
+			},
 			"/apis/crewkube.com/v1alpha1/namespaces/shop/modelproviders/openai": crewkubev1alpha1.ModelProvider{
 				Spec: crewkubev1alpha1.ModelProviderSpec{Access: []crewkubev1alpha1.ProviderAccess{
 					{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}}}}},
@@ -309,7 +316,7 @@ func TestKubernetesAdmitter(t *testing.T) {
 	a := &KubernetesAdmitter{client: &http.Client{Transport: &tokenTransport{file: filepath.Join(dir, "token"),
 		base: http.DefaultTransport}}, apiURL: api.URL, ttl: time.Minute, cache: map[string]admission{}}
 
-	for sa, want := range map[string]bool{"triage": true, "sales": false, "ghost": false} {
+	for sa, want := range map[string]bool{"triage": true, "sales": false, "ghost": false, "profiled": true} {
 		if ok, err := a.Admits(context.Background(), "shop", sa, "openai"); ok != want || err != nil {
 			t.Errorf("%s: %v %v", sa, ok, err)
 		}

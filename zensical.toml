@@ -50,6 +50,7 @@ nav = [
     { "InterfaceContract" = "reference/interfacecontract.md" },
     { "AgentTrigger" = "reference/agenttrigger.md" },
     { "AgentPolicy" = "reference/agentpolicy.md" },
+    { "AgentProfile" = "reference/agentprofile.md" },
     { "AgentEvaluation" = "reference/agentevaluation.md" },
     { "Flow and FlowRun" = "reference/flow.md" },
     { "Skill" = "reference/skill.md" },
