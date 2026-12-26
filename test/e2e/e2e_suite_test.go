@@ -62,6 +62,18 @@ var _ = BeforeSuite(func() {
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 	started := time.Now()
 	_, err = utils.Run(exec.Command("make", "deploy"))
+	if err != nil {
+		// The cluster is deleted after a failed run: keep why the operator did not become ready.
+		for _, args := range [][]string{
+			{"-n", "crewkube-system", "describe", "pods"},
+			{"-n", "crewkube-system", "logs", "deployment/crewkube-controller-manager", "--all-containers", "--tail=100"},
+			{"-n", "crewkube-system", "logs", "deployment/crewkube-controller-manager", "--all-containers", "--previous", "--tail=50"},
+			{"get", "events", "-A", "--field-selector=type=Warning"},
+		} {
+			out, _ := utils.Run(exec.Command("kubectl", args...))
+			_, _ = fmt.Fprintf(GinkgoWriter, "kubectl %v:\n%s\n", args, out)
+		}
+	}
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 	chartInstall = time.Since(started)
 })
