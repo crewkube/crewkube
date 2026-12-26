@@ -234,7 +234,7 @@ GRANT USAGE, CREATE ON SCHEMA crewkube_support TO crewkube_support;
 
 #### Runs
 
-A PostgreSQL store serving `runs` holds the namespace's new asynchronous runs instead of [AgentRun](#agentrun) objects: `kubectl get agentruns` no longer shows them, and the gate's HTTP API (`GET /v1/runs`, `kubectl crewkube runs`) is the way to read them. The gates claim queued runs with a conditional update, as with AgentRuns; each gate marks its Pod alive every 30 seconds, and a running run whose Pod was last seen 2 minutes ago is `Interrupted`. Runs are deleted 7 days after they were accepted. Runs of a deleted Agent stay until then. The operator counts queued runs for [OnDemand](https://crewkube.com/concepts/agent/#ondemand) agents with the store's credential. Runs already stored as AgentRuns are not moved.
+A PostgreSQL store serving `runs` holds the namespace's new asynchronous runs instead of [AgentRun](#agentrun) objects: `kubectl get agentruns` no longer shows them, and the gate's HTTP API (`GET /v1/runs`, `kubectl crewkube runs`) is the way to read them. The gates claim queued runs with a conditional update, as with AgentRuns; each gate marks its Pod alive every 30 seconds, and a running run whose Pod was last seen 2 minutes ago is `Interrupted`. Runs are deleted 7 days after they were accepted. Runs of a deleted Agent stay until then. The operator counts queued runs for [OnDemand](https://crewkube.com/concepts/agent/#ondemand) agents with the store's credential. Runs already stored as AgentRuns are not moved. Only this store keeps a runner's checkpoints, so only its `Interrupted` runs can be resumed (`POST /v1/runs/{id}:resume`).
 
 There is no in-memory store for development; one Redis or PostgreSQL Pod is enough. Whoever may change a StateStore decides where users' conversations are kept: grant that like access to Secrets. Sessions are not moved when the store changes.
 
@@ -297,7 +297,7 @@ An asynchronous run, stored by the agent's gate when a caller sends `Prefer: res
 | `spec.callChain`, `spec.budget` | The incoming `Crewkube-Call-Chain` and `Crewkube-Budget`. |
 | `spec.input` | The request body, at most 256 KiB. |
 | `spec.cancelRequested` | Asks the gate that runs it to stop. |
-| `status.phase` | `Accepted`, `Running`, `Succeeded`, `Failed`, `Cancelled`, or `Interrupted` (the Pod or runner was lost; runs are not resumed). |
+| `status.phase` | `Accepted`, `Running`, `Succeeded`, `Failed`, `Cancelled`, or `Interrupted` (the Pod or runner was lost; AgentRuns are not resumed: checkpoints need a PostgreSQL [StateStore](#runs)). |
 | `status.pod`, `status.revision` | The Pod and the agent revision that ran it. |
 | `status.servedModel` | The model that answered the last model call, as the provider or gateway reported it. |
 | `status.startTime`, `status.completionTime` | |
@@ -372,6 +372,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `GET /v1/runs/{id}` | An asynchronous run: its status, and the output or error once it ended. |
 | `GET /v1/runs/{id}/events` | The run's timeline as `text/event-stream`: one `timeline` event per entry (its `id` is the entry's position), then a `result` event with the status and output or error. `Last-Event-ID` continues after that entry. |
 | `POST /v1/runs/{id}:cancel` | Cancels an asynchronous run. |
+| `POST /v1/runs/{id}:resume` | Resumes an `Interrupted` run from its runner's last checkpoint: `202` and the run is queued again. Only with a PostgreSQL run store and a runner that declares `checkpoints`; otherwise `409 ResumeUnsupported`. |
 | `GET /v1/sessions/{id}` | A [session](#sessions) of the caller (and user): its turns, turn count, and state. |
 | `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |
 | `GET /health/live`, `GET /health/ready` | Probes. |
@@ -395,7 +396,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 
 ### Asynchronous runs
 
-With `Prefer: respond-async`, the gate checks the call (token, caller, input schema, input guardrails), stores it as an [AgentRun](#agentrun) (or, when a PostgreSQL [StateStore](#statestore) serves `runs`, as a row in the namespace's schema), and answers `202 Accepted` with `{"runId", "status"}`, `Location: /v1/runs/{id}`, and `Crewkube-Run-Id`. Any replica of the agent runs it when a concurrency slot is free. Only the caller (and user) that started a run can read or cancel it; for anyone else it is `404 NotFound`. A run ends `Succeeded`, `Failed`, `Cancelled`, or `Interrupted`; an interrupted run is not resumed.
+With `Prefer: respond-async`, the gate checks the call (token, caller, input schema, input guardrails), stores it as an [AgentRun](#agentrun) (or, when a PostgreSQL [StateStore](#statestore) serves `runs`, as a row in the namespace's schema), and answers `202 Accepted` with `{"runId", "status"}`, `Location: /v1/runs/{id}`, and `Crewkube-Run-Id`. Any replica of the agent runs it when a concurrency slot is free. Only the caller (and user) that started a run can read or cancel it; for anyone else it is `404 NotFound`. A run ends `Succeeded`, `Failed`, `Cancelled`, or `Interrupted`. An interrupted run is not resumed by itself; its caller can resume it with `POST /v1/runs/{id}:resume` when the namespace keeps runs in PostgreSQL and the agent's runner saved a checkpoint ([runtime contract](#custom-runners)). It goes on from that checkpoint, keeps its timeline, and numbers its tool calls after the recorded ones, so their `Idempotency-Key`s do not repeat.
 
 ### Streaming
 
@@ -418,6 +419,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 404 | `NotFound` | Unknown interface, version, or run. |
 | 404 | `SessionNotFound` | Unknown or expired session, or one of another owner or interface version. |
 | 409 | `SessionBusy` | Another turn of the session is running. |
+| 409 | `ResumeUnsupported` | The run is not `Interrupted`, the namespace's run store keeps no checkpoints, the agent's runner does not declare `checkpoints`, or it saved none. |
 | 412 | `SessionConflict` | `If-Match` names another turn count, or the session changed during the turn; the turn was not added. |
 | 413 | `PayloadTooLarge` | The body is larger than 1 MiB, or larger than 256 KiB for an asynchronous run. |
 | 422 | `BudgetExceeded` | The call reached a budget limit, here or in a peer agent below it. |
