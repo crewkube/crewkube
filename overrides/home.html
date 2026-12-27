@@ -1,0 +1,30 @@
+{#-
+  Landing page (docs/index.md): a full-screen hero above the page content.
+  The hero texts come from the front matter of docs/index.md, the animation
+  from assets/javascripts/hero.js, the styles from assets/stylesheets/crewkube.css.
+-#}
+{% extends "main.html" %}
+
+{% block hero %}
+  <section class="ck-hero" aria-label="{{ config.site_name }}">
+    <canvas class="ck-hero__scene" aria-hidden="true"></canvas>
+    <div class="ck-hero__inner md-grid md-typeset">
+      <p class="ck-hero__badge">{{ page.meta.hero_badge }}</p>
+      <h1>{{ page.meta.hero_title }}</h1>
+      <p class="ck-hero__lead">{{ page.meta.hero_lead }}</p>
+      <p class="ck-hero__actions">
+        <a class="md-button md-button--primary" href="{{ 'getting-started/' | url }}">Get started</a>
+        <a class="md-button" href="{{ 'concepts/' | url }}">Learn the concepts</a>
+      </p>
+    </div>
+  </section>
+  <script>
+    // Dark header while it sits on the hero; set here so it does not flash on load.
+    document.querySelector(".md-header").dataset.mdColorScheme = "slate"
+  </script>
+{% endblock %}
+
+{#- The hero has the page title, so the content gets no second one. -#}
+{% block content %}
+  {{ page.content }}
+{% endblock %}
