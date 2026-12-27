@@ -157,7 +157,7 @@ var _ = Describe("ToolProvider", Ordered, Label("tools"), func() {
 		cmd.Stdin = strings.NewReader(pydanticYAML)
 		_, err = utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred())
-		DeferCleanup(func() { kubectl("delete", "agent", "pydantic") })
+		DeferCleanup(func() { kubectl("delete", "agent", "pydantic", "--ignore-not-found") }) // a focused run removed it already
 		waitAgentReady("pydantic")
 		status, body := curlAs("call-pydantic", "", append(userHeaders, "-H", "Authorization: Bearer "+callerToken(),
 			"-H", "Content-Type: application/json", "-d", `{"prompt":"Where is my order?"}`,

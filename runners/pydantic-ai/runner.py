@@ -106,7 +106,7 @@ class Runner:
         self.cfg = cfg
         self.interfaces = {(i["name"], i["version"]): i for i in cfg.get("interfaces", [])}
 
-    def agent(self, iface: dict, token: str) -> tuple[Agent, bool, bool]:
+    def agent(self, iface: dict, token: str, seconds: float) -> tuple[Agent, bool, bool]:
         model_cfg = self.cfg["model"]
         # One client per execution: its API key is the execution token, and no retries, so the gate's
         # budget and the deadline see every call.
@@ -133,8 +133,6 @@ class Runner:
                           "properties": {"output": output_schema, "state": state_schema}}
             output_type = NativeOutput(StructuredDict(schema, name="output"))
 
-        deadline = datetime.fromisoformat(req["deadline"].replace("Z", "+00:00"))
-        seconds = max((deadline - datetime.now(timezone.utc)).total_seconds(), 0)
         # A tool call waiting for an approval stays open up to the deadline (0002 §4.3, contract 0.4).
         toolset = MCPToolset(self.cfg["gateURL"] + "/internal/mcp", headers={"Authorization": "Bearer " + token},
                              tool_error_behavior="error", process_tool_call=call_tool, read_timeout=seconds)
@@ -148,7 +146,9 @@ class Runner:
         iface = self.interfaces.get((req["interface"]["name"], req["interface"]["version"]))
         if iface is None:
             raise Failure(400, "InvalidInput", "unknown interface")
-        agent, text, with_state = self.agent(iface, req["executionToken"])
+        deadline = datetime.fromisoformat(req["deadline"].replace("Z", "+00:00"))
+        seconds = max((deadline - datetime.now(timezone.utc)).total_seconds(), 0)
+        agent, text, with_state = self.agent(iface, req["executionToken"], seconds)
 
         history = []
         for turn in req.get("history") or []:
