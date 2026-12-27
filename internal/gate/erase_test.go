@@ -117,6 +117,8 @@ func TestEraseRunsAndMemory(t *testing.T) {
 		r := testRun(name, "support")
 		r.Labels[RunLabelPhase] = string(phase)
 		r.Spec.User, r.Spec.UserIssuer = user, "idp"
+		// The store's own Pod, which beats: a run of no Pod is Interrupted by the store's first sweep.
+		r.Annotations = map[string]string{RunAnnotationPod: "pod-a"}
 		if err := runs.Create(ctx, r); err != nil {
 			t.Fatal(err)
 		}
