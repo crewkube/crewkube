@@ -202,6 +202,21 @@ var _ = Describe("AgentEvaluations", func() {
 		Eventually(jobsOf(ns)).Should(HaveLen(2))
 		Eventually(func() int64 { return statusOf(ns)().Revision }).Should(BeNumerically(">", s.Revision))
 		Expect(statusOf(ns)().Phase).To(Equal(crewkubev1alpha1.EvaluationRunning))
+
+		// A change while that run goes cancels it. Its candidate is replaced, not updated: its ready Pod on
+		// the earlier configuration would answer the new run's Job. (envtest renders no candidate Deployment;
+		// the Evaluation gating e2e covers the Pods.)
+		key := types.NamespacedName{Namespace: ns, Name: "quality-candidate"}
+		uid := func() types.UID {
+			var c crewkubev1alpha1.Agent
+			_ = k8sClient.Get(ctx, key, &c)
+			return c.UID
+		}
+		Eventually(uid).ShouldNot(BeEmpty())
+		before, running := uid(), statusOf(ns)().Job
+		updateAgent(a, func(a *crewkubev1alpha1.Agent) { a.Spec.Instructions += " Be kind." })
+		Eventually(func() string { return statusOf(ns)().Job }, "20s").ShouldNot(Equal(running))
+		Eventually(uid, "20s").ShouldNot(Or(BeEmpty(), Equal(before)), "a new candidate")
 	})
 
 	It("refuses invalid cases", func() {

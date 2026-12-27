@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
@@ -165,6 +166,9 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 			}
 		}
 	}
+	if wait, err := r.notReadyToRun(ctx, &ev); err != nil || wait {
+		return ctrl.Result{RequeueAfter: time.Second}, err
+	}
 	file, candidate, invalid, err := r.prepare(ctx, &ev, &target)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -172,10 +176,6 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	if invalid != nil {
 		fail(crewkubev1alpha1.EvaluationError, invalid.reason, invalid.message)
 		return write()
-	}
-	// The candidate's egress policy is built from the mocks Service: it must be in the cache first.
-	if err := r.Get(ctx, client.ObjectKey{Namespace: ev.Namespace, Name: evaluationName(ev.Name)}, &corev1.Service{}); err != nil {
-		return ctrl.Result{RequeueAfter: time.Second}, client.IgnoreNotFound(err)
 	}
 	b, err := json.Marshal(file)
 	if err != nil {
@@ -649,6 +649,44 @@ func thresholdsMissed(t *crewkubev1alpha1.EvaluationThresholds, m *crewkubev1alp
 		}
 	}
 	return missed
+}
+
+// notReadyToRun tells whether a new run must wait: for a candidate an earlier run left, and for the mocks
+// Service, from which the candidate's egress policy is built, to be in the cache.
+func (r *AgentEvaluationReconciler) notReadyToRun(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation) (bool, error) {
+	if left, err := r.leftoverCandidate(ctx, ev); err != nil || left {
+		return true, err
+	}
+	err := r.Get(ctx, client.ObjectKey{Namespace: ev.Namespace, Name: evaluationName(ev.Name)}, &corev1.Service{})
+	return err != nil, client.IgnoreNotFound(err)
+}
+
+// leftoverCandidate deletes a candidate an earlier run left (a cancelled run, or one whose Job is still
+// being written) and reports whether it, or its Deployment, still exists. Updated in place, it would keep
+// its ready Pod on the earlier configuration until the new one replaced it, and the new run's Job, which
+// waits only for a ready candidate, would evaluate that Pod.
+func (r *AgentEvaluationReconciler) leftoverCandidate(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation) (bool, error) {
+	key := client.ObjectKey{Namespace: ev.Namespace, Name: candidateName(ev.Name)}
+	var agent crewkubev1alpha1.Agent
+	err := r.Get(ctx, key, &agent)
+	if err == nil {
+		if agent.DeletionTimestamp == nil {
+			err = r.Delete(ctx, &agent, client.PropagationPolicy(metav1.DeletePropagationBackground))
+		}
+		return true, client.IgnoreNotFound(err)
+	}
+	if !apierrors.IsNotFound(err) {
+		return false, err
+	}
+	// Deleted too, not only collected with the Agent: nothing collects it where no garbage collector runs.
+	var d appsv1.Deployment
+	if err := r.Get(ctx, key, &d); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	if d.DeletionTimestamp == nil {
+		err = r.Delete(ctx, &d, client.PropagationPolicy(metav1.DeletePropagationBackground))
+	}
+	return true, client.IgnoreNotFound(err)
 }
 
 // endRun removes the candidate and tells the Agent's readers when its revision did not pass.

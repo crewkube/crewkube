@@ -80,15 +80,27 @@ var _ = Describe("Tools", Ordered, Label("tools"), func() {
 			return post(name, "http://chief/v1/interfaces/ask/v1", callerToken())
 		}
 		// Each answer of the priced model costs 0.015; only the cost is limited now.
+		generation := func(agent string) string {
+			return kubectl("get", "deployment", agent, "-o", "jsonpath={.metadata.generation}")
+		}
+		before := map[string]string{"worker": generation("worker"), "chief": generation("chief")}
 		kubectl("patch", "agent", "worker", "--type=merge", "-p", `{"spec":{"model":{"provider":"priced"}}}`)
 		kubectl("patch", "agent", "chief", "--type=merge", "-p",
 			`{"spec":{"model":{"provider":"priced"},"limits":{"budget":{"maxModelCalls":null,"maxDelegationDepth":null,"maxCost":"0.1"}}}}`)
+		// A call before both rollouts finished would reach an old Pod on the unpriced model.
+		for agent, gen := range before {
+			Eventually(func() string { return generation(agent) }, "2m", "2s").ShouldNot(Equal(gen))
+			kubectl("rollout", "status", "deployment/"+agent, "--timeout=3m")
+		}
+		gateLogs := func(agent string) string {
+			return kubectl("logs", "-l", "crewkube.com/agent="+agent, "-c", "crewkube-gate", "--tail=-1")
+		}
 		var status, body string
 		Eventually(func() string { status, body = call("call-cost-fits"); return status }, "2m", "5s").Should(Equal("200"))
 		// chief's two answers cost 0.03; worker's answer is in worker's own audit line.
-		Eventually(func() string { return kubectl("logs", "deployment/chief", "-c", "crewkube-gate") }, "30s", "3s").
+		Eventually(func() string { return gateLogs("chief") }, "30s", "3s").
 			Should(MatchRegexp(`"msg":"audit".*"status":200.*"cost":"0.03","currency":"USD"`))
-		Expect(kubectl("logs", "deployment/worker", "-c", "crewkube-gate")).To(MatchRegexp(`"msg":"audit".*"cost":"0.015"`))
+		Expect(gateLogs("worker")).To(MatchRegexp(`"msg":"audit".*"cost":"0.015"`))
 
 		// With 0.015 chief's first answer uses it all: worker's share is 0, and the whole call fails.
 		kubectl("patch", "agent", "chief", "--type=merge", "-p", `{"spec":{"limits":{"budget":{"maxCost":"0.015"}}}}`)
