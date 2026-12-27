@@ -541,6 +541,20 @@ A [StateStore](#statestore) is reached only from the cluster, so for each one se
 - **v1alpha1**: no compatibility guarantee; fields may change between releases.
 - **v1beta1**: follows the [Kubernetes API deprecation policy](https://kubernetes.io/docs/reference/using-api/deprecation-policy/), with conversion between versions.
 
+### Upgrading from v0.3 to v0.4
+
+v0.4 only adds fields and kinds (`AgentProfile`, `AgentMemory`, `AgentKnowledge`); every v0.3 resource stays valid.
+
+1. **CRDs first, then the chart**, as from v0.1 to v0.2 below, with version `0.4.0`. [Upgrade](https://crewkube.com/getting-started/upgrade/) walks through every step.
+
+2. **Every agent rolls out once.** The runtime contract moved to `0.4`. The gate also runs `0.3` runners, so a custom `spec.runner.image` keeps working; resuming interrupted runs needs its `checkpoints` capability, which is new in `0.4`.
+
+3. **Evaluations run once more.** A run is now keyed by the Agent's configuration digest instead of its revision number: every `AgentEvaluation` with `rerun: OnRevision` runs once after the upgrade, on the configuration the agent already serves.
+
+4. **New chart value.** `cost.currency` (default `USD`) names the currency of model prices and `maxCost` budgets.
+
+5. **RBAC.** `crewkube-author` covers the new kinds. The operator gains rights for `PodTemplates` (Job mode) and reading `RuntimeClasses` (sandboxes); the chart grants them. `kubectl crewkube user erase|export` runs a Job in the namespace: see the [plugin](#kubectl-crewkube) for the rights it needs.
+
 ### Upgrading from v0.2 to v0.3
 
 v0.3 only adds fields and kinds (`StateStore`, `InterfaceContract`, `AgentTrigger`, `AgentPolicy`, `AgentEvaluation`, `Flow`, `FlowRun`); every v0.2 resource stays valid.

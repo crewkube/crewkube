@@ -2,11 +2,11 @@
 
 Upgrade in this order: first the CRDs, then the operator, then the plugin. Agents keep serving the whole time; each one rolls out once onto the new gate and runner images.
 
-Enter the version to upgrade to; every command on this page follows it, so you can copy them as they are. Read the [upgrade notes](../reference/versioning.md#upgrading-from-v02-to-v03) of every version you skip.
+Enter the version to upgrade to; every command on this page follows it, so you can copy them as they are. Read the [upgrade notes](../reference/versioning.md#upgrading-from-v03-to-v04) of every version you skip.
 
 <div class="ck-version">
 <label for="ck-version">Upgrade to version</label>
-<input id="ck-version" type="text" value="0.3.0" data-default="0.3.0" spellcheck="false" autocomplete="off">
+<input id="ck-version" type="text" value="0.4.0" data-default="0.4.0" spellcheck="false" autocomplete="off">
 </div>
 
 ## 1. Check where you are
@@ -14,7 +14,7 @@ Enter the version to upgrade to; every command on this page follows it, so you c
 ```sh
 helm list --namespace crewkube-system
 # NAME      NAMESPACE        REVISION  STATUS    CHART           APP VERSION
-# crewkube  crewkube-system  1         deployed  crewkube-0.2.0  0.2.0
+# crewkube  crewkube-system  1         deployed  crewkube-0.3.0  0.3.0
 kubectl get agents --all-namespaces
 ```
 
@@ -25,18 +25,18 @@ Every Agent should be `Ready` before you start, so that a problem after the upgr
 Helm installs a chart's CRDs only on the first install and never updates them on `helm upgrade`. Apply them yourself, before the operator that needs them:
 
 ```sh
-helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.3.0 --untar --untardir /tmp/crewkube-0.3.0
-kubectl apply --server-side --force-conflicts -f /tmp/crewkube-0.3.0/crewkube/crds/
+helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.4.0 --untar --untardir /tmp/crewkube-0.4.0
+kubectl apply --server-side --force-conflicts -f /tmp/crewkube-0.4.0/crewkube/crds/
 ```
 
-CRDs of `v1alpha1` only gain fields and kinds within a version line, so your existing resources stay valid. v0.3 adds the kinds `StateStore`, `InterfaceContract`, `AgentTrigger`, `AgentPolicy`, `AgentEvaluation`, `Flow`, and `FlowRun`; v0.2 added `ToolProvider`, `Application`, and `AgentRun`.
+CRDs of `v1alpha1` only gain fields and kinds within a version line, so your existing resources stay valid. v0.4 adds the kinds `AgentProfile`, `AgentMemory`, and `AgentKnowledge`; v0.3 added `StateStore`, `InterfaceContract`, `AgentTrigger`, `AgentPolicy`, `AgentEvaluation`, `Flow`, and `FlowRun`; v0.2 added `ToolProvider`, `Application`, and `AgentRun`.
 
 ## 3. Upgrade the operator
 
 `--reset-then-reuse-values` keeps the values you set at install and takes the defaults of the new chart for everything else. Plain `--reuse-values` fails, because it leaves out the new chart's defaults.
 
 ```sh
-helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.3.0 \
+helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.4.0 \
   --namespace crewkube-system --reset-then-reuse-values --wait
 kubectl -n crewkube-system rollout status deployment/crewkube-controller-manager
 ```
@@ -54,8 +54,8 @@ A gate also runs runners of the previous minor contract version, so an agent wit
 Download the new archive, as in [Install](install.md#2-install-the-kubectl-plugin):
 
 ```sh
-curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.3.0/kubectl-crewkube_0.3.0_linux_amd64.tar.gz
-tar -xzf kubectl-crewkube_0.3.0_linux_amd64.tar.gz kubectl-crewkube
+curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.4.0/kubectl-crewkube_0.4.0_linux_amd64.tar.gz
+tar -xzf kubectl-crewkube_0.4.0_linux_amd64.tar.gz kubectl-crewkube
 sudo mv kubectl-crewkube /usr/local/bin/
 ```
 
@@ -69,6 +69,14 @@ kubectl get agent <name> -o jsonpath='{.status.images}'
 ```
 
 Every Agent is `Ready` again, and `status.images` names the new image digests. From v0.2, `kubectl get agents` also shows each agent's revision. Call one agent as in [First agent](first-agent.md) to be sure.
+
+## Changes in v0.4 to check
+
+- **Evaluations.** Each `AgentEvaluation` with `rerun: OnRevision` runs once after the upgrade: runs are now keyed by the agent's configuration, so a configuration that passed while an [evaluation gate](../reference/agentevaluation.md#gating-rollouts) held it does not run again once it rolls out.
+- **Custom runners.** The runtime contract moved to `0.4`. Runners of `0.3` keep running; resuming an interrupted run needs a `0.4` runner with the `checkpoints` capability (see [Custom runners](../reference/custom-runners.md)).
+- **Cost.** Model prices and `maxCost` budgets use the chart value `cost.currency` (default `USD`); set it before you add prices.
+- **Optional integrations.** Memory, knowledge, and durable runs need a PostgreSQL [StateStore](../reference/statestore.md); `workload.runtimeClassName` needs the sandbox runtime installed on the nodes. Nothing changes for agents that use none of them.
+- **User data.** `kubectl crewkube user erase|export` runs a Job in the namespace; see the [plugin](../reference/kubectl-plugin.md) for the rights it needs.
 
 ## Changes in v0.3 to check
 
