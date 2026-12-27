@@ -39,6 +39,7 @@ func main() {
 		log.Error("invalid agent configuration", "error", err)
 		os.Exit(1)
 	}
+	http.DefaultTransport = checkpointrunner.ServerToolTransport{Base: http.DefaultTransport} // nano's client uses it
 	n, err := runner.New(cfg)
 	if err != nil {
 		log.Error("invalid agent configuration", "error", err)

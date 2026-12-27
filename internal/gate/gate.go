@@ -745,7 +745,7 @@ func runnerProblem(status int, body []byte) (int, string, string) {
 	var p protocol.Problem
 	if json.Unmarshal(body, &p) == nil {
 		switch p.Code {
-		case protocol.InvalidOutput, protocol.ToolFailed:
+		case protocol.InvalidOutput, protocol.ToolFailed, protocol.ServerToolNotAllowed:
 			return http.StatusBadGateway, p.Code, p.Detail
 		case protocol.ModelUnavailable:
 			return http.StatusServiceUnavailable, p.Code, p.Detail
@@ -883,6 +883,9 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 	if r.PathValue("provider") != g.cfg.Agent.Model.Provider || r.Method != http.MethodPost ||
 		path != modelRoutes[g.cfg.Agent.Model.Protocol] {
 		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown model provider or route")
+		return
+	}
+	if !g.checkServerTools(w, r) {
 		return
 	}
 	if ok, wait := g.breaker.allow(); !ok {

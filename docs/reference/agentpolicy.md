@@ -46,7 +46,8 @@ spec:
 |---|---|---|
 | `agentSelector` | label selector | The Agents of the namespace the policy covers. Empty: every Agent. |
 | `models.enforcement` | `Hard` or `Soft`, required | See [Enforcement](#enforcement). |
-| `models.allowed[]` | `{provider, name}` | A [ModelProvider](modelprovider.md) of the namespace, by name, and optionally one model of it. An Agent's `model` must match an entry. |
+| `models.allowed[]` | `{provider, name}` | A [ModelProvider](modelprovider.md) of the namespace, by name, and optionally one model of it. An Agent's `model` must match an entry. Absent allows every model. |
+| `models.serverTools[]` | strings, from v0.5 | The provider-run tools an Agent may list in `model.serverTools`. Absent or empty allows none, so any `models` rule caps them. |
 | `limits.enforcement` | `Hard` or `Soft`, required | |
 | `limits.budget` | the `spec.limits.budget` fields of an [Agent](agent.md) | Ceilings. An Agent value above one is a violation; an unset value becomes the ceiling. The gate also caps every budget a caller sends at them. |
 | `sessions.enforcement` | `Hard` or `Soft`, required | |
@@ -62,7 +63,7 @@ spec:
 
 ## Several policies
 
-The most restrictive wins: the lowest ceiling of each budget field, only the models every policy allows, the union of required guardrails. Each violation counts under the mode of the policy whose rule it breaks, so one `Hard` policy is enough to refuse or suspend.
+The most restrictive wins: the lowest ceiling of each budget field, only the models and provider-run tools every policy allows, the union of required guardrails. Each violation counts under the mode of the policy whose rule it breaks, so one `Hard` policy is enough to refuse or suspend.
 
 ## Enforcement
 

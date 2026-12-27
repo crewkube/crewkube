@@ -18,6 +18,7 @@ package controller
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -204,3 +205,29 @@ var _ = Describe("AgentPolicy", func() {
 		Eventually(condition(ns, condPolicyCompliant)).Should(BeNil())
 	})
 })
+
+// models.serverTools caps model.serverTools: absent lists none; a models rule without allowed caps no model.
+func TestPolicyServerTools(t *testing.T) {
+	a := testAgent()
+	rule := func(tools ...string) crewkubev1alpha1.AgentPolicy {
+		return testPolicy("p", func(s *crewkubev1alpha1.AgentPolicySpec) {
+			s.Models = &crewkubev1alpha1.ModelRule{Enforcement: crewkubev1alpha1.EnforcementSoft, ServerTools: tools}
+		})
+	}
+	if v := policyViolations(new(rule()), a, nil); len(v) != 0 {
+		t.Errorf("no server tools: %v", v)
+	}
+	a.Spec.Model.ServerTools = []string{"web_search", "code_execution"}
+	for p, want := range map[*crewkubev1alpha1.AgentPolicy]int{
+		new(rule()): 1, new(rule("web_search")): 1, new(rule("code_execution", "web_search")): 0,
+	} {
+		v := policyViolations(p, a, nil)
+		if len(v) != want || want == 1 && v[0].Field != "spec.model.serverTools" {
+			t.Errorf("%v: got %v", p.Spec.Models.ServerTools, v)
+		}
+	}
+	e, err := effectiveConfig(a, testProvider(), nil, "r")
+	if err != nil || !slices.Equal(e.agent.Model.ServerTools, a.Spec.Model.ServerTools) {
+		t.Errorf("effective config: %v %v", e, err)
+	}
+}

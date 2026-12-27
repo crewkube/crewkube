@@ -123,6 +123,18 @@ spec:
                     maxLength: 253
                     minLength: 1
                     type: string
+                  serverTools:
+                    description: |-
+                      ServerTools are the tools the provider runs itself that the agent's model requests may carry,
+                      such as web_search or code_execution: the tool type without its version date, mcp for an MCP
+                      connector in the request. The gate refuses every other one with ServerToolNotAllowed. They
+                      reach the internet for the agent, past the egress boundary and the gate's tool checks.
+                    items:
+                      pattern: ^[a-z][a-z0-9_]{0,63}$
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
                 required:
                 - name
                 - provider

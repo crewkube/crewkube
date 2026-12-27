@@ -275,6 +275,8 @@ type ModelConfig struct {
 	TokenProbabilities bool `json:"tokenProbabilities,omitempty"`
 	// Settings are the ModelProvider's settings for this model name (0002 §2).
 	Settings *ModelSettings `json:"settings,omitempty"`
+	// ServerTools are the provider-run tools the Agent allows in its model requests (0002 §4.2, from 0.5).
+	ServerTools []string `json:"serverTools,omitempty"`
 }
 
 // ModelSettings are sent with every model request; absent fields keep the provider's defaults.

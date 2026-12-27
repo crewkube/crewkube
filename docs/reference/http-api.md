@@ -87,6 +87,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 502 | `InvalidOutput` | The model's output does not match the schema, also after one repair. |
 | 502 | `OutputBlocked` | An output guardrail blocked the answer. |
 | 502 | `ToolFailed` | A tool failed in a way the runner could not recover from. |
+| 502 | `ServerToolNotAllowed` | The agent's model request carried a tool the provider runs itself (web search, code execution, an MCP connector) that the Agent does not list in `model.serverTools`. |
 | 503 | `PolicyViolation` | The agent is suspended: a policy change made it violate a `Hard` [AgentPolicy](agentpolicy.md) rule. Not retryable until the agent or the policy is fixed. |
 | 503 | `Overloaded` | The replica is at its concurrency limit; retry after `Retry-After`. |
 | 503 | `ModelUnavailable` | The model provider did not answer or refused, or the gate's circuit breaker is open after three failures in a row (`Retry-After`). |

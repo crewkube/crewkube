@@ -586,8 +586,9 @@ spec:
                   allow what all of them allow.
                 properties:
                   allowed:
-                    description: 'Allowed models: a ModelProvider of the namespace,
-                      and optionally one model name of it.'
+                    description: |-
+                      Allowed models: a ModelProvider of the namespace, and optionally one model name of it. Absent
+                      allows every model.
                     items:
                       description: AllowedModel is a ModelProvider, or one model of
                         it.
@@ -615,8 +616,17 @@ spec:
                     - Hard
                     - Soft
                     type: string
+                  serverTools:
+                    description: |-
+                      ServerTools are the provider-run tools an Agent may list in model.serverTools; absent or empty
+                      allows none.
+                    items:
+                      pattern: ^[a-z][a-z0-9_]{0,63}$
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
                 required:
-                - allowed
                 - enforcement
                 type: object
               runtime:

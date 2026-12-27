@@ -110,10 +110,20 @@ type ModelRule struct {
 	// +required
 	Enforcement Enforcement `json:"enforcement"`
 
-	// Allowed models: a ModelProvider of the namespace, and optionally one model name of it.
+	// Allowed models: a ModelProvider of the namespace, and optionally one model name of it. Absent
+	// allows every model.
+	// +optional
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=64
-	Allowed []AllowedModel `json:"allowed"`
+	Allowed []AllowedModel `json:"allowed,omitempty"`
+
+	// ServerTools are the provider-run tools an Agent may list in model.serverTools; absent or empty
+	// allows none.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:Pattern=`^[a-z][a-z0-9_]{0,63}$`
+	ServerTools []string `json:"serverTools,omitempty"`
 }
 
 // AllowedModel is a ModelProvider, or one model of it.

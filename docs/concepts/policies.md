@@ -62,7 +62,7 @@ spec:
 | Field | Effect |
 |---|---|
 | `agentSelector` | Which agents of the namespace the policy applies to. |
-| `models` | Agents may use only these [model providers](models.md#model-providers) and models. |
+| `models` | Agents may use only these [model providers](models.md#model-providers) and models, and from v0.5 only these provider-run tools (`serverTools`; none unless listed). |
 | `enforcement` | On each rule: `Hard` or `Soft` (see below). |
 | `limits` | Ceilings. An agent may set lower values, never higher. |
 | `guardrails` | Required guardrails, in the same form as on an interface. Agents can add their own, not remove these. |

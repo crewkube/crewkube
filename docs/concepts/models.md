@@ -85,7 +85,7 @@ For a provider with a key or outside the cluster, CrewKube generates a small **m
 
 | The CrewKube gate decides | The model gateway does |
 |---|---|
-| Whether this run may call the model: its budget, deadline, and allowed models | Checks the agent, adds the key, forwards the call |
+| Whether this run may call the model: its budget, deadline, allowed models, and the provider-run tools it may carry (v0.5) | Checks the agent, adds the key, forwards the call |
 | Counting and tracing for the run | Request metrics per agent and provider |
 
 ## Advanced model gateways

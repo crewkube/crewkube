@@ -176,7 +176,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	e.agent.Model = protocol.ModelConfig{
 		Provider: p.Name, Type: string(p.Spec.Type), Protocol: protocols[p.Spec.Type], Name: spec.Model.Name,
 		BaseURL: gateInternalURL + "/internal/models/" + p.Name, TokenProbabilities: decisions && tokenProbabilities(p),
-		Settings: modelSettings(p, spec.Model.Name),
+		Settings: modelSettings(p, spec.Model.Name), ServerTools: spec.Model.ServerTools,
 	}
 
 	concurrency := defaultConcurrency

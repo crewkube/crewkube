@@ -11,6 +11,7 @@ kind: Agent
 | `spec.profile` | string | An [AgentProfile](agentprofile.md) of the agent's namespace whose `model`, `runner`, `limits`, and `workload` are this agent's defaults; the agent's own values win, field by field. |
 | `spec.model.provider` | string, required unless the profile sets a model | Name of a [ModelProvider](modelprovider.md) in the agent's namespace. |
 | `spec.model.name` | string, required with `model` | The model's name at the provider, for example `qwen3:0.6b` or `gpt-5`. |
+| `spec.model.serverTools[]` | strings, at most 16, from v0.5 | Tools the provider runs itself that the agent's model requests may carry: the tool type without its version date (`web_search`, `web_fetch`, `code_execution`, Gemini's `google_search`), `mcp` for an MCP connector in the request, `web_search` for OpenAI's `web_search_options`. The gate refuses every other one, and every tool type it does not know, with `ServerToolNotAllowed` (`502` to the caller). Off by default: these tools reach the internet for the agent, past the egress boundary and the gate's tool checks. |
 | `spec.runner.harness` | string | The built-in runner, `nano` (default). A custom runner leaves it unset. |
 | `spec.runner.image` | string | A runner image: a [custom runner](custom-runners.md) that implements the runtime contract, or another build of nano. |
 | `spec.skills[].name` | string | A [Skill](skill.md) in the agent's namespace. |

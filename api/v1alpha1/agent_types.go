@@ -132,6 +132,16 @@ type ModelRef struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=256
 	Name string `json:"name"`
+
+	// ServerTools are the tools the provider runs itself that the agent's model requests may carry,
+	// such as web_search or code_execution: the tool type without its version date, mcp for an MCP
+	// connector in the request. The gate refuses every other one with ServerToolNotAllowed. They
+	// reach the internet for the agent, past the egress boundary and the gate's tool checks.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:Pattern=`^[a-z][a-z0-9_]{0,63}$`
+	ServerTools []string `json:"serverTools,omitempty"`
 }
 
 // SkillRef names a Skill the agent may load.

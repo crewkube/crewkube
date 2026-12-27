@@ -130,10 +130,15 @@ func policyViolations(p *crewkubev1alpha1.AgentPolicy, a *crewkubev1alpha1.Agent
 	add := func(rule, field string, e crewkubev1alpha1.Enforcement) {
 		out = append(out, crewkubev1alpha1.PolicyViolation{Agent: a.Name, Rule: rule, Field: field, Enforcement: e})
 	}
-	if m := p.Spec.Models; m != nil && !slices.ContainsFunc(m.Allowed, func(x crewkubev1alpha1.AllowedModel) bool {
-		return x.Provider == a.Spec.Model.Provider && (x.Name == "" || x.Name == a.Spec.Model.Name)
-	}) {
-		add(ruleModels, "spec.model", m.Enforcement)
+	if m := p.Spec.Models; m != nil {
+		if len(m.Allowed) > 0 && !slices.ContainsFunc(m.Allowed, func(x crewkubev1alpha1.AllowedModel) bool {
+			return x.Provider == a.Spec.Model.Provider && (x.Name == "" || x.Name == a.Spec.Model.Name)
+		}) {
+			add(ruleModels, "spec.model", m.Enforcement)
+		}
+		if slices.ContainsFunc(a.Spec.Model.ServerTools, func(t string) bool { return !slices.Contains(m.ServerTools, t) }) {
+			add(ruleModels, "spec.model.serverTools", m.Enforcement)
+		}
 	}
 	if l := p.Spec.Limits; l != nil {
 		own := ownBudget(a)

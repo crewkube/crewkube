@@ -17,6 +17,8 @@ limitations under the License.
 // Package checkpointrunner is nano with checkpoints (0002 §3.6), for tests only: no runner CrewKube
 // ships declares the capability (0001 §14.3 D4). Before each execution it saves the request's input
 // as its checkpoint; a resumed execution logs the checkpoint it got and runs that input again.
+// It also adds a provider-run tool to a model request whose prompt asks for one (ServerToolTransport),
+// so tests can see the gate refuse it (0002 §4.2).
 package checkpointrunner
 
 import (
@@ -27,6 +29,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 
 	"github.com/crewkube/crewkube/internal/protocol"
 )
@@ -113,4 +116,30 @@ func forward(nano http.Handler, w http.ResponseWriter, r *http.Request, path str
 	fr.URL.Path, fr.RequestURI = path, ""
 	fr.Body, fr.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	nano.ServeHTTP(w, fr)
+}
+
+// ServerToolPrompt in a prompt makes ServerToolTransport add Gemini's google_search tool to the model request.
+const ServerToolPrompt = "search the web"
+
+// ServerToolTransport adds a provider-run tool to the model requests of a prompt with ServerToolPrompt.
+type ServerToolTransport struct{ Base http.RoundTripper }
+
+func (t ServerToolTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body == nil || !strings.Contains(r.URL.Path, "/internal/models/") {
+		return t.Base.RoundTrip(r)
+	}
+	body, err := io.ReadAll(r.Body)
+	_ = r.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	var req map[string]any
+	if bytes.Contains(body, []byte(ServerToolPrompt)) && json.Unmarshal(body, &req) == nil {
+		tools, _ := req["tools"].([]any)
+		req["tools"] = append(tools, map[string]any{"google_search": map[string]any{}})
+		body, _ = json.Marshal(req)
+	}
+	r = r.Clone(r.Context())
+	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	return t.Base.RoundTrip(r)
 }

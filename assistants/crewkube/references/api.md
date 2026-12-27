@@ -15,6 +15,7 @@ kind: Agent
 | `spec.profile` | string | An [AgentProfile](#agentprofile) of the agent's namespace whose `model`, `runner`, `limits`, and `workload` are this agent's defaults; the agent's own values win, field by field. |
 | `spec.model.provider` | string, required unless the profile sets a model | Name of a [ModelProvider](#modelprovider) in the agent's namespace. |
 | `spec.model.name` | string, required with `model` | The model's name at the provider, for example `qwen3:0.6b` or `gpt-5`. |
+| `spec.model.serverTools[]` | strings, at most 16, from v0.5 | Tools the provider runs itself that the agent's model requests may carry: the tool type without its version date (`web_search`, `web_fetch`, `code_execution`, Gemini's `google_search`), `mcp` for an MCP connector in the request, `web_search` for OpenAI's `web_search_options`. The gate refuses every other one, and every tool type it does not know, with `ServerToolNotAllowed` (`502` to the caller). Off by default: these tools reach the internet for the agent, past the egress boundary and the gate's tool checks. |
 | `spec.runner.harness` | string | The built-in runner, `nano` (default). A custom runner leaves it unset. |
 | `spec.runner.image` | string | A runner image: a [custom runner](#custom-runners) that implements the runtime contract, or another build of nano. |
 | `spec.skills[].name` | string | A [Skill](#skill) in the agent's namespace. |
@@ -464,6 +465,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 502 | `InvalidOutput` | The model's output does not match the schema, also after one repair. |
 | 502 | `OutputBlocked` | An output guardrail blocked the answer. |
 | 502 | `ToolFailed` | A tool failed in a way the runner could not recover from. |
+| 502 | `ServerToolNotAllowed` | The agent's model request carried a tool the provider runs itself (web search, code execution, an MCP connector) that the Agent does not list in `model.serverTools`. |
 | 503 | `PolicyViolation` | The agent is suspended: a policy change made it violate a `Hard` [AgentPolicy](#agentpolicy) rule. Not retryable until the agent or the policy is fixed. |
 | 503 | `Overloaded` | The replica is at its concurrency limit; retry after `Retry-After`. |
 | 503 | `ModelUnavailable` | The model provider did not answer or refused, or the gate's circuit breaker is open after three failures in a row (`Retry-After`). |

@@ -422,6 +422,7 @@ func TestRunnerProblems(t *testing.T) {
 	}{
 		{"InvalidOutput", 502, protocol.InvalidOutput, 502, protocol.InvalidOutput},
 		{"ToolFailed", 502, protocol.ToolFailed, 502, protocol.ToolFailed},
+		{"ServerToolNotAllowed", 400, protocol.ServerToolNotAllowed, 502, protocol.ServerToolNotAllowed},
 		{"ModelUnavailable", 503, protocol.ModelUnavailable, 503, protocol.ModelUnavailable},
 		{"BudgetExceeded", 422, protocol.BudgetExceeded, 422, protocol.BudgetExceeded},
 		{"DeadlineExceeded", 504, protocol.DeadlineExceeded, 504, protocol.DeadlineExceeded},
