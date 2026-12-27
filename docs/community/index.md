@@ -1,6 +1,6 @@
 # Community
 
-CrewKube v0.2 is an alpha release. Feedback on the API and your use cases is the most valuable contribution right now: the `v1alpha1` API can still change.
+CrewKube v0.4 is an alpha release. Feedback on the API and your use cases is the most valuable contribution right now: the `v1alpha1` API can still change.
 
 <div class="grid cards" markdown>
 
