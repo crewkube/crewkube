@@ -10,7 +10,7 @@ hide:
 
 <span class="ck-badge">Alpha · v0.4 · Apache 2.0</span>
 
-# The Kubernetes-Native Framework for Agentic AI Microservices
+# The Kubernetes-Native Framework for Agentic Microservices
 
 CrewKube is an open-source, Kubernetes-native framework for building, deploying and operating **agentic microservices**. It brings the proven principles of microservice architecture to Agentic AI, enabling task-focused, independently deployable and scalable AI agents with typed, versioned service interfaces.
 
