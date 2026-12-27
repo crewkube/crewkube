@@ -1,7 +1,7 @@
 # API versioning
 
 - **v1alpha1**: no compatibility guarantee; fields may change between releases.
-- **v1beta1**: follows the [Kubernetes API deprecation policy](https://kubernetes.io/docs/reference/using-api/deprecation-policy/), with conversion between versions.
+- **v1beta1**: replaces `v1alpha1` without conversion: reapply your resources with `apiVersion: crewkube.com/v1beta1`. From then on, CrewKube follows the [Kubernetes API deprecation policy](https://kubernetes.io/docs/reference/using-api/deprecation-policy/), with conversion to later versions.
 
 ## Upgrading from v0.3 to v0.4
 
