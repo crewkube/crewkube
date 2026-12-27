@@ -53,7 +53,7 @@ tools:
 - **One server tool per tool.** Each `toolProvider` target maps one agent tool to one tool of the server. The agent sees only the tools it was granted, not everything a server offers.
 - **Your description, not the server's.** The model sees the description from the Agent, so an MCP server cannot inject instructions through its tool descriptions. A tool may also declare its `inputSchema`; calls are then refused while the server's schema differs.
 - **Checked during reconciliation.** An invalid target or unresolved peer interface version blocks rollout, and the Agent's status explains why.
-- **Large data** moves between agents as references to object storage, not inside the JSON (v0.4).
+- **Large data** moves between agents as references to object storage, not inside the JSON (planned for v0.5).
 
 !!! note "A tool gives an address, not access"
     Declaring a tool tells the agent where to call. Whether the call is allowed is decided by the destination, for a peer agent by its `allowedCallers`. See [Security](security.md).

@@ -106,7 +106,7 @@ Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when 
 
 - **No memory shared by all users.** Whatever one conversation wrote into it would reach everyone else, so it is the ideal place for a lasting prompt injection. Facts for everyone go into [knowledge](#knowledge), which people write and agents only read.
 - **No automatic recall or extraction yet.** The agent searches and saves through tools. Recalling before every turn and extracting facts after a session each cost a model call, and come later.
-- **No database of its own.** Long-term memory uses the namespace's [state store](#state-stores): PostgreSQL in v0.4 (full-text search, and pgvector for vector search); Redis 8 or later with search, persistence, and no eviction follows later; each namespace can reach only its own records.
+- **No database of its own.** Long-term memory uses the namespace's [state store](#state-stores): PostgreSQL in v0.4 (full-text search, and pgvector for vector search); Redis 8 or later with search, persistence, and no eviction follows in v0.5; each namespace can reach only its own records.
 
 An [AgentPolicy](policies.md) can cap how long memories keep records.
 

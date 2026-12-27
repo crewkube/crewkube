@@ -1,7 +1,7 @@
 # Chat assistant
 
 !!! info "Runs on v0.3"
-    Ready to run: the YAML and a Redis for the sessions are in the repository folder `blueprints/chat-assistant`. Long-term memory and shared knowledge follow in v0.4.
+    Ready to run: the YAML and a Redis for the sessions are in the repository folder `blueprints/chat-assistant`. For long-term memory and shared knowledge, see `blueprints/customer-support`.
 
 Employees ask IT the same questions every day: how to reset a password, how to connect to the VPN, which laptop they may order. A chat assistant answers them around the clock, keeps the conversation going over several turns, and streams its answers as they are written.
 

@@ -30,7 +30,7 @@ The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorizati
 | Native tools | The built-in runner has no file or shell tools. For custom runners that have them, they are denied unless listed in `limits.nativeTools`. |
 | Pod hardening | Non-root, read-only root filesystem, no privilege escalation, dropped capabilities, read-only skill mounts. Untrusted code can run under a sandbox runtime class such as gVisor or Kata. |
 | Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
-| Guardrails | Input and output checks in the gate: built-in patterns, rules on typed data, and guard agents (planned). See [Guardrails](interfaces.md#guardrails). |
+| Guardrails | Input and output checks in the gate: built-in patterns, rules on typed data, and guard agents. See [Guardrails](interfaces.md#guardrails). |
 | Audit | Every run records its caller, a hash of the user, the agent revision, and its tool calls. |
 | Secret references | An agent can use a Secret only if the Secret's annotation `crewkube.com/usable-by` names its ModelProvider, ToolProvider, StateStore, or, for a skill from a private registry, its Skill (a comma-separated list such as `modelprovider/openai,toolprovider/github`, or `*`). Whoever controls the Secret decides, the same with `kubectl` and GitOps, so creating any of them is never a way around Secret permissions. |
 | SSRF | The gate forwards only to declared targets, the model gateway, and in-cluster model providers, and refuses cloud metadata and link-local addresses. |
