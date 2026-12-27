@@ -4,4 +4,6 @@ namespace: shop
 resources:
   - namespace.yaml
   - orders-service.yaml
+  - memory-store.yaml
+  - memory.yaml
   - agent.yaml

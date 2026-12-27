@@ -1,0 +1,66 @@
+# A stand-in for the payment service's refund operation: it logs each refund it pays and answers with
+# a refund ID. Replace it with your real service; the agent only needs its Service name, port, and path.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: payments-service
+data:
+  refund: |
+    #!/bin/sh
+    order=$(head -c "${CONTENT_LENGTH:-0}" | sed -n 's/.*"orderId" *: *"\([A-Za-z0-9-]*\)".*/\1/p')
+    echo "refund issued for order ${order:-unknown}" >&2
+    printf 'Content-Type: application/json\r\n\r\n'
+    printf '{"refundId":"R-%s","status":"issued"}\n' "${order:-unknown}"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments
+spec:
+  selector:
+    matchLabels:
+      app: payments
+  template:
+    metadata:
+      labels:
+        app: payments
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: payments
+          image: busybox:1.37
+          command: [httpd, -f, -p, "8080", -h, /www]
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 10m
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: cgi
+              mountPath: /www/cgi-bin
+      volumes:
+        - name: cgi
+          configMap:
+            name: payments-service
+            defaultMode: 0555
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments
+spec:
+  selector:
+    app: payments
+  ports:
+    - port: 80
+      targetPort: 8080

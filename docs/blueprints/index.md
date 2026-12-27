@@ -59,7 +59,8 @@ sh blueprints/ticket-triage/triage.sh
 | [Ticket triage](ticket-triage.md) | Route support tickets | A decision interface, a small local model | v0.1, runnable |
 | [Pull request review](pr-review.md) | Review pull requests in CI | Typed findings, a skill, limits | v0.1, runnable |
 | Document extraction | Pull fields from invoices or contracts | Typed output, asynchronous runs | v0.2, runnable (`blueprints/document-extraction`) |
-| Customer support | Answer questions about orders | Existing services as tools, user context, an output guardrail; approval later | v0.2, runnable (`blueprints/customer-support`); approval v0.4 |
+| Customer support | Answer questions about orders | Existing services as tools, user context, an output guardrail, memory per customer, shared knowledge | v0.4, runnable (`blueprints/customer-support`) |
+| Refund approval | Pay refunds a team lead approved | A tool with approval, approvers apart from the caller, asynchronous runs | v0.4, runnable (`blueprints/refund-approval`) |
 | SOC alert triage | Sort security alerts, send unsure ones to an analyst | A decision interface with confidence, input redaction; events later | v0.2, runnable (`blueprints/soc-alert-triage`); events v0.3 |
 | Kubernetes troubleshooting | Explain why a workload fails | An MCP server as a ToolProvider, read-only tools, a typed diagnosis | v0.2, runnable (`blueprints/k8s-troubleshooting`) |
 | Supervisor with specialist agents | One agent asks specialists chosen at run time | Peer agents as tools, a shared budget | v0.2, runnable (`blueprints/supervisor`) |

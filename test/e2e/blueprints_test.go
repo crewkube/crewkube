@@ -102,6 +102,10 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 			`"text":`, "", "Crewkube-User: jane@example.com", "", [2]string{}},
 		{"log-monitoring", "observability", "log-monitor", "alert-relay", "investigate/v1", alertmanagerNotification,
 			`"decision":`, "", "", "", [2]string{}},
+		// Synchronous: the held refund is rejected at once and the agent answers without paying.
+		{"refund-approval", "refunds", "refunds", "support-desk", "refund/v1",
+			`{"orderId":"A-1001","amount":"49.90","reason":"The parcel arrived damaged."}`, `"text":`, "", "", "",
+			[2]string{}},
 	}
 	// The fake model's structured answers ignore tool results, so the tool's own log shows the call arrived.
 	served := map[string][2]string{ // blueprint: Deployment of the tool's service, a line its log must have
@@ -112,9 +116,11 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 	}
 	// What a blueprint shows beyond one call, given the call's curl arguments and URL.
 	more := map[string]func(args []string, url string){
-		"chat-assistant": chatSession,
-		"log-monitoring": func([]string, string) { relayedAlert() },
-		"ticket-triage":  func([]string, string) { evaluationInCI() },
+		"chat-assistant":   chatSession,
+		"log-monitoring":   func([]string, string) { relayedAlert() },
+		"ticket-triage":    func([]string, string) { evaluationInCI() },
+		"customer-support": func([]string, string) { shopPolicy() },
+		"refund-approval":  approvedRefund,
 	}
 
 	BeforeAll(deployAgent) // the fake model in the demo namespace
@@ -204,6 +210,48 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 		})
 	}
 })
+
+// shopPolicy writes a policy into the shop's knowledge as its editor, through the agent's address; the
+// agent's own identity may not.
+func shopPolicy() {
+	put := func(name, sa string) (string, string) {
+		bearer, err := utils.Run(exec.Command("kubectl", "-n", "shop", "create", "token", sa, "--audience", "crewkube.com/shop"))
+		Expect(err).NotTo(HaveOccurred())
+		return curlAs(name, "", "-X", "PUT", "-H", "Content-Type: application/json", "-H", "Authorization: Bearer "+strings.TrimSpace(bearer),
+			"-d", `{"text":"Returns are free within 30 days of delivery."}`, "http://support.shop/v1/knowledge/policies/records/returns")
+	}
+	status, body := put("policy-agent", "support")
+	Expect(status).To(Equal("403"), body)
+	status, body = put("policy-sync", "policy-sync")
+	Expect(status).To(Equal("201"), body)
+}
+
+// approvedRefund sends the refund asynchronously: the run waits for the team lead, whom the desk cannot
+// stand in for, and the payment service is called only after the approval.
+func approvedRefund(args []string, url string) {
+	status, body := curlAs("refund-async", "", slices.Concat([]string{"-H", "Prefer: respond-async"}, args, []string{url})...)
+	Expect(status).To(Equal("202"), body)
+	var run struct{ RunID string }
+	Expect(json.Unmarshal([]byte(lastLine(body)), &run)).To(Succeed())
+	phase := func() string {
+		return kubectl("-n", "refunds", "get", "agentrun", run.RunID, "-o", "jsonpath={.status.phase}")
+	}
+	Eventually(phase, "2m", "2s").Should(Equal("AwaitingApproval"))
+	Expect(kubectl("-n", "refunds", "logs", "deployment/payments")).NotTo(ContainSubstring("refund issued"))
+	approve := func(name, sa string) (string, string) {
+		bearer, err := utils.Run(exec.Command("kubectl", "-n", "refunds", "create", "token", sa, "--audience", "crewkube.com/refunds"))
+		Expect(err).NotTo(HaveOccurred())
+		return curlAs(name, "", "-X", "POST", "-H", "Content-Type: application/json", "-H", "Authorization: Bearer "+strings.TrimSpace(bearer),
+			"-d", `{"reason":"Photo checked."}`, "http://refunds.refunds/v1/runs/"+run.RunID+":approve")
+	}
+	status, body = approve("refund-by-desk", "support-desk")
+	Expect(status).To(Equal("409"), body)
+	status, body = approve("refund-by-lead", "support-lead")
+	Expect(status).To(Equal("204"), body)
+	Eventually(phase, "2m", "2s").Should(Equal("Succeeded"))
+	// The fake model makes up the tool's arguments; a real one passes the request's order.
+	Expect(kubectl("-n", "refunds", "logs", "deployment/payments")).To(ContainSubstring("refund issued for order"))
+}
 
 // alertmanagerNotification is a webhook body of Alertmanager with one firing alert.
 const alertmanagerNotification = `{"status":"firing","alerts":[{"labels":{"alertname":"HighErrorRate","app":"checkout"},` +

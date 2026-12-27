@@ -10,7 +10,8 @@ Each blueprint has its own namespace and names a ModelProvider called `model`: s
 | [ticket-triage](ticket-triage/) | Route support tickets | Decision interface, small local model | v0.1, runnable |
 | [pr-review](pr-review/) | Review pull requests in CI | An agent called from a pipeline, typed findings, a skill | v0.1, runnable |
 | [document-extraction](document-extraction/) | Pull fields from invoices or contracts | Typed output schema, async runs, a batch script | v0.2, runnable |
-| [customer-support](customer-support/) | Answer questions about orders | An existing service as a tool, user context, an output guardrail | v0.2, runnable (approval v0.4) |
+| [customer-support](customer-support/) | Answer questions about orders | An existing service as a tool, user context, an output guardrail, memory per customer, shared knowledge | v0.4, runnable |
+| [refund-approval](refund-approval/) | Pay refunds a team lead approved | A tool with approval, approvers apart from the caller, async runs | v0.4, runnable |
 | [soc-alert-triage](soc-alert-triage/) | Sort security alerts | Decision interface with confidence, unsure answers to an analyst, secret redaction | v0.2, runnable |
 | [k8s-troubleshooting](k8s-troubleshooting/) | Explain why a workload fails | A Kubernetes MCP server as `ToolProvider`, read-only RBAC, typed diagnosis, budget | v0.2, runnable |
 | [supervisor](supervisor/) | One agent asks specialist agents | Peer agents as tools, shared budget, no call cycles | v0.2, runnable |

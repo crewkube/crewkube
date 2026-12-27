@@ -1,0 +1,109 @@
+# PostgreSQL for the customer memory and the shop's knowledge. The gate's role may use only the
+# namespace's schema (crewkube_shop), which the operator checks. A stand-in: its data lives in an
+# emptyDir and is gone with the Pod. Replace the passwords in both places, or point the StateStore at
+# your own PostgreSQL with such a role and schema.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: memory-store
+  annotations:
+    crewkube.com/usable-by: statestore/memory
+stringData:
+  password: change-me-shop-memory
+  owner-password: change-me-postgres-owner
+  init.sql: |
+    CREATE ROLE shop_support LOGIN PASSWORD 'change-me-shop-memory';
+    CREATE SCHEMA crewkube_shop;
+    GRANT USAGE, CREATE ON SCHEMA crewkube_shop TO shop_support;
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+spec:
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:0.8.1-pg17@sha256:3e8b3adfd27b5707128f60956f62a793c3c9326ea8cfaf0eab7adccb5d700b21
+          env:
+            - name: POSTGRES_USER
+              value: crewkube
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: memory-store
+                  key: owner-password
+            - name: POSTGRES_DB
+              value: crewkube
+            - name: PGDATA
+              value: /data/pgdata
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "crewkube", "-d", "crewkube"]
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
+        - name: init
+          secret:
+            secretName: memory-store
+            items:
+              - key: init.sql
+                path: init.sql
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+---
+# Every AgentMemory and AgentKnowledge in the namespace keeps its records here.
+apiVersion: crewkube.com/v1alpha1
+kind: StateStore
+metadata:
+  name: memory
+spec:
+  type: postgresql
+  url: postgresql://postgres.shop.svc:5432/crewkube?sslmode=disable
+  username: shop_support
+  credentialRef:
+    name: memory-store
+    key: password
+  serves: [memory]

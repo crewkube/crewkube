@@ -41,6 +41,7 @@ type metrics struct {
 	modelAnswers *prometheus.CounterVec
 	cost         prometheus.Counter
 	memory       *prometheus.CounterVec
+	approvals    *prometheus.CounterVec
 	decisions    *prometheus.CounterVec
 	guardrails   *prometheus.CounterVec
 	sessionTurns *prometheus.CounterVec
@@ -86,6 +87,10 @@ func newMetrics() *metrics {
 		Name: "crewkube_gate_memory_calls_total",
 		Help: "Memory tool calls by memory and operation (search, save, forget).",
 	}, []string{"memory", "operation"})
+	m.approvals = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "crewkube_gate_approvals_total",
+		Help: "Answered tool approvals by tool and decision (approved, rejected, timedOut).",
+	}, []string{"tool", "decision"})
 	m.decisions = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "crewkube_decisions_total",
 		Help: "Decisions of decision interfaces by option, and whether they were unsure.",
@@ -106,7 +111,7 @@ func newMetrics() *metrics {
 		Name: "crewkube_gate_policy_reload_errors_total",
 		Help: "Policy files the gate refused as invalid; it keeps the last valid one.",
 	})
-	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries, m.modelAnswers, m.cost, m.memory, m.decisions, m.guardrails,
+	m.registry.MustRegister(m.calls, m.duration, m.inflight, m.queued, m.modelRetries, m.modelAnswers, m.cost, m.memory, m.approvals, m.decisions, m.guardrails,
 		m.sessionTurns, m.policyApplied, m.policyErrors)
 	return m
 }

@@ -143,7 +143,7 @@ handler: runc
 		kubectl("rollout", "status", "deployment/hello", "--timeout=3m")
 		waitAgentReady("hello")
 		Expect(kubectl("get", "pods", "-l", "crewkube.com/agent=hello", "-o", "jsonpath={.items[*].spec.runtimeClassName}")).
-			To(MatchRegexp(`^(`+rc+` ?)+$`))
+			To(MatchRegexp(`^(` + rc + ` ?)+$`))
 		Expect(compliant()).To(HavePrefix("True/"))
 		status, body = ask("sandbox-new", "hi")
 		Expect(status).To(Equal("200"), body)

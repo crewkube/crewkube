@@ -79,7 +79,9 @@ var _ = Describe("Evaluation", Ordered, func() {
 		logs := kubectl("logs", "job/"+job)
 		Expect(logs).To(ContainSubstring(`"case":"refund"`))
 		Expect(field("classify-quality", ".status")).NotTo(ContainSubstring("refund my last invoice"))
-		Eventually(func() string { return kubectl("get", "agent", "classify-quality-candidate", "--ignore-not-found", "-o", "name") },
+		Eventually(func() string {
+			return kubectl("get", "agent", "classify-quality-candidate", "--ignore-not-found", "-o", "name")
+		},
 			"1m", "2s").Should(BeEmpty(), "the candidate goes with the run")
 
 		Eventually(phase("classify-unmocked"), "5m", "3s").Should(Equal("Failed/" + rev))

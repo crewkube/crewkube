@@ -1,0 +1,76 @@
+# The support desk sends refund requests as this ServiceAccount.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: support-desk
+---
+# The team leads' console approves refunds as this ServiceAccount; give it to nobody else.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: support-lead
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: refunds
+spec:
+  instructions: |
+    You handle refund requests from the support desk. Check that the reason fits the amount, then
+    pay the refund with issueRefund. A team lead approves every payment; if they reject it, say so
+    and why, in two sentences at most.
+  model:
+    provider: model
+    name: qwen3:4b
+  interfaces:
+    - name: refund
+      version: v1
+      description: Handle a refund request. Send it with Prefer respond-async; a team lead approves the payment.
+      inputSchema:
+        type: object
+        required: [orderId, amount, reason]
+        properties:
+          orderId:
+            type: string
+            pattern: '^[A-Za-z0-9-]{1,32}$'
+          amount:
+            type: string
+            pattern: '^[0-9]{1,6}(\.[0-9]{2})?$'
+          reason:
+            type: string
+            maxLength: 1000
+      outputSchema:
+        type: object
+        required: [text]
+        properties:
+          text:
+            type: string
+      allowedCallers:
+        - serviceAccount: support-desk
+  tools:
+    - name: issueRefund
+      description: Pay a refund back to the customer's original payment method.
+      approval:
+        approvers:
+          - serviceAccount: support-lead
+        timeout: 15m
+      target:
+        service:
+          serviceRef:
+            name: payments
+            port: 80
+          path: /cgi-bin/refund
+          inputSchema:
+            type: object
+            required: [orderId, amount]
+            properties:
+              orderId:
+                type: string
+              amount:
+                type: string
+          outputSchema:
+            type: object
+            required: [refundId, status]
+  limits:
+    budget:
+      maxDuration: 20m # the approval waits within the run's deadline

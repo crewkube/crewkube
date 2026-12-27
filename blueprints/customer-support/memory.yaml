@@ -1,0 +1,38 @@
+# What a customer told the support agent, kept per signed-in customer: the gate sets the partition
+# from Crewkube-User, so no tool ever names a customer, and a customer never sees another's records.
+apiVersion: crewkube.com/v1alpha1
+kind: AgentMemory
+metadata:
+  name: customer
+spec:
+  description: What the customer told support before, such as preferences and earlier problems.
+  retention:
+    ttl: 2160h # 90 days
+  guardrails:
+    - check: secrets
+      action: block
+  access:
+    - agentSelector:
+        matchLabels:
+          app: support
+      mode: readWrite
+---
+# The shop's policies, the same for every customer. Agents only search it; the policy-sync job (or
+# a person, with its token) writes records by key.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: policy-sync
+---
+apiVersion: crewkube.com/v1alpha1
+kind: AgentKnowledge
+metadata:
+  name: policies
+spec:
+  description: The shop's return, shipping, and refund policies.
+  editors:
+    - serviceAccount: policy-sync
+  access:
+    - agentSelector:
+        matchLabels:
+          app: support

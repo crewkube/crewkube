@@ -9,10 +9,15 @@ apiVersion: crewkube.com/v1alpha1
 kind: Agent
 metadata:
   name: support
+  labels:
+    app: support
 spec:
   instructions: |
     You are the customer support of a web shop. Look up the customer's order before you answer
-    questions about it. Be friendly and answer in three sentences at most.
+    questions about it, and the shop's policies before you answer questions about returns,
+    shipping, or refunds. Search what the customer told you before; save what will help next time,
+    such as a preferred delivery day, never payment details. Be friendly and answer in three
+    sentences at most.
   model:
     provider: model
     name: qwen3:4b
@@ -56,3 +61,8 @@ spec:
           outputSchema:
             type: object
             required: [orderId, status]
+  memory:
+    - name: customer
+      mode: readWrite
+  knowledge:
+    - name: policies

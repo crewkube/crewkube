@@ -622,6 +622,114 @@
           "legendFormat": "{{namespace}}"
         }
       ]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Model cost",
+      "description": "Cost of the agents' model answers per interval, in the cluster's currency: estimated from ModelProvider prices, or reported by a model gateway.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 56
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (namespace, agent) (increase(crewkube_gate_cost_total{namespace=~\"$namespace\", agent=~\"$agent\"}[$__rate_interval]))",
+          "legendFormat": "{{namespace}}/{{agent}}"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Tool approvals",
+      "description": "Answered tool approvals by tool and decision; timedOut counts approvals nobody answered in time.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 64
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (tool, decision) (increase(crewkube_gate_approvals_total{namespace=~\"$namespace\", agent=~\"$agent\"}[$__rate_interval]))",
+          "legendFormat": "{{tool}} {{decision}}"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Memory calls per second",
+      "description": "Memory tool calls by memory and operation: search, save, forget.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 64
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (memory, operation) (rate(crewkube_gate_memory_calls_total{namespace=~\"$namespace\", agent=~\"$agent\"}[$__rate_interval]))",
+          "legendFormat": "{{memory}} {{operation}}"
+        }
+      ]
     }
   ]
 }

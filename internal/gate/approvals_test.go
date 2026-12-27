@@ -125,6 +125,9 @@ func TestToolApproval(t *testing.T) {
 	if !found {
 		t.Errorf("timeline: %+v", v.Timeline)
 	}
+	if m := scrape(t, e.gate); !strings.Contains(m, `crewkube_gate_approvals_total{decision="approved",tool="lookupOrder"} 1`) {
+		t.Error("no approval metric:", m)
+	}
 	if s := readStatus(t, e, console, id); s != http.StatusNotFound {
 		t.Errorf("an approver reads the run after the call was answered: %d", s)
 	}

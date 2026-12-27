@@ -485,6 +485,7 @@ On port 9090 at `/metrics`, admitted only from the namespaces in the chart value
 | `crewkube_gate_model_retries_total`, `crewkube_gate_model_breaker_open` | Retries after a provider `429`, and whether the circuit breaker is open. |
 | `crewkube_gate_model_answers_total` | Model answers by requested and served model. |
 | `crewkube_gate_memory_calls_total` | Memory tool calls by memory and operation (`search`, `save`, `forget`). |
+| `crewkube_gate_approvals_total` | Answered [tool approvals](https://crewkube.com/concepts/tools/#approval) by tool and decision (`approved`, `rejected`, `timedOut`). |
 | `crewkube_gate_cost_total` | Cost of the agent's own model answers in the cluster's currency: estimated from the model's pricing, or as a model gateway reports it. Peer agents count their own. |
 | `crewkube_decisions_total` | Decisions by interface, version, option, and `unsure`. |
 | `crewkube_guardrail_decisions_total` | Guardrail matches by point, check, and action. |
@@ -499,7 +500,7 @@ The operator serves its own metrics on port 8443 at `/metrics` over HTTPS; each 
 | `crewkube_evaluation_passed`, `crewkube_evaluation_pass_rate` | The last finished run of each [AgentEvaluation](#agentevaluation), by `namespace`, `evaluation`, and the evaluated `agent`: `1` if it met its thresholds, and the share of cases that passed. Only the leader replica reports them. |
 | `crewkube_agent_policy_compliant` | Each Agent covered by an [AgentPolicy](#agentpolicy), by `namespace` and `agent`: `1` if it complies, `0` if it violates a rule. Agents without a policy have no series. |
 
-The dashboard shows calls, latency, concurrency, queued runs, models, decisions, guardrails, sessions, policies, and evaluations, filtered by namespace and agent.
+The dashboard shows calls, latency, concurrency, queued runs, models, cost, decisions, guardrails, sessions, tool approvals, memory calls, policies, and evaluations, filtered by namespace and agent.
 
 ### Traces
 

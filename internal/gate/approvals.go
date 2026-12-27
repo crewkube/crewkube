@@ -89,6 +89,7 @@ func (g *Gate) awaitApproval(ctx context.Context, current *run, t *tool, n int64
 		status[fieldPhase] = crewkubev1alpha1.RunRunning
 	}
 	a.mu.Unlock()
+	g.metrics.approvals.WithLabelValues(t.Name, got.Decision).Inc()
 	entry := crewkubev1alpha1.TimelineEntry{Tool: t.Name, IdempotencyKey: key, Approval: got.Decision, By: got.By}
 	if err := a.write(context.WithoutCancel(ctx), g.cfg.Runs, &entry, status); err != nil {
 		slog.Warn("approval not stored", "runId", current.id, "error", err)
