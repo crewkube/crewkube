@@ -17,8 +17,13 @@ limitations under the License.
 */
 
 package e2e
+
 import (
+	"cmp"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -43,12 +48,29 @@ func lazyPods() []string {
 var _ = Describe("OnDemand", Ordered, func() {
 	BeforeAll(func() {
 		deployAgent()
+		// The kind node's own pulls of these images have stalled for minutes while the host's took seconds:
+		// pull them on the host and load them, as the suite does with CrewKube's images. They are
+		// multi-platform, which kind load docker-image cannot import: load one platform's archive.
+		archive := filepath.Join(GinkgoT().TempDir(), "image.tar")
+		for _, image := range []string{"keda:2.21.2", "keda-metrics-apiserver:2.21.2", "keda-admission-webhooks:2.21.2",
+			"http-add-on-interceptor:0.16.0", "http-add-on-operator:0.16.0", "http-add-on-scaler:0.16.0"} {
+			image = "ghcr.io/kedacore/" + image
+			for _, args := range [][]string{
+				{"docker", "pull", "-q", "--platform", "linux/" + runtime.GOARCH, image},
+				{"docker", "save", "--platform", "linux/" + runtime.GOARCH, "-o", archive, image},
+				{cmp.Or(os.Getenv("KIND"), "kind"), "load", "image-archive", archive, "--name", os.Getenv("KIND_CLUSTER")},
+			} {
+				_, err := utils.Run(exec.Command(args[0], args[1:]...))
+				Expect(err).NotTo(HaveOccurred())
+			}
+		}
 		for _, args := range [][]string{
 			{"repo", "add", "kedacore", "https://kedacore.github.io/charts", "--force-update"},
 			{"upgrade", "--install", "keda", "kedacore/keda", "--version", "2.21.2", "-n", "keda", "--create-namespace",
-				"--wait", "--timeout", "5m"},
+				"--set", "image.pullPolicy=IfNotPresent", "--wait", "--timeout", "5m"},
 			{"upgrade", "--install", "http-add-on", "kedacore/keda-add-ons-http", "--version", "0.16.0", "-n", "keda",
-				"--set", "interceptor.replicas.min=1", "--wait", "--timeout", "5m"},
+				"--set", "interceptor.replicas.min=1", "--set", "operator.pullPolicy=IfNotPresent", "--set", "scaler.pullPolicy=IfNotPresent",
+				"--set", "interceptor.pullPolicy=IfNotPresent", "--wait", "--timeout", "5m"},
 		} {
 			_, err := utils.Run(exec.Command("helm", args...))
 			Expect(err).NotTo(HaveOccurred())
