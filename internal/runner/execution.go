@@ -589,8 +589,13 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
+		answer, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<10))
+		var p protocol.Problem
+		if json.Unmarshal(answer, &p) == nil && p.Code == protocol.ServerToolNotAllowed { // the gate's refusal (0002 §4.2)
+			return message{}, resp.StatusCode, usage{}, &failure{status: resp.StatusCode, code: p.Code, detail: p.Detail}
+		}
 		detail := "the model answered " + resp.Status
-		if m := providerMessage(resp.Body); m != "" {
+		if m := providerMessage(bytes.NewReader(answer)); m != "" {
 			detail += ": " + m
 		}
 		return message{}, resp.StatusCode, usage{}, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,

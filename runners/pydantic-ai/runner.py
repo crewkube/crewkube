@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""A CrewKube runner built on Pydantic AI: an example of a custom runner (runtime contract 0.3).
+"""A CrewKube runner built on Pydantic AI: an example of a custom runner (runtime contract 0.4).
 
 It serves the runner protocol on 127.0.0.1:8081, sends model calls to the gate's passthrough with the
 execution token as the API key, and reaches the agent's tools through the gate's tool route over MCP.
@@ -39,8 +39,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-CONTRACT = "0.3"  # one minor version behind the gate, which still runs it (0002 §6)
-VERSION = "0.3.0"
+CONTRACT = "0.4"  # one minor version behind the gate, which still runs it (0002 §6)
+VERSION = "0.4.0"
 CONFIG_PATH = os.environ.get("CREWKUBE_AGENT_CONFIG", "/etc/crewkube/agent/config.json")
 # JSON-RPC error code of a tool route problem that ends the execution (0002 §4.4).
 TOOL_ROUTE_PROBLEM = -32000
@@ -133,8 +133,11 @@ class Runner:
                           "properties": {"output": output_schema, "state": state_schema}}
             output_type = NativeOutput(StructuredDict(schema, name="output"))
 
+        deadline = datetime.fromisoformat(req["deadline"].replace("Z", "+00:00"))
+        seconds = max((deadline - datetime.now(timezone.utc)).total_seconds(), 0)
+        # A tool call waiting for an approval stays open up to the deadline (0002 §4.3, contract 0.4).
         toolset = MCPToolset(self.cfg["gateURL"] + "/internal/mcp", headers={"Authorization": "Bearer " + token},
-                             tool_error_behavior="error", process_tool_call=call_tool)
+                             tool_error_behavior="error", process_tool_call=call_tool, read_timeout=seconds)
         instructions = "\n\n".join(p for p in (self.cfg.get("instructions"), iface.get("description"),
                                                iface.get("instructions")) if p)
         agent = Agent(model, output_type=output_type, instructions=instructions or None, toolsets=[toolset],
@@ -159,10 +162,8 @@ class Runner:
         usage = UsageLimits(request_limit=limits.get("modelCalls"), tool_calls_limit=limits.get("toolCalls"),
                             total_tokens_limit=limits.get("tokens"))
 
-        deadline = datetime.fromisoformat(req["deadline"].replace("Z", "+00:00"))
-        seconds = (deadline - datetime.now(timezone.utc)).total_seconds()
         try:
-            async with asyncio.timeout(max(seconds, 0)):
+            async with asyncio.timeout(seconds):
                 result = await agent.run(user_prompt(req["input"]), message_history=history or None,
                                          instructions=instructions, usage_limits=usage)
         except TimeoutError as e:

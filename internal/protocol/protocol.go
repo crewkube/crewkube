@@ -54,13 +54,16 @@ const (
 	PolicyViolation = "PolicyViolation"
 	// SyncNotSupported (405): a Job agent answers asynchronous runs only (0001 §9).
 	SyncNotSupported = "SyncNotSupported"
+	// ServerToolNotAllowed (400): a model request carries a tool the provider runs itself, which the
+	// Agent does not list in model.serverTools (0002 §4.2, from 0.5).
+	ServerToolNotAllowed = "ServerToolNotAllowed"
 )
 
 // ContractVersion is the runtime contract version (0002) this code implements.
-const ContractVersion = "0.4"
+const ContractVersion = "0.5"
 
 // PreviousContractVersion is the older minor version a gate still runs (0002 §6).
-const PreviousContractVersion = "0.3"
+const PreviousContractVersion = "0.4"
 
 // CompatibleConfig reports whether a runner of ContractVersion accepts a configuration of version v:
 // the same major version and its own or the next minor version (0002 §2).

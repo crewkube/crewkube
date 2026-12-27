@@ -81,6 +81,7 @@ func Run(t *testing.T, start Start) {
 	t.Run("streaming", func(t *testing.T) { streaming(t, start) })
 	t.Run("approval wait", func(t *testing.T) { approvalWait(t, start) })
 	t.Run("checkpoints", func(t *testing.T) { checkpoints(t, start) })
+	t.Run("provider-run tools", func(t *testing.T) { providerRunTools(t, start) })
 }
 
 // gate is a fake gate: the internal model passthrough backed by the fake model, and the tool route
@@ -97,6 +98,7 @@ type gate struct {
 	cancelled   []time.Time
 	toolReqs    []toolReq
 	checkpoints []checkpoint
+	refuse      string // a problem code the model route answers instead of the model
 }
 
 // checkpoint is one checkpoint the runner saved, as the gate saw it.
@@ -151,7 +153,12 @@ func newGate(t *testing.T, replies ...fakemodel.Reply) *gate {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		g.mu.Lock()
 		g.calls = append(g.calls, call{token: token, body: string(body)})
+		refuse := g.refuse
 		g.mu.Unlock()
+		if refuse != "" {
+			protocol.WriteProblem(w, http.StatusBadRequest, refuse, "refused by the gate")
+			return
+		}
 		g.model.ServeHTTP(w, r)
 		if r.Context().Err() != nil {
 			g.mu.Lock()
@@ -366,6 +373,23 @@ func modelFailure(t *testing.T, start Start) {
 	if err != nil || status != http.StatusServiceUnavailable ||
 		json.Unmarshal(body, &p) != nil || p.Code != protocol.ModelUnavailable {
 		t.Errorf("got %d %s %v, want 503 ModelUnavailable", status, body, err)
+	}
+}
+
+// providerRunTools: a model request the gate refuses for a provider-run tool ends the execution with
+// the gate's code, not as a model failure (0002 §4.2, from 0.5).
+func providerRunTools(t *testing.T, start Start) {
+	g := newGate(t, fakemodel.Reply{Text: "hi"})
+	g.mu.Lock()
+	g.refuse = protocol.ServerToolNotAllowed
+	g.mu.Unlock()
+	runner := start(t, Config(g.url))
+	requires(t, runner, "0.5", "")
+	status, body, err := execute(t.Context(), runner, "token-refused", "hi")
+	var p protocol.Problem
+	if err != nil || status != http.StatusBadRequest ||
+		json.Unmarshal(body, &p) != nil || p.Code != protocol.ServerToolNotAllowed {
+		t.Errorf("got %d %s %v, want 400 ServerToolNotAllowed", status, body, err)
 	}
 }
 
