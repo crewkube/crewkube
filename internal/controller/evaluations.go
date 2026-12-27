@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -75,6 +76,8 @@ type AgentEvaluationReconciler struct {
 	// APIReader reads the Job's Pods uncached: the cache holds only agent Pods.
 	APIReader client.Reader
 	GateImage string
+	// HTTP fetches OCI datasets; nil means a client with a 30 s timeout.
+	HTTP *http.Client
 }
 
 // +kubebuilder:rbac:groups=crewkube.com,resources=agentevaluations,verbs=get;list;watch
@@ -128,7 +131,7 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if target.Status.Revision == 0 {
+	if targetDigest(&target) == "" {
 		setPassed(status, &ev, metav1.ConditionUnknown, "TargetNotReady", "waiting for Agent "+target.Name+" to record a revision")
 		return write()
 	}
@@ -136,7 +139,11 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 
 	if n := len(jobs.Items); n > 0 && jobs.Items[n-1].Annotations[annotationRunKey] == key {
 		job := &jobs.Items[n-1]
-		if !jobFinished(job) || status.Phase != crewkubev1alpha1.EvaluationRunning || status.Job != job.Name {
+		if status.Job != job.Name {
+			// The run's Job exists, but the status write that named it failed (a conflict): adopt it.
+			started(status, &ev, &target, job.Name)
+		}
+		if !jobFinished(job) || status.Phase != crewkubev1alpha1.EvaluationRunning {
 			return write() // running, or its result is recorded
 		}
 		res, err := r.jobResult(ctx, job)
@@ -174,10 +181,15 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	if len(b) > maxConfigMap {
+		fail(crewkubev1alpha1.EvaluationError, reasonInvalidCase, fmt.Sprintf(
+			"the cases and mocks have %d bytes; at most %d fit into the evaluation's ConfigMap", len(b), maxConfigMap))
+		return write()
+	}
 	cm := &corev1.ConfigMap{APIVersion: "v1", Kind: kindConfigMap,
 		Namespace: ev.Namespace, Name: evaluationName(ev.Name), Labels: evaluationLabels(&ev),
 		Data: map[string]string{evaluationFile: string(b)}}
-	job := evaluationJob(&ev, key, r.GateImage)
+	job := evaluationJob(&ev, key, lastJob(jobs.Items), r.GateImage)
 	for _, o := range []client.Object{candidate, cm, job} {
 		if err := applyOwned(ctx, r.Client, &ev, "AgentEvaluation", o); err != nil {
 			if conflict, ok := errors.AsType[*ownershipConflict](err); ok {
@@ -190,11 +202,22 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	if err := r.pruneJobs(ctx, jobs.Items); err != nil {
 		return ctrl.Result{}, err
 	}
-	*status = crewkubev1alpha1.AgentEvaluationStatus{ObservedGeneration: ev.Generation, Conditions: status.Conditions,
-		Phase: crewkubev1alpha1.EvaluationRunning, Revision: target.Status.Revision, Job: job.Name,
-		StartTime: &metav1.Time{Time: time.Now()}}
-	setPassed(status, &ev, metav1.ConditionUnknown, "Running", fmt.Sprintf("evaluating revision %d of Agent %s", target.Status.Revision, target.Name))
+	started(status, &ev, &target, job.Name)
 	return write()
+}
+
+// started records a run going in its Job on the target's configuration.
+func started(status *crewkubev1alpha1.AgentEvaluationStatus, ev *crewkubev1alpha1.AgentEvaluation,
+	target *crewkubev1alpha1.Agent, job string) {
+	*status = crewkubev1alpha1.AgentEvaluationStatus{ObservedGeneration: ev.Generation, Conditions: status.Conditions,
+		Phase: crewkubev1alpha1.EvaluationRunning, Job: job, ConfigDigest: targetDigest(target),
+		StartTime: &metav1.Time{Time: time.Now()}}
+	what := fmt.Sprintf("the configuration %s waiting for its evaluations", target.Status.PendingDigest)
+	if target.Status.PendingDigest == "" {
+		status.Revision = target.Status.Revision
+		what = fmt.Sprintf("revision %d", target.Status.Revision)
+	}
+	setPassed(status, ev, metav1.ConditionUnknown, "Running", "evaluating "+what+" of Agent "+target.Name)
 }
 
 func setPassed(status *crewkubev1alpha1.AgentEvaluationStatus, ev *crewkubev1alpha1.AgentEvaluation,
@@ -203,13 +226,23 @@ func setPassed(status *crewkubev1alpha1.AgentEvaluationStatus, ev *crewkubev1alp
 		ObservedGeneration: ev.Generation})
 }
 
-// runKey changes whenever a new run is due.
-func runKey(ev *crewkubev1alpha1.AgentEvaluation, target *crewkubev1alpha1.Agent) string {
-	revision := int64(0)
-	if ev.Spec.Rerun != crewkubev1alpha1.RerunManual {
-		revision = target.Status.Revision
+// targetDigest is the configuration an evaluation runs on: the one waiting for its evaluations, else the
+// running one.
+func targetDigest(target *crewkubev1alpha1.Agent) string {
+	if target.Status.PendingDigest != "" {
+		return target.Status.PendingDigest
 	}
-	return fmt.Sprintf("%d/%d/%s", ev.Generation, revision, ev.Annotations[annotationRunRequested])
+	return target.Status.ConfigDigest
+}
+
+// runKey changes whenever a new run is due: by configuration digest, so a configuration that passed
+// while waiting is not evaluated again once it rolls out.
+func runKey(ev *crewkubev1alpha1.AgentEvaluation, target *crewkubev1alpha1.Agent) string {
+	digest := ""
+	if ev.Spec.Rerun != crewkubev1alpha1.RerunManual {
+		digest = targetDigest(target)
+	}
+	return fmt.Sprintf("%d/%s/%s", ev.Generation, digest, ev.Annotations[annotationRunRequested])
 }
 
 func jobFinished(j *batchv1.Job) bool {
@@ -306,17 +339,13 @@ func deref(p *int32, def int32) int32 {
 func (r *AgentEvaluationReconciler) cases(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation) ([]gate.EvaluationCase, *invalidSpec, error) {
 	all := slices.Clone(ev.Spec.Cases)
 	if from := ev.Spec.CasesFrom; from != nil {
-		var cm corev1.ConfigMap
-		err := r.Get(ctx, client.ObjectKey{Namespace: ev.Namespace, Name: from.ConfigMapRef.Name}, &cm)
-		if apierrors.IsNotFound(err) {
-			return nil, &invalidSpec{"CasesNotFound", "ConfigMap " + from.ConfigMapRef.Name + " does not exist"}, nil
-		}
-		if err != nil {
-			return nil, nil, err
+		data, where, invalid, err := r.casesFile(ctx, ev, from)
+		if invalid != nil || err != nil {
+			return nil, invalid, err
 		}
 		var more []crewkubev1alpha1.EvaluationCase
-		if err := yaml.UnmarshalStrict([]byte(cm.Data["cases.yaml"]), &more); err != nil {
-			return nil, &invalidSpec{reasonInvalidCase, "ConfigMap " + cm.Name + " key cases.yaml: " + err.Error()}, nil
+		if err := yaml.UnmarshalStrict(data, &more); err != nil {
+			return nil, &invalidSpec{reasonInvalidCase, where + ": " + err.Error()}, nil
 		}
 		all = append(all, more...)
 	}
@@ -347,6 +376,38 @@ func (r *AgentEvaluationReconciler) cases(ctx context.Context, ev *crewkubev1alp
 	}
 	return out, nil, nil
 }
+
+// casesFile reads cases.yaml from the ConfigMap or the OCI dataset casesFrom names, and says where it
+// came from for messages.
+func (r *AgentEvaluationReconciler) casesFile(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation,
+	from *crewkubev1alpha1.CasesSource) ([]byte, string, *invalidSpec, error) {
+	if from.OCI == nil {
+		var cm corev1.ConfigMap
+		err := r.Get(ctx, client.ObjectKey{Namespace: ev.Namespace, Name: from.ConfigMapRef.Name}, &cm)
+		if apierrors.IsNotFound(err) {
+			return nil, "", &invalidSpec{"CasesNotFound", "ConfigMap " + from.ConfigMapRef.Name + " does not exist"}, nil
+		}
+		return []byte(cm.Data[casesKey]), "ConfigMap " + cm.Name + " key " + casesKey, nil, err
+	}
+	c, ref, reason, problem, err := ociClient(ctx, r.APIReader, r.HTTP, ev.Namespace, from.OCI, "agentevaluation/"+ev.Name)
+	if c == nil {
+		if reason != "" {
+			return nil, "", &invalidSpec{reason, problem}, nil
+		}
+		return nil, "", nil, err
+	}
+	files, err := c.Fetch(ctx, ref, casesKey)
+	if err != nil {
+		return nil, "", &invalidSpec{reasonPullFailed, fmt.Sprintf("cannot fetch %s: %v", from.OCI.Reference, err)}, nil
+	}
+	data, ok := files[casesKey]
+	if !ok {
+		return nil, "", &invalidSpec{"CasesNotFound", "dataset " + from.OCI.Reference + " has no " + casesKey}, nil
+	}
+	return data, "dataset " + from.OCI.Reference + " " + casesKey, nil, nil
+}
+
+const casesKey = "cases.yaml"
 
 // candidate is the target Agent again, callable only by the evaluation, with every tool answered by the
 // Job's mocks, one replica, and no sessions. It keeps the target's labels, so policies, model provider
@@ -434,8 +495,19 @@ func (r *AgentEvaluationReconciler) mockTarget(ctx context.Context, ev *crewkube
 }
 
 // evaluationJob runs the gate image in evaluate mode once; it is not retried: a failed run ends Error.
-func evaluationJob(ev *crewkubev1alpha1.AgentEvaluation, key, gateImage string) *batchv1.Job {
-	sum := sha256.Sum256([]byte(key))
+// lastJob names the newest of the Jobs, sorted by creation, or is empty.
+func lastJob(jobs []batchv1.Job) string {
+	if len(jobs) == 0 {
+		return ""
+	}
+	return jobs[len(jobs)-1].Name
+}
+
+// evaluationJob is a run's Job. Its name follows from the run key and the previous Job: unique even when
+// a run key comes back, such as an Agent returning to an evaluated configuration, and the same name when
+// a reconcile repeats before the cache has the new Job.
+func evaluationJob(ev *crewkubev1alpha1.AgentEvaluation, key, previous, gateImage string) *batchv1.Job {
+	sum := sha256.Sum256([]byte(key + "\n" + previous))
 	timeout := defaultEvalTimeout
 	if ev.Spec.Timeout != nil {
 		timeout = ev.Spec.Timeout.Duration
@@ -633,7 +705,7 @@ func (r *AgentEvaluationReconciler) evaluationsOf(ctx context.Context, o client.
 	_, isAgent := o.(*crewkubev1alpha1.Agent)
 	var reqs []reconcile.Request
 	for _, ev := range list.Items {
-		uses := ev.Spec.CasesFrom != nil && ev.Spec.CasesFrom.ConfigMapRef.Name == o.GetName()
+		uses := ev.Spec.CasesFrom != nil && ev.Spec.CasesFrom.ConfigMapRef != nil && ev.Spec.CasesFrom.ConfigMapRef.Name == o.GetName()
 		if isAgent {
 			uses = ev.Spec.Target.Agent == o.GetName() || candidateName(ev.Name) == o.GetName()
 		}

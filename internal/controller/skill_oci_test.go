@@ -45,7 +45,7 @@ func publish(files map[string][]byte) string {
 func ociSkillObject(ns, name, reference string) *crewkubev1alpha1.Skill {
 	return &crewkubev1alpha1.Skill{
 		Namespace: ns, Name: name,
-		Spec: crewkubev1alpha1.SkillSpec{Source: &crewkubev1alpha1.SkillSource{OCI: crewkubev1alpha1.OCISkillSource{
+		Spec: crewkubev1alpha1.SkillSpec{Source: &crewkubev1alpha1.SkillSource{OCI: crewkubev1alpha1.OCIArtifact{
 			Reference: reference, PlainHTTP: true}}},
 	}
 }

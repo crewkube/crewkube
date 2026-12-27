@@ -165,7 +165,7 @@ func TestSkillValidator(t *testing.T) {
 			s.Spec.Description, s.Spec.Instructions = "d", "i"
 			return s
 		}
-		s.Spec.Source = &crewkubev1alpha1.SkillSource{OCI: crewkubev1alpha1.OCISkillSource{
+		s.Spec.Source = &crewkubev1alpha1.SkillSource{OCI: crewkubev1alpha1.OCIArtifact{
 			Reference: "registry.skills.svc:5000/legal/playbook@sha256:" + strings.Repeat("0", 64)}}
 		if secret != "" {
 			s.Spec.Source.OCI.PullSecretRef = &corev1.LocalObjectReference{Name: secret}

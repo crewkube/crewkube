@@ -67,6 +67,19 @@ type AgentPolicySpec struct {
 	// Runtime requires the Agents to run under one of these RuntimeClasses, such as a sandbox.
 	// +optional
 	Runtime *RuntimeRule `json:"runtime,omitempty"`
+
+	// Evaluations gates the Agents' rollouts on their evaluations.
+	// +optional
+	Evaluations *EvaluationsRule `json:"evaluations,omitempty"`
+}
+
+// EvaluationsRule holds back a new configuration of an Agent, its first one included, until every
+// AgentEvaluation of it with rerun OnRevision passed on that configuration; the previous configuration
+// keeps serving meanwhile. An Agent without such an evaluation never rolls out a new configuration.
+type EvaluationsRule struct {
+	// Required turns the gate on.
+	// +required
+	Required bool `json:"required"`
 }
 
 // RuntimeRule is an allowlist of RuntimeClasses; an Agent without workload.runtimeClassName violates it.

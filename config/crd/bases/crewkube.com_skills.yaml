@@ -103,8 +103,8 @@ spec:
                         type: boolean
                       pullSecretRef:
                         description: |-
-                          PullSecretRef names a Secret of type kubernetes.io/dockerconfigjson in the Skill's namespace
-                          whose crewkube.com/usable-by annotation lists skill/<name>.
+                          PullSecretRef names a Secret of type kubernetes.io/dockerconfigjson in the namespace whose
+                          crewkube.com/usable-by annotation lists the referring object, such as skill/<name>.
                         properties:
                           name:
                             default: ""

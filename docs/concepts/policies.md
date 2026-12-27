@@ -1,7 +1,7 @@
 # Policies
 
 !!! info "In v0.3"
-    Models, limit ceilings, session bounds, and required guardrails; tool approval from v0.4. Memory retention, runtime classes, and evaluation gating follow in v0.4, egress rules in v0.5. Field reference: [AgentPolicy](../reference/agentpolicy.md).
+    Models, limit ceilings, session bounds, and required guardrails; tool approval from v0.4. Memory retention, runtime classes, and evaluation gating from v0.4, egress rules in v0.5. Field reference: [AgentPolicy](../reference/agentpolicy.md).
 
 An **AgentPolicy** sets rules for the agents of a namespace: which models they may use, how far their limits may go, and which guardrails they must have. Agent authors write agents; a namespace admin writes the policy, and authors cannot weaken it.
 
@@ -70,8 +70,9 @@ spec:
 | `approvals` | Tools that must declare an [approval](tools.md#approval), by name or by the agent, Service, or ToolProvider they call (v0.4). |
 | `memory.maxRetention` | The longest time a [memory](memory.md) used by the agents may keep a record (v0.4). |
 | `runtime.runtimeClassNames` | The RuntimeClasses the agents must run under, such as a [sandbox](security.md#sandbox-runtimes) (v0.4). |
+| `evaluations.required` | A new configuration rolls out only after its [evaluations](../reference/agentevaluation.md#gating-rollouts) passed on it (v0.4). |
 
-Memory retention, runtime classes, and evaluation gating follow in v0.4, egress rules in v0.5.
+Memory retention, runtime classes, and evaluation gating from v0.4, egress rules in v0.5.
 
 A policy never grants access: who may call an agent is decided only by that agent's `allowedCallers`. Image registries, signatures, and Pod security stay with the Kubernetes admission tools you already run.
 

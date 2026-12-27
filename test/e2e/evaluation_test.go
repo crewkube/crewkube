@@ -19,16 +19,20 @@ limitations under the License.
 package e2e
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	"github.com/crewkube/crewkube/internal/oci"
 	"github.com/crewkube/crewkube/test/utils"
 )
 
@@ -107,5 +111,91 @@ var _ = Describe("Evaluation", Ordered, func() {
 			To(ContainSubstring("EvaluationFailed"))
 		Expect(strings.Fields(kubectl("get", "jobs", "-l", "crewkube.com/evaluation-job=classify-unmocked", "-o", "name"))).
 			To(HaveLen(2), "a Manual evaluation does not run on a new revision")
+	})
+
+	It("Evaluation gating: a new configuration rolls out only after its evaluations, one from an OCI dataset, passed on it", func() {
+		By("publishing a dataset to a registry in the cluster")
+		Eventually(func() error {
+			_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/registry.yaml"))
+			return err
+		}, "2m", "3s").Should(Succeed(), "the OCI skills spec may still be deleting the registry's namespace")
+		DeferCleanup(func() {
+			_, _ = utils.Run(exec.Command("kubectl", "delete", "-f", "test/e2e/testdata/registry.yaml", "--wait=false"))
+		})
+		_, err := utils.Run(exec.Command("kubectl", "-n", "skills", "rollout", "status", "deployment/registry", "--timeout=3m"))
+		Expect(err).NotTo(HaveOccurred())
+		forward := exec.Command("kubectl", "-n", "skills", "port-forward", "service/registry", "15001:5000")
+		Expect(forward.Start()).To(Succeed())
+		DeferCleanup(func() { _ = forward.Process.Kill() })
+		var digest string
+		Eventually(func() error {
+			digest, err = oci.Push(context.Background(), &http.Client{Timeout: 10 * time.Second}, "http://127.0.0.1:15001",
+				"team/triage-cases", map[string][]byte{"cases.yaml": []byte(`- name: refund-from-dataset
+  input:
+    text: Please refund my last invoice
+  expect:
+    decision: billing
+`)})
+			return err
+		}, "1m", "2s").Should(Succeed())
+
+		applyStdin(`apiVersion: crewkube.com/v1alpha1
+kind: AgentEvaluation
+metadata:
+  name: classify-dataset
+  namespace: crewkube-demo
+spec:
+  target:
+    agent: classify
+    interface: triage
+  tools:
+    - name: lookup
+      output:
+        plan: enterprise
+  casesFrom:
+    oci:
+      reference: registry.skills.svc:5000/team/triage-cases@` + digest + `
+      plainHTTP: true
+---
+apiVersion: crewkube.com/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: evaluated
+  namespace: crewkube-demo
+spec:
+  agentSelector:
+    matchLabels:
+      team: support
+  evaluations:
+    required: true
+`)
+		DeferCleanup(func() { kubectl("delete", "agentpolicy", "evaluated", "--ignore-not-found") })
+		agentField := func(path string) func() string {
+			return func() string { return kubectl("get", "agent", "classify", "-o", "jsonpath={"+path+"}") }
+		}
+		ready := agentField(`.status.conditions[?(@.type=="Ready")].status}/{.status.conditions[?(@.type=="Ready")].reason`)
+		running := agentField(".status.configDigest")()
+
+		By("holding the original model until both evaluations passed on it")
+		kubectl("patch", "agent", "classify", "--type=merge", "-p", `{"spec":{"model":{"provider":"local"}}}`)
+		Eventually(agentField(".status.pendingDigest"), "1m", "2s").ShouldNot(BeEmpty())
+		pending := agentField(".status.pendingDigest")()
+		Expect(agentField(".status.configDigest")()).To(Equal(running))
+		Expect(ready()).To(Equal("True/EvaluationPending"), "the previous configuration serves")
+		for _, ev := range []string{"classify-quality", "classify-dataset"} {
+			Eventually(func() string { return field(ev, ".status.phase") + "/" + field(ev, ".status.configDigest") }, "6m", "3s").
+				Should(Equal("Passed/"+pending), field(ev, ".status"))
+		}
+		Expect(field("classify-dataset", ".status.cases.passed")).To(Equal("1"))
+		Eventually(agentField(".status.configDigest"), "1m", "2s").Should(Equal(pending))
+		Expect(agentField(".status.pendingDigest")()).To(BeEmpty())
+		waitAgentReady("classify")
+
+		By("holding a model that fails them; the previous configuration keeps serving")
+		kubectl("patch", "agent", "classify", "--type=merge", "-p", `{"spec":{"model":{"provider":"incident-model"}}}`)
+		Eventually(ready, "6m", "3s").Should(Equal("True/EvaluationFailed"), field("classify-quality", ".status"))
+		Expect(agentField(".status.configDigest")()).To(Equal(pending))
+		Expect(kubectl("get", "deployment", "classify", "-o", "jsonpath={.spec.template.metadata.annotations.crewkube\\.com/config-digest}")).
+			To(Equal(pending))
 	})
 })

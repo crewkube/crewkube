@@ -141,6 +141,15 @@ spec:
                 - message: name at least one tool, agent, service, or toolProvider
                   rule: '[has(self.tools), has(self.agents), has(self.services), has(self.toolProviders)].exists(x,
                     x)'
+              evaluations:
+                description: Evaluations gates the Agents' rollouts on their evaluations.
+                properties:
+                  required:
+                    description: Required turns the gate on.
+                    type: boolean
+                required:
+                - required
+                type: object
               guardrails:
                 description: |-
                   Guardrails are required on every interface of the Agents, always applied: input guardrails before

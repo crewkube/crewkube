@@ -40,6 +40,7 @@ kind: Agent
 | `spec.workload.runtimeClassName` | string | A [RuntimeClass](https://kubernetes.io/docs/concepts/containers/runtime-class/) the agent's Pods run under, such as a gVisor or Kata sandbox, see [Sandbox runtimes](../concepts/security.md#sandbox-runtimes). Not rolled out while it does not exist (`ResolvedRefs` `False`, reason `RuntimeClassNotFound`). |
 | `status.endpoint` | string | The agent's in-cluster address, `http://<name>.<namespace>.svc`. |
 | `status.configDigest` | string | Digest of the effective configuration the agent runs; recorded in every audit line. |
+| `status.pendingDigest` | string | A new configuration an AgentPolicy holds back until its [evaluations](agentevaluation.md#gating-rollouts) passed on it. |
 | `status.revision` | int | Number of the revision the agent runs: a ControllerRevision named `<agent>-<configDigest>`. The newest ten are kept. |
 | `status.images[]` | `{container, imageID}` | The image digests the running Pods report, so a moved tag is visible. |
 | `status.policies[]` | strings | The [AgentPolicies](agentpolicy.md) that cover the agent. |

@@ -73,6 +73,8 @@ kind: Agent
 metadata:
   name: classify
   namespace: crewkube-demo
+  labels:
+    team: support
 spec:
   instructions: Classify the support ticket.
   model:

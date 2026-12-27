@@ -86,7 +86,7 @@ func TestFetch(t *testing.T) {
 	files := map[string][]byte{"triage/SKILL.md": []byte(skillMD), "triage/scripts/check.sh": []byte("echo ok")}
 	reg, ref := serve(t, files)
 	c := &Client{HTTP: http.DefaultClient, PlainHTTP: true}
-	got, err := c.Fetch(context.Background(), ref)
+	got, err := c.Fetch(context.Background(), ref, SkillFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,19 +96,19 @@ func TestFetch(t *testing.T) {
 
 	reg.token, reg.user = "secret-token", "puller"
 	c = &Client{HTTP: http.DefaultClient, PlainHTTP: true, Username: "puller", Password: "pw"}
-	if _, err := c.Fetch(context.Background(), ref); err != nil || reg.gotUser != "puller" {
+	if _, err := c.Fetch(context.Background(), ref, SkillFile); err != nil || reg.gotUser != "puller" {
 		t.Errorf("bearer flow: %v, user %q", err, reg.gotUser)
 	}
 
 	reg.token, reg.tamper = "", true
 	c = &Client{HTTP: http.DefaultClient, PlainHTTP: true}
-	if _, err := c.Fetch(context.Background(), ref); err == nil || !strings.Contains(err.Error(), "digest") {
+	if _, err := c.Fetch(context.Background(), ref, SkillFile); err == nil || !strings.Contains(err.Error(), "digest") {
 		t.Errorf("a tampered layer was accepted: %v", err)
 	}
 	reg.tamper = false
 	other := ref
 	other.Digest = "sha256:" + strings.Repeat("0", 64)
-	if _, err := c.Fetch(context.Background(), other); err == nil {
+	if _, err := c.Fetch(context.Background(), other, SkillFile); err == nil {
 		t.Error("a missing manifest was accepted")
 	}
 }
@@ -154,7 +154,7 @@ func TestUnpack(t *testing.T) {
 		return tar.Header{Name: name, Typeflag: tar.TypeReg, Linkname: body}
 	}
 	got, err := Unpack(bytes.NewReader(tgz(t, reg("SKILL.md", skillMD), reg("ref/a.md", "a"),
-		tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"})))
+		tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"})), SkillFile)
 	if err != nil || len(got) != 2 || string(got["ref/a.md"]) != "a" {
 		t.Errorf("root skill: %v %v", got, err)
 	}
@@ -164,11 +164,14 @@ func TestUnpack(t *testing.T) {
 		"no SKILL.md": {reg("a/README.md", "x")},
 		"two folders": {reg("a/SKILL.md", skillMD), reg("b/x.md", "x")},
 	} {
-		if _, err := Unpack(bytes.NewReader(tgz(t, entries...))); err == nil {
+		if _, err := Unpack(bytes.NewReader(tgz(t, entries...)), SkillFile); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := Unpack(strings.NewReader("not gzip")); err == nil {
+	if got, err := Unpack(bytes.NewReader(tgz(t, reg("cases.yaml", "- name: a"))), "cases.yaml"); err != nil || len(got) != 1 {
+		t.Error("a dataset with its own marker file:", got, err)
+	}
+	if _, err := Unpack(strings.NewReader("not gzip"), SkillFile); err == nil {
 		t.Error("not gzip: accepted")
 	}
 }
@@ -238,7 +241,7 @@ func TestWriteAndPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref, _ := ParseReference(strings.TrimPrefix(srv.URL, "http://") + "/team/triage@" + digest)
-	got, err := (&Client{HTTP: http.DefaultClient, PlainHTTP: true}).Fetch(context.Background(), ref)
+	got, err := (&Client{HTTP: http.DefaultClient, PlainHTTP: true}).Fetch(context.Background(), ref, SkillFile)
 	if err != nil || string(got["SKILL.md"]) != skillMD {
 		t.Errorf("round trip: %v %v", got, err)
 	}

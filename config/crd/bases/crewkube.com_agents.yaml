@@ -1610,6 +1610,11 @@ spec:
                 description: ObservedGeneration is the generation the status describes.
                 format: int64
                 type: integer
+              pendingDigest:
+                description: |-
+                  PendingDigest identifies a new configuration an AgentPolicy holds back until its evaluations
+                  passed on it; the agent keeps running ConfigDigest meanwhile.
+                type: string
               policies:
                 description: Policies are the AgentPolicies that cover the Agent.
                 items:

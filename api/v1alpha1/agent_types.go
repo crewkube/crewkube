@@ -781,6 +781,11 @@ type AgentStatus struct {
 	// +optional
 	ConfigDigest string `json:"configDigest,omitempty"`
 
+	// PendingDigest identifies a new configuration an AgentPolicy holds back until its evaluations
+	// passed on it; the agent keeps running ConfigDigest meanwhile.
+	// +optional
+	PendingDigest string `json:"pendingDigest,omitempty"`
+
 	// Revision is the number of the agent revision (a ControllerRevision named <agent>-<configDigest>) the agent runs.
 	// +optional
 	Revision int64 `json:"revision,omitempty"`

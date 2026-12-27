@@ -57,6 +57,7 @@ spec:
 | `memory.maxRetention` | duration, required | The longest `retention.ttl` of an [AgentMemory](agentmemory.md) a covered Agent may use (default ttl 90 days counts). The gate also keeps no record longer, whatever the memory says. |
 | `runtime.enforcement` | `Hard` or `Soft`, required | |
 | `runtime.runtimeClassNames` | list of strings, required | The RuntimeClasses covered Agents may run under (`workload.runtimeClassName`); an Agent without one violates the rule. |
+| `evaluations.required` | bool, required | `true`: a covered Agent rolls out a new configuration only after its `OnRevision` [evaluations](agentevaluation.md#gating-rollouts) passed on it; the previous one keeps serving. |
 | `guardrails` | [Guardrails](agent.md#guardrail) | Required on every interface of the covered Agents, always applied. Input and tool-result guardrails run before the Agent's own, output guardrails after them; the same check twice keeps the stronger action. A guard agent the operator cannot resolve is left out, and the gate then blocks, as for a guard that does not answer. |
 
 ## Several policies

@@ -58,21 +58,21 @@ type SkillSpec struct {
 // SkillSource is the skill's artifact.
 type SkillSource struct {
 	// OCI is an Agent Skills folder packaged as an OCI artifact.
-	OCI OCISkillSource `json:"oci"`
+	OCI OCIArtifact `json:"oci"`
 }
 
-// OCISkillSource names an artifact by digest, so the skill changes only when the Skill changes. The
-// registry must be inside the cluster (a Service), because agent Pods have no internet egress; use
-// a pull-through mirror for outside registries.
-type OCISkillSource struct {
+// OCIArtifact names an artifact by digest, so its content changes only when the referring object
+// changes. The registry must be inside the cluster (a Service), because agent Pods have no internet
+// egress; use a pull-through mirror for outside registries.
+type OCIArtifact struct {
 	// Reference is <registry>/<repository>@sha256:<digest>, such as
 	// registry.skills.svc:5000/team/incident-triage@sha256:0f3a...
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9.-]+(:[0-9]+)?/[a-z0-9]+([._/-][a-z0-9]+)*@sha256:[a-f0-9]{64}$`
 	// +kubebuilder:validation:MaxLength=512
 	Reference string `json:"reference"`
 
-	// PullSecretRef names a Secret of type kubernetes.io/dockerconfigjson in the Skill's namespace
-	// whose crewkube.com/usable-by annotation lists skill/<name>.
+	// PullSecretRef names a Secret of type kubernetes.io/dockerconfigjson in the namespace whose
+	// crewkube.com/usable-by annotation lists the referring object, such as skill/<name>.
 	// +optional
 	PullSecretRef *corev1.LocalObjectReference `json:"pullSecretRef,omitempty"`
 

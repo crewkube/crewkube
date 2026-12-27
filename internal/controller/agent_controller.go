@@ -138,10 +138,10 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 	set(condResolvedRefs, true, "Resolved", "the spec and its references are valid")
-	if suspend, done := r.applyPolicies(ctx, &a, e, status, set); done {
+	if held, err := r.holdRollout(ctx, &a, e, status, set); err != nil {
+		return ctrl.Result{}, err
+	} else if held {
 		return ctrl.Result{}, r.writeStatus(ctx, &a, status)
-	} else if suspend != "" {
-		e.policy.file.Suspended = suspend
 	}
 
 	c, err := r.cluster(ctx)

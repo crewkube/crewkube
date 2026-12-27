@@ -110,7 +110,8 @@ func Credentials(dockerConfig []byte, registry string) (user, password string, e
 
 // Fetch returns the skill's files by relative path, after checking the manifest and layer digests
 // and the size limits.
-func (c *Client) Fetch(ctx context.Context, ref Reference) (map[string][]byte, error) {
+// marker is the file at the artifact's root, such as SkillFile.
+func (c *Client) Fetch(ctx context.Context, ref Reference, marker string) (map[string][]byte, error) {
 	raw, err := c.get(ctx, ref, "manifests/"+ref.Digest, manifestType, maxManifest)
 	if err != nil {
 		return nil, err
@@ -134,11 +135,11 @@ func (c *Client) Fetch(ctx context.Context, ref Reference) (map[string][]byte, e
 		return nil, fmt.Errorf("the artifact is %s, not an OCI image manifest", m.MediaType)
 	}
 	if len(m.Layers) != 1 || !strings.HasSuffix(m.Layers[0].MediaType, "tar+gzip") {
-		return nil, errors.New("a skill artifact has exactly one tar+gzip layer")
+		return nil, errors.New("the artifact has exactly one tar+gzip layer")
 	}
 	layer := m.Layers[0]
 	if layer.Size > MaxLayer {
-		return nil, fmt.Errorf("the skill has %d bytes; at most %d", layer.Size, MaxLayer)
+		return nil, fmt.Errorf("the artifact has %d bytes; at most %d", layer.Size, MaxLayer)
 	}
 	blob, err := c.get(ctx, ref, "blobs/"+layer.Digest, "", MaxLayer)
 	if err != nil {
@@ -147,7 +148,7 @@ func (c *Client) Fetch(ctx context.Context, ref Reference) (map[string][]byte, e
 	if err := verify(blob, layer.Digest); err != nil {
 		return nil, fmt.Errorf("layer: %w", err)
 	}
-	return Unpack(bytes.NewReader(blob))
+	return Unpack(bytes.NewReader(blob), marker)
 }
 
 func verify(b []byte, digest string) error {
@@ -250,9 +251,9 @@ func (c *Client) bearer(ctx context.Context, challenge string, ref Reference) (s
 	return t.Token, nil
 }
 
-// Unpack reads a tar+gzip skill folder: regular files only, clean relative paths. SKILL.md is at the
-// root, or the archive holds one folder with SKILL.md, which is stripped.
-func Unpack(r io.Reader) (map[string][]byte, error) {
+// Unpack reads a tar+gzip folder, such as a skill: regular files only, clean relative paths. The marker
+// file, such as SKILL.md, is at the root, or the archive holds one folder with it, which is stripped.
+func Unpack(r io.Reader, marker string) (map[string][]byte, error) {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return nil, fmt.Errorf("the layer is not gzip: %w", err)
@@ -278,7 +279,7 @@ func Unpack(r io.Reader) (map[string][]byte, error) {
 		}
 		total += h.Size
 		if total > maxUnpacked {
-			return nil, fmt.Errorf("the skill unpacks to more than %d bytes", maxUnpacked)
+			return nil, fmt.Errorf("the artifact unpacks to more than %d bytes", maxUnpacked)
 		}
 		b, err := io.ReadAll(io.LimitReader(tr, h.Size))
 		if err != nil {
@@ -286,19 +287,19 @@ func Unpack(r io.Reader) (map[string][]byte, error) {
 		}
 		files[name] = b
 	}
-	if _, ok := files[SkillFile]; ok {
+	if _, ok := files[marker]; ok {
 		return files, nil
 	}
 	var root string
 	for p := range files {
 		dir, _, _ := strings.Cut(p, "/")
 		if root != "" && dir != root || dir == p {
-			return nil, errors.New("the skill has no SKILL.md at its root")
+			return nil, fmt.Errorf("the artifact has no %s at its root", marker)
 		}
 		root = dir
 	}
-	if _, ok := files[root+"/"+SkillFile]; !ok {
-		return nil, errors.New("the skill has no SKILL.md")
+	if _, ok := files[root+"/"+marker]; !ok {
+		return nil, fmt.Errorf("the artifact has no %s", marker)
 	}
 	stripped := make(map[string][]byte, len(files))
 	for p, b := range files {
@@ -464,7 +465,7 @@ func FetchInto(ctx context.Context, hc *http.Client, items []FetchItem, dir stri
 				return err
 			}
 		}
-		files, err := c.Fetch(ctx, ref)
+		files, err := c.Fetch(ctx, ref, SkillFile)
 		if err != nil {
 			return fmt.Errorf("skill %s: %w", it.Name, err)
 		}

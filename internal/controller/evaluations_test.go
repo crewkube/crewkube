@@ -75,12 +75,16 @@ func TestRecord(t *testing.T) {
 func TestRunKey(t *testing.T) {
 	ev := &crewkubev1alpha1.AgentEvaluation{}
 	ev.Generation = 2
-	a := &crewkubev1alpha1.Agent{Status: crewkubev1alpha1.AgentStatus{Revision: 7}}
-	if got := runKey(ev, a); got != "2/7/" {
+	a := &crewkubev1alpha1.Agent{Status: crewkubev1alpha1.AgentStatus{Revision: 7, ConfigDigest: "abc"}}
+	if got := runKey(ev, a); got != "2/abc/" {
 		t.Error(got)
 	}
+	a.Status.PendingDigest = "def"
+	if got := runKey(ev, a); got != "2/def/" {
+		t.Error("a configuration waiting for its evaluations:", got)
+	}
 	ev.Spec.Rerun, ev.Annotations = crewkubev1alpha1.RerunManual, map[string]string{annotationRunRequested: "now"}
-	if got := runKey(ev, a); got != "2/0/now" {
+	if got := runKey(ev, a); got != "2//now" {
 		t.Error(got)
 	}
 }

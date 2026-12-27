@@ -113,9 +113,16 @@ type ToolMock struct {
 	Output apiextensionsv1.JSON `json:"output"`
 }
 
-// CasesSource is a ConfigMap of the evaluation's namespace.
+// CasesSource is a ConfigMap of the evaluation's namespace or an OCI dataset, each holding cases.yaml.
+// +kubebuilder:validation:XValidation:rule="has(self.configMapRef) != has(self.oci)",message="casesFrom names either a configMapRef or an oci dataset"
 type CasesSource struct {
-	ConfigMapRef corev1.LocalObjectReference `json:"configMapRef"`
+	// +optional
+	ConfigMapRef *corev1.LocalObjectReference `json:"configMapRef,omitempty"`
+
+	// OCI is a dataset artifact, one tar+gzip layer with cases.yaml at its root, pinned by digest. A
+	// pull secret's crewkube.com/usable-by annotation lists agentevaluation/<name>.
+	// +optional
+	OCI *OCIArtifact `json:"oci,omitempty"`
 }
 
 // EvaluationCase is one input and what its answer must be.
@@ -211,9 +218,14 @@ type AgentEvaluationStatus struct {
 	// +optional
 	Phase EvaluationPhase `json:"phase,omitempty"`
 
-	// Revision is the Agent revision the last run evaluated.
+	// Revision is the Agent revision the last run evaluated; unset for a configuration that waits for
+	// its evaluations (the Agent's status.pendingDigest).
 	// +optional
 	Revision int64 `json:"revision,omitempty"`
+
+	// ConfigDigest is the Agent configuration the last run evaluated.
+	// +optional
+	ConfigDigest string `json:"configDigest,omitempty"`
 
 	// Job is the last run's Job; its log holds every case's input, output, and verdict.
 	// +optional

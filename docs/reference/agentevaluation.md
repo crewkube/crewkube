@@ -63,6 +63,9 @@ Because the candidate has the Agent's labels, [AgentPolicies](agentpolicy.md), `
 | `spec.tools[]` | `{name, output}` | The answer every call of the Agent's tool `name` gets. A call of a tool without a mock answers `404 ToolNotMocked`, and the case fails. |
 | `spec.cases[]` | list, at most 500 | The dataset, inline. |
 | `spec.casesFrom.configMapRef.name` | string | More cases from the key `cases.yaml` of a ConfigMap of the namespace, a YAML list of cases. |
+| `spec.casesFrom.oci.reference` | string | Instead of a ConfigMap, a dataset from an OCI registry inside the cluster, pinned by digest: `<registry>/<repository>@sha256:<digest>`. The artifact has one tar+gzip layer with `cases.yaml` at its root; the operator fetches it for each run. |
+| `spec.casesFrom.oci.pullSecretRef.name` | string | A `kubernetes.io/dockerconfigjson` Secret whose `crewkube.com/usable-by` annotation lists `agentevaluation/<name>`. |
+| `spec.casesFrom.oci.plainHTTP` | bool | Talk to the registry without TLS. |
 | `spec.judge` | `{agent, interface, version}` | Answers `judge` assertions; `interface` defaults to `judge`. See [Judges](#judges). |
 | `spec.repeat` | int, 1–10 | Runs each case this many times; a case passes only if every repetition passes, which shows flaky answers. Default 1. |
 | `spec.parallelism` | int, 1–16 | Cases called at a time. Default 2. |
@@ -132,7 +135,8 @@ All optional; without `thresholds`, every case must pass (`passRate: 1`).
 | Field | Meaning |
 |---|---|
 | `status.phase` | `Running`, `Passed`, `Failed` (a threshold not met), or `Error` (the run could not be made). |
-| `status.revision` | The Agent revision the last run evaluated. |
+| `status.revision` | The Agent revision the last run evaluated; unset for a configuration that waits for its evaluations. |
+| `status.configDigest` | The Agent configuration the last run evaluated. |
 | `status.job` | The last run's Job; `kubectl logs job/<job>` shows every case. The last 5 Jobs are kept. |
 | `status.cases` | `{total, passed, failed}`. |
 | `status.metrics` | `passRate`, `schemaCompliance`, `accuracy`, `p95Latency`, `tokens`, `cost` (when a model has a price). A share no case measures is left out. |
@@ -140,7 +144,27 @@ All optional; without `thresholds`, every case must pass (`passRate: 1`).
 | `status.failed[]` | At most 20 failed cases, `{case, reason}`. |
 | `status.conditions` | `Passed`. |
 
-A run that does not pass also creates a Warning Event on the Agent. The Agent's `status.evaluations[]` lists each of its evaluations with the revision and phase of its last run, so `kubectl get agent -o yaml` shows whether the running revision passed. An evaluation only reports: the Agent keeps running whatever the result.
+A run that does not pass also creates a Warning Event on the Agent. The Agent's `status.evaluations[]` lists each of its evaluations with the revision and phase of its last run, so `kubectl get agent -o yaml` shows whether the running revision passed. An evaluation only reports: the Agent keeps running whatever the result, unless an AgentPolicy gates its rollouts.
+
+## Gating rollouts
+
+An [AgentPolicy](agentpolicy.md) with `evaluations.required: true` lets a covered Agent roll out a new configuration, its first one included, only after every AgentEvaluation of it with `rerun: OnRevision` passed on that configuration:
+
+```yaml
+apiVersion: crewkube.com/v1alpha1
+kind: AgentPolicy
+metadata:
+  name: evaluated
+  namespace: support
+spec:
+  agentSelector:
+    matchLabels:
+      team: support
+  evaluations:
+    required: true
+```
+
+A change of the Agent, its profile, its model provider, or anything else that changes its configuration waits: the Agent's `status.pendingDigest` names the new configuration, the evaluations run on it, and the previous configuration keeps serving. `Ready` says why, with reason `EvaluationPending` while a run goes and `EvaluationFailed` once one did not pass; `Ready` is `True` while the previous configuration serves, `False` for an Agent that never ran. When all passed, the configuration rolls out and is not evaluated again. `Manual` evaluations do not gate; an Agent without an `OnRevision` evaluation never rolls out a new configuration. The candidate has the Agent's labels but is never held.
 
 | `Passed` reason | Meaning |
 |---|---|
@@ -151,7 +175,8 @@ A run that does not pass also creates a Warning Event on the Agent. The Agent's 
 | `EvaluationError` (False) | The run could not be made: the candidate was not ready in time, the timeout passed, or the judge failed. |
 | `TargetNotFound` (False) | The Agent or its interface version does not exist. |
 | `InvalidCase` (False) | A case is invalid: a CEL expression that does not compile, a duplicate name, a mock for a tool the Agent does not have, or a `judge` assertion without a judge. |
-| `CasesNotFound` (False) | The `casesFrom` ConfigMap does not exist. |
+| `CasesNotFound` (False) | The `casesFrom` ConfigMap does not exist, or the dataset has no `cases.yaml`. |
+| `PullFailed`, `EgressGatewayRequired`, `SecretNotFound`, `SecretNotUsable` (False) | The OCI dataset could not be fetched: as for an [OCI skill](skill.md). |
 | `OwnershipConflict` (False) | An object of a generated name exists and is not the evaluation's. |
 
 ## Runs on request, in CI, and with Argo CD

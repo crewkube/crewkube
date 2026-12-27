@@ -201,48 +201,65 @@ const (
 	reasonSecretKeyMissing = "SecretKeyMissing"
 )
 
-// checkOCI resolves an OCI skill: its registry is inside the cluster, its pull secret allows the
-// Skill, and the artifact is a valid skill with the pinned digest. It answers a condition reason
-// and message for a problem, or an error to retry.
-func (r *SkillReconciler) checkOCI(ctx context.Context, s *crewkubev1alpha1.Skill) (*ociSkill, string, string, error) {
-	src := s.Spec.Source.OCI
+const reasonInvalidArtifact = "InvalidArtifact"
+
+// ociClient checks an OCI artifact before it is fetched: its registry is inside the cluster and its pull
+// secret, if any, allows user (such as skill/<name>). It answers a client for the registry and the
+// parsed reference, else a condition reason and message for a problem, or an error to retry.
+func ociClient(ctx context.Context, reader client.Reader, hc *http.Client, namespace string, src *crewkubev1alpha1.OCIArtifact,
+	user string) (*oci.Client, oci.Reference, string, string, error) {
 	ref, err := oci.ParseReference(src.Reference)
 	if err != nil {
-		return nil, reasonInvalidSkill, err.Error(), nil
+		return nil, ref, reasonInvalidArtifact, err.Error(), nil
 	}
 	if !inCluster("http://" + ref.Registry) {
-		return nil, "EgressGatewayRequired", fmt.Sprintf(
+		return nil, ref, "EgressGatewayRequired", fmt.Sprintf(
 			"registry %s is outside the cluster; agent Pods reach only registries inside it (a Service, such as a "+
 				"pull-through mirror) until the egress gateway (v0.4)", ref.Registry), nil
 	}
-	if len(s.Name) > 64 || !skillName.MatchString(s.Name) {
-		return nil, reasonInvalidSkill, fmt.Sprintf("the name %q is not a valid skill name", s.Name), nil
-	}
-	c := &oci.Client{HTTP: r.HTTP, PlainHTTP: src.PlainHTTP}
+	c := &oci.Client{HTTP: hc, PlainHTTP: src.PlainHTTP}
 	if c.HTTP == nil {
 		c.HTTP = &http.Client{Timeout: 30 * time.Second}
 	}
 	if src.PullSecretRef != nil {
 		var secret corev1.Secret
-		err := r.APIReader.Get(ctx, client.ObjectKey{Namespace: s.Namespace, Name: src.PullSecretRef.Name}, &secret)
+		err := reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: src.PullSecretRef.Name}, &secret)
 		if apierrors.IsNotFound(err) {
-			return nil, reasonSecretNotFound, fmt.Sprintf("Secret %s does not exist", src.PullSecretRef.Name), nil
+			return nil, ref, reasonSecretNotFound, fmt.Sprintf("Secret %s does not exist", src.PullSecretRef.Name), nil
 		}
 		if err != nil {
-			return nil, "", "", err
+			return nil, ref, "", "", err
 		}
-		if !usableBy(&metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta}, "skill/"+s.Name) {
-			return nil, reasonSecretNotUsable, fmt.Sprintf("Secret %s does not allow this Skill: its %s annotation must list skill/%s",
-				secret.Name, annotationUsableBy, s.Name), nil
+		if !usableBy(&metav1.PartialObjectMetadata{ObjectMeta: secret.ObjectMeta}, user) {
+			return nil, ref, reasonSecretNotUsable, fmt.Sprintf("Secret %s does not allow %s: its %s annotation must list %s",
+				secret.Name, user, annotationUsableBy, user), nil
 		}
 		if c.Username, c.Password, err = oci.Credentials(secret.Data[corev1.DockerConfigJsonKey], ref.Registry); err != nil {
-			return nil, reasonSecretNotUsable, fmt.Sprintf("Secret %s: %v", secret.Name, err), nil
+			return nil, ref, reasonSecretNotUsable, fmt.Sprintf("Secret %s: %v", secret.Name, err), nil
 		}
+	}
+	return c, ref, "", "", nil
+}
+
+// checkOCI resolves an OCI skill: its registry is inside the cluster, its pull secret allows the
+// Skill, and the artifact is a valid skill with the pinned digest. It answers a condition reason
+// and message for a problem, or an error to retry.
+func (r *SkillReconciler) checkOCI(ctx context.Context, s *crewkubev1alpha1.Skill) (*ociSkill, string, string, error) {
+	src := s.Spec.Source.OCI
+	if len(s.Name) > 64 || !skillName.MatchString(s.Name) {
+		return nil, reasonInvalidSkill, fmt.Sprintf("the name %q is not a valid skill name", s.Name), nil
+	}
+	c, ref, reason, problem, err := ociClient(ctx, r.APIReader, r.HTTP, s.Namespace, &src, "skill/"+s.Name)
+	if c == nil {
+		if reason == reasonInvalidArtifact {
+			reason = reasonInvalidSkill
+		}
+		return nil, reason, problem, err
 	}
 	if v, ok := r.fetched.Load(ref.Digest); ok {
 		return v.(*ociSkill), "", "", nil
 	}
-	files, err := c.Fetch(ctx, ref)
+	files, err := c.Fetch(ctx, ref, oci.SkillFile)
 	if err != nil {
 		return nil, reasonPullFailed, fmt.Sprintf("cannot fetch %s: %v", src.Reference, err), nil
 	}

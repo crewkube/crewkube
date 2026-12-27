@@ -135,9 +135,45 @@ spec:
                         type: string
                     type: object
                     x-kubernetes-map-type: atomic
-                required:
-                - configMapRef
+                  oci:
+                    description: |-
+                      OCI is a dataset artifact, one tar+gzip layer with cases.yaml at its root, pinned by digest. A
+                      pull secret's crewkube.com/usable-by annotation lists agentevaluation/<name>.
+                    properties:
+                      plainHTTP:
+                        description: PlainHTTP talks to the registry without TLS,
+                          as many in-cluster registries serve.
+                        type: boolean
+                      pullSecretRef:
+                        description: |-
+                          PullSecretRef names a Secret of type kubernetes.io/dockerconfigjson in the namespace whose
+                          crewkube.com/usable-by annotation lists the referring object, such as skill/<name>.
+                        properties:
+                          name:
+                            default: ""
+                            description: |-
+                              Name of the referent.
+                              This field is effectively required, but due to backwards compatibility is
+                              allowed to be empty. Instances of this type with an empty value here are
+                              almost certainly wrong.
+                              More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                            type: string
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      reference:
+                        description: |-
+                          Reference is <registry>/<repository>@sha256:<digest>, such as
+                          registry.skills.svc:5000/team/incident-triage@sha256:0f3a...
+                        maxLength: 512
+                        pattern: ^[A-Za-z0-9.-]+(:[0-9]+)?/[a-z0-9]+([._/-][a-z0-9]+)*@sha256:[a-f0-9]{64}$
+                        type: string
+                    required:
+                    - reference
+                    type: object
                 type: object
+                x-kubernetes-validations:
+                - message: casesFrom names either a configMapRef or an oci dataset
+                  rule: has(self.configMapRef) != has(self.oci)
               judge:
                 description: 'Judge answers judge assertions: an interface returning
                   {pass, reason} for {criterion, input, output}.'
@@ -351,6 +387,10 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              configDigest:
+                description: ConfigDigest is the Agent configuration the last run
+                  evaluated.
+                type: string
               confusion:
                 additionalProperties:
                   additionalProperties:
@@ -411,7 +451,9 @@ spec:
                 - Error
                 type: string
               revision:
-                description: Revision is the Agent revision the last run evaluated.
+                description: |-
+                  Revision is the Agent revision the last run evaluated; unset for a configuration that waits for
+                  its evaluations (the Agent's status.pendingDigest).
                 format: int64
                 type: integer
               startTime:

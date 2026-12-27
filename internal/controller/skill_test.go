@@ -173,7 +173,7 @@ const testOCIDigest = "sha256:0f3a0000000000000000000000000000000000000000000000
 func ociTestSkill() *crewkubev1alpha1.Skill {
 	return &crewkubev1alpha1.Skill{
 		Name: "runbook", Namespace: "shop", Generation: 1,
-		Spec: crewkubev1alpha1.SkillSpec{Source: &crewkubev1alpha1.SkillSource{OCI: crewkubev1alpha1.OCISkillSource{
+		Spec: crewkubev1alpha1.SkillSpec{Source: &crewkubev1alpha1.SkillSource{OCI: crewkubev1alpha1.OCIArtifact{
 			Reference: "registry.skills.svc:5000/team/runbook@" + testOCIDigest, PlainHTTP: true,
 			PullSecretRef: &corev1.LocalObjectReference{Name: "pull"},
 		}}},

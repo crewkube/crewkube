@@ -41,9 +41,11 @@ var _ = Describe("OCI skills", Ordered, Label("tools"), func() {
 	var digest string
 	BeforeAll(func() {
 		deployAgent()
-		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/registry.yaml"))
-		Expect(err).NotTo(HaveOccurred())
-		_, err = utils.Run(exec.Command("kubectl", "-n", "skills", "rollout", "status", "deployment/registry",
+		Eventually(func() error {
+			_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/registry.yaml"))
+			return err
+		}, "2m", "3s").Should(Succeed(), "the Evaluation gating spec may still be deleting the registry's namespace")
+		_, err := utils.Run(exec.Command("kubectl", "-n", "skills", "rollout", "status", "deployment/registry",
 			"--timeout=3m"))
 		Expect(err).NotTo(HaveOccurred())
 

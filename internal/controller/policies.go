@@ -219,6 +219,8 @@ type policyResult struct {
 	hard       []string // the violations of Hard rules
 	file       gate.PolicyFile
 	budget     *crewkubev1alpha1.Budget // the Agent's budget under the ceilings
+	// gatedBy names the policies that require evaluations before a rollout.
+	gatedBy []string
 }
 
 // evaluatePolicies merges the covering policies (the most restrictive wins) into the gate's policy file:
@@ -255,6 +257,7 @@ func (e *effective) evaluatePolicies(a *crewkubev1alpha1.Agent, policies []crewk
 			required = append(required, p.Spec.Guardrails)
 		}
 	}
+	res.gatedBy = gatingPolicies(policies)
 
 	res.budget = &crewkubev1alpha1.Budget{}
 	own := ownBudget(a)
