@@ -151,7 +151,7 @@ Every design decision in CrewKube is checked against these principles.
 19. **Small core.** A handful of resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
 20. **Start small.** One agent needs no database, broker, or workflow engine. Features come in [levels](#start-small), and a lower level never needs a higher one.
 21. **Standards over inventions.** MCP for tools, OpenTelemetry GenAI conventions for telemetry, CloudEvents for events, plain HTTP for invocation.
-22. **Integrate, don't rebuild.** Model gateways, brokers, workflow engines, service meshes, and dashboards stay what the cluster already runs. CrewKube's own views come as a read-only Headlamp plugin and Grafana dashboards (planned).
+22. **Integrate, don't rebuild.** Model gateways, brokers, workflow engines, service meshes, and dashboards stay what the cluster already runs. CrewKube's own views are Grafana dashboards and, planned, a read-only local dashboard in the kubectl plugin.
 
 ## Reading the diagrams
 
