@@ -51,7 +51,7 @@ incident-triage   Triage an incident. Use when an alert or …   inline   2     
 ### Larger or shared skills
 
 !!! info "In v0.2"
-    Registries inside the cluster, such as a pull-through mirror. Registries outside the cluster need the egress gateway (v0.5), because agent Pods have no internet access.
+    Registries inside the cluster, such as a pull-through mirror. Registries outside the cluster are not supported yet, because agent Pods have no internet access; the egress gateway (v0.5) serves tool calls only.
 
 An inline skill is limited to 256 KiB, because Kubernetes objects must stay small. Package a larger skill, or one with binary files or scripts, as an OCI artifact and pin it by digest:
 
