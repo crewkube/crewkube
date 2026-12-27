@@ -57,6 +57,11 @@ const (
 	networkingAPI      = "networking.k8s.io/v1"
 	rbacAPI            = "rbac.authorization.k8s.io/v1"
 	kindRole           = "Role"
+	kindDeployment     = "Deployment"
+	appsAPI            = "apps/v1"
+	volumeConfig       = "config"
+	// agentAppName is the app.kubernetes.io/name of every agent Pod.
+	agentAppName = "crewkube-agent"
 )
 
 // cluster is what rendering needs to know about the cluster and the operator.
@@ -83,7 +88,7 @@ func configMapName(e *effective) string { return e.name + "-" + e.digest }
 func labels(e *effective) map[string]string {
 	return map[string]string{
 		labelAgent:                   e.name,
-		labelName:                    "crewkube-agent",
+		labelName:                    agentAppName,
 		"app.kubernetes.io/instance": e.name,
 		labelManagedBy:               managedBy,
 	}
@@ -115,7 +120,7 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 	}
 
 	svc := &corev1.Service{
-		APIVersion: "v1", Kind: "Service",
+		APIVersion: "v1", Kind: kindService,
 		ObjectMeta: objectMeta(e, e.name),
 		Spec: corev1.ServiceSpec{
 			Selector: serviceSelector(e),
@@ -162,7 +167,7 @@ func gateRBAC(e *effective) []client.Object {
 			},
 		},
 		&rbacv1.RoleBinding{
-			APIVersion: rbacAPI, Kind: "RoleBinding",
+			APIVersion: rbacAPI, Kind: kindRoleBinding,
 			ObjectMeta: objectMeta(e, name),
 			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: kindRole, Name: name},
 			Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: e.name, Namespace: e.namespace}},
@@ -211,7 +216,7 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 		template.Labels[labelServing] = labelTrue
 	}
 	return &appsv1.Deployment{
-		APIVersion: "apps/v1", Kind: "Deployment",
+		APIVersion: appsAPI, Kind: kindDeployment,
 		ObjectMeta: objectMeta(e, e.name),
 		Spec: appsv1.DeploymentSpec{
 			Replicas: replicas,

@@ -30,7 +30,7 @@ type ToolProtocol string
 const (
 	// ProtocolMCP is MCP over Streamable HTTP, version 2026-07-28 with a fallback to 2025-11-25.
 	ProtocolMCP ToolProtocol = "mcp"
-	// ProtocolA2A is an A2A agent that CrewKube does not run (v0.4).
+	// ProtocolA2A is an A2A agent that CrewKube does not run (v0.5).
 	ProtocolA2A ToolProtocol = "a2a"
 )
 
@@ -38,7 +38,7 @@ const (
 // +kubebuilder:validation:XValidation:rule="has(self.serviceRef) != has(self.url)",message="a ToolProvider names exactly one of serviceRef or url"
 // +kubebuilder:validation:XValidation:rule="!has(self.path) || has(self.serviceRef)",message="path goes with serviceRef; a url carries its own path"
 type ToolProviderSpec struct {
-	// Protocol of the server: mcp, or a2a from v0.4.
+	// Protocol of the server: mcp, or a2a from v0.5.
 	Protocol ToolProtocol `json:"protocol"`
 
 	// ServiceRef names a Service of the namespace and its port, by number or name.
@@ -51,15 +51,15 @@ type ToolProviderSpec struct {
 	// +kubebuilder:validation:MaxLength=1024
 	Path string `json:"path,omitempty"`
 
-	// URL is the server's endpoint in another namespace, such as http://x.tools.svc/mcp. Addresses
-	// outside the cluster need the egress gateway (v0.4).
+	// URL is the server's endpoint in another namespace, such as http://x.tools.svc/mcp, or an https
+	// URL outside the cluster, which agents reach through the namespace's egress gateway.
 	// +optional
 	// +kubebuilder:validation:MaxLength=2048
 	// +kubebuilder:validation:Pattern=`^https?://`
 	URL string `json:"url,omitempty"`
 
-	// CredentialRef is a credential the gate sends instead of the agent's token, for servers that cannot
-	// verify Kubernetes tokens. The Secret must list toolprovider/<name> in its crewkube.com/usable-by annotation.
+	// CredentialRef is a credential sent instead of the agent's token, for servers that cannot verify
+	// Kubernetes tokens: by the gate, or by the egress gateway for a server outside the cluster. The Secret must list toolprovider/<name> in its crewkube.com/usable-by annotation.
 	// +optional
 	CredentialRef *ToolCredentialRef `json:"credentialRef,omitempty"`
 

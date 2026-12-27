@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -35,26 +36,37 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
-// ToolProviderReconciler checks each ToolProvider, resolves its address, and reports its users and the
-// Degraded reports of the Agents using it (0003 §3, 0001 §8). It never connects to the server.
+// ToolProviderReconciler checks each ToolProvider, resolves its address, keeps the namespace's egress
+// gateway in line with the ToolProviders outside the cluster, and reports users and the Degraded
+// reports of the Agents using it (0003 §3, 0001 §7.1, §8). It never connects to the server.
 type ToolProviderReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
 	// APIReader reads Secrets uncached: the operator caches only their metadata.
-	APIReader client.Reader
+	APIReader         client.Reader
+	GateImage         string
+	MetricsNamespaces []string
+	// EgressPrivateNetworks and EgressCA are the Helm values egressGateway.privateNetworks and .caBundle.
+	EgressPrivateNetworks []string
+	EgressCA              string
 }
 
 // +kubebuilder:rbac:groups=crewkube.com,resources=toolproviders,verbs=get;list;watch
 // +kubebuilder:rbac:groups=crewkube.com,resources=toolproviders/status,verbs=get;update;patch
 
-// Reconcile checks one ToolProvider.
+// Reconcile keeps the namespace's egress gateway, then checks one ToolProvider.
 func (r *ToolProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	egressReady, err := r.syncEgress(ctx, req.Namespace)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	var p crewkubev1alpha1.ToolProvider
 	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -65,8 +77,14 @@ func (r *ToolProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 	ready := metav1.Condition{Type: condReady, Status: metav1.ConditionTrue, Reason: condReady,
 		Message: "agents call this server through their gates", ObservedGeneration: p.Generation}
-	if reason != "" {
+	switch {
+	case reason != "":
 		ready.Status, ready.Reason, ready.Message, address = metav1.ConditionFalse, reason, msg, ""
+	case outside(&p) && !egressReady:
+		ready.Status, ready.Reason, address = metav1.ConditionFalse, "EgressGatewayUnavailable", ""
+		ready.Message = "the namespace's egress gateway has no available replica yet"
+	case outside(&p):
+		ready.Message = "agents call this server through the namespace's egress gateway"
 	}
 
 	var agents crewkubev1alpha1.AgentList
@@ -135,10 +153,13 @@ func (r *ToolProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1.
 		if perr != nil || u.Host == "" {
 			return "", reasonInvalidURL, "url must be an absolute http or https URL", nil
 		}
-		if !inCluster(p.Spec.URL) {
-			return "", "EgressGatewayRequired", "an address outside the cluster needs the egress gateway (v0.4)", nil
-		}
 		address = p.Spec.URL
+		if !inCluster(p.Spec.URL) {
+			if u.Scheme != "https" {
+				return "", reasonInvalidURL, "a url outside the cluster must use https", nil
+			}
+			address = egressURL(p.Namespace, p.Name)
+		}
 	}
 	if ref := p.Spec.CredentialRef; ref != nil {
 		var secret corev1.Secret
@@ -158,6 +179,62 @@ func (r *ToolProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1.
 		}
 	}
 	return address, "", "", nil
+}
+
+// outside says whether agents reach a ToolProvider through the egress gateway.
+func outside(p *crewkubev1alpha1.ToolProvider) bool {
+	return p.Spec.URL != "" && !inCluster(p.Spec.URL)
+}
+
+// syncEgress applies the namespace's egress gateway for its usable ToolProviders outside the cluster,
+// or removes it when there is none, and says whether it has an available replica.
+func (r *ToolProviderReconciler) syncEgress(ctx context.Context, ns string) (bool, error) {
+	var list crewkubev1alpha1.ToolProviderList
+	if err := r.List(ctx, &list, client.InNamespace(ns)); err != nil {
+		return false, err
+	}
+	var providers []*crewkubev1alpha1.ToolProvider
+	for i := range list.Items {
+		p := &list.Items[i]
+		if !outside(p) || !p.DeletionTimestamp.IsZero() {
+			continue
+		}
+		// Only a ToolProvider that passes its checks is served: its Secret must allow it (0001 §7.2).
+		if _, reason, _, err := r.check(ctx, p); err != nil {
+			return false, err
+		} else if reason == "" {
+			providers = append(providers, p)
+		}
+	}
+	if len(providers) == 0 {
+		for _, o := range egressObjects(ns) {
+			if err := r.Delete(ctx, o); err != nil && !apierrors.IsNotFound(err) {
+				return false, err
+			}
+		}
+		return false, nil
+	}
+	slices.SortFunc(providers, func(a, b *crewkubev1alpha1.ToolProvider) int { return strings.Compare(a.Name, b.Name) })
+	c, err := discoverCluster(ctx, r.Client, r.GateImage, r.MetricsNamespaces)
+	if err != nil {
+		return false, err
+	}
+	objs, err := renderEgress(ns, providers, egressSettings{privateNetworks: r.EgressPrivateNetworks, ca: r.EgressCA}, c)
+	if err != nil {
+		return false, err
+	}
+	for _, o := range objs {
+		if err := applyObject(ctx, r.Client, o); err != nil {
+			return false, err
+		}
+	}
+	var d appsv1.Deployment
+	if err := r.Get(ctx, types.NamespacedName{Namespace: ns, Name: egressName}, &d); err != nil {
+		return false, client.IgnoreNotFound(err)
+	}
+	// Only once no Pod of an older configuration is left: it may lack a new ToolProvider.
+	s := d.Status
+	return s.ObservedGeneration >= d.Generation && s.Replicas == s.UpdatedReplicas && s.AvailableReplicas > 0, nil
 }
 
 func usesToolProvider(a *crewkubev1alpha1.Agent, name string) bool {
@@ -185,5 +262,8 @@ func (r *ToolProviderReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&crewkubev1alpha1.Agent{}, inNamespace).
 		Watches(&corev1.Service{}, inNamespace).
 		Watches(&corev1.Secret{}, inNamespace, builder.OnlyMetadata).
+		Watches(&appsv1.Deployment{}, inNamespace, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {
+			return o.GetName() == egressName
+		}))).
 		Complete(r)
 }

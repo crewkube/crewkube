@@ -55,6 +55,8 @@ func main() {
 		"time between failing readiness and closing the port on shutdown")
 	gatewayPath := flag.String("gateway-config", "",
 		"run as the namespace's model gateway with this configuration (0001 §5)")
+	egressPath := flag.String("egress-config", "",
+		"run as the namespace's egress gateway with this configuration (0001 §7.1)")
 	fetchSkills := flag.String("fetch-skills", "",
 		"fetch these OCI skills (a JSON list) into -skills-dir and exit: the agent Pod's init container")
 	skillsDir := flag.String("skills-dir", "/skills", "where -fetch-skills writes the skills")
@@ -115,6 +117,10 @@ func main() {
 	}
 	if *gatewayPath != "" {
 		runGateway(log, fail, *gatewayPath, *listen, *metricsAddr, *apiURL, *drainDelay)
+		return
+	}
+	if *egressPath != "" {
+		runEgress(log, fail, *egressPath, *listen, *metricsAddr, *apiURL, *drainDelay)
 		return
 	}
 	agent, err := protocol.ReadAgentConfig(*agentPath)
@@ -401,7 +407,43 @@ func runGateway(log *slog.Logger, fail func(string, error), path, listen, metric
 	if err != nil {
 		fail("agent lookup unavailable", err)
 	}
-	g := gate.NewGateway(f, verifier, admitter)
+	log.Info("model gateway started", "namespace", f.Namespace, "providers", len(f.Providers))
+	serveGateway(ctx, fail, gate.NewGateway(f, verifier, admitter), listen, metricsAddr, drainDelay)
+	log.Info("model gateway stopped")
+}
+
+// runEgress serves the egress gateway until SIGTERM, then drains like the gate.
+func runEgress(log *slog.Logger, fail func(string, error), path, listen, metricsAddr, apiURL string,
+	drainDelay time.Duration) {
+	f, err := gate.ReadEgressFile(path)
+	if err != nil {
+		fail("invalid egress gateway configuration", err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	verifier, err := gate.KubernetesVerifier(ctx, apiURL, saDir+"ca.crt", saDir+"token", gate.EgressAudience(f.Namespace))
+	if err != nil {
+		fail("gate token verification unavailable", err)
+	}
+	admitter, err := gate.NewKubernetesAdmitter(apiURL, saDir+"ca.crt", saDir+"token")
+	if err != nil {
+		fail("agent lookup unavailable", err)
+	}
+	g, err := gate.NewEgressGateway(f, verifier, admitter)
+	if err != nil {
+		fail("invalid egress gateway configuration", err)
+	}
+	log.Info("egress gateway started", "namespace", f.Namespace, "toolProviders", len(f.ToolProviders))
+	serveGateway(ctx, fail, g, listen, metricsAddr, drainDelay)
+	log.Info("egress gateway stopped")
+}
+
+// serveGateway serves a gateway's port and metrics until ctx ends, then drains.
+func serveGateway(ctx context.Context, fail func(string, error), g interface {
+	Handler() http.Handler
+	Metrics() http.Handler
+	Drain()
+}, listen, metricsAddr string, drainDelay time.Duration) {
 	public := &http.Server{Addr: listen, Handler: g.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	metricsSrv := &http.Server{Addr: metricsAddr, Handler: g.Metrics(), ReadHeaderTimeout: 10 * time.Second}
 	for _, s := range []*http.Server{public, metricsSrv} {
@@ -411,14 +453,12 @@ func runGateway(log *slog.Logger, fail func(string, error), path, listen, metric
 			}
 		}()
 	}
-	log.Info("model gateway started", "namespace", f.Namespace, "providers", len(f.Providers))
 	<-ctx.Done()
 	g.Drain()
 	time.Sleep(drainDelay)
-	// Model answers can stream for minutes; the Pod's grace period bounds the wait.
+	// Model answers and tool calls can stream for minutes; the Pod's grace period bounds the wait.
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	_ = public.Shutdown(shutdown)
 	_ = metricsSrv.Shutdown(shutdown)
-	log.Info("model gateway stopped")
 }

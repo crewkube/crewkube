@@ -60,6 +60,13 @@ spec:
             {{- with .Values.userIssuers }}
             - --user-issuers={{ toJson . }}
             {{- end }}
+            - --cluster-domain={{ .Values.clusterDomain }}
+            {{- with .Values.egressGateway.privateNetworks }}
+            - --egress-private-networks={{ join "," . }}
+            {{- end }}
+            {{- if .Values.egressGateway.caBundle }}
+            - --egress-ca-file=/etc/crewkube/egress-ca/ca.pem
+            {{- end }}
           env:
             # The operator keeps the webhook's certificate in a Secret of its own namespace.
             - name: POD_NAMESPACE
@@ -102,11 +109,35 @@ spec:
             - name: webhook-certs
               mountPath: /tmp/k8s-webhook-server/serving-certs
               readOnly: true
+            {{- if .Values.egressGateway.caBundle }}
+            - name: egress-ca
+              mountPath: /etc/crewkube/egress-ca
+              readOnly: true
+            {{- end }}
       volumes:
         - name: webhook-certs
           secret:
             secretName: crewkube-webhook-cert
+        {{- if .Values.egressGateway.caBundle }}
+        - name: egress-ca
+          configMap:
+            name: crewkube-egress-ca
+        {{- end }}
 ---
+{{- if .Values.egressGateway.caBundle }}
+# CA certificates the egress gateways trust; the operator copies them into each gateway's configuration.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: crewkube-egress-ca
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+data:
+  ca.pem: |
+    {{- .Values.egressGateway.caBundle | nindent 4 }}
+---
+{{- end }}
 # KEDA reads the queued run counts of OnDemand agents here (counts only).
 apiVersion: v1
 kind: Service

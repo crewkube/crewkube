@@ -12,11 +12,30 @@ One connection to an existing MCP server. Agents use its tools by name with the 
 | `spec.protocol` | string, required | `mcp`: MCP over Streamable HTTP, version 2026-07-28 with a fallback to 2025-11-25. (`a2a` is refused with `UnsupportedProtocol` until v0.5.) |
 | `spec.serviceRef` | `{name, port}` | A Service of the namespace and its port, by number or name. One of `serviceRef` and `url`. |
 | `spec.path` | string | Path of the MCP endpoint with `serviceRef`. Default `/mcp`. |
-| `spec.url` | string | The server's endpoint in another namespace, such as `http://x.tools.svc/mcp`. An address outside the cluster reports `EgressGatewayRequired`. |
-| `spec.credentialRef` | `{name, key, header}` | A credential the gate sends instead of the agent's token, for servers that cannot verify Kubernetes tokens. Sent in `header` unchanged, default `Authorization: Bearer <credential>`. The Secret must list `toolprovider/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
+| `spec.url` | string | The server's endpoint in another namespace, such as `http://x.tools.svc/mcp`, or, from v0.5, outside the cluster, such as `https://mcp.example.com/mcp`. Outside the cluster only `https` is allowed (else `InvalidURL`), and agents reach it through the namespace's [egress gateway](#servers-outside-the-cluster). |
+| `spec.credentialRef` | `{name, key, header}` | A credential sent instead of the agent's token, for servers that cannot verify Kubernetes tokens: by the gate, or for a server outside the cluster by the egress gateway, so it never enters an agent Pod. Sent in `header` unchanged, default `Authorization: Bearer <credential>`. The Secret must list `toolprovider/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
 | `spec.access[].agentSelector` | LabelSelector | Which Agents of the namespace may use the server. Default: every Agent. |
 | `status.address` | string | The endpoint as the gates call it. |
 | `status.usedBy` | int | Agents with a tool on this server that `access` admits. |
 | `status.conditions` | list | `Ready`, and `Degraded` while Agents report the server failing ("n of m Agents ..."). |
 
 Without a credential, the gate sends a ServiceAccount token of the agent with the audience `crewkube.com/<namespace>/<toolprovider>`, which the server can verify with a TokenReview. Gates discover the granted tools at startup and every 30 seconds; a missing tool or an unreachable server makes the Agent `Degraded`.
+
+## Servers outside the cluster
+
+From v0.5, a namespace with a ToolProvider whose `url` is outside the cluster gets an **egress gateway**: the Deployment `crewkube-egress-gateway` (two replicas, the gate image in egress mode), its Service, ServiceAccount, and NetworkPolicies. The operator generates it and removes it with the last such ToolProvider. It is the only way from the namespace's agents to the internet for tools:
+
+- **No open proxy.** The gate calls `http://crewkube-egress-gateway/toolproviders/<name>` with a token for the gateway (audience `crewkube.com/<namespace>/egress-gateway`). The gateway checks that the calling Agent has a tool on that ToolProvider and that its `access` admits it, then sends the call to the ToolProvider's own `url`. No caller ever names an address.
+- **The credential stays in the gateway.** It mounts the Secret of `credentialRef`; agent Pods never hold it, and the gate's token never leaves the cluster.
+- **No way back into the cluster.** The gateway checks every address it connects to, after DNS resolution: loopback, link-local (cloud metadata such as `169.254.169.254`), private, shared, and reserved addresses are refused (`502 ToolFailed`), so a name that resolves into the cluster or a private network fails. Its NetworkPolicy allows only the DNS, the API server, and the ToolProviders' ports on public addresses.
+- **HTTPS only**, with the system's CA certificates.
+
+The ToolProvider is `Ready` once the gateway has an available replica (`EgressGatewayUnavailable` until then); its `status.address` names the gateway. Helm values:
+
+| Value | Default | Meaning |
+|---|---|---|
+| `egressGateway.privateNetworks` | `[]` | CIDRs outside the cluster that the gateway may reach although they are private, such as a company network: `[10.20.0.0/16]`. Loopback and link-local addresses stay refused. |
+| `egressGateway.caBundle` | `""` | Extra CA certificates (PEM) the gateway trusts, for servers with a company CA. |
+| `clusterDomain` | `cluster.local` | The cluster's DNS domain: names under `.svc.<domain>` are in the cluster, others outside. |
+
+Metrics on port 9090: `crewkube_egress_gateway_requests_total{agent, toolprovider, status}` and `crewkube_egress_gateway_request_duration_seconds{toolprovider}`.

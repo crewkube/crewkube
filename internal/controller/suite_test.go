@@ -123,7 +123,8 @@ var _ = BeforeSuite(func() {
 	Expect((&SkillReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader(),
 		HTTP: &http.Client{Transport: toRegistry}}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&AgentRunReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader()}).SetupWithManager(mgr)).To(Succeed())
-	Expect((&ToolProviderReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader()}).
+	Expect((&ToolProviderReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader(),
+		GateImage: "gate:test", EgressPrivateNetworks: []string{"10.20.0.0/16"}}).
 		SetupWithManager(mgr)).To(Succeed())
 	Expect((&InterfaceContractReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&AgentPolicyReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr)).To(Succeed())

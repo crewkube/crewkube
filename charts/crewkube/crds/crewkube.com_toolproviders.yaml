@@ -123,8 +123,8 @@ spec:
                 type: array
               credentialRef:
                 description: |-
-                  CredentialRef is a credential the gate sends instead of the agent's token, for servers that cannot
-                  verify Kubernetes tokens. The Secret must list toolprovider/<name> in its crewkube.com/usable-by annotation.
+                  CredentialRef is a credential sent instead of the agent's token, for servers that cannot verify
+                  Kubernetes tokens: by the gate, or by the egress gateway for a server outside the cluster. The Secret must list toolprovider/<name> in its crewkube.com/usable-by annotation.
                 properties:
                   header:
                     description: 'Header carries the credential unchanged. Default:
@@ -149,7 +149,7 @@ spec:
                 pattern: ^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$
                 type: string
               protocol:
-                description: 'Protocol of the server: mcp, or a2a from v0.4.'
+                description: 'Protocol of the server: mcp, or a2a from v0.5.'
                 enum:
                 - mcp
                 - a2a
@@ -174,8 +174,8 @@ spec:
                 type: object
               url:
                 description: |-
-                  URL is the server's endpoint in another namespace, such as http://x.tools.svc/mcp. Addresses
-                  outside the cluster need the egress gateway (v0.4).
+                  URL is the server's endpoint in another namespace, such as http://x.tools.svc/mcp, or an https
+                  URL outside the cluster, which agents reach through the namespace's egress gateway.
                 maxLength: 2048
                 pattern: ^https?://
                 type: string

@@ -86,7 +86,7 @@ spec:
 - **Who may use it.** `access` limits which agents may name it. The server still decides what each agent may do.
 - **How the server knows the agent.** By default it receives a token of the calling agent, issued for this ToolProvider, which it can verify. A server that cannot verify Kubernetes tokens gets a credential instead, from a Secret named in `credentialRef` whose annotation `crewkube.com/usable-by` names the ToolProvider.
 - **Status.** `kubectl get toolproviders` shows each server's agents, and whether any of them reports it unreachable or missing a tool.
-- **Servers outside the cluster** are reached only through the egress gateway (v0.5).
+- **Servers outside the cluster** (v0.5) are reached only through the namespace's [egress gateway](../reference/toolprovider.md#servers-outside-the-cluster), which CrewKube generates. It sends each call only to the ToolProvider's own HTTPS address, holds the credential, and never connects into the cluster or a private network.
 
 ## How a tool call works
 

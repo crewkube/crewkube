@@ -216,6 +216,12 @@ func (e *effective) addToolProviderTool(a *crewkubev1alpha1.Agent, t crewkubev1a
 	if target.OutputSchema != nil {
 		gt.OutputSchema = compact(target.OutputSchema.Raw)
 	}
+	if outside(p) {
+		// The egress gateway holds the credential and checks the agent by this token (0001 §7.1).
+		e.toolAudiences[egressTokenFile] = gate.EgressAudience(a.Namespace)
+		gt.TokenFile = serviceAccountDir + egressTokenFile
+		return nil
+	}
 	if ref := p.Spec.CredentialRef; ref != nil {
 		file := "toolprovider-credential-" + p.Name
 		e.toolSecrets[file] = corev1.SecretKeySelector{Name: ref.Name, Key: ref.Key}

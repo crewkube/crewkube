@@ -170,7 +170,7 @@ func onDemandObjects(e *effective) []client.Object {
 	route := &unstructured.Unstructured{Object: map[string]any{
 		"spec": map[string]any{
 			"target":        map[string]any{"service": podsServiceName(e.name), "port": int64(80)},
-			"rules":         []any{map[string]any{"hosts": []any{e.name, host, host + ".svc", host + ".svc.cluster.local"}}},
+			"rules":         []any{map[string]any{"hosts": []any{e.name, host, host + ".svc", host + ".svc." + ClusterDomain}}},
 			"scalingMetric": map[string]any{"concurrency": map[string]any{"targetValue": int64(e.gate.Concurrency)}},
 			// The interceptor waits at most the agent's deadline for a Pod and for the answer; the gate keeps the deadline itself.
 			"timeouts": map[string]any{"readiness": e.timeout.String(), "request": e.timeout.String(),

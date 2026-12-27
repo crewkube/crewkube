@@ -114,6 +114,13 @@ func main() {
 		"The address KEDA reads OnDemand agents' queued run counts from; empty serves none.")
 	flag.StringVar(&runCountsURL, "run-counts-url", "",
 		"The URL KEDA reaches the run counts at, e.g. http://crewkube-controller-manager-runs.crewkube-system:8090.")
+	var egressNetworks, egressCAFile string
+	flag.StringVar(&controller.ClusterDomain, "cluster-domain", "cluster.local",
+		"The cluster's DNS domain: names under .svc.<domain> are in the cluster, others go through a gateway.")
+	flag.StringVar(&egressNetworks, "egress-private-networks", "",
+		"Comma-separated CIDRs outside the cluster that egress gateways may reach although they are private.")
+	flag.StringVar(&egressCAFile, "egress-ca-file", "",
+		"PEM file with extra CA certificates egress gateways trust for ToolProviders outside the cluster.")
 	var flowEngine bool
 	var flowEngineURL, flowEngineAccount, flowAddr string
 	flag.BoolVar(&flowEngine, "flow-engine", false,
@@ -291,8 +298,18 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "interfacecontract")
 		os.Exit(1)
 	}
+	var egressCA []byte
+	if egressCAFile != "" {
+		if egressCA, err = os.ReadFile(egressCAFile); err != nil {
+			setupLog.Error(err, "Cannot read the egress gateways' CA certificates")
+			os.Exit(1)
+		}
+	}
 	if err := (&controller.ToolProviderReconciler{
 		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader(),
+		GateImage: gateImage, MetricsNamespaces: scrapers,
+		EgressPrivateNetworks: strings.FieldsFunc(egressNetworks, func(r rune) bool { return r == ',' }),
+		EgressCA:              string(egressCA),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "toolprovider")
 		os.Exit(1)

@@ -63,9 +63,12 @@ func destinations(e *effective, otlpEndpoint string) []destination {
 		}
 	}
 	for _, t := range e.gate.Tools {
-		if t.Peer {
+		switch {
+		case t.Peer:
 			out = append(out, destination{url: t.URL, pods: map[string]string{labelAgent: peerName(t.URL)}})
-		} else {
+		case peerName(t.URL) == egressName:
+			out = append(out, destination{url: t.URL, pods: egressLabels()})
+		default:
 			out = append(out, destination{url: t.URL})
 		}
 	}
@@ -106,7 +109,7 @@ func peerName(raw string) string {
 }
 
 // serviceOf names the Service a URL addresses inside the cluster: a single-label host is a Service
-// of the given namespace; <service>.<namespace>, with or without .svc or .svc.cluster.local, one of
+// of the given namespace; <service>.<namespace>, with or without .svc or .svc.<cluster domain>, one of
 // that namespace. Other hosts, and IP addresses, name no Service.
 func serviceOf(raw, namespace string) (types.NamespacedName, bool) {
 	u, err := url.Parse(raw)
@@ -117,7 +120,7 @@ func serviceOf(raw, namespace string) (types.NamespacedName, bool) {
 	if host == "" || net.ParseIP(host) != nil {
 		return types.NamespacedName{}, false
 	}
-	host = strings.TrimSuffix(strings.TrimSuffix(host, ".cluster.local"), ".svc")
+	host = strings.TrimSuffix(strings.TrimSuffix(host, "."+ClusterDomain), ".svc")
 	labels := strings.Split(host, ".")
 	switch len(labels) {
 	case 1:

@@ -47,6 +47,19 @@ agents:
   onDemand:
     kedaNamespace: keda
 
+# The cluster's DNS domain: URLs under .svc.<domain> are in the cluster; others go through the model
+# or egress gateway.
+clusterDomain: cluster.local
+
+# The egress gateway CrewKube generates in a namespace with a ToolProvider outside the cluster: its
+# only way out to the internet. It never connects to the cluster or to private networks, except these.
+egressGateway:
+  # CIDRs outside the cluster that the gateway may reach although they are private, such as a company
+  # network: [10.20.0.0/16]. Loopback and link-local addresses (cloud metadata) are never reachable.
+  privateNetworks: []
+  # Extra CA certificates (PEM) the gateway trusts for those servers, besides the system's.
+  caBundle: ""
+
 # Cost budgets: model prices (ModelProvider spec.models[].pricing) and limits (maxCost) are plain
 # amounts in this one currency; it names them in the audit lines.
 cost:

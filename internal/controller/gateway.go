@@ -71,8 +71,11 @@ func providerURL(p *crewkubev1alpha1.ModelProvider) string {
 	return defaultProviderURLs[p.Spec.Type]
 }
 
-// inCluster says whether a URL names a Service in the cluster: a single-label host, or one in .svc.
-// shortcut: other cluster-internal names count as outside, which only adds the gateway hop; recognize a custom cluster domain when users need it.
+// ClusterDomain is the cluster's DNS domain (Helm value clusterDomain), set once at startup.
+var ClusterDomain = "cluster.local"
+
+// inCluster says whether a URL names a Service in the cluster: a single-label host, or one in .svc or
+// .svc.<cluster domain>. Other names count as outside: models and tools there go through a gateway.
 func inCluster(raw string) bool {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -80,7 +83,7 @@ func inCluster(raw string) bool {
 	}
 	host := u.Hostname()
 	return host != "" && net.ParseIP(host) == nil &&
-		(!strings.Contains(host, ".") || strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc.cluster.local"))
+		(!strings.Contains(host, ".") || strings.HasSuffix(host, ".svc") || strings.HasSuffix(host, ".svc."+ClusterDomain))
 }
 
 // viaGateway says whether Agents reach the provider through the namespace's model gateway:
@@ -144,19 +147,19 @@ func renderGateway(namespace string, providers []*crewkubev1alpha1.ModelProvider
 
 	sa := &corev1.ServiceAccount{APIVersion: "v1", Kind: kindServiceAccount, ObjectMeta: gatewayMeta(namespace)}
 	role := &rbacv1.Role{
-		APIVersion: "rbac.authorization.k8s.io/v1", Kind: kindRole, ObjectMeta: gatewayMeta(namespace),
+		APIVersion: rbacAPI, Kind: kindRole, ObjectMeta: gatewayMeta(namespace),
 		// The gateway reads the Agent and the ModelProvider to check access; never Secrets, which are mounted.
 		Rules: []rbacv1.PolicyRule{{APIGroups: []string{crewkubev1alpha1.GroupVersion.Group},
 			Resources: []string{"agents", "agentprofiles", "agentmemories", "agentknowledges", "modelproviders"}, Verbs: []string{verbGet}}},
 	}
 	binding := &rbacv1.RoleBinding{
-		APIVersion: "rbac.authorization.k8s.io/v1", Kind: "RoleBinding", ObjectMeta: gatewayMeta(namespace),
+		APIVersion: rbacAPI, Kind: kindRoleBinding, ObjectMeta: gatewayMeta(namespace),
 		RoleRef:  rbacv1.RoleRef{APIGroup: "rbac.authorization.k8s.io", Kind: kindRole, Name: gatewayName},
 		Subjects: []rbacv1.Subject{{Kind: kindServiceAccount, Name: gatewayName, Namespace: namespace}},
 	}
 	cm := &corev1.ConfigMap{APIVersion: "v1", Kind: kindConfigMap, ObjectMeta: gatewayMeta(namespace),
 		Data: map[string]string{configFile: string(data)}}
-	svc := &corev1.Service{APIVersion: "v1", Kind: "Service", ObjectMeta: gatewayMeta(namespace),
+	svc := &corev1.Service{APIVersion: "v1", Kind: kindService, ObjectMeta: gatewayMeta(namespace),
 		Spec: corev1.ServiceSpec{
 			Selector: gatewayLabels(),
 			Ports: []corev1.ServicePort{
@@ -182,14 +185,14 @@ func urlPort(raw string) int32 {
 
 func gatewayDeployment(namespace, digest string, keys []corev1.VolumeProjection, longestRun time.Duration,
 	c cluster) *appsv1.Deployment {
-	volumes := []corev1.Volume{{Name: "config", ConfigMap: &corev1.ConfigMapVolumeSource{Name: gatewayName}}}
-	mounts := []corev1.VolumeMount{{Name: "config", MountPath: "/etc/crewkube/gateway", ReadOnly: true}}
+	volumes := []corev1.Volume{{Name: volumeConfig, ConfigMap: &corev1.ConfigMapVolumeSource{Name: gatewayName}}}
+	mounts := []corev1.VolumeMount{{Name: volumeConfig, MountPath: "/etc/crewkube/gateway", ReadOnly: true}}
 	if len(keys) > 0 {
 		volumes = append(volumes, corev1.Volume{Name: "keys", Projected: &corev1.ProjectedVolumeSource{Sources: keys}})
 		mounts = append(mounts, corev1.VolumeMount{Name: "keys", MountPath: gatewayKeysPath, ReadOnly: true})
 	}
 	return &appsv1.Deployment{
-		APIVersion: "apps/v1", Kind: "Deployment", ObjectMeta: gatewayMeta(namespace),
+		APIVersion: appsAPI, Kind: kindDeployment, ObjectMeta: gatewayMeta(namespace),
 		Spec: appsv1.DeploymentSpec{
 			Replicas: new(int32(2)),
 			Selector: &metav1.LabelSelector{MatchLabels: gatewayLabels()},
@@ -233,7 +236,7 @@ func gatewayIngress(namespace string, c cluster) *networkingv1.NetworkPolicy {
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
 			Ingress: withMetricsRule([]networkingv1.NetworkPolicyIngressRule{{
 				From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{
-					MatchLabels: map[string]string{labelName: "crewkube-agent"}}}},
+					MatchLabels: map[string]string{labelName: agentAppName}}}},
 				Ports: []networkingv1.NetworkPolicyPort{port(8080, corev1.ProtocolTCP)},
 			}}, c),
 		},

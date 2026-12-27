@@ -642,13 +642,75 @@ var _ = Describe("ToolProviders", func() {
 		}).Should(Succeed())
 		Eventually(func() string { return readyReason(status(ns)()) }).Should(Equal("True/Ready"))
 
-		outside := toolProvider(ns)
-		outside.Name, outside.Spec.ServiceRef, outside.Spec.URL = "outside", nil, "https://mcp.example.com/mcp"
-		Expect(k8sClient.Create(ctx, outside)).To(Succeed())
-		Eventually(func() string {
-			var got crewkubev1alpha1.ToolProvider
-			_ = k8sClient.Get(ctx, client.ObjectKeyFromObject(outside), &got)
-			return readyReason(&got.Status)
-		}).Should(Equal("False/EgressGatewayRequired"))
+	})
+
+	It("reaches a server outside the cluster through the generated egress gateway, which alone holds its credential", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		p := toolProvider(ns)
+		p.Spec.ServiceRef, p.Spec.URL = nil, "http://mcp.example.com/mcp"
+		Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		Eventually(func() string { return readyReason(status(ns)()) }).Should(Equal("False/InvalidURL"))
+		egress := func() *appsv1.Deployment {
+			var d appsv1.Deployment
+			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: egressName}, &d); err != nil {
+				return nil
+			}
+			return &d
+		}
+		Consistently(egress, "300ms").Should(BeNil())
+
+		Expect(k8sClient.Create(ctx, &corev1.Secret{Name: "gh", Namespace: ns,
+			Annotations: map[string]string{annotationUsableBy: "toolprovider/github"}, Data: map[string][]byte{"token": []byte("x")}})).To(Succeed())
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(p), p); err != nil {
+				return err
+			}
+			p.Spec.URL = "https://mcp.example.com:8443/mcp"
+			p.Spec.CredentialRef = &crewkubev1alpha1.ToolCredentialRef{Name: "gh", Key: "token", Header: "X-Api-Key"}
+			return k8sClient.Update(ctx, p)
+		}).Should(Succeed())
+		Eventually(egress).ShouldNot(BeNil())
+		Eventually(func() string { return readyReason(status(ns)()) }).Should(Equal("False/EgressGatewayUnavailable"))
+		gw := egress()
+		Expect(gw.Spec.Template.Spec.Containers[0].Args).To(Equal([]string{"--egress-config=" + gate.EgressFilePath}))
+		Expect(gw.Spec.Template.Spec.Volumes[1].Projected.Sources[0].Secret.Name).To(Equal("gh"))
+		var cm corev1.ConfigMap
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: egressName}, &cm)).To(Succeed())
+		var file gate.EgressFile
+		Expect(json.Unmarshal([]byte(cm.Data["config.json"]), &file)).To(Succeed())
+		Expect(file.Namespace).To(Equal(ns))
+		Expect(file.PrivateNetworks).To(Equal([]string{"10.20.0.0/16"}))
+		Expect(file.ToolProviders).To(HaveKeyWithValue("github", gate.EgressTarget{URL: "https://mcp.example.com:8443/mcp",
+			CredentialFile: egressKeysPath + "/github", CredentialHeader: "X-Api-Key"}))
+		var np networkingv1.NetworkPolicy
+		Eventually(func() error {
+			return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: egressName + "-egress"}, &np)
+		}).Should(Succeed())
+		internet := np.Spec.Egress[len(np.Spec.Egress)-1]
+		Expect(internet.Ports).To(HaveLen(1))
+		Expect(internet.Ports[0].Port.IntVal).To(Equal(int32(8443)))
+		Expect(internet.To).To(ContainElement(HaveField("IPBlock.CIDR", "10.20.0.0/16")))
+
+		gw.Status = appsv1.DeploymentStatus{ObservedGeneration: gw.Generation, Replicas: 2, UpdatedReplicas: 2,
+			ReadyReplicas: 1, AvailableReplicas: 1}
+		Expect(k8sClient.Status().Update(ctx, gw)).To(Succeed())
+		Eventually(func() string { return readyReason(status(ns)()) }).Should(Equal("True/Ready"))
+		Expect(status(ns)().Address).To(Equal("http://" + egressName + "." + ns + ".svc/toolproviders/github"))
+
+		// The agent's gate calls the gateway with a token for it; the credential never reaches the agent Pod.
+		user := mcpAgent(false)
+		user.Namespace = ns
+		Expect(k8sClient.Create(ctx, user)).To(Succeed())
+		Eventually(deploymentOf(ns)).ShouldNot(BeNil())
+		sources := deploymentOf(ns)().Spec.Template.Spec.Volumes[0].Projected.Sources
+		Expect(sources).To(ContainElement(HaveField("ServiceAccountToken", HaveField("Audience", gate.EgressAudience(ns)))))
+		Expect(sources).NotTo(ContainElement(HaveField("Secret", Not(BeNil()))))
+		var cfg corev1.ConfigMap
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: configMapRef(deploymentOf(ns)())}, &cfg)).To(Succeed())
+		Expect(cfg.Data["gate.json"]).To(ContainSubstring(`"url": "http://` + egressName + "." + ns + `.svc/toolproviders/github"`))
+
+		Expect(k8sClient.Delete(ctx, p)).To(Succeed())
+		Eventually(egress).Should(BeNil())
 	})
 })

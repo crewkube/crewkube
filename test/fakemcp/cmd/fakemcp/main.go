@@ -34,6 +34,8 @@ func main() {
 		"the tools to list, as a JSON array of {name, description, inputSchema}")
 	stateless := flag.Bool("stateless", true, "serve without sessions")
 	credential := flag.String("credential-header", "", "a credential header to record")
+	tlsCert := flag.String("tls-cert", "", "serve HTTPS with this certificate (PEM), as a server outside the cluster")
+	tlsKey := flag.String("tls-key", "", "the certificate's key (PEM)")
 	flag.Parse()
 
 	var list []fakemcp.Tool
@@ -43,5 +45,8 @@ func main() {
 	s := fakemcp.New(list, *stateless)
 	s.CredentialHeader = *credential
 	srv := &http.Server{Addr: *listen, Handler: s, ReadHeaderTimeout: 10 * time.Second}
+	if *tlsCert != "" {
+		log.Fatal(srv.ListenAndServeTLS(*tlsCert, *tlsKey))
+	}
 	log.Fatal(srv.ListenAndServe())
 }
