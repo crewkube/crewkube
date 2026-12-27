@@ -91,7 +91,10 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 	esac
 
 .PHONY: test-e2e
-test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
+test-e2e: manifests generate fmt vet test-e2e-group ## Run the e2e tests. Expected an isolated environment using Kind.
+
+.PHONY: test-e2e-group
+test-e2e-group: setup-test-e2e ## Run the e2e specs of E2E_LABELS in KIND_CLUSTER, without generating code first.
 	@# The cluster goes away even when a test fails (recipes run with -e, so the failure is caught),
 	@# and the next run never reuses a dirty one.
 	@# E2E_LABELS selects specs by Ginkgo label, so CI runs the groups tools and blueprints in parallel.
@@ -168,6 +171,19 @@ vulncheck: ## Report known vulnerabilities in dependencies and the standard libr
 
 .PHONY: e2e
 e2e: test-e2e ## Run all end-to-end tests in their own kind cluster.
+
+.PHONY: e2e-parallel
+e2e-parallel: manifests generate fmt vet docker-build ## Run all end-to-end tests in two kind clusters at once.
+	@# Two halves of about the same length: blueprints and tools, and everything else. Each has its own
+	@# cluster and kubeconfig, because kind sets the current context of a shared one. Logs go to
+	@# /tmp/crewkube-e2e-{a,b}.log; memory and CPU are sampled every 30 s into /tmp/crewkube-e2e-usage.log.
+	@(while sleep 30; do date +%T; free -m | sed -n 2p; docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}'; done) \
+		> /tmp/crewkube-e2e-usage.log 2>&1 & sampler=$$!; \
+	group() { KUBECONFIG=/tmp/crewkube-e2e-$$1.kubeconfig $(MAKE) --no-print-directory test-e2e-group \
+		KIND_CLUSTER=crewkube-e2e-$$1 E2E_LABELS="$$2" > /tmp/crewkube-e2e-$$1.log 2>&1; }; \
+	group a 'blueprints || tools' & a=$$!; group b '!smoke && !tools && !blueprints' & b=$$!; \
+	rc=0; wait $$a || rc=1; wait $$b || rc=1; kill $$sampler; \
+	grep -a -h -E 'Ran [0-9]+ of|Passed|\[FAIL\]' /tmp/crewkube-e2e-a.log /tmp/crewkube-e2e-b.log; exit $$rc
 
 .PHONY: kind-up
 kind-up: ## Create a local kind cluster for manual testing.

@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -47,6 +48,9 @@ func curlAs(name, podLabels string, args ...string) (string, string) {
 
 // curlIn is curlAs in another namespace.
 func curlIn(namespace, name, podLabels string, args ...string) (string, string) {
+	if podLabels == "" {
+		return curlExec(namespace, args...)
+	}
 	pod := fmt.Sprintf("%s-%d", name, curlPods.Add(1))
 	run := []string{"-n", namespace, "run", pod, "--restart=Never", "--image=" + curlImage}
 	if podLabels != "" {
@@ -75,6 +79,46 @@ func curlIn(namespace, name, podLabels string, args ...string) (string, string) 
 
 // curlPods numbers the curl Pods of this test process.
 var curlPods atomic.Int64
+
+// curlExec sends a call without Pod labels from the namespace's long-lived caller Pod: starting a Pod per
+// call took most of the suite's time. Calls with labels keep a Pod of their own, because the labels make it
+// look like an agent's Pod to NetworkPolicies and selectors, and it must not outlive its call.
+func curlExec(namespace string, args ...string) (string, string) {
+	pod, err := callerPod(namespace)
+	if err != nil {
+		return "", err.Error()
+	}
+	cmd := append([]string{"-n", namespace, "exec", pod, "--", "curl", "-s", "--connect-timeout", "5", "--max-time", "120",
+		"-w", "\nSTATUS=%{http_code}\n"}, args...)
+	out, _ := utils.Run(exec.Command("kubectl", cmd...)) // curl's own failures still print the status line
+	if m := statusLine.FindStringSubmatchIndex(out); m != nil {
+		return out[m[2]:m[3]], strings.TrimSpace(out[:m[0]])
+	}
+	return "", out
+}
+
+// callerPods serializes creating the caller Pods: specs send concurrent calls.
+var callerPods sync.Mutex
+
+// callerPod returns the namespace's caller Pod, creating it when it is not running (first call, or its
+// namespace was deleted and created again).
+func callerPod(namespace string) (string, error) {
+	const pod = "curl-caller"
+	callerPods.Lock()
+	defer callerPods.Unlock()
+	phase, _ := exec.Command("kubectl", "-n", namespace, "get", "pod", pod, "-o", "jsonpath={.status.phase}").Output() // unlogged
+	if string(phase) == string(corev1.PodRunning) {
+		return pod, nil
+	}
+	_, _ = utils.Run(exec.Command("kubectl", "-n", namespace, "delete", "pod", pod, "--ignore-not-found", "--wait"))
+	// No grace period: sleep ignores SIGTERM, and a namespace deletion would wait for it.
+	_, err := utils.Run(exec.Command("kubectl", "-n", namespace, "run", pod, "--restart=Never", "--image="+curlImage,
+		`--overrides={"spec":{"terminationGracePeriodSeconds":0}}`, "--command", "--", "sleep", "86400"))
+	if err == nil {
+		_, err = utils.Run(exec.Command("kubectl", "-n", namespace, "wait", "--for=condition=Ready", "pod/"+pod, "--timeout=4m"))
+	}
+	return pod, err
+}
 
 const chatBody = `{"model":"qwen3:0.6b","messages":[{"role":"user","content":"hi"}]}`
 
