@@ -1,34 +1,18 @@
 ---
+template: home.html
 title: Agentic microservices on Kubernetes
 description: "Open-source, Kubernetes-native framework for building, deploying and operating agentic microservices: task-focused AI agents with typed, versioned service interfaces."
+hero_badge: Alpha · v0.4 · Apache 2.0
+hero_title: Agentic microservices on Kubernetes
+hero_lead: Build, deploy and operate task-focused AI agents as independent services with typed, versioned interfaces.
 hide:
   - navigation
   - toc
 ---
 
-<div class="ck-hero" markdown>
-
-<span class="ck-badge">Alpha · v0.4 · Apache 2.0</span>
-
-# The Kubernetes-Native Framework for Agentic Microservices
-
-CrewKube is an open-source, Kubernetes-native framework for building, deploying and operating **agentic microservices**. It brings the proven principles of microservice architecture to Agentic AI, enabling task-focused, independently deployable and scalable AI agents with typed, versioned service interfaces.
-
-Start with a single agent and evolve into sophisticated multi-agent applications without unnecessary infrastructure. Integrate AI agents seamlessly with your existing microservices, APIs and workflow engines, while retaining the freedom to choose your AI models and agent frameworks.
-
-[Get started](getting-started/index.md){ .md-button .md-button--primary }
-[Learn the concepts](concepts/index.md){ .md-button }
-
-</div>
-
 ## Why CrewKube
 
-CrewKube packages an agent as a Kubernetes service with a typed contract, caller authorization, and telemetry.
-
-<figure markdown="span" id="home-agentic-microservice">
-  ![Agents as microservices: clients reach services and agents through the same API gateway, and an event broker delivers events to agents; each agent is its own service with interfaces, tools, skills, memory, a CrewKube gate, and a runner; an agent calls existing services as tools and other agents as peers; only the model gateway reaches model providers such as OpenAI, Anthropic, Google, and Azure outside the cluster](assets/diagrams/core-architecture.svg)
-  <figcaption markdown="span">[Figure 1.1 · An agentic microservice](concepts/index.md#figure-1-1)</figcaption>
-</figure>
+Start with a single agent and evolve into multi-agent applications without unnecessary infrastructure. Integrate agents with your existing microservices, APIs and workflow engines, and keep the freedom to choose your AI models and agent frameworks.
 
 <div class="grid cards" markdown>
 
@@ -105,14 +89,6 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
                 enum: [low, high, critical]
           allowedCallers:
             - serviceAccount: incident-api
-      tools:
-        - name: summarizeLogs
-          description: Summarize incident log evidence.
-          target:
-            agent:
-              name: log-summary
-              interface: summarize
-              version: v1
     ```
 
 === "Deploy"
@@ -131,17 +107,22 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
       -d '{"title": "Checkout latency above 2s"}'
     ```
 
-[Walk through the example](getting-started/index.md){ .md-button }
+[Walk through the example](getting-started/index.md){ .md-button .md-button--primary }
+
+## How it fits together
+
+CrewKube packages an agent as a Kubernetes service with a typed contract, caller authorization, and telemetry.
+
+<figure markdown="span" id="home-agentic-microservice">
+  ![Agents as microservices: clients reach services and agents through the same API gateway, and an event broker delivers events to agents; each agent is its own service with interfaces, tools, skills, memory, a CrewKube gate, and a runner; an agent calls existing services as tools and other agents as peers; only the model gateway reaches model providers such as OpenAI, Anthropic, Google, and Azure outside the cluster](assets/diagrams/core-architecture.svg)
+  <figcaption markdown="span">[Figure 1.1 · An agentic microservice](concepts/index.md#figure-1-1)</figcaption>
+</figure>
 
 ## Roadmap
 
 | Milestone | Goal |
 |---|---|
-| **v0.1** | Operator, `Agent`, `Skill`, and `ModelProvider`, the built-in runner nano, CrewKube gate, model gateway, `kubectl` plugin: a single callable agent with typed output, including decision interfaces. |
-| **v0.2** | Distributed agents: peer calls, MCP tools, asynchronous runs, budgets across the call tree, backpressure, guardrails, OCI skills, applications. |
-| **v0.3** | Second runner, sessions and streaming, agent evaluation as a deployment gate, flows, events, agent policies, scale to zero. |
 | **v0.4** *(now)* | Durable runs on PostgreSQL, long-term memory and shared knowledge, tool approval, profiles, cost budgets, sandboxes. |
-| **v0.5** | Egress gateway, A2A and MCP adapters, A2A agents as tools, artifacts, a dashboard, memory on Redis. |
-| **v1beta1** | Stable API with a compatibility guarantee. |
+| **v0.5** *(next)* | Egress gateway, A2A and MCP adapters, A2A agents as tools, artifacts, a dashboard, memory on Redis. |
 
 [Full roadmap](community/roadmap.md){ .md-button }

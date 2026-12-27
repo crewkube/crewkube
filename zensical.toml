@@ -72,11 +72,12 @@ nav = [
 ]
 
 extra_css = ["assets/stylesheets/crewkube.css"]
-extra_javascript = ["assets/javascripts/version.js"]
+extra_javascript = ["assets/javascripts/version.js", "assets/javascripts/hero.js"]
 
 [project.theme]
 language = "en"
-# No Google Fonts: avoids sending visitor IPs to Google (GDPR); system fonts are used.
+custom_dir = "overrides" # landing page template
+# No Google Fonts: avoids sending visitor IPs to Google (GDPR); crewkube.css loads self-hosted fonts.
 font = false
 logo = "assets/logo/crewkube-logo.svg"
 favicon = "assets/favicon-32.png"
@@ -124,6 +125,56 @@ primary = "custom"
 accent = "custom"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to system preference"
+
+# Sidebar icons, by page address (overrides/partials/nav-item.html). Names: https://lucide.dev/icons
+[project.extra.nav_icons]
+"getting-started/install/" = "lucide/download"
+"getting-started/first-agent/" = "lucide/bot"
+"getting-started/interfaces/" = "lucide/plug"
+"getting-started/hosted-model/" = "lucide/cloud"
+"getting-started/skills/" = "lucide/sparkles"
+"getting-started/cluster-calls/" = "lucide/network"
+"getting-started/operate/" = "lucide/gauge"
+"getting-started/upgrade/" = "lucide/circle-arrow-up"
+"getting-started/uninstall/" = "lucide/trash-2"
+"concepts/agent/" = "lucide/bot"
+"concepts/interfaces/" = "lucide/plug"
+"concepts/tools/" = "lucide/wrench"
+"concepts/skills/" = "lucide/sparkles"
+"concepts/flows/" = "lucide/workflow"
+"concepts/gate/" = "lucide/door-open"
+"concepts/runner/" = "lucide/play"
+"concepts/models/" = "lucide/brain"
+"concepts/security/" = "lucide/shield-check"
+"concepts/policies/" = "lucide/scale"
+"concepts/memory/" = "lucide/database"
+"blueprints/ticket-triage/" = "lucide/ticket"
+"blueprints/pr-review/" = "lucide/git-pull-request"
+"blueprints/log-monitoring/" = "lucide/scroll-text"
+"blueprints/chat-assistant/" = "lucide/messages-square"
+"reference/agent/" = "lucide/bot"
+"reference/modelprovider/" = "lucide/brain"
+"reference/custom-runners/" = "lucide/play"
+"reference/toolprovider/" = "lucide/wrench"
+"reference/statestore/" = "lucide/database"
+"reference/interfacecontract/" = "lucide/file-json"
+"reference/agenttrigger/" = "lucide/zap"
+"reference/agentpolicy/" = "lucide/scale"
+"reference/agentprofile/" = "lucide/sliders-horizontal"
+"reference/agentmemory/" = "lucide/history"
+"reference/agentknowledge/" = "lucide/library"
+"reference/agentevaluation/" = "lucide/clipboard-check"
+"reference/flow/" = "lucide/workflow"
+"reference/skill/" = "lucide/sparkles"
+"reference/application/" = "lucide/boxes"
+"reference/agentrun/" = "lucide/activity"
+"reference/conditions/" = "lucide/list-checks"
+"reference/http-api/" = "lucide/globe"
+"reference/telemetry/" = "lucide/chart-line"
+"reference/kubectl-plugin/" = "lucide/terminal"
+"reference/versioning/" = "lucide/tag"
+"reference/assistants/" = "lucide/code-xml"
+"community/roadmap/" = "lucide/map"
 
 [project.markdown_extensions]
 abbr = {}
