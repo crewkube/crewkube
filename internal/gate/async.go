@@ -167,7 +167,7 @@ func (g *Gate) wake() {
 // Work runs queued async runs until ctx ends: first it marks the runs this Pod had claimed before a
 // restart as Interrupted, then it claims the oldest Accepted run whenever a concurrency slot is free.
 func (g *Gate) Work(ctx context.Context) {
-	if g.cfg.Runs == nil {
+	if g.cfg.Runs == nil || g.cfg.AcceptOnly {
 		return
 	}
 	g.interruptOwn(ctx, "the gate restarted during the run")
@@ -181,6 +181,37 @@ func (g *Gate) Work(ctx context.Context) {
 			return
 		case <-tick.C:
 		case <-g.wakeup:
+		}
+	}
+}
+
+// RunOne claims the run name and runs it to its end: the gate of a Job mode agent's run, which the
+// operator started for it (0001 §9). It returns at once when the run is no longer queued (cancelled, or
+// claimed by an earlier attempt), and when ctx ends before it could claim it.
+func (g *Gate) RunOne(ctx context.Context, name string) {
+	tick := time.NewTicker(claimInterval)
+	defer tick.Stop()
+	for {
+		run, err := g.cfg.Runs.Get(ctx, name)
+		if errors.Is(err, errRunNotFound) || (err == nil && phaseOf(run) != crewkubev1alpha1.RunAccepted) {
+			return
+		}
+		if err == nil && g.runnerOK(ctx, "/health/ready") == nil && g.slot() {
+			err = g.cfg.Runs.SetPhase(ctx, name, run.ResourceVersion, crewkubev1alpha1.RunRunning,
+				map[string]string{RunAnnotationPod: g.cfg.Pod})
+			if err == nil {
+				g.runAsync(context.WithoutCancel(ctx), name)
+				return
+			}
+			g.release() // changed meanwhile: the next look sees how
+		}
+		if err != nil && !errors.Is(err, errRunConflict) {
+			slog.Warn("the Job's run not claimed", "run", name, "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
 		}
 	}
 }

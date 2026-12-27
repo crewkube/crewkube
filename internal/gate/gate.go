@@ -129,6 +129,9 @@ type Config struct {
 	Sessions SessionStore
 	// Pod is this replica's Pod name, recorded on the runs it claims.
 	Pod string
+	// AcceptOnly is a Job mode agent's gate without a runner: it accepts asynchronous runs, which Jobs
+	// run, and refuses synchronous calls (0001 §9).
+	AcceptOnly bool
 }
 
 // tracer follows the global tracer provider, which cmd/gate sets up (internal/telemetry).
@@ -417,6 +420,11 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Input guardrails, before anything is stored or reaches the runner.
+	session := g.cfg.SessionConfigs[iface]
+	if status, c, detail := g.refuseShape(r, session); c != "" {
+		fail(status, c, detail)
+		return
+	}
 	var blocked string
 	if body, blocked = g.guard(current, iface, "input", g.guardsOf(iface, sc).input, body); blocked != "" {
 		fail(http.StatusUnprocessableEntity, protocol.GuardrailViolation, "the input guardrail "+blocked+" blocked the call")
@@ -424,16 +432,6 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	}
 	if detail := schema.Validate(sc.input, body); detail != "" {
 		fail(http.StatusUnprocessableEntity, protocol.GuardrailViolation, "the redacted input no longer matches the input schema")
-		return
-	}
-	session := g.cfg.SessionConfigs[iface]
-	if session != nil && preferAsync(r) {
-		// shortcut: session turns are synchronous; async turns need the worker to take the turn lock.
-		fail(http.StatusBadRequest, protocol.InvalidInput, "a session turn is synchronous; send it without Prefer: respond-async")
-		return
-	}
-	if wantsStream(r) && preferAsync(r) {
-		fail(http.StatusBadRequest, protocol.InvalidInput, "a stream is synchronous; ask for text/event-stream or Prefer: respond-async")
 		return
 	}
 	if g.cfg.Runs != nil && preferAsync(r) {
@@ -491,6 +489,22 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		reportUsed()
 	}
 	answer(w, stream, turns, res.output)
+}
+
+// refuseShape refuses a call this agent cannot answer the way it asks, before any guard runs: an async
+// session turn or stream, or a synchronous call to a Job mode agent (0001 §9).
+func (g *Gate) refuseShape(r *http.Request, session *SessionConfig) (int, string, string) {
+	switch async := preferAsync(r); {
+	case session != nil && async:
+		// shortcut: session turns are synchronous; async turns need the worker to take the turn lock.
+		return http.StatusBadRequest, protocol.InvalidInput, "a session turn is synchronous; send it without Prefer: respond-async"
+	case wantsStream(r) && async:
+		return http.StatusBadRequest, protocol.InvalidInput, "a stream is synchronous; ask for text/event-stream or Prefer: respond-async"
+	case g.cfg.AcceptOnly && !async:
+		return http.StatusMethodNotAllowed, protocol.SyncNotSupported,
+			"the agent runs each call in a Job of its own: send it with Prefer: respond-async"
+	}
+	return 0, "", ""
 }
 
 // answer writes the output: as the stream's output event, whose id is the session's turn count, or as
@@ -748,6 +762,10 @@ func runnerProblem(status int, body []byte) (int, string, string) {
 func (g *Gate) ready(w http.ResponseWriter, r *http.Request) {
 	if g.draining.Load() {
 		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	if g.cfg.AcceptOnly { // no runner: the Jobs run it
+		w.WriteHeader(http.StatusOK)
 		return
 	}
 	if err := g.runnerOK(r.Context(), "/health/ready"); err != nil {

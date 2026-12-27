@@ -215,6 +215,52 @@ var _ = Describe("Async", Ordered, Label("tools"), func() {
 			To(Equal(runPhase(id)()))
 	})
 
+	It("Job mode: each async run gets a Job of its own, one at a time; a sync call is refused", func() {
+		applyStdin(`apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: batch
+  namespace: crewkube-demo
+spec:
+  instructions: Answer.
+  model:
+    provider: local
+    name: fake
+  callers:
+    - serviceAccount: caller
+  limits:
+    concurrency: 1
+  workload:
+    mode: Job
+`)
+		waitAgentReady("batch")
+		Expect(kubectl("get", "deployment", "batch", "-o", "jsonpath={.spec.template.spec.containers[*].name}")).
+			To(Equal("crewkube-gate"), "the serving replicas have no runner")
+		const url = "http://batch/v1/interfaces/ask/v1"
+		var status, body string
+		Eventually(func() string {
+			status, body = post("job-sync", url, callerToken())
+			return status
+		}, "1m", "3s").Should(Equal("405"), body)
+		Expect(body).To(ContainSubstring("SyncNotSupported"))
+
+		first, second := startRun("job-first", url), startRun("job-second", url)
+		for _, id := range []string{first, second} {
+			Eventually(runPhase(id), "3m", "2s").Should(Equal("Succeeded"))
+			// The gate ends the run, then drains and exits; the runner sidecar stops with it.
+			Eventually(func() string {
+				return kubectl("get", "job", "run-"+id, "-o", "jsonpath={.status.succeeded}/{.spec.ttlSecondsAfterFinished}")
+			}, "1m", "2s").Should(Equal("1/3600"))
+			Expect(kubectl("get", "agentrun", id, "-o", "jsonpath={.metadata.annotations.crewkube\\.com/pod}")).
+				To(HavePrefix("run-"+id), "the run's own Job ran it")
+		}
+		// Concurrency 1: the second Job started after the first ended.
+		ended := kubectl("get", "job", "run-"+first, "-o", "jsonpath={.status.completionTime}")
+		started := kubectl("get", "job", "run-"+second, "-o", "jsonpath={.status.startTime}")
+		Expect(started >= ended).To(BeTrue(), "first ended "+ended+", second started "+started)
+		kubectl("delete", "agent", "batch")
+	})
+
 	It("Async: a run waits in the queue until a replica is free", func() {
 		start := time.Now()
 		ids := []string{startRun("async-q1", slowURL), startRun("async-q2", slowURL), startRun("async-q3", slowURL)}

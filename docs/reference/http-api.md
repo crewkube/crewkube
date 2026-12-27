@@ -77,6 +77,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 409 | `SessionBusy` | Another turn of the session is running. |
 | 409 | `ApprovalNotPending` | No call of the run waits for this approver, or several do and `call` names none of them. |
 | 409 | `ResumeUnsupported` | The run is not `Interrupted`, the namespace's run store keeps no checkpoints, the agent's runner does not declare `checkpoints`, or it saved none. |
+| 405 | `SyncNotSupported` | The agent runs in `Job` mode: send the call with `Prefer: respond-async`. |
 | 412 | `SessionConflict` | `If-Match` names another turn count, or the session changed during the turn; the turn was not added. |
 | 413 | `PayloadTooLarge` | The body is larger than 1 MiB, or larger than 256 KiB for an asynchronous run. |
 | 422 | `BudgetExceeded` | The call reached a budget limit, here or in a peer agent below it. |

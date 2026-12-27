@@ -353,26 +353,38 @@ func RunCounts(c, apiReader client.Reader) http.Handler {
 // shortcut: connects per request (KEDA asks every polling interval per agent); keep a pool per store when
 // many OnDemand agents share one.
 func postgresRunCount(ctx context.Context, apiReader client.Reader, s *crewkubev1alpha1.StateStore, agent string) (int, error) {
-	var secret corev1.Secret
-	ref := s.Spec.CredentialRef
-	if err := apiReader.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: ref.Name}, &secret); err != nil {
-		return 0, err
-	}
-	cfg, err := pgx.ParseConfig(s.Spec.URL)
-	if err != nil {
-		return 0, err
-	}
-	cfg.User, cfg.Password, cfg.ConnectTimeout = s.Spec.Username, string(secret.Data[ref.Key]), 5*time.Second
-	cfg.RuntimeParams["search_path"] = gate.PostgresSchema(s.Namespace)
-	conn, err := pgx.ConnectConfig(ctx, cfg)
+	conn, err := connectRunStore(ctx, apiReader, s)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 	var n int
 	err = conn.QueryRow(ctx, `SELECT count(*) FROM runs WHERE agent = $1 AND phase IN ('Accepted', 'Running')`, agent).Scan(&n)
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "42P01" {
+	if noTable(err) {
 		return 0, nil
 	}
 	return n, err
+}
+
+// connectRunStore connects to the namespace's schema in a PostgreSQL store with the store's credential,
+// read uncached.
+func connectRunStore(ctx context.Context, apiReader client.Reader, s *crewkubev1alpha1.StateStore) (*pgx.Conn, error) {
+	var secret corev1.Secret
+	ref := s.Spec.CredentialRef
+	if err := apiReader.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: ref.Name}, &secret); err != nil {
+		return nil, err
+	}
+	cfg, err := pgx.ParseConfig(s.Spec.URL)
+	if err != nil {
+		return nil, err
+	}
+	cfg.User, cfg.Password, cfg.ConnectTimeout = s.Spec.Username, string(secret.Data[ref.Key]), 5*time.Second
+	cfg.RuntimeParams["search_path"] = gate.PostgresSchema(s.Namespace)
+	return pgx.ConnectConfig(ctx, cfg)
+}
+
+// noTable reports an undefined table: no gate has created the runs table yet, so there is no run.
+func noTable(err error) bool {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+	return ok && pgErr.Code == "42P01"
 }

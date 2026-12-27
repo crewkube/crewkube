@@ -330,6 +330,11 @@ func main() {
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
+	if err := mgr.Add(&controller.JobDispatcher{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(),
+		Interval: 3 * time.Second}); err != nil {
+		setupLog.Error(err, "Failed to set up the Job dispatcher")
+		os.Exit(1)
+	}
 	if runCountsAddr != "" {
 		if err := mgr.Add(&controller.RunCountServer{Addr: runCountsAddr, Reader: mgr.GetCache(),
 			APIReader: mgr.GetAPIReader()}); err != nil {

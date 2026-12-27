@@ -35,10 +35,10 @@ kind: Agent
 | `spec.limits.budget.maxCost` | string | Most one call may cost across its call tree, a decimal amount in the cluster's currency such as `"0.50"` (at most six places). The gate estimates each answer's cost from the model's [pricing](#modelprovider), or takes the cost a model gateway reports; a model without a price costs nothing. From v0.4. |
 | `spec.limits.budget.maxDelegationDepth` | int, 0–32 | How many levels of peer agent calls may follow below this agent; `0` allows none. |
 | `spec.limits.budget.maxAgentInvocations` | int | Most peer agent calls the whole call tree below this agent may make. |
-| `spec.workload.mode` | string | `Deployment` (default) or `OnDemand`: scaled to zero with KEDA and its HTTP add-on, see [OnDemand](https://crewkube.com/concepts/agent/#ondemand). |
+| `spec.workload.mode` | string | `Deployment` (default); `OnDemand`: scaled to zero with KEDA and its HTTP add-on, see [OnDemand](https://crewkube.com/concepts/agent/#ondemand); or `Job`: each asynchronous run in a Job of its own, synchronous calls refused, see [Job](https://crewkube.com/concepts/agent/#job). An interface with a `session` is refused with `Job`. |
 | `spec.workload.onDemand.maxReplicas` | int | For `OnDemand`: the most replicas KEDA starts. Default 10. |
 | `spec.workload.onDemand.idleTimeout` | duration | For `OnDemand`: how long without calls or runs before the agent scales to zero. Default `5m`. |
-| `spec.workload.replicas` | int | Replicas. Unset, the agent starts with one replica and the operator leaves the count to a HorizontalPodAutoscaler or `kubectl scale`. Set, the operator keeps it; above 1 it adds a PodDisruptionBudget. Not with `OnDemand`. |
+| `spec.workload.replicas` | int | Replicas. Unset, the agent starts with one replica and the operator leaves the count to a HorizontalPodAutoscaler or `kubectl scale`. Set, the operator keeps it; above 1 it adds a PodDisruptionBudget. Not with `OnDemand`. With `Job`, the replicas that accept runs. |
 | `spec.workload.resources.gate` | ResourceRequirements | Resources of the `crewkube-gate` container. Default requests 50m CPU, 64Mi memory. |
 | `spec.workload.resources.runner` | ResourceRequirements | Resources of the runner container. Default requests 100m CPU, 128Mi memory. |
 | `status.endpoint` | string | The agent's in-cluster address, `http://<name>.<namespace>.svc`. |
@@ -452,6 +452,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 409 | `SessionBusy` | Another turn of the session is running. |
 | 409 | `ApprovalNotPending` | No call of the run waits for this approver, or several do and `call` names none of them. |
 | 409 | `ResumeUnsupported` | The run is not `Interrupted`, the namespace's run store keeps no checkpoints, the agent's runner does not declare `checkpoints`, or it saved none. |
+| 405 | `SyncNotSupported` | The agent runs in `Job` mode: send the call with `Prefer: respond-async`. |
 | 412 | `SessionConflict` | `If-Match` names another turn count, or the session changed during the turn; the turn was not added. |
 | 413 | `PayloadTooLarge` | The body is larger than 1 MiB, or larger than 256 KiB for an asynchronous run. |
 | 422 | `BudgetExceeded` | The call reached a budget limit, here or in a peer agent below it. |

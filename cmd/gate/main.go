@@ -68,6 +68,9 @@ func main() {
 		"run the AgentEvaluation in this file and serve its mocked tools on -listen (0004)")
 	flowStep := flag.String("flow-step", "",
 		"run the Flow step in env CREWKUBE_FLOW_STEP (base64 JSON) and write its outcome to this file (0005 §2.4)")
+	acceptOnly := flag.Bool("accept-only", false,
+		"a Job mode agent's gate without a runner: accept asynchronous runs, refuse synchronous calls (0001 §9)")
+	runOne := flag.String("run", "", "run only this asynchronous run, then exit: the gate of a Job mode run (0001 §9)")
 	erase := flag.String("erase", "",
 		"erase or export one user's data in the namespace's stores (JSON configuration) and exit (0001 §14.3 D8)")
 	flag.Parse()
@@ -164,6 +167,7 @@ func main() {
 		}
 		cfg.Pod = pod
 	}
+	cfg.AcceptOnly = *acceptOnly
 	cfg.UserIssuers = gate.NewUserIssuers(saDir + "user-issuers.json") // written by the operator when issuers are trusted
 	cfg.PolicyPath = *policyPath
 	if f.SessionStore != nil {
@@ -185,7 +189,14 @@ func main() {
 		fail("invalid configuration", err)
 	}
 	go g.Discover(ctx)
-	go g.Work(ctx)
+	if *runOne != "" {
+		go func() {
+			g.RunOne(ctx, *runOne)
+			stop() // the run ended: shut down like on SIGTERM, so the Job completes
+		}()
+	} else {
+		go g.Work(ctx)
+	}
 	go g.WatchPolicy(ctx)
 
 	public := &http.Server{Addr: *listen, Handler: g.Public(), ReadHeaderTimeout: 10 * time.Second}

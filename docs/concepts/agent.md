@@ -103,7 +103,7 @@ Deleting the Agent removes these objects. Services and Secrets the agent only re
 |---|---|
 | `Deployment` (default) | Agents called often. At least one replica, scaled on active runs. |
 | `OnDemand` (v0.3) | Agents called rarely. Scales to zero through [KEDA](https://keda.sh/), which must be installed in the cluster; without it, such an Agent is not deployed and says why. The first call waits for a cold start. |
-| `Job` (v0.4) | Batch and isolated work: each asynchronous run gets its own Kubernetes Job. |
+| `Job` (v0.4) | Batch, long, or isolated work: each asynchronous run gets its own Kubernetes Job; synchronous calls are refused. |
 
 ### OnDemand
 
@@ -127,6 +127,20 @@ spec:
 Callers keep the agent's address `http://<agent>.<namespace>.svc`. Its Service sends calls to the add-on's interceptor, which holds a call while the first Pod starts and passes it on unchanged, `Authorization` included: the gate checks the caller as always. The cold start counts against the call's deadline. Asynchronous runs keep the agent running while they are queued or running, even with no call open: KEDA reads their count from the operator.
 
 The operator generates a KEDA `ScaledObject` and an `InterceptorRoute` for the agent, and a Service `<agent>-pods` for its Pods. `replicas` is refused with `OnDemand`. While no replica runs, `WorkloadReady` is `True` with reason `ScaledToZero`. Without KEDA or the interceptor, the Agent is not rolled out and `ResolvedRefs` is `False` with reason `OnDemandUnavailable`.
+
+### Job
+
+A `Job` agent runs each asynchronous run in a Kubernetes Job of its own, with the same gate and runner as a Deployment: one run never shares a Pod, its memory, or its files with another, and a long run does not hold a replica.
+
+```yaml
+spec:
+  limits:
+    concurrency: 2   # Jobs at a time
+  workload:
+    mode: Job
+```
+
+Its Deployment keeps gates without a runner (`replicas`, default 1) that check callers and inputs like any gate, store the run, and answer `202`; a synchronous call gets `405 SyncNotSupported`, so an interface with a `session` is refused. The operator starts a Job `run-<run ID>` for each queued run, oldest first, while fewer than `limits.concurrency` run. The Job's gate claims only that run and exits when it ended; the runner is a sidecar that stops with it. Reads, events, and cancellation go through the agent's address as always. A finished Job is deleted after an hour; the run stays in the run store. A Job that fails before its gate claims the run leaves the run queued until the Job is deleted, then it gets a new one.
 
 ## Status
 

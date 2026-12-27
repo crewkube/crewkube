@@ -126,6 +126,7 @@ type options struct {
 	memories        []Memory
 	memoryStore     MemoryStore
 	knowledge       []Knowledge
+	acceptOnly      bool // a Job mode agent's gate without a runner
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -195,6 +196,7 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		Memories:            o.memories,
 		MemoryStore:         o.memoryStore,
 		Knowledge:           o.knowledge,
+		AcceptOnly:          o.acceptOnly,
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)

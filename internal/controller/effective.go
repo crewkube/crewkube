@@ -89,6 +89,8 @@ type effective struct {
 	policy *policyResult
 	// onDemand is set for mode OnDemand.
 	onDemand *onDemand
+	// jobMode runs each async run in a Job of its own (0001 §9).
+	jobMode bool
 }
 
 // invalidSpec is an Agent the operator cannot apply; its message is the condition's message.
@@ -246,6 +248,7 @@ func (e *effective) applyWorkload(w *crewkubev1alpha1.Workload) {
 		e.replicas, e.replicasSet = *w.Replicas, true
 	}
 	e.applyOnDemand(w)
+	e.jobMode = w.Mode == crewkubev1alpha1.ModeJob
 	if r := w.Resources; r != nil {
 		if r.Gate != nil {
 			e.gateResources = *r.Gate

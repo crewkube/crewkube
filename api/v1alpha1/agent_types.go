@@ -27,6 +27,7 @@ import (
 // configuration, never written back into the spec, so GitOps tools see no drift.
 // +kubebuilder:validation:XValidation:rule="!has(self.interfaces) || !has(self.callers)",message="callers is the shorthand for the default interface; with interfaces, set allowedCallers on each interface"
 // +kubebuilder:validation:XValidation:rule="has(self.model) || has(self.profile)",message="an agent needs a model, or a profile that sets one"
+// +kubebuilder:validation:XValidation:rule="!has(self.workload) || !has(self.workload.mode) || self.workload.mode != 'Job' || !has(self.interfaces) || self.interfaces.all(i, !has(i.session))",message="a Job agent answers asynchronous runs only: an interface with a session needs mode Deployment or OnDemand"
 type AgentSpec struct {
 	// Instructions is the system prompt handed to the runner.
 	// +kubebuilder:validation:MinLength=1
@@ -696,7 +697,7 @@ type Budget struct {
 }
 
 // WorkloadMode says how the agent's Pods run (0001 §9).
-// +kubebuilder:validation:Enum=Deployment;OnDemand
+// +kubebuilder:validation:Enum=Deployment;OnDemand;Job
 type WorkloadMode string
 
 const (
@@ -704,14 +705,19 @@ const (
 	ModeDeployment WorkloadMode = "Deployment"
 	// ModeOnDemand scales the agent to zero with KEDA and starts it on a call or a queued run.
 	ModeOnDemand WorkloadMode = "OnDemand"
+	// ModeJob runs each asynchronous run in a Job of its own; synchronous calls are refused.
+	ModeJob WorkloadMode = "Job"
 )
 
 // Workload sets the mode, replicas, and compute resources.
 // +kubebuilder:validation:XValidation:rule="!has(self.mode) || self.mode != 'OnDemand' || !has(self.replicas)",message="an OnDemand agent's replicas are set by KEDA; use onDemand.maxReplicas"
 // +kubebuilder:validation:XValidation:rule="!has(self.onDemand) || (has(self.mode) && self.mode == 'OnDemand')",message="onDemand is for mode OnDemand"
 type Workload struct {
-	// Mode is Deployment (default) or OnDemand: scaled to zero by KEDA and its HTTP add-on, which hold
-	// a call while the first Pod starts; queued asynchronous runs start it too. Needs KEDA installed.
+	// Mode is Deployment (default); OnDemand: scaled to zero by KEDA and its HTTP add-on, which hold
+	// a call while the first Pod starts, and queued asynchronous runs start it too (needs KEDA installed);
+	// or Job: each asynchronous run gets a Job of its own with the gate and the runner, at most
+	// limits.concurrency at a time, deleted an hour after it ended; gates without a runner (replicas)
+	// accept the runs and answer synchronous calls 405 SyncNotSupported.
 	// +optional
 	Mode WorkloadMode `json:"mode,omitempty"`
 
@@ -720,7 +726,8 @@ type Workload struct {
 	OnDemand *OnDemand `json:"onDemand,omitempty"`
 
 	// Replicas of the agent. Unset, the agent starts with one replica and the operator leaves the count
-	// to a HorizontalPodAutoscaler (or kubectl scale) on its Deployment.
+	// to a HorizontalPodAutoscaler (or kubectl scale) on its Deployment. In mode Job, the replicas that
+	// accept runs.
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=100

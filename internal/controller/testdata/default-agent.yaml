@@ -182,7 +182,7 @@ spec:
           failureThreshold: 6
           httpGet:
             path: /health/runner/live
-            port: http
+            port: 8080
           periodSeconds: 10
         name: runner
         resources:

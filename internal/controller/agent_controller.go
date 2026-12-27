@@ -168,10 +168,8 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 			return ctrl.Result{}, err
 		}
 	}
-	if e.onDemand == nil {
-		if err := r.removeOnDemand(ctx, &a); err != nil {
-			return ctrl.Result{}, err
-		}
+	if err := r.removeOtherModes(ctx, &a, e); err != nil {
+		return ctrl.Result{}, err
 	}
 	if err := r.publishCatalog(ctx, &a, e); err != nil {
 		return ctrl.Result{}, err

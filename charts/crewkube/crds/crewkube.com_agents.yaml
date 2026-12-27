@@ -1258,11 +1258,15 @@ spec:
                 properties:
                   mode:
                     description: |-
-                      Mode is Deployment (default) or OnDemand: scaled to zero by KEDA and its HTTP add-on, which hold
-                      a call while the first Pod starts; queued asynchronous runs start it too. Needs KEDA installed.
+                      Mode is Deployment (default); OnDemand: scaled to zero by KEDA and its HTTP add-on, which hold
+                      a call while the first Pod starts, and queued asynchronous runs start it too (needs KEDA installed);
+                      or Job: each asynchronous run gets a Job of its own with the gate and the runner, at most
+                      limits.concurrency at a time, deleted an hour after it ended; gates without a runner (replicas)
+                      accept the runs and answer synchronous calls 405 SyncNotSupported.
                     enum:
                     - Deployment
                     - OnDemand
+                    - Job
                     type: string
                   onDemand:
                     description: OnDemand settings, for mode OnDemand.
@@ -1281,7 +1285,8 @@ spec:
                   replicas:
                     description: |-
                       Replicas of the agent. Unset, the agent starts with one replica and the operator leaves the count
-                      to a HorizontalPodAutoscaler (or kubectl scale) on its Deployment.
+                      to a HorizontalPodAutoscaler (or kubectl scale) on its Deployment. In mode Job, the replicas that
+                      accept runs.
                     format: int32
                     maximum: 100
                     minimum: 0
@@ -1425,6 +1430,10 @@ spec:
               rule: '!has(self.interfaces) || !has(self.callers)'
             - message: an agent needs a model, or a profile that sets one
               rule: has(self.model) || has(self.profile)
+            - message: 'a Job agent answers asynchronous runs only: an interface with
+                a session needs mode Deployment or OnDemand'
+              rule: '!has(self.workload) || !has(self.workload.mode) || self.workload.mode
+                != ''Job'' || !has(self.interfaces) || self.interfaces.all(i, !has(i.session))'
           status:
             description: AgentStatus is the observed state of an Agent.
             properties:

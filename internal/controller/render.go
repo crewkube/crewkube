@@ -21,6 +21,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -117,7 +118,7 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 		APIVersion: "v1", Kind: "Service",
 		ObjectMeta: objectMeta(e, e.name),
 		Spec: corev1.ServiceSpec{
-			Selector: map[string]string{labelAgent: e.name},
+			Selector: serviceSelector(e),
 			Ports: []corev1.ServicePort{
 				{Name: portHTTP, Port: 80, TargetPort: intstr.FromString(portHTTP)},
 				{Name: portMetrics, Port: 9090, TargetPort: intstr.FromString(portMetrics)},
@@ -130,6 +131,9 @@ func render(e *effective, c cluster) ([]client.Object, error) {
 		services = onDemandObjects(e)
 	}
 	objs := append([]client.Object{cm, policyConfigMap(e), sa, deployment(e, c)}, services...)
+	if e.jobMode {
+		objs = append(objs, runTemplate(e, c))
+	}
 	objs = append(objs, ingressPolicy(e, c), egressPolicy(e, c))
 	objs = append(objs, gateRBAC(e)...)
 	if e.replicas > 1 {
@@ -194,73 +198,114 @@ func restrictedPod() *corev1.PodSecurityContext {
 }
 
 func deployment(e *effective, c cluster) *appsv1.Deployment {
-	configMount := corev1.VolumeMount{Name: "agent-config", MountPath: "/etc/crewkube/agent", ReadOnly: true}
-	podLabels := labels(e)
 	var replicas *int32 // left out, so server-side apply leaves it to whoever scales the Deployment
 	if e.replicasSet {
 		replicas = new(e.replicas)
 	}
-
+	template := podTemplate(e, c)
+	if e.jobMode {
+		// The serving replicas only accept runs, which Jobs run (0001 §9): no runner, and no skills for it.
+		pod := &template.Spec
+		pod.InitContainers, pod.Containers = nil, pod.Containers[:1]
+		pod.Containers[0].Args = []string{"-accept-only"}
+		template.Labels[labelServing] = labelTrue
+	}
 	return &appsv1.Deployment{
 		APIVersion: "apps/v1", Kind: "Deployment",
 		ObjectMeta: objectMeta(e, e.name),
 		Spec: appsv1.DeploymentSpec{
 			Replicas: replicas,
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{labelAgent: e.name}},
-			Template: corev1.PodTemplateSpec{
-				ObjectMeta: metav1.ObjectMeta{Labels: podLabels, Annotations: map[string]string{annotationDigest: e.digest}},
-				Spec: corev1.PodSpec{
-					ServiceAccountName: e.name,
-					// Only the gate gets a token (below); the runner has no Kubernetes credentials (0002 §1).
-					AutomountServiceAccountToken: new(false),
-					// Drain delay (5 s) plus the longest call plus a margin (0002 §8).
-					TerminationGracePeriodSeconds: new(int64(e.timeout.Seconds()) + 15),
-					SecurityContext:               restrictedPod(),
-					InitContainers:                fetchSkills(e, c),
-					Containers: []corev1.Container{
-						{
-							Name:  "crewkube-gate",
-							Image: c.gateImage,
-							Ports: []corev1.ContainerPort{
-								{Name: portHTTP, ContainerPort: 8080},
-								{Name: portMetrics, ContainerPort: 9090},
-							},
-							Env: append([]corev1.EnvVar{{Name: "POD_NAME", ValueFrom: &corev1.EnvVarSource{
-								FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.name"}}}},
-								telemetryEnv("OTEL_EXPORTER_OTLP_ENDPOINT", c.otlpEndpoint, c)...),
-							LivenessProbe:   httpProbe("/health/live", 3),
-							ReadinessProbe:  httpProbe("/health/ready", 3),
-							Resources:       e.gateResources,
-							SecurityContext: hardened(),
-							VolumeMounts: []corev1.VolumeMount{
-								{Name: "gate-token", MountPath: strings.TrimSuffix(serviceAccountDir, "/"), ReadOnly: true},
-								configMount,
-								{Name: "gate-config", MountPath: "/etc/crewkube/gate", ReadOnly: true},
-								{Name: "gate-policy", MountPath: path.Dir(gate.PolicyFilePath), ReadOnly: true},
-							},
-						},
-						{
-							Name:  "runner",
-							Image: e.runnerImage,
-							// The kubelet cannot reach loopback; the probe goes through the gate and tolerates its restart (0002 §7).
-							LivenessProbe: httpProbe("/health/runner/live", 6),
-							Env: telemetryEnv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-								gateInternalURL+"/internal/otlp/v1/traces", c),
-							Resources:       e.runnerResources,
-							SecurityContext: hardened(),
-							VolumeMounts:    runnerMounts(e, configMount),
-						},
+			Template: template,
+		},
+	}
+}
+
+// serviceSelector selects the agent's Pods; in Job mode only its serving replicas, never a run's Job.
+func serviceSelector(e *effective) map[string]string {
+	if e.jobMode {
+		return map[string]string{labelAgent: e.name, labelServing: labelTrue}
+	}
+	return map[string]string{labelAgent: e.name}
+}
+
+// runTemplate is the Pod of a Job mode agent's run, which the JobDispatcher copies into each run's Job:
+// the gate in single-run mode is the main container, the runner a sidecar that stops when it exits.
+// Its Pods keep the agent's label for the NetworkPolicies, and lack labelServing, so no call reaches them.
+func runTemplate(e *effective, c cluster) *corev1.PodTemplate {
+	template := podTemplate(e, c)
+	pod := &template.Spec
+	runner := pod.Containers[1]
+	runner.RestartPolicy = new(corev1.ContainerRestartPolicyAlways)
+	pod.InitContainers = append(pod.InitContainers, runner)
+	pod.Containers = pod.Containers[:1]
+	pod.RestartPolicy = corev1.RestartPolicyNever
+	t := &corev1.PodTemplate{APIVersion: "v1", Kind: "PodTemplate", Template: template}
+	t.ObjectMeta = objectMeta(e, e.name+runTemplateSuffix)
+	t.Labels[labelRunTemplate] = labelTrue
+	t.Annotations = map[string]string{annotationConcurrency: strconv.Itoa(e.gate.Concurrency)}
+	return t
+}
+
+// podTemplate is the agent's Pod: the gate and the runner.
+func podTemplate(e *effective, c cluster) corev1.PodTemplateSpec {
+	configMount := corev1.VolumeMount{Name: "agent-config", MountPath: "/etc/crewkube/agent", ReadOnly: true}
+	podLabels := labels(e)
+	// The kubelet cannot reach loopback; the probe goes through the gate and tolerates its restart (0002 §7).
+	// By number: a named port is looked up in the probed container, and the runner declares none.
+	runnerLive := httpProbe("/health/runner/live", 6)
+	runnerLive.HTTPGet.Port = intstr.FromInt32(8080)
+	return corev1.PodTemplateSpec{
+		Labels: podLabels, Annotations: map[string]string{annotationDigest: e.digest},
+		Spec: corev1.PodSpec{
+			ServiceAccountName: e.name,
+			// Only the gate gets a token (below); the runner has no Kubernetes credentials (0002 §1).
+			AutomountServiceAccountToken: new(false),
+			// Drain delay (5 s) plus the longest call plus a margin (0002 §8).
+			TerminationGracePeriodSeconds: new(int64(e.timeout.Seconds()) + 15),
+			SecurityContext:               restrictedPod(),
+			InitContainers:                fetchSkills(e, c),
+			Containers: []corev1.Container{
+				{
+					Name:  "crewkube-gate",
+					Image: c.gateImage,
+					Ports: []corev1.ContainerPort{
+						{Name: portHTTP, ContainerPort: 8080},
+						{Name: portMetrics, ContainerPort: 9090},
 					},
-					Volumes: append([]corev1.Volume{
-						{Name: "gate-token", Projected: &corev1.ProjectedVolumeSource{Sources: append(gateCredentials(e), userIssuerKeys(c)...)}},
-						configVolume("agent-config", configMapName(e), "agent.json"),
-						configVolume("gate-config", configMapName(e), "gate.json"),
-						// Not named by digest and outside the checksum: a policy change reloads, never rolls out (0001 §7.4).
-						{Name: "gate-policy", ConfigMap: &corev1.ConfigMapVolumeSource{
-							Name: policyConfigMapName(e), Optional: new(true)}},
-					}, skillsVolume(e)...),
+					Env: append([]corev1.EnvVar{{Name: "POD_NAME", ValueFrom: &corev1.EnvVarSource{
+						FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.name"}}}},
+						telemetryEnv("OTEL_EXPORTER_OTLP_ENDPOINT", c.otlpEndpoint, c)...),
+					LivenessProbe:   httpProbe("/health/live", 3),
+					ReadinessProbe:  httpProbe("/health/ready", 3),
+					Resources:       e.gateResources,
+					SecurityContext: hardened(),
+					VolumeMounts: []corev1.VolumeMount{
+						{Name: "gate-token", MountPath: strings.TrimSuffix(serviceAccountDir, "/"), ReadOnly: true},
+						configMount,
+						{Name: "gate-config", MountPath: "/etc/crewkube/gate", ReadOnly: true},
+						{Name: "gate-policy", MountPath: path.Dir(gate.PolicyFilePath), ReadOnly: true},
+					},
+				},
+				{
+					Name:          "runner",
+					Image:         e.runnerImage,
+					LivenessProbe: runnerLive,
+					Env: telemetryEnv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+						gateInternalURL+"/internal/otlp/v1/traces", c),
+					Resources:       e.runnerResources,
+					SecurityContext: hardened(),
+					VolumeMounts:    runnerMounts(e, configMount),
 				},
 			},
+			Volumes: append([]corev1.Volume{
+				{Name: "gate-token", Projected: &corev1.ProjectedVolumeSource{Sources: append(gateCredentials(e), userIssuerKeys(c)...)}},
+				configVolume("agent-config", configMapName(e), "agent.json"),
+				configVolume("gate-config", configMapName(e), "gate.json"),
+				// Not named by digest and outside the checksum: a policy change reloads, never rolls out (0001 §7.4).
+				{Name: "gate-policy", ConfigMap: &corev1.ConfigMapVolumeSource{
+					Name: policyConfigMapName(e), Optional: new(true)}},
+			}, skillsVolume(e)...),
 		},
 	}
 }
