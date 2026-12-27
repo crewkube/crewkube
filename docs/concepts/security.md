@@ -51,6 +51,27 @@ The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorizati
 
 Ordinary Pods are not sufficient isolation for arbitrary untrusted code. A NetworkPolicy applies to the whole Pod, not to one container, so it cannot stop a malicious runner from calling directly what the gate may call. Missing credentials stop it at authenticated destinations; elsewhere only an egress gateway or a sandbox does.
 
+### Sandbox runtimes
+
+A sandbox runtime runs a Pod behind a stronger boundary than the host kernel's namespaces: [gVisor](https://gvisor.dev/) intercepts its system calls, [Kata Containers](https://katacontainers.io/) gives it a lightweight virtual machine. CrewKube installs none; the cluster administrator installs one on the nodes and creates its RuntimeClass, for gVisor:
+
+```yaml
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc
+```
+
+An Agent names it in `workload.runtimeClassName`, and its Pods, in `Job` mode each run's Pod too, run under it. An Agent naming a RuntimeClass that does not exist is not rolled out (`RuntimeClassNotFound`); the previous revision keeps serving. To require a sandbox, an [AgentPolicy](policies.md) lists the allowed RuntimeClasses:
+
+```yaml
+spec:
+  runtime:
+    enforcement: Hard
+    runtimeClassNames: [gvisor]
+```
+
 <figure markdown="span" id="figure-10-2">
   ![What stops a runner that bypasses the gate: missing credentials, then egress policy or gateway](../assets/diagrams/runner-bypass.svg)
   <figcaption>Figure 10.2 · What stops a runner that bypasses the gate</figcaption>

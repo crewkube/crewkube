@@ -55,6 +55,8 @@ spec:
 | `approvals.tools[]`, `.agents[]`, `.services[]`, `.toolProviders[]` | names, at least one list | Tools that must declare [`approval`](agent.md#tool): by tool name, or by the peer Agent, Service, or ToolProvider they call. A matching tool without one is a violation. |
 | `memory.enforcement` | `Hard` or `Soft`, required | |
 | `memory.maxRetention` | duration, required | The longest `retention.ttl` of an [AgentMemory](agentmemory.md) a covered Agent may use (default ttl 90 days counts). The gate also keeps no record longer, whatever the memory says. |
+| `runtime.enforcement` | `Hard` or `Soft`, required | |
+| `runtime.runtimeClassNames` | list of strings, required | The RuntimeClasses covered Agents may run under (`workload.runtimeClassName`); an Agent without one violates the rule. |
 | `guardrails` | [Guardrails](agent.md#guardrail) | Required on every interface of the covered Agents, always applied. Input and tool-result guardrails run before the Agent's own, output guardrails after them; the same check twice keeps the stronger action. A guard agent the operator cannot resolve is left out, and the gate then blocks, as for a guard that does not answer. |
 
 ## Several policies

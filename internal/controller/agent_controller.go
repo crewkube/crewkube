@@ -29,6 +29,7 @@ import (
 	discoveryv1 "k8s.io/api/discovery/v1"
 	eventsv1 "k8s.io/api/events/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	nodev1 "k8s.io/api/node/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -305,6 +306,9 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 			return nil, err
 		}
 	}
+	if err := r.resolveRuntimeClass(ctx, e); err != nil {
+		return nil, err
+	}
 	prev, err := r.appliedConfig(ctx, a)
 	if err != nil {
 		return nil, err
@@ -502,6 +506,7 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&crewkubev1alpha1.AgentMemory{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingMemory)).
 		Watches(&crewkubev1alpha1.AgentKnowledge{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingKnowledge)).
 		Watches(&discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.onDemandAgents)).
+		Watches(&nodev1.RuntimeClass{}, handler.EnqueueRequestsFromMapFunc(r.agentsWithRuntimeClass)).
 		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
 		Watches(&crewkubev1alpha1.AgentEvaluation{}, handler.EnqueueRequestsFromMapFunc(evaluatedAgent)).
 		Named("agent").

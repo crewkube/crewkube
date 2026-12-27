@@ -610,6 +610,29 @@ spec:
                 - allowed
                 - enforcement
                 type: object
+              runtime:
+                description: Runtime requires the Agents to run under one of these
+                  RuntimeClasses, such as a sandbox.
+                properties:
+                  enforcement:
+                    description: Enforcement says what a violated rule does (0001
+                      §7.4).
+                    enum:
+                    - Hard
+                    - Soft
+                    type: string
+                  runtimeClassNames:
+                    description: RuntimeClassNames the Agents may run under.
+                    items:
+                      maxLength: 253
+                      type: string
+                    maxItems: 16
+                    minItems: 1
+                    type: array
+                required:
+                - enforcement
+                - runtimeClassNames
+                type: object
               sessions:
                 description: Sessions bounds the session settings of the Agents' interfaces.
                 properties:

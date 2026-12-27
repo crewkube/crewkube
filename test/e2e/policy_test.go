@@ -112,6 +112,48 @@ var _ = Describe("Policies", Ordered, func() {
 		Eventually(func() string { s, _ := ask("tighten-after", "a forbidden word"); return s }, "3m", "5s").Should(Equal("200"))
 	})
 
+	It("Sandbox runtimes: a policy requires a RuntimeClass; a missing one holds the rollout until it exists", func() {
+		const rc = "crewkube-e2e-sandbox"
+		DeferCleanup(func() { kubectl("delete", "runtimeclass", rc, "--ignore-not-found") })
+		runtimeClass := func() string {
+			return kubectl("get", "deployment", "hello", "-o", "jsonpath={.spec.template.spec.runtimeClassName}")
+		}
+		applyStdin(policy("sandbox", `  runtime:
+    enforcement: Soft
+    runtimeClassNames: [`+rc+`]
+`))
+		Eventually(compliant, "1m", "2s").Should(Equal("False/AgentPolicy sandbox: runtime rule, spec.workload.runtimeClassName"))
+
+		kubectl("patch", "agent", "hello", "--type=merge", "-p", `{"spec":{"workload":{"runtimeClassName":"`+rc+`"}}}`)
+		Eventually(func() string {
+			return kubectl("get", "agent", "hello", "-o", `jsonpath={.status.conditions[?(@.type=="ResolvedRefs")].reason}`)
+		}, "1m", "2s").Should(Equal("RuntimeClassNotFound"))
+		Expect(runtimeClass()).To(BeEmpty())
+		status, body := ask("sandbox-old", "hi")
+		Expect(status).To(Equal("200"), body) // the previous revision keeps serving
+
+		// kind's containerd has the runc handler; a real cluster names gVisor's runsc or Kata's here.
+		applyStdin(`apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: ` + rc + `
+handler: runc
+`)
+		Eventually(runtimeClass, "1m", "2s").Should(Equal(rc))
+		kubectl("rollout", "status", "deployment/hello", "--timeout=3m")
+		waitAgentReady("hello")
+		Expect(kubectl("get", "pods", "-l", "crewkube.com/agent=hello", "-o", "jsonpath={.items[*].spec.runtimeClassName}")).
+			To(MatchRegexp(`^(`+rc+` ?)+$`))
+		Expect(compliant()).To(HavePrefix("True/"))
+		status, body = ask("sandbox-new", "hi")
+		Expect(status).To(Equal("200"), body)
+
+		kubectl("patch", "agent", "hello", "--type=merge", "-p", `{"spec":{"workload":{"runtimeClassName":null}}}`)
+		Eventually(runtimeClass, "1m", "2s").Should(BeEmpty())
+		kubectl("rollout", "status", "deployment/hello", "--timeout=3m")
+		waitAgentReady("hello")
+	})
+
 	It("Policy merge: the lowest ceilings, the allowlists' intersection, and the guardrails' union", func() {
 		applyStdin(policy("team", `  models:
     enforcement: Hard

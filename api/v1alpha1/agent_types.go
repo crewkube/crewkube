@@ -736,6 +736,14 @@ type Workload struct {
 	// Resources of the gate and the runner containers.
 	// +optional
 	Resources *WorkloadResources `json:"resources,omitempty"`
+
+	// RuntimeClassName runs the agent's Pods, and in mode Job its runs' Pods, under this RuntimeClass,
+	// such as a gVisor or Kata Containers sandbox the cluster provides. CrewKube installs none; an Agent
+	// naming a RuntimeClass that does not exist is not rolled out (RuntimeClassNotFound).
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
+	RuntimeClassName string `json:"runtimeClassName,omitempty"`
 }
 
 // OnDemand bounds an OnDemand agent's scaling.

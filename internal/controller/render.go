@@ -247,6 +247,13 @@ func runTemplate(e *effective, c cluster) *corev1.PodTemplate {
 	return t
 }
 
+func runtimeClassName(e *effective) *string {
+	if e.runtimeClass == "" {
+		return nil
+	}
+	return new(e.runtimeClass)
+}
+
 // podTemplate is the agent's Pod: the gate and the runner.
 func podTemplate(e *effective, c cluster) corev1.PodTemplateSpec {
 	configMount := corev1.VolumeMount{Name: "agent-config", MountPath: "/etc/crewkube/agent", ReadOnly: true}
@@ -259,6 +266,7 @@ func podTemplate(e *effective, c cluster) corev1.PodTemplateSpec {
 		Labels: podLabels, Annotations: map[string]string{annotationDigest: e.digest},
 		Spec: corev1.PodSpec{
 			ServiceAccountName: e.name,
+			RuntimeClassName:   runtimeClassName(e),
 			// Only the gate gets a token (below); the runner has no Kubernetes credentials (0002 §1).
 			AutomountServiceAccountToken: new(false),
 			// Drain delay (5 s) plus the longest call plus a margin (0002 §8).

@@ -63,6 +63,22 @@ type AgentPolicySpec struct {
 	// Memory caps how long the memories the agents use keep records.
 	// +optional
 	Memory *MemoryRule `json:"memory,omitempty"`
+
+	// Runtime requires the Agents to run under one of these RuntimeClasses, such as a sandbox.
+	// +optional
+	Runtime *RuntimeRule `json:"runtime,omitempty"`
+}
+
+// RuntimeRule is an allowlist of RuntimeClasses; an Agent without workload.runtimeClassName violates it.
+type RuntimeRule struct {
+	// +required
+	Enforcement Enforcement `json:"enforcement"`
+
+	// RuntimeClassNames the Agents may run under.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MaxLength=253
+	RuntimeClassNames []string `json:"runtimeClassNames"`
 }
 
 // MemoryRule caps memory retention. The gate keeps no record longer than maxRetention, whatever the

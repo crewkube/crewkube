@@ -69,6 +69,7 @@ spec:
 | `sessions.maxTtl` | The longest time a conversation may be kept. |
 | `approvals` | Tools that must declare an [approval](tools.md#approval), by name or by the agent, Service, or ToolProvider they call (v0.4). |
 | `memory.maxRetention` | The longest time a [memory](memory.md) used by the agents may keep a record (v0.4). |
+| `runtime.runtimeClassNames` | The RuntimeClasses the agents must run under, such as a [sandbox](security.md#sandbox-runtimes) (v0.4). |
 
 Memory retention, runtime classes, and evaluation gating follow in v0.4, egress rules in v0.5.
 

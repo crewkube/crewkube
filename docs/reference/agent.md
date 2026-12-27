@@ -37,6 +37,7 @@ kind: Agent
 | `spec.workload.replicas` | int | Replicas. Unset, the agent starts with one replica and the operator leaves the count to a HorizontalPodAutoscaler or `kubectl scale`. Set, the operator keeps it; above 1 it adds a PodDisruptionBudget. Not with `OnDemand`. With `Job`, the replicas that accept runs. |
 | `spec.workload.resources.gate` | ResourceRequirements | Resources of the `crewkube-gate` container. Default requests 50m CPU, 64Mi memory. |
 | `spec.workload.resources.runner` | ResourceRequirements | Resources of the runner container. Default requests 100m CPU, 128Mi memory. |
+| `spec.workload.runtimeClassName` | string | A [RuntimeClass](https://kubernetes.io/docs/concepts/containers/runtime-class/) the agent's Pods run under, such as a gVisor or Kata sandbox, see [Sandbox runtimes](../concepts/security.md#sandbox-runtimes). Not rolled out while it does not exist (`ResolvedRefs` `False`, reason `RuntimeClassNotFound`). |
 | `status.endpoint` | string | The agent's in-cluster address, `http://<name>.<namespace>.svc`. |
 | `status.configDigest` | string | Digest of the effective configuration the agent runs; recorded in every audit line. |
 | `status.revision` | int | Number of the revision the agent runs: a ControllerRevision named `<agent>-<configDigest>`. The newest ten are kept. |

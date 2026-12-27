@@ -172,6 +172,9 @@ func policyViolations(p *crewkubev1alpha1.AgentPolicy, a *crewkubev1alpha1.Agent
 			}
 		}
 	}
+	if r := p.Spec.Runtime; r != nil && runtimeViolation(r, a) {
+		add(ruleRuntime, "spec.workload.runtimeClassName", r.Enforcement)
+	}
 	return out
 }
 

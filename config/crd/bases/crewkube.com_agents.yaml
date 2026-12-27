@@ -1415,6 +1415,14 @@ spec:
                             type: object
                         type: object
                     type: object
+                  runtimeClassName:
+                    description: |-
+                      RuntimeClassName runs the agent's Pods, and in mode Job its runs' Pods, under this RuntimeClass,
+                      such as a gVisor or Kata Containers sandbox the cluster provides. CrewKube installs none; an Agent
+                      naming a RuntimeClass that does not exist is not rolled out (RuntimeClassNotFound).
+                    maxLength: 253
+                    pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                    type: string
                 type: object
                 x-kubernetes-validations:
                 - message: an OnDemand agent's replicas are set by KEDA; use onDemand.maxReplicas

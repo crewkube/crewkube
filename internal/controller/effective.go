@@ -91,6 +91,8 @@ type effective struct {
 	onDemand *onDemand
 	// jobMode runs each async run in a Job of its own (0001 §9).
 	jobMode bool
+	// runtimeClass is the RuntimeClass the agent's Pods run under, such as a sandbox.
+	runtimeClass string
 }
 
 // invalidSpec is an Agent the operator cannot apply; its message is the condition's message.
@@ -249,6 +251,7 @@ func (e *effective) applyWorkload(w *crewkubev1alpha1.Workload) {
 	}
 	e.applyOnDemand(w)
 	e.jobMode = w.Mode == crewkubev1alpha1.ModeJob
+	e.runtimeClass = w.RuntimeClassName
 	if r := w.Resources; r != nil {
 		if r.Gate != nil {
 			e.gateResources = *r.Gate
