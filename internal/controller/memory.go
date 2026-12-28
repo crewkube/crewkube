@@ -149,7 +149,7 @@ func (e *effective) addMemories(a *crewkubev1alpha1.Agent, refs *references) err
 	}
 	if !store.Status.VectorSearch && len(e.embeddings()) > 0 {
 		return &invalidSpec{"StoreUnsuitable", "the agent uses vector search, and StateStore " + store.Name +
-			" has no pgvector extension (vector) the role may use; the database owner installs it"}
+			" cannot hold vectors: on PostgreSQL the database owner installs the pgvector extension (vector) the role may use"}
 	}
 	file := memoryStoreFile
 	for f, s := range map[string]*gate.StoreConfig{sessionStoreFile: e.gate.SessionStore, runStoreFile: e.gate.RunStore} {

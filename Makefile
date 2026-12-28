@@ -125,6 +125,20 @@ test-postgres: ## Run the PostgreSQL store tests against a throwaway PostgreSQL 
 		go test -race -count=1 -run 'Postgres|Backends|TestAsyncRun|TestResume|TestErase' ./internal/... || rc=$$?; \
 	$(CONTAINER_TOOL) rm -f crewkube-test-postgres >/dev/null; exit $$rc
 
+# Redis 8 with its Query Engine for the store tests of make test-redis, pinned like every image the tests run.
+REDIS_IMAGE ?= redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
+REDIS_PORT ?= 56379
+
+.PHONY: test-redis
+test-redis: ## Run the Redis store tests (memory, the StateStore check) against a throwaway Redis container (make test skips them).
+	-@$(CONTAINER_TOOL) rm -f crewkube-test-redis >/dev/null 2>&1
+	$(CONTAINER_TOOL) run -d --name crewkube-test-redis -p 127.0.0.1:$(REDIS_PORT):6379 $(REDIS_IMAGE) \
+		redis-server --save '' --requirepass test-only >/dev/null
+	rc=0; for i in $$(seq 30); do $(CONTAINER_TOOL) exec crewkube-test-redis redis-cli -a test-only --no-auth-warning ping >/dev/null 2>&1 && break; sleep 1; done; \
+	CREWKUBE_TEST_REDIS_URL=redis://default:test-only@127.0.0.1:$(REDIS_PORT) \
+		go test -race -count=1 -run 'Redis|Backends' ./internal/... || rc=$$?; \
+	$(CONTAINER_TOOL) rm -f crewkube-test-redis >/dev/null; exit $$rc
+
 .PHONY: smoke
 smoke: setup-test-e2e ## Opt-in: the agent against a real small model (Ollama, Qwen3 0.6B); downloads about 4 GB.
 	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v \

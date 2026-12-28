@@ -34,7 +34,7 @@ const (
 	StateStoreS3 StateStoreType = "s3"
 )
 
-// StatePurpose is state a StateStore holds: sessions; runs and memory on PostgreSQL; artifacts on s3.
+// StatePurpose is state a StateStore holds: sessions; memory on Redis or PostgreSQL; runs on PostgreSQL; artifacts on s3.
 // +kubebuilder:validation:Enum=sessions;runs;memory;artifacts
 type StatePurpose string
 
@@ -55,7 +55,6 @@ const (
 // +kubebuilder:validation:XValidation:rule="(self.type == 's3') == ('artifacts' in self.serves) && (self.type != 's3' || self.serves.size() == 1)",message="artifacts need type s3, and an s3 store serves only artifacts"
 // +kubebuilder:validation:XValidation:rule="!has(self.presignedURLs) || !self.presignedURLs || self.type == 's3'",message="presignedURLs is for type s3"
 // +kubebuilder:validation:XValidation:rule="self.type == 'postgresql' || !('runs' in self.serves)",message="runs need type postgresql"
-// +kubebuilder:validation:XValidation:rule="self.type == 'postgresql' || !('memory' in self.serves)",message="memory needs type postgresql"
 type StateStoreSpec struct {
 	// Type of the database.
 	Type StateStoreType `json:"type"`
@@ -104,7 +103,8 @@ type StateStoreStatus struct {
 	Serves []StatePurpose `json:"serves,omitempty"`
 
 	// VectorSearch says whether the store can hold vectors: PostgreSQL with the pgvector extension
-	// (vector) installed in the database, in a schema the role may use.
+	// (vector) installed in the database, in a schema the role may use; Redis with its Query Engine
+	// the credential may use.
 	// +optional
 	VectorSearch bool `json:"vectorSearch,omitempty"`
 

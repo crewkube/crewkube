@@ -87,7 +87,8 @@ spec:
                   is served by at most one StateStore in a namespace.
                 items:
                   description: 'StatePurpose is state a StateStore holds: sessions;
-                    runs and memory on PostgreSQL; artifacts on s3.'
+                    memory on Redis or PostgreSQL; runs on PostgreSQL; artifacts on
+                    s3.'
                   enum:
                   - sessions
                   - runs
@@ -143,8 +144,6 @@ spec:
                 == ''s3'''
             - message: runs need type postgresql
               rule: self.type == 'postgresql' || !('runs' in self.serves)
-            - message: memory needs type postgresql
-              rule: self.type == 'postgresql' || !('memory' in self.serves)
           status:
             description: StateStoreStatus is the observed state of a StateStore.
             properties:
@@ -222,7 +221,8 @@ spec:
                   spec.serves that no older StateStore claims.'
                 items:
                   description: 'StatePurpose is state a StateStore holds: sessions;
-                    runs and memory on PostgreSQL; artifacts on s3.'
+                    memory on Redis or PostgreSQL; runs on PostgreSQL; artifacts on
+                    s3.'
                   enum:
                   - sessions
                   - runs
@@ -234,7 +234,8 @@ spec:
               vectorSearch:
                 description: |-
                   VectorSearch says whether the store can hold vectors: PostgreSQL with the pgvector extension
-                  (vector) installed in the database, in a schema the role may use.
+                  (vector) installed in the database, in a schema the role may use; Redis with its Query Engine
+                  the credential may use.
                 type: boolean
             type: object
         required:

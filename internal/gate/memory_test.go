@@ -421,10 +421,17 @@ func TestOwnMemory(t *testing.T) {
 	}
 }
 
-// memoryBackends are the memory stores under test: in memory, and on PostgreSQL with vectors.
+// memoryBackends are the memory stores under test: in memory, and on PostgreSQL and Redis with vectors.
 func memoryBackends() map[string]func(t *testing.T) MemoryStore {
 	return map[string]func(t *testing.T) MemoryStore{
 		"memory": func(*testing.T) MemoryStore { return newRecordStore() },
+		"redis": func(t *testing.T) MemoryStore {
+			s, err := NewMemoryStore(t.Context(), testRedis(t, "memory-test"), "memory-test", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s
+		},
 		"postgresql": func(t *testing.T) MemoryStore {
 			s, err := NewMemoryStore(t.Context(), testPostgres(t, "memory-test"), "memory-test", true)
 			if err != nil {
@@ -435,7 +442,7 @@ func memoryBackends() map[string]func(t *testing.T) MemoryStore {
 	}
 }
 
-// TestMemoryBackends checks the store semantics the memory tools rely on, in memory and on PostgreSQL.
+// TestMemoryBackends checks the store semantics the memory tools rely on, in memory, on PostgreSQL, and on Redis.
 func TestMemoryBackends(t *testing.T) {
 	for name, open := range memoryBackends() {
 		t.Run(name, func(t *testing.T) {

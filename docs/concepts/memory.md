@@ -91,7 +91,7 @@ spec:
 | Field | Effect |
 |---|---|
 | `partition` | `user`: one partition per user, from the trusted [user context](security.md#user-context). `caller`: one partition per calling service, for memory about systems, not people; in a run on behalf of a user its tools fail, so a shared front end such as a group chat bot cannot turn it into memory shared by its users. |
-| `search` | `fulltext` needs no model and works the same in every language: a record matches when it contains a word of the query. `vector` searches by meaning: an `embedding` model of a [ModelProvider](models.md) turns records and queries into vectors, which PostgreSQL keeps with pgvector. |
+| `search` | `fulltext` needs no model and works the same in every language: a record matches when it contains a word of the query. `vector` searches by meaning: an `embedding` model of a [ModelProvider](models.md) turns records and queries into vectors, which PostgreSQL keeps with pgvector and Redis in its Query Engine. |
 | `retention` | Records expire after `ttl`; a full partition drops its oldest records. |
 | `guardrails` | Checks on every saved record, in the same form as on an [interface](interfaces.md#guardrails); guard agents are not supported here. |
 | `access` | The agents that may use the memory, and how. An agent gets the lower of this mode and its own. |
@@ -106,7 +106,7 @@ Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when 
 
 - **No memory shared by all users.** Whatever one conversation wrote into it would reach everyone else, so it is the ideal place for a lasting prompt injection. Facts for everyone go into [knowledge](#knowledge), which people write and agents only read.
 - **No automatic recall or extraction yet.** The agent searches and saves through tools. Recalling before every turn and extracting facts after a session each cost a model call, and come later.
-- **No database of its own.** Long-term memory uses the namespace's [state store](#state-stores): PostgreSQL in v0.4 (full-text search, and pgvector for vector search); Redis 8 or later with search, persistence, and no eviction follows in v0.5; each namespace can reach only its own records.
+- **No database of its own.** Long-term memory uses the namespace's [state store](#state-stores): PostgreSQL (full-text search, and pgvector for vector search) or Redis 8 or later (its Query Engine, with persistence and no eviction); each namespace can reach only its own records.
 
 An [AgentPolicy](policies.md) can cap how long memories keep records.
 
@@ -156,7 +156,7 @@ Editors write records at `/v1/knowledge/billing/records/{key}` on any agent that
 
 ## State stores
 
-Sessions, long-term memory, and knowledge live in a database you already run: Redis or PostgreSQL for sessions, PostgreSQL for memory and knowledge. A `StateStore` tells CrewKube where it is for one namespace, and what it holds:
+Sessions, long-term memory, and knowledge live in a database you already run: Redis or PostgreSQL for sessions, memory, and knowledge. A `StateStore` tells CrewKube where it is for one namespace, and what it holds:
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -165,7 +165,7 @@ metadata:
   name: postgres
   namespace: support
 spec:
-  type: postgresql              # redis (v0.3, sessions only) or postgresql (v0.4)
+  type: postgresql              # or redis
   url: postgresql://postgres.data.svc:5432/crewkube
   credentialRef:                # a Secret annotated crewkube.com/usable-by: statestore/postgres
     name: support-postgres
@@ -174,6 +174,6 @@ spec:
 ```
 
 - **One credential per namespace.** It may reach only this namespace's keys or schema. CrewKube checks that before any data lands, and a store whose credential reaches further is not ready.
-- **Checked, not assumed.** For memory, CrewKube also checks that PostgreSQL has full-text search, and pgvector for vector memories. An agent that needs a store the namespace does not have, or one that is not ready, is not deployed.
+- **Checked, not assumed.** For memory, CrewKube also checks that PostgreSQL has pgvector for vector memories, and that Redis has its Query Engine without the commands that see other namespaces' indexes. An agent that needs a store the namespace does not have, or one that is not ready, is not deployed.
 - **Agents need no field.** An agent with sessions uses the store serving `sessions`; one with memory or knowledge uses the store serving `memory`.
 - **Grant it carefully.** A state store decides where users' conversations are kept, so allow changing it as you would access to Secrets. Changing it does not move existing sessions or records.

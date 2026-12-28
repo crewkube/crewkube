@@ -86,7 +86,7 @@ func redisCLI(user, password string, args ...string) string {
 }
 
 // Acceptance rows State store, State store on PostgreSQL, Async and Run events on PostgreSQL, Resume, Sessions, Session store missing, Group session, Session state,
-// Streaming, and Store partitioning (0001 §13).
+// Streaming, Store partitioning, and Memory on Redis (0001 §13).
 var _ = Describe("StateStore", Ordered, func() {
 	BeforeAll(func() {
 		deployAgent()
@@ -467,7 +467,101 @@ spec:
 		Eventually(func() string { return kubectl("get", "jobs,pods", "-l", "app.kubernetes.io/name=crewkube-user", "-o", "name") },
 			"1m", "2s").ShouldNot(ContainSubstring("crewkube-user-"))
 	})
+
+	It("Memory on Redis: Memory isolation and Memory hygiene hold on a Redis 8 store; a user that may list every index is refused", func() {
+		// Memory moves from PostgreSQL to Redis: the older store gives it up first.
+		applyStdin(postgresStore("pg", "crewkube_demo", "pg-sessions", "sessions", "runs"))
+		Eventually(func() string { return kubectl("get", "statestore", "pg", "-o", "jsonpath={.status.serves}") }, "1m", "2s").
+			Should(Equal(`["sessions","runs"]`))
+		applyStdin(redisMemoryStore("lister", "lister"))
+		Eventually(reason("statestore", "lister", "Ready"), "1m", "2s").Should(Equal("False/StoreNotIsolated"))
+		Expect(message("statestore", "lister", "Ready")).To(ContainSubstring("FT._LIST"))
+		kubectl("delete", "statestore", "lister")
+		before := configDigest("reader")()
+		applyStdin(redisMemoryStore("redis-memory", "crewkube-demo-memory"))
+		Eventually(reason("statestore", "redis-memory", "Ready"), "1m", "2s").Should(Equal("True/Ready"))
+		Expect(kubectl("get", "statestore", "redis-memory", "-o", "jsonpath={.status.vectorSearch}")).To(Equal("true"))
+		Eventually(configDigest("reader"), "1m", "2s").ShouldNot(Equal(before))
+		for _, agent := range []string{"writer", "reader"} {
+			waitAgentReady(agent)
+			kubectl("rollout", "status", strings.TrimSpace(kubectl("get", "deployment", "-l", "crewkube.com/agent="+agent, "-o", "name")),
+				"--timeout=3m")
+		}
+
+		ask := func(name, agent, user, prompt string) string {
+			args := []string{"-H", "Content-Type: application/json", "-H", "Authorization: Bearer " + callerToken(),
+				"-d", `{"prompt":"` + prompt + `"}`}
+			if user != "" {
+				args = append(args, "-H", "Crewkube-User: "+user)
+			}
+			var status, body string
+			Eventually(func() string {
+				status, body = curlAs(name, "", append(args, "http://"+agent+"/v1/interfaces/ask/v1")...)
+				return status
+			}, "1m", "3s").Should(Equal("200"), body)
+			return body
+		}
+		redis := func(args ...string) string {
+			return strings.TrimSpace(redisCLI("crewkube-demo-memory", "memory-test-password", args...))
+		}
+		// Index names are random (an index's existence must not be guessable): the namespace's hash names them.
+		index := func(memory string) string { return redis("HGET", "crewkube:crewkube-demo:indexes", "memory:"+memory) }
+		count := func(memory, query string) string {
+			return strings.Split(redis("FT.SEARCH", index(memory), query, "LIMIT", "0", "0"), "\n")[0]
+		}
+
+		// Isolation: alice's record reaches alice only, and never a run without a user; the namespace's
+		// user cannot read another namespace's index.
+		ask("rmem-save", "writer", "alice", "Prefers German")
+		for _, memory := range []string{"customer", "scratch", "notes"} {
+			Expect(count(memory, "@text:(german)")).To(Equal("1"), memory)
+		}
+		Expect(redis("FT.INFO", index("notes"))).To(MatchRegexp(`(?i)dim\s+16\b`), "the fake model's 16 dimensions")
+		Expect(ask("rmem-alice", "reader", "alice", "german")).To(ContainSubstring("Prefers German"))
+		Expect(ask("rmem-bob", "reader", "bob", "german")).NotTo(ContainSubstring("Prefers German"))
+		Expect(ask("rmem-nobody", "reader", "", "german")).To(ContainSubstring("MemoryAccessDenied"))
+		Expect(redis("HGETALL", "crewkube:other:indexes")).To(ContainSubstring("NOPERM"))
+
+		// Hygiene: the guardrail blocks a secret in customer, scratch keeps it, and Redis deletes scratch's
+		// records after their TTL.
+		Expect(ask("rmem-secret", "writer", "alice", "key -----BEGIN PRIVATE KEY-----not-a-key-----END PRIVATE KEY-----")).
+			To(ContainSubstring("GuardrailViolation"))
+		Expect(count("customer", "@text:(private)")).To(Equal("0"))
+		Expect(count("scratch", "@text:(private)")).To(Equal("1"))
+		Eventually(func() string { return count("scratch", "*") }, "30s", "2s").Should(Equal("0"))
+		Expect(strings.Count(ask("rmem-later", "reader", "alice", "german"), "Prefers German")).
+			To(Equal(2), "scratch expired; customer by its words and notes by meaning kept it")
+
+		// The owner's DELETE removes all of their records.
+		ask("rmem-save-2", "writer", "alice", "Lives in Berlin")
+		_, body := curlAs("rmem-erase", "", "-X", "DELETE", "-H", "Authorization: Bearer "+callerToken(), "-H", "Crewkube-User: alice",
+			"http://reader/v1/memory/customer")
+		Expect(body).To(ContainSubstring(`"deleted":2`))
+		Expect(count("customer", "@text:(german|berlin)")).To(Equal("0"))
+
+		// Provenance: the records carry the writing revision.
+		ask("rmem-save-bob", "writer", "bob", "Bob likes tea")
+		Expect(redis("FT.SEARCH", index("customer"), "@text:(tea)", "RETURN", "2", "revision", "agent")).
+			To(And(ContainSubstring(configDigest("writer")()), ContainSubstring("writer")))
+
+		// Knowledge: only its editor writes; every run finds the record.
+		put := func(name, sa, key, body string) (string, string) {
+			return curlAs(name, "", "-X", "PUT", "-H", "Content-Type: application/json",
+				"-H", "Authorization: Bearer "+token(sa, "crewkube.com/"+agentNS), "-d", body, "http://reader/v1/knowledge/faq/records/"+key)
+		}
+		status, body := put("rkn-put", "knowledge-sync", "hours", `{"text":"Support in German runs 9 to 17.","source":"https://example.com/hours"}`)
+		Expect(status).To(Equal("201"), body)
+		Expect(redis("HGET", "crewkube:crewkube-demo:knowledge:faq:hours", "editor")).
+			To(Equal("system:serviceaccount:crewkube-demo:knowledge-sync"))
+		Expect(ask("rkn-ask", "reader", "", "german")).To(ContainSubstring("Support in German runs 9 to 17."))
+	})
 })
+
+// redisMemoryStore is a StateStore serving memory from the test Redis as user.
+func redisMemoryStore(name, user string) string {
+	return strings.Replace(strings.Replace(stateStore(name, user, "redis-memory"), "serves: [sessions]", "serves: [memory]", 1),
+		"name: redis-sessions", "name: redis-memory", 1)
+}
 
 // postgresStore is a StateStore serving the purposes from the test PostgreSQL as the role.
 func postgresStore(name, role, secret string, serves ...string) string {

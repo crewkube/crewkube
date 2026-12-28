@@ -56,6 +56,7 @@ const (
 	reasonStoreAccessDenied = "StoreAccessDenied"
 	reasonStoreNotIsolated  = "StoreNotIsolated"
 	reasonInvalidURL        = "InvalidURL"
+	reasonStoreUnsuitable   = "StoreUnsuitable"
 )
 
 // StoreProbe connects to a store with its password and returns why it cannot hold the namespace's state,
@@ -211,7 +212,34 @@ func ProbeRedis(ctx context.Context, s *crewkubev1alpha1.StateStore, password st
 	if !isNoPerm(c.Keys(ctx, "crewkube:*").Err()) || !isNoPerm(c.Scan(ctx, 0, "crewkube:*", 1).Err()) {
 		return reasonStoreNotIsolated, "the credential may run KEYS or SCAN, which list the keys of every namespace", false
 	}
-	return "", "", false
+	return probeQueryEngine(ctx, c, s)
+}
+
+// probeQueryEngine checks the Query Engine, which memory on Redis needs: the credential may search its
+// own indexes, and may not run the commands that see past its prefix: FT._LIST names every namespace's
+// indexes, the FT.DICT* dictionaries and FT.CONFIG are shared by all (0001 §14.6 D11). vector reports
+// a usable Query Engine.
+func probeQueryEngine(ctx context.Context, c *redis.Client, s *crewkubev1alpha1.StateStore) (reason, msg string, vector bool) {
+	memory := slices.Contains(s.Spec.Serves, crewkubev1alpha1.PurposeMemory)
+	unknown := func(err error) bool {
+		return err != nil && strings.Contains(strings.ToLower(err.Error()), "unknown command")
+	}
+	err := c.Do(ctx, "FT.INFO", "crewkube:"+s.Namespace+":index:store-check").Err()
+	switch {
+	case unknown(err) && memory:
+		return reasonStoreUnsuitable, "the server has no Query Engine, which memory on Redis needs: use Redis 8 or later", false
+	case isNoPerm(err) && memory:
+		return reasonStoreAccessDenied, "the credential may not use the Query Engine (+@search), which memory on Redis needs", false
+	case unknown(err) || isNoPerm(err):
+		return "", "", false
+	}
+	for _, cmd := range [][]any{{"FT._LIST"}, {"FT.DICTDUMP", "crewkube-store-check"}, {"FT.CONFIG", "GET", "*"}} {
+		if err := c.Do(ctx, cmd...).Err(); !isNoPerm(err) && !unknown(err) {
+			return reasonStoreNotIsolated, fmt.Sprintf("the credential may run %s, which sees past its prefix; deny it "+
+				"(-ft._list -ft.dictadd -ft.dictdel -ft.dictdump -ft.config)", cmd[0]), false
+		}
+	}
+	return "", "", true
 }
 
 // ProbePostgres checks that the role can use and create tables in the namespace's schema, and nothing

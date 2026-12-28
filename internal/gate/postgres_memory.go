@@ -38,10 +38,14 @@ type postgresMemory struct {
 	vector, distance string
 }
 
-// NewMemoryStore opens the namespace's PostgreSQL StateStore serving memory and deletes expired
-// records every 10 minutes; searches already skip them. With vectors set, the records also keep an
-// embedding, which needs the pgvector extension in the database (the operator checks it: StoreUnsuitable).
+// NewMemoryStore opens the namespace's StateStore serving memory. On Redis the records are hashes the
+// Query Engine searches (redisMemory). On PostgreSQL it deletes expired records every 10 minutes;
+// searches already skip them. With vectors set, the records also keep an embedding, which needs the
+// pgvector extension in the database (the operator checks it: StoreUnsuitable).
 func NewMemoryStore(ctx context.Context, cfg *StoreConfig, namespace string, vectors bool) (MemoryStore, error) {
+	if !isPostgres(cfg.URL) {
+		return newRedisMemory(cfg, namespace)
+	}
 	db, err := openPostgres(ctx, cfg, namespace)
 	if err != nil {
 		return nil, err

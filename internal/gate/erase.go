@@ -142,7 +142,11 @@ func Erase(ctx context.Context, f *EraseFile) (EraseCounts, *Export, error) {
 			return counts, nil, errors.Join(errors.New("runs"), err)
 		}
 	}
-	if f.Memory != nil {
+	if f.Memory != nil && !isPostgres(f.Memory.URL) {
+		if err := eraseRedisMemory(ctx, f, user, export, &counts); err != nil {
+			return counts, nil, errors.Join(errors.New("memory"), err)
+		}
+	} else if f.Memory != nil {
 		if err := erasePostgres(ctx, f.Memory, f.Namespace, func(tx pgx.Tx) error {
 			return eraseMemory(ctx, tx, user, export, &counts)
 		}); err != nil {
@@ -279,6 +283,22 @@ func eraseRuns(ctx context.Context, tx pgx.Tx, f *EraseFile, export *Export, cou
 	}
 	counts.Runs = len(export.Runs)
 	return rows.Err()
+}
+
+func eraseRedisMemory(ctx context.Context, f *EraseFile, user string, export *Export, counts *EraseCounts) error {
+	s, err := newRedisMemory(f.Memory, f.Namespace)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = s.c.Close() }()
+	if export == nil {
+		counts.MemoryRecords, err = s.eraseUser(ctx, user)
+		return err
+	}
+	recs, err := s.exportUser(ctx, user)
+	export.MemoryRecords = append(export.MemoryRecords, recs...)
+	counts.MemoryRecords = len(export.MemoryRecords)
+	return err
 }
 
 func eraseMemory(ctx context.Context, tx pgx.Tx, user string, export *Export, counts *EraseCounts) error {

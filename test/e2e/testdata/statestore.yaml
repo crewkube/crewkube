@@ -1,5 +1,6 @@
 # Redis for the State store spec: crewkube-demo-sessions may reach only keys under crewkube:crewkube-demo:,
-# wide may reach every key. The passwords are test values.
+# wide may reach every key, crewkube-demo-memory may also search (memory), lister may also list every index.
+# The passwords are test values.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -10,6 +11,8 @@ data:
     save ""
     user crewkube-demo-sessions on >sessions-test-password resetkeys ~crewkube:crewkube-demo:* resetchannels -@all +@connection +@read +@write +@transaction -@dangerous -scan
     user wide on >wide-test-password ~* &* +@all
+    user crewkube-demo-memory on >memory-test-password resetkeys ~crewkube:crewkube-demo:* resetchannels -@all +@connection +@read +@write +@transaction -@dangerous -scan +@search -ft._list -ft.dictadd -ft.dictdel -ft.dictdump -ft.config
+    user lister on >memory-test-password resetkeys ~crewkube:crewkube-demo:* resetchannels -@all +@connection +@read +@write +@transaction -@dangerous -scan +@search
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -82,3 +85,13 @@ metadata:
     crewkube.com/usable-by: statestore/wide
 stringData:
   password: wide-test-password
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: redis-memory
+  namespace: crewkube-demo
+  annotations:
+    crewkube.com/usable-by: statestore/redis-memory,statestore/lister
+stringData:
+  password: memory-test-password

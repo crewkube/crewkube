@@ -20,8 +20,8 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | `Flow` and `FlowRun` APIs (built-in engine, Argo Workflows) | v0.3 |
 | `AgentPolicy` API | v0.3 |
 | `AgentEvaluation` API | v0.3; OCI datasets and promotion gating in v0.4 |
-| `AgentMemory` API | v0.4 (PostgreSQL); Redis in v0.5 |
-| `AgentKnowledge` API | v0.4 (PostgreSQL); Redis in v0.5 |
+| `AgentMemory` API | v0.4 (PostgreSQL), v0.5 (Redis) |
+| `AgentKnowledge` API | v0.4 (PostgreSQL), v0.5 (Redis) |
 
 `kubectl explain agent.spec` shows the same fields from the installed CRDs.
 
