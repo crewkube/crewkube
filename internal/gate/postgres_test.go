@@ -147,3 +147,24 @@ func TestSessionBackends(t *testing.T) {
 		})
 	}
 }
+
+// TestCountRecordsPostgres checks what the operator counts for status.records: 0 before any gate made
+// the tables, then the memory's records.
+func TestCountRecordsPostgres(t *testing.T) {
+	const ns = "count-pg-test"
+	cfg, ctx, now := testPostgres(t, ns), t.Context(), time.Now()
+	password := readPassword(cfg.PasswordFile)
+	if n, err := CountRecords(ctx, cfg.URL, cfg.Username, password, ns, recordsKnowledge, "faq"); n != 0 || err != nil {
+		t.Fatalf("before the tables: %d %v", n, err)
+	}
+	s, err := NewMemoryStore(ctx, cfg, ns, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PutKnowledge(ctx, "faq", KnowledgeRecord{Key: "hours", Text: "9 to 17", Updated: now, Digest: "d"}, 10); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := CountRecords(ctx, cfg.URL, cfg.Username, password, ns, recordsKnowledge, "faq"); n != 1 || err != nil {
+		t.Errorf("records: %d %v", n, err)
+	}
+}

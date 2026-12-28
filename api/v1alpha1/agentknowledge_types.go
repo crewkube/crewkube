@@ -31,17 +31,24 @@ type AgentKnowledgeSpec struct {
 	// +kubebuilder:validation:MaxLength=1024
 	Description string `json:"description"`
 
-	// Search is how records are found: fulltext, PostgreSQL full-text search, or vector, by meaning
-	// with the embedding model (pgvector).
+	// Search is how records are found: fulltext, full-text search without stemming, or vector, by
+	// meaning with the embedding model.
 	// +optional
 	// +kubebuilder:default=fulltext
 	// +kubebuilder:validation:Enum=fulltext;vector
 	Search string `json:"search,omitempty"`
 
 	// Embedding is the model that turns records and queries into vectors, for search: vector. Editors'
-	// writes are not charged to any run.
+	// writes are not charged to any run. It cannot change once the knowledge holds records (status.records).
 	// +optional
 	Embedding *MemoryEmbedding `json:"embedding,omitempty"`
+
+	// MinScore drops search results scoring below it: 0 to 1, the share of the query's words a record
+	// contains for fulltext, the cosine similarity mapped to 0 to 1 for vector. Default: none dropped.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1
+	MinScore *float64 `json:"minScore,omitempty"`
 
 	// MaxRecords is the most records the knowledge keeps; a write of a new key over it is refused.
 	// Default 10000.
@@ -99,6 +106,10 @@ type AgentKnowledgeStatus struct {
 	// UsedBy is the number of Agents in the namespace that use the knowledge with access granted.
 	// +optional
 	UsedBy int32 `json:"usedBy,omitempty"`
+	// Records is how many records the knowledge held when the operator last counted them, every 10 minutes
+	// and on every change; while it is above 0, the embedding cannot change.
+	// +optional
+	Records int64 `json:"records,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -106,7 +117,9 @@ type AgentKnowledgeStatus struct {
 // +kubebuilder:printcolumn:name="Search",type=string,JSONPath=`.spec.search`
 // +kubebuilder:printcolumn:name="Max Records",type=integer,JSONPath=`.spec.maxRecords`
 // +kubebuilder:printcolumn:name="Used By",type=integer,JSONPath=`.status.usedBy`
+// +kubebuilder:printcolumn:name="Records",type=integer,JSONPath=`.status.records`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.status) || !has(oldSelf.status.records) || oldSelf.status.records == 0 || (has(self.spec.embedding) == has(oldSelf.spec.embedding) && (!has(self.spec.embedding) || self.spec.embedding == oldSelf.spec.embedding))",message="the embedding cannot change once the knowledge holds records: create a new knowledge"
 
 // AgentKnowledge is shared knowledge that editors write and agents search through a gate-served tool.
 type AgentKnowledge struct {

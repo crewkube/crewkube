@@ -73,7 +73,7 @@ func (s *recordStore) DeleteKnowledge(_ context.Context, knowledge, key string) 
 	return len(s.knowledge[knowledge]) < n, nil
 }
 
-func (s *recordStore) SearchKnowledge(_ context.Context, knowledge, query string, vector []float32,
+func (s *recordStore) SearchKnowledge(_ context.Context, knowledge, query string, vector []float32, tags []string,
 	limit int) ([]KnowledgeRecord, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -91,16 +91,23 @@ func (s *recordStore) SearchKnowledge(_ context.Context, knowledge, query string
 		for w := range strings.SplitSeq(searchQuery(query), " | ") {
 			match = match || w != "" && strings.Contains(strings.ToLower(r.Text), strings.TrimSuffix(w, ":*"))
 		}
-		if match && (r.Expires == nil || r.Expires.After(time.Now())) && len(out) < limit {
+		tagged := !slices.ContainsFunc(tags, func(t string) bool { return !slices.Contains(r.Tags, t) })
+		if match && tagged && (r.Expires == nil || r.Expires.After(time.Now())) && len(out) < limit {
+			if vector != nil && r.Embedding != nil {
+				r.Score = 1 - cosine(vector, r.Embedding)/2
+			}
 			out = append(out, r)
 		}
 	}
 	return out, nil
 }
 
-func (s *recordStore) Save(_ context.Context, memory, partition string, rec MemoryRecord, keep int) error {
+func (s *recordStore) Save(_ context.Context, memory, partition string, rec MemoryRecord, keep, capacity int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if capacity > 0 && s.count(memory) >= capacity {
+		return errMemoryFull
+	}
 	k := memory + "|" + partition
 	s.recs[k] = append(s.recs[k], rec)
 	if n := len(s.recs[k]); n > keep {
@@ -128,6 +135,9 @@ func (s *recordStore) Search(_ context.Context, memory, partition, query string,
 			match = match || w != "" && strings.Contains(strings.ToLower(r.Text), strings.TrimSuffix(w, ":*"))
 		}
 		if match && (kind == "" || r.Kind == kind) && r.Expires.After(time.Now()) && len(out) < limit {
+			if vector != nil && r.Embedding != nil {
+				r.Score = 1 - cosine(vector, r.Embedding)/2
+			}
 			out = append(out, r)
 		}
 	}
@@ -153,6 +163,26 @@ func (s *recordStore) Forget(_ context.Context, memory, partition, id string) (b
 	n := len(s.recs[k])
 	s.recs[k] = slices.DeleteFunc(s.recs[k], func(r MemoryRecord) bool { return r.ID == id })
 	return len(s.recs[k]) < n, nil
+}
+
+// count is the records of a memory in every partition; the caller holds mu.
+func (s *recordStore) count(memory string) int {
+	n := 0
+	for k, recs := range s.recs {
+		if strings.HasPrefix(k, memory+"|") {
+			n += len(recs)
+		}
+	}
+	return n
+}
+
+func (s *recordStore) Records(_ context.Context, kind, name string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if kind == recordsKnowledge {
+		return int64(len(s.knowledge[name])), nil
+	}
+	return int64(s.count(name)), nil
 }
 
 func (s *recordStore) Erase(_ context.Context, memory, partition string) (int64, error) {
@@ -385,7 +415,7 @@ func TestOwnMemory(t *testing.T) {
 	store := newRecordStore()
 	e := newEnv(t, options{memories: []Memory{customer}, memoryStore: store, asserts: true})
 	alice := "user:" + "https://idp\nalice"
-	_ = store.Save(t.Context(), "customer", alice, MemoryRecord{ID: "r1", Kind: "fact", Text: "likes tea", Expires: time.Now().Add(time.Hour)}, 10)
+	_ = store.Save(t.Context(), "customer", alice, MemoryRecord{ID: "r1", Kind: "fact", Text: "likes tea", Expires: time.Now().Add(time.Hour)}, 10, 0)
 	do := func(method, user string) (int, string) {
 		req, _ := http.NewRequest(method, e.public.URL+"/v1/memory/customer", nil)
 		req.Header.Set("Authorization", "Bearer "+token(t, e.key, nil))
@@ -454,13 +484,13 @@ func TestMemoryBackends(t *testing.T) {
 			}
 			for _, r := range []MemoryRecord{rec("a", "fact", "Has a premium contract", 3*time.Minute),
 				rec("b", "preference", "Prefers German", 2*time.Minute), rec("c", "fact", "Lives in Berlin", time.Minute)} {
-				if err := s.Save(ctx, "customer", "alice", r, 2); err != nil {
+				if err := s.Save(ctx, "customer", "alice", r, 2, 0); err != nil {
 					t.Fatal(err)
 				}
 			}
 			expired := rec("old", "fact", "German too", 0)
 			expired.Expires = now.Add(-time.Second)
-			_ = s.Save(ctx, "customer", "carol", expired, 10)
+			_ = s.Save(ctx, "customer", "carol", expired, 10, 0)
 			ids := func(recs []MemoryRecord, err error) string {
 				if err != nil {
 					t.Fatal(err)
@@ -500,14 +530,34 @@ func TestMemoryBackends(t *testing.T) {
 			for _, r := range []MemoryRecord{rec("x", "fact", "north", 3*time.Minute), rec("y", "fact", "east", 2*time.Minute),
 				rec("z", "fact", "no vector", time.Minute)} {
 				r.Embedding = map[string][]float32{"x": {1, 0}, "y": {0, 1}}[r.ID]
-				if err := s.Save(ctx, "places", "alice", r, 10); err != nil {
+				if err := s.Save(ctx, "places", "alice", r, 10, 0); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if got := ids(s.Search(ctx, "places", "alice", "unrelated", []float32{0.1, 0.9}, "", 10)); got != "y,x,z" {
+			near, err := s.Search(ctx, "places", "alice", "unrelated", []float32{0.1, 0.9}, "", 10)
+			if got := ids(near, err); got != "y,x,z" {
 				t.Errorf("vector search: %s", got)
 			}
+			// The cosine similarity mapped to 0 to 1: east is close, north far, no vector 0.
+			if math.Abs(near[0].Score-(1+0.9/math.Sqrt(0.82))/2) > 1e-3 || near[1].Score >= near[0].Score || near[2].Score != 0 {
+				t.Errorf("vector scores: %v %v %v", near[0].Score, near[1].Score, near[2].Score)
+			}
 
+			// Capacity counts every partition; a save over it is refused and drops nothing.
+			for i, p := range []string{"alice", "bob"} {
+				if err := s.Save(ctx, "small", p, rec("s"+p, "fact", "one", time.Duration(i)*time.Minute), 10, 2); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.Save(ctx, "small", "carol", rec("scarol", "fact", "three", 0), 10, 2); !errors.Is(err, errMemoryFull) {
+				t.Errorf("over capacity: %v", err)
+			}
+			if n, err := s.Records(ctx, recordsMemory, "small"); n != 2 || err != nil {
+				t.Errorf("records: %d %v", n, err)
+			}
+			if n, err := s.Records(ctx, recordsMemory, "never-used"); n != 0 || err != nil {
+				t.Errorf("records of an unused memory: %d %v", n, err)
+			}
 		})
 	}
 }
@@ -545,24 +595,47 @@ func TestKnowledgeBackends(t *testing.T) {
 			if _, err := put("third", "x", "d4", nil, 0); !errors.Is(err, errKnowledgeFull) {
 				t.Errorf("over maxRecords: %v", err)
 			}
-			if got := keys(s.SearchKnowledge(ctx, "faq", "", nil, 10)); got != "plans,hours" {
+			if got := keys(s.SearchKnowledge(ctx, "faq", "", nil, nil, 10)); got != "plans,hours" {
 				t.Errorf("newest first: %s", got)
 			}
-			if got := keys(s.SearchKnowledge(ctx, "faq", "german", nil, 10)); got != "hours" {
+			if got := keys(s.SearchKnowledge(ctx, "faq", "german", nil, nil, 10)); got != "hours" {
 				t.Errorf("word search: %s", got)
 			}
-			if got := keys(s.SearchKnowledge(ctx, "faq", "x", []float32{0.1, 0.9}, 10)); got != "hours,plans" {
+			if got := keys(s.SearchKnowledge(ctx, "faq", "x", []float32{0.1, 0.9}, nil, 10)); got != "hours,plans" {
 				t.Errorf("vector search: %s", got)
 			}
-			if got := keys(s.SearchKnowledge(ctx, "other", "", nil, 10)); got != "" {
+			if got := keys(s.SearchKnowledge(ctx, "other", "", nil, nil, 10)); got != "" {
 				t.Errorf("other knowledge: %s", got)
 			}
+			// Tags filter: a record needs every tag asked for; the tags come back.
+			if _, err := s.PutKnowledge(ctx, "tagged", KnowledgeRecord{Key: "a", Text: "Refunds within 14 days", Updated: now,
+				Digest: "d6", Tags: []string{"billing", "eu-west.1"}}, 10); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.PutKnowledge(ctx, "tagged", KnowledgeRecord{Key: "b", Text: "Refunds by card", Updated: now, Digest: "d7",
+				Tags: []string{"billing"}}, 10); err != nil {
+				t.Fatal(err)
+			}
+			if got := keys(s.SearchKnowledge(ctx, "tagged", "refunds", nil, []string{"billing", "eu-west.1"}, 10)); got != "a" {
+				t.Errorf("both tags: %s", got)
+			}
+			if got := keys(s.SearchKnowledge(ctx, "tagged", "", nil, []string{"billing"}, 10)); got != "a,b" && got != "b,a" {
+				t.Errorf("one tag: %s", got)
+			}
+			if recs, _ := s.SearchKnowledge(ctx, "tagged", "", nil, []string{"eu-west.1"}, 10); len(recs) != 1 ||
+				!slices.Equal(recs[0].Tags, []string{"billing", "eu-west.1"}) {
+				t.Errorf("tags returned: %+v", recs)
+			}
+			if n, err := s.Records(ctx, recordsKnowledge, "tagged"); n != 2 || err != nil {
+				t.Errorf("records: %d %v", n, err)
+			}
+
 			past := now.Add(-time.Second)
 			if ok, err := s.DeleteKnowledge(ctx, "faq", "plans"); !ok || err != nil {
 				t.Errorf("delete: %v %v", ok, err)
 			}
 			_, _ = s.PutKnowledge(ctx, "faq", KnowledgeRecord{Key: "old", Text: "German too", Updated: now, Digest: "d5", Expires: &past}, 2)
-			if got := keys(s.SearchKnowledge(ctx, "faq", "german", nil, 10)); got != "hours" {
+			if got := keys(s.SearchKnowledge(ctx, "faq", "german", nil, nil, 10)); got != "hours" {
 				t.Errorf("expired: %s", got)
 			}
 		})

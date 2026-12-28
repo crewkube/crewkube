@@ -454,6 +454,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` and `/.
 | `GET /v1/knowledge/{name}` | For an editor of an [AgentKnowledge](#agentknowledge) the agent uses: `{"records": [...]}` with key, text, source, editor, times, and digests, newest first, at most 1,000. See [Knowledge](#knowledge). |
 | `PUT /v1/knowledge/{name}/records/{key}` | Writes one record, `{"text", "source"?}`: `201` for a new key, `200` for a replaced one, `{"key", "digest", "previous"}`. |
 | `DELETE /v1/knowledge/{name}/records/{key}` | Deletes one record: `{"deleted": <key>}`, or `404`. |
+| `POST /v1/knowledge/{name}/records` | Imports JSON Lines, one `{"key", "text", "source"?, "tags"?}` per line, at most 32 MiB: `{"created", "updated"}`. A malformed line is `400` and writes nothing; a refused record stops the import with its error. |
 | `POST /a2a` | The [A2A adapter](#a2a): A2A 1.0 over JSON-RPC. |
 | `GET /.well-known/agent-card.json` | The A2A agent card, with one skill per interface version the caller may call. |
 | `POST /mcp` | The [MCP adapter](#mcp): the interfaces as MCP tools. |
@@ -615,6 +616,7 @@ kubectl crewkube eval run <evaluation> [--wait] [--timeout <duration>] [-n <name
 kubectl crewkube flow run <flow> [--input <json>] [--wait] [--timeout <duration>] [-n <namespace>]
 kubectl crewkube flow approve <run> <step> [--reject] [--reason <text>] [-n <namespace>]
 kubectl crewkube user erase|export --username <name> [--issuer <issuer>] [--image <gate image>] [-n <namespace>]
+kubectl crewkube knowledge import <agent> <knowledge> --caller <serviceaccount> [-f <file>|-] [-n <namespace>]
 ```
 
 `call` creates a 10-minute token for the caller ServiceAccount, port-forwards to a ready Pod of the agent, sends the input from the file or standard input, and prints the output. An error status is printed with its problem details. You need permission to create tokens for the ServiceAccount and to port-forward to Pods.
@@ -628,6 +630,8 @@ kubectl crewkube user erase|export --username <name> [--issuer <issuer>] [--imag
 `flow run` creates a [FlowRun](#flow) of the Flow with the input (default `{}`) and your Kubernetes user as its user context, and prints its name. With `--wait` it waits until the run ends (default timeout 2 minutes; a run waiting for approval needs a longer one), prints each step's phase, and exits `0` when it succeeded, `1` when it failed, and `2` when it could not run. `flow approve` approves a waiting approval step, or rejects it with `--reject`; you must be one of the step's approvers. Both need the role `crewkube-flowrun` in the namespace.
 
 `user erase` deletes one user's data in the namespace and prints the counts: the sessions they own or spoke in (a group session goes as a whole), their finished asynchronous runs, and the records of their partition in every [AgentMemory](#agentmemory). Runs still in progress are kept and counted; erase again once they ended. `user export` prints the same data as one JSON document (`user`, `issuer`, `sessions`, `runs`, `memoryRecords`) and changes nothing. `--issuer` is the user context's issuer, empty for an unverified user; alice of one issuer is not alice of another. [Knowledge](#agentknowledge) is shared, not personal, and is never touched. One namespace per command: loop over namespaces for a whole cluster.
+
+`knowledge import` sends a JSON Lines file of records to an [AgentKnowledge](#writing-records) through a ready Pod of an agent that uses it, with a token of the caller, who must be one of the knowledge's editors, and prints how many records were created and updated. A malformed line writes nothing.
 
 A [StateStore](#statestore) is reached only from the cluster, so for each one serving the namespace the command runs a Job with the gate image (by default the one the namespace's agents run; `--image` sets it) and the stores' credentials. The Job writes only counts to its termination message. An export is served on the Pod's loopback address and fetched through a port-forward, so the data never reaches a log. The Job and its Pod are deleted when the command ends, since their arguments name the user. Without a store serving runs, the command reads and deletes the AgentRun objects itself. A StateStore that is not ready stops the command: it may hold the user's data. You need permission to create and delete Jobs, list Deployments, Pods, and StateStores, port-forward to Pods (export), and list and delete AgentRuns when the namespace keeps runs as objects. The default timeout is 11 minutes.
 

@@ -160,15 +160,31 @@ func TestMemoryPolicy(t *testing.T) {
 	e.gate.Memories = []gate.Memory{{Name: "customer", TTLSeconds: 48 * 3600}}
 	rule := func(name string, max time.Duration) crewkubev1alpha1.AgentPolicy {
 		return testPolicy(name, func(s *crewkubev1alpha1.AgentPolicySpec) {
-			s.Memory = &crewkubev1alpha1.MemoryRule{Enforcement: crewkubev1alpha1.EnforcementSoft, MaxRetention: metav1.Duration{Duration: max}}
+			s.Memory = &crewkubev1alpha1.MemoryRule{Enforcement: crewkubev1alpha1.EnforcementSoft, MaxRetention: &metav1.Duration{Duration: max}}
 		})
 	}
 	res := e.evaluatePolicies(a, []crewkubev1alpha1.AgentPolicy{rule("week", 168*time.Hour), rule("day", 24*time.Hour)}, &references{})
 	if strings.Join(res.violations, "|") != "AgentPolicy day: memory rule, spec.memory[0]" || res.file.MemoryMaxRetentionSeconds != 24*3600 {
 		t.Errorf("violations %q, cap %d", res.violations, res.file.MemoryMaxRetentionSeconds)
 	}
-	ttls := memoryTTLs([]crewkubev1alpha1.AgentMemory{*testMemory(crewkubev1alpha1.MemoryRead), {Name: "plain"}})
-	if ttls["customer"] != 48*time.Hour || ttls["plain"] != defaultMemoryTTL {
-		t.Errorf("ttls %v", ttls)
+	bounds := memoryBounds([]crewkubev1alpha1.AgentMemory{*testMemory(crewkubev1alpha1.MemoryRead), {Name: "plain"}})
+	if bounds["customer"].ttl != 48*time.Hour || bounds["plain"].ttl != defaultMemoryTTL || bounds["plain"].maxRecords != 0 {
+		t.Errorf("bounds %v", bounds)
+	}
+
+	// maxRecords: a memory without one, or with a higher one, violates the rule; the lowest cap reaches the gate.
+	records := func(name string, max int32) crewkubev1alpha1.AgentPolicy {
+		return testPolicy(name, func(s *crewkubev1alpha1.AgentPolicySpec) {
+			s.Memory = &crewkubev1alpha1.MemoryRule{Enforcement: crewkubev1alpha1.EnforcementSoft, MaxRecords: &max}
+		})
+	}
+	res = e.evaluatePolicies(a, []crewkubev1alpha1.AgentPolicy{records("small", 100)}, &references{})
+	if len(res.violations) != 1 || res.file.MemoryMaxRecords != 100 {
+		t.Errorf("no maxRecords: %q, cap %d", res.violations, res.file.MemoryMaxRecords)
+	}
+	e.gate.Memories[0].Capacity = 50
+	res = e.evaluatePolicies(a, []crewkubev1alpha1.AgentPolicy{records("small", 100), records("large", 1000)}, &references{})
+	if len(res.violations) != 0 || res.file.MemoryMaxRecords != 100 {
+		t.Errorf("maxRecords 50 under 100: %q, cap %d", res.violations, res.file.MemoryMaxRecords)
 	}
 }

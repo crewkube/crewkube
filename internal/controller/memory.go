@@ -24,9 +24,11 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
@@ -134,8 +136,13 @@ func (e *effective) addMemories(a *crewkubev1alpha1.Agent, refs *references) err
 		if err != nil {
 			return err
 		}
+		capacity := 0
+		if m.Spec.MaxRecords != nil {
+			capacity = int(*m.Spec.MaxRecords)
+		}
 		e.gate.Memories = append(e.gate.Memories, gate.Memory{Name: m.Name, Description: m.Spec.Description,
 			Partition: string(partition), TTLSeconds: int(ttl / time.Second), MaxRecords: maxRecords, Guardrails: m.Spec.Guardrails,
+			Capacity: capacity, MinScore: minScore(m.Spec.MinScore),
 			Write:     ref.Mode == crewkubev1alpha1.MemoryReadWrite && grantedMode(m, a) == crewkubev1alpha1.MemoryReadWrite,
 			Embedding: embedding})
 	}
@@ -223,7 +230,9 @@ func embeddingOf(spec *crewkubev1alpha1.MemoryEmbedding, owner string, a *crewku
 // AgentMemoryReconciler reports how many Agents use each AgentMemory with access granted.
 type AgentMemoryReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	// APIReader reads the store's Secret, which the operator does not cache.
+	APIReader client.Reader
+	Scheme    *runtime.Scheme
 }
 
 // +kubebuilder:rbac:groups=crewkube.com,resources=agentmemories,verbs=get;list;watch
@@ -247,11 +256,51 @@ func (r *AgentMemoryReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			}
 		}
 	}
-	if m.Status.UsedBy == used && m.Status.ObservedGeneration == m.Generation {
-		return ctrl.Result{}, nil
+	records, again := countRecords(ctx, r.Client, cmpOr(r.APIReader, client.Reader(r.Client)), m.Namespace, "memory", m.Name,
+		m.Status.Records, used)
+	if m.Status.UsedBy == used && m.Status.ObservedGeneration == m.Generation && m.Status.Records == records {
+		return ctrl.Result{RequeueAfter: again}, nil
 	}
-	m.Status.UsedBy, m.Status.ObservedGeneration = used, m.Generation
-	return ctrl.Result{}, r.Status().Update(ctx, &m)
+	m.Status.UsedBy, m.Status.ObservedGeneration, m.Status.Records = used, m.Generation, records
+	return ctrl.Result{RequeueAfter: again}, r.Status().Update(ctx, &m)
+}
+
+// countRecords counts a memory's or knowledge's records in the namespace's ready store serving memory,
+// for status.records, which locks the embedding (0001 §14.4 P8), and says when to count again: every
+// storeCheckEvery, and every minute while a used one is still empty, as records may arrive any moment.
+// Without a store that answers, it keeps the last count.
+func countRecords(ctx context.Context, c, secrets client.Reader, namespace, kind, name string, last int64,
+	used int32) (int64, time.Duration) {
+	again := storeCheckEvery
+	if last == 0 && used > 0 {
+		again = time.Minute
+	}
+	store, _, err := stateStore(ctx, c, namespace, crewkubev1alpha1.PurposeMemory)
+	if err != nil || store == nil {
+		return last, again
+	}
+	ref := store.Spec.CredentialRef
+	var secret corev1.Secret
+	if err := secrets.Get(ctx, types.NamespacedName{Namespace: namespace, Name: ref.Name}, &secret); err != nil {
+		return last, again
+	}
+	n, err := gate.CountRecords(ctx, store.Spec.URL, store.Spec.Username, string(secret.Data[ref.Key]), namespace, kind, name)
+	if err != nil {
+		logf.FromContext(ctx).Info("records not counted", "kind", kind, "name", name, "error", err.Error())
+		return last, again
+	}
+	if n == 0 && used > 0 {
+		again = time.Minute
+	}
+	return n, again
+}
+
+// cmpOr is the first of a and b that is not nil.
+func cmpOr(a, b client.Reader) client.Reader {
+	if a != nil {
+		return a
+	}
+	return b
 }
 
 func (r *AgentMemoryReconciler) SetupWithManager(mgr ctrl.Manager) error {
@@ -290,4 +339,12 @@ func (r *AgentReconciler) agentsUsingMemory(ctx context.Context, o client.Object
 		}
 	}
 	return out
+}
+
+// minScore is a memory's or knowledge's minScore, 0 without one.
+func minScore(s *float64) float64 {
+	if s == nil {
+		return 0
+	}
+	return *s
 }

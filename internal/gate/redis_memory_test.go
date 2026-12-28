@@ -92,14 +92,14 @@ func TestRedisMemoryIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := MemoryRecord{ID: "r1", Kind: "fact", Text: "Prefers German", Created: now, Expires: now.Add(time.Hour)}
-	if err := theirs.Save(ctx, "customer", "alice", rec, 10); err != nil {
+	if err := theirs.Save(ctx, "customer", "alice", rec, 10, 0); err != nil {
 		t.Fatal(err)
 	}
 	if recs, err := ours.Search(ctx, "customer", "alice", "german", nil, "", 10); err != nil || len(recs) != 0 {
 		t.Fatalf("another namespace's record: %v %v", recs, err)
 	}
 	c := ours.(*redisMemory).c
-	foreign, err := theirs.(*redisMemory).index(ctx, redisMemoryKind, "customer")
+	foreign, err := theirs.(*redisMemory).index(ctx, recordsMemory, "customer")
 	if err != nil || !strings.HasPrefix(foreign, "crewkube:iso-b:index:") || strings.Contains(foreign, "customer") {
 		t.Fatalf("their index has a random name under their prefix: %q %v", foreign, err)
 	}
@@ -126,7 +126,7 @@ func TestEraseRedisMemory(t *testing.T) {
 	for i, p := range []string{userKey("idp", "alice"), userKey("idp", "bob"), "caller:alice"} {
 		for _, m := range []string{"customer", "notes"} {
 			rec := MemoryRecord{ID: m + string(rune('a'+i)), Kind: "fact", Text: "Prefers tea", Created: now, Expires: now.Add(time.Hour)}
-			if err := memory.Save(ctx, m, p, rec, 100); err != nil {
+			if err := memory.Save(ctx, m, p, rec, 100, 0); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -147,5 +147,26 @@ func TestEraseRedisMemory(t *testing.T) {
 	}
 	if left, _ := memory.Search(ctx, "customer", userKey("idp", "alice"), "", nil, "", 10); len(left) != 0 {
 		t.Errorf("alice's records stayed: %d", len(left))
+	}
+}
+
+// TestCountRecordsRedis checks what the operator counts for status.records, with the namespace's user.
+func TestCountRecordsRedis(t *testing.T) {
+	const ns = "count-redis-test"
+	cfg, ctx, now := testRedis(t, ns), t.Context(), time.Now()
+	if n, err := CountRecords(ctx, cfg.URL, cfg.Username, "test-only", ns, recordsMemory, "customer"); n != 0 || err != nil {
+		t.Fatalf("before any record: %d %v", n, err)
+	}
+	s, err := NewMemoryStore(ctx, cfg, ns, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"alice", "bob"} {
+		if err := s.Save(ctx, "customer", p, MemoryRecord{ID: p, Kind: "fact", Text: "x", Created: now, Expires: now.Add(time.Hour)}, 10, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := CountRecords(ctx, cfg.URL, cfg.Username, "test-only", ns, recordsMemory, "customer"); n != 2 || err != nil {
+		t.Errorf("records: %d %v", n, err)
 	}
 }

@@ -91,14 +91,14 @@ spec:
 | Field | Effect |
 |---|---|
 | `partition` | `user`: one partition per user, from the trusted [user context](security.md#user-context). `caller`: one partition per calling service, for memory about systems, not people; in a run on behalf of a user its tools fail, so a shared front end such as a group chat bot cannot turn it into memory shared by its users. |
-| `search` | `fulltext` needs no model and works the same in every language: a record matches when it contains a word of the query. `vector` searches by meaning: an `embedding` model of a [ModelProvider](models.md) turns records and queries into vectors, which PostgreSQL keeps with pgvector and Redis in its Query Engine. |
-| `retention` | Records expire after `ttl`; a full partition drops its oldest records. |
+| `search` | `fulltext` needs no model and works the same in every language: a record matches when it contains a word of the query. `vector` searches by meaning: an `embedding` model of a [ModelProvider](models.md) turns records and queries into vectors, which PostgreSQL keeps with pgvector and Redis in its Query Engine. Once the memory holds records its embedding is fixed: a new model needs a new memory. |
+| `retention` | Records expire after `ttl`; a full partition drops its oldest records. The optional `maxRecords` bounds the whole memory: once full, saves are refused and nothing is dropped. |
 | `guardrails` | Checks on every saved record, in the same form as on an [interface](interfaces.md#guardrails); guard agents are not supported here. |
 | `access` | The agents that may use the memory, and how. An agent gets the lower of this mode and its own. |
 
 ### How an agent uses it
 
-The agent sees three tools per memory: `customer_search`, `customer_save`, and `customer_forget`; with `read` access only the first. Its instructions or a skill say what is worth remembering. The tools take a query or a text, never a user: the gate picks the partition from the run. For a user-partitioned memory, an agent working for alice reads and writes only alice's records. An injection may still influence what it saves or deletes in that partition.
+The agent sees three tools per memory: `customer_search`, `customer_save`, and `customer_forget`; with `read` access only the first. Its instructions or a skill say what is worth remembering. The tools take a query or a text, never a user: the gate picks the partition from the run. Each hit comes with its age and, for a query, a score from 0 to 1; `minScore` leaves weak hits out. For a user-partitioned memory, an agent working for alice reads and writes only alice's records. An injection may still influence what it saves or deletes in that partition.
 
 Each record keeps its text, its kind (`fact`, `preference`, or `episode`), when it was written and expires, and which agent, revision, and run wrote it. Users read and delete their own records at `/v1/memory/{name}` ([HTTP API](../reference/http-api.md#memory)). All fields: [AgentMemory reference](../reference/agentmemory.md).
 
@@ -144,7 +144,7 @@ spec:
 
 | Field | Effect |
 |---|---|
-| `editors` | The ServiceAccounts that may write records, such as a sync job from Git or an editing tool. Agents are never editors. |
+| `editors` | The ServiceAccounts that may write records, such as a sync job from Git or an editing tool, one record at a time or as a JSON Lines import (`kubectl crewkube knowledge import`). Records may carry tags that the search tool filters by. Agents are never editors. |
 | `access` | The agents that may read the knowledge. An agent also names it under `knowledge`. |
 | `search` | `fulltext` or `vector`, as for [memory](#long-term-memory). |
 | `maxRecords` | The most records it holds; it is meant for curated facts, up to thousands. |

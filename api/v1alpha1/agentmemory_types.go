@@ -56,16 +56,31 @@ type AgentMemorySpec struct {
 	// +kubebuilder:default=user
 	Partition MemoryPartition `json:"partition,omitempty"`
 
-	// Search is how records are found: fulltext, PostgreSQL full-text search, or vector, by meaning
-	// with the embedding model (pgvector).
+	// Search is how records are found: fulltext, full-text search without stemming, or vector, by
+	// meaning with the embedding model.
 	// +optional
 	// +kubebuilder:default=fulltext
 	// +kubebuilder:validation:Enum=fulltext;vector
 	Search string `json:"search,omitempty"`
 
-	// Embedding is the model that turns records and queries into vectors, for search: vector.
+	// Embedding is the model that turns records and queries into vectors, for search: vector. It cannot
+	// change once the memory holds records (status.records).
 	// +optional
 	Embedding *MemoryEmbedding `json:"embedding,omitempty"`
+
+	// MinScore drops search results scoring below it: 0 to 1, the share of the query's words a record
+	// contains for fulltext, the cosine similarity mapped to 0 to 1 for vector. Default: none dropped.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1
+	MinScore *float64 `json:"minScore,omitempty"`
+
+	// MaxRecords is the most records the memory keeps in all partitions together; a save over it is
+	// refused (MemoryFull), never dropping a record. An AgentPolicy memory rule may cap it. Default: no limit.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=10000000
+	MaxRecords *int32 `json:"maxRecords,omitempty"`
 
 	// Retention bounds how long and how many records are kept.
 	// +optional
@@ -131,6 +146,10 @@ type AgentMemoryStatus struct {
 	// UsedBy is the number of Agents in the namespace that use the memory with access granted.
 	// +optional
 	UsedBy int32 `json:"usedBy,omitempty"`
+	// Records is how many records the memory held when the operator last counted them, every 10 minutes
+	// and on every change; while it is above 0, the embedding cannot change.
+	// +optional
+	Records int64 `json:"records,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -139,7 +158,9 @@ type AgentMemoryStatus struct {
 // +kubebuilder:printcolumn:name="Search",type=string,JSONPath=`.spec.search`
 // +kubebuilder:printcolumn:name="TTL",type=string,JSONPath=`.spec.retention.ttl`
 // +kubebuilder:printcolumn:name="Used By",type=integer,JSONPath=`.status.usedBy`
+// +kubebuilder:printcolumn:name="Records",type=integer,JSONPath=`.status.records`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.status) || !has(oldSelf.status.records) || oldSelf.status.records == 0 || (has(self.spec.embedding) == has(oldSelf.spec.embedding) && (!has(self.spec.embedding) || self.spec.embedding == oldSelf.spec.embedding))",message="the embedding cannot change once the memory holds records: create a new memory"
 
 // AgentMemory is long-term memory that agents write and search through gate-served tools.
 type AgentMemory struct {

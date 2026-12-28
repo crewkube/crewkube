@@ -19,7 +19,8 @@ limitations under the License.
 // kubectl crewkube catalog prints the namespace's interface catalog (0001 §3, Discovery);
 // kubectl crewkube eval run <evaluation> [--wait] runs an AgentEvaluation again (proposal 0004);
 // kubectl crewkube flow run|approve starts a FlowRun or decides one of its approval steps (proposal 0005);
-// kubectl crewkube user erase|export erases or exports one user's data in a namespace (0001 §14.3 D8).
+// kubectl crewkube user erase|export erases or exports one user's data in a namespace (0001 §14.3 D8);
+// kubectl crewkube knowledge import writes records to a knowledge from JSON Lines (0001 §14.4 P9).
 package main
 
 import (
@@ -51,7 +52,7 @@ import (
 )
 
 const usage = `Call a CrewKube agent as one of its allowed callers, print the interface catalog, run an evaluation,
-start and approve flow runs, or erase and export a user's data.
+start and approve flow runs, erase and export a user's data, or import knowledge records.
 
 Usage:
   kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-f <file>|-] [flags]
@@ -61,6 +62,7 @@ Usage:
   kubectl crewkube flow run <flow> [--input <json>] [--wait] [flags]
   kubectl crewkube flow approve <run> <step> [--reject] [--reason <text>] [flags]
   kubectl crewkube user erase|export --username <name> [--issuer <issuer>] [--image <gate image>] [flags]
+  kubectl crewkube knowledge import <agent> <knowledge> --caller <editor serviceaccount> [-f <file>|-] [flags]
 
 call requests a short-lived token for the ServiceAccount (you need permission to create tokens
 for it), port-forwards to one of the agent's Pods, sends the input, and prints the output.
@@ -86,6 +88,11 @@ one the namespace's agents run); you need permission to create Jobs, list Pods a
 port-forward (export), and to list and delete AgentRuns when the namespace keeps runs as objects.
 Knowledge is shared, not personal, and never touched.
 
+knowledge import writes the records of a JSON Lines file, one {"key", "text", "source"?, "tags"?} per
+line, to the knowledge through one of the agents that use it, as one of the knowledge's editors (a token
+for it, as for call). Records with a known key are updated. A malformed line writes nothing; the
+output counts the records created and updated.
+
 Flags:
 `
 
@@ -107,6 +114,7 @@ type options struct {
 	reject                 bool
 	username, issuer       string
 	image                  string
+	knowledge              string
 }
 
 func main() {
@@ -155,6 +163,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		do = func(ctx context.Context, o *options, _ io.Reader, stdout io.Writer) error {
 			return listRuns(ctx, o, stdout)
 		}
+	case commandKnowledge + " import":
+		do = knowledgeImport
 	case commandUser + " erase", commandUser + " export":
 		do = func(ctx context.Context, o *options, _ io.Reader, stdout io.Writer) error {
 			return userData(ctx, o, stdout)
@@ -219,6 +229,9 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 		o.command, o.run, o.step = commandFlow+" approve", positional[2], positional[3]
 		return o, nil
 	}
+	if len(positional) > 1 && positional[0] == commandKnowledge {
+		return parseKnowledge(o, positional[1:])
+	}
 	if len(positional) == 1 && positional[0] == commandCatalog {
 		o.command = commandCatalog
 		return o, nil
@@ -233,7 +246,8 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	if len(positional) != 3 || positional[0] != "call" {
 		fs.Usage()
 		return nil, errors.New("expected: call <agent> <interface>/<version>, runs <agent>, catalog, " +
-			"eval run <evaluation>, flow run <flow>, flow approve <run> <step>, or user erase|export")
+			"eval run <evaluation>, flow run <flow>, flow approve <run> <step>, user erase|export, " +
+			"or knowledge import <agent> <knowledge>")
 	}
 	o.command, o.agent = positional[0], positional[1]
 	var ok bool

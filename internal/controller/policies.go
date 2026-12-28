@@ -148,10 +148,10 @@ func maxArtifactBytes(a *crewkubev1alpha1.Agent) int64 {
 
 // policyViolations are the rules of one policy an Agent's own spec violates. Required guardrails are
 // always applied, so they are never violated.
-// memoryTTLs are the retention of the Agent's memories by name, for the memory rule; providers are the
+// memories are the bounds of the Agent's memories by name, for the memory rule; providers are the
 // namespace's ToolProviders by name, for the egress rule.
 func policyViolations(p *crewkubev1alpha1.AgentPolicy, a *crewkubev1alpha1.Agent,
-	memoryTTLs map[string]time.Duration, providers map[string]*crewkubev1alpha1.ToolProvider) []crewkubev1alpha1.PolicyViolation {
+	memories map[string]memoryBound, providers map[string]*crewkubev1alpha1.ToolProvider) []crewkubev1alpha1.PolicyViolation {
 	var out []crewkubev1alpha1.PolicyViolation
 	add := func(rule, field string, e crewkubev1alpha1.Enforcement) {
 		out = append(out, crewkubev1alpha1.PolicyViolation{Agent: a.Name, Rule: rule, Field: field, Enforcement: e})
@@ -194,7 +194,9 @@ func policyViolations(p *crewkubev1alpha1.AgentPolicy, a *crewkubev1alpha1.Agent
 	}
 	if r := p.Spec.Memory; r != nil {
 		for i, m := range a.Spec.Memory {
-			if ttl, ok := memoryTTLs[m.Name]; ok && ttl > r.MaxRetention.Duration {
+			b, ok := memories[m.Name]
+			if ok && (r.MaxRetention != nil && b.ttl > r.MaxRetention.Duration ||
+				r.MaxRecords != nil && (b.maxRecords == 0 || b.maxRecords > int(*r.MaxRecords))) {
 				add(ruleMemory, fmt.Sprintf("spec.memory[%d]", i), r.Enforcement)
 			}
 		}
@@ -226,14 +228,24 @@ func egressViolations(r *crewkubev1alpha1.EgressRule, a *crewkubev1alpha1.Agent,
 	return out
 }
 
-// memoryTTLs are the retention of a namespace's memories by name, defaults applied.
-func memoryTTLs(memories []crewkubev1alpha1.AgentMemory) map[string]time.Duration {
-	out := map[string]time.Duration{}
+// memoryBound is a memory's retention and maxRecords (0 without), for the memory rule.
+type memoryBound struct {
+	ttl        time.Duration
+	maxRecords int
+}
+
+// memoryBounds are the bounds of a namespace's memories by name, defaults applied.
+func memoryBounds(memories []crewkubev1alpha1.AgentMemory) map[string]memoryBound {
+	out := map[string]memoryBound{}
 	for _, m := range memories {
-		out[m.Name] = defaultMemoryTTL
+		b := memoryBound{ttl: defaultMemoryTTL}
 		if r := m.Spec.Retention; r != nil && r.TTL != nil {
-			out[m.Name] = r.TTL.Duration
+			b.ttl = r.TTL.Duration
 		}
+		if m.Spec.MaxRecords != nil {
+			b.maxRecords = int(*m.Spec.MaxRecords)
+		}
+		out[m.Name] = b
 	}
 	return out
 }
@@ -242,8 +254,21 @@ func memoryTTLs(memories []crewkubev1alpha1.AgentMemory) map[string]time.Duratio
 func maxRetention(policies []crewkubev1alpha1.AgentPolicy) int {
 	low := 0
 	for _, p := range policies {
-		if r := p.Spec.Memory; r != nil {
+		if r := p.Spec.Memory; r != nil && r.MaxRetention != nil {
 			if c := int(r.MaxRetention.Duration / time.Second); low == 0 || c < low {
+				low = c
+			}
+		}
+	}
+	return low
+}
+
+// maxMemoryRecords is the lowest memory.maxRecords of the policies, or 0 without one.
+func maxMemoryRecords(policies []crewkubev1alpha1.AgentPolicy) int {
+	low := 0
+	for _, p := range policies {
+		if r := p.Spec.Memory; r != nil && r.MaxRecords != nil {
+			if c := int(*r.MaxRecords); low == 0 || c < low {
 				low = c
 			}
 		}
@@ -291,15 +316,16 @@ func (e *effective) evaluatePolicies(a *crewkubev1alpha1.Agent, policies []crewk
 	res := &policyResult{}
 	ceil := &crewkubev1alpha1.Budget{}
 	var required []*crewkubev1alpha1.Guardrails
-	ttls := map[string]time.Duration{}
+	bounds := map[string]memoryBound{}
 	for _, m := range e.gate.Memories {
-		ttls[m.Name] = time.Duration(m.TTLSeconds) * time.Second
+		bounds[m.Name] = memoryBound{ttl: time.Duration(m.TTLSeconds) * time.Second, maxRecords: m.Capacity}
 	}
 	res.file.MemoryMaxRetentionSeconds = maxRetention(policies)
+	res.file.MemoryMaxRecords = maxMemoryRecords(policies)
 	for i := range policies {
 		p := &policies[i]
 		res.names = append(res.names, p.Name)
-		for _, v := range policyViolations(p, a, ttls, refs.toolProviders) {
+		for _, v := range policyViolations(p, a, bounds, refs.toolProviders) {
 			msg := fmt.Sprintf("AgentPolicy %s: %s rule, %s", p.Name, v.Rule, v.Field)
 			res.violations = append(res.violations, msg)
 			if v.Enforcement == crewkubev1alpha1.EnforcementHard {
@@ -486,12 +512,12 @@ func (r *AgentPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if err := r.List(ctx, &agents, client.InNamespace(p.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
-	// shortcut: a changed AgentMemory ttl shows here at the next policy or Agent change, not at once.
+	// shortcut: a changed AgentMemory ttl or maxRecords shows here at the next policy or Agent change, not at once.
 	var memories crewkubev1alpha1.AgentMemoryList
 	if err := r.List(ctx, &memories, client.InNamespace(p.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
-	ttls := memoryTTLs(memories.Items)
+	bounds := memoryBounds(memories.Items)
 	// shortcut: like the ttls, a changed ToolProvider url shows here at the next policy or Agent change.
 	var tps crewkubev1alpha1.ToolProviderList
 	if err := r.List(ctx, &tps, client.InNamespace(p.Namespace)); err != nil {
@@ -505,7 +531,7 @@ func (r *AgentPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	for i := range agents.Items {
 		if selects(&p.Spec.AgentSelector, agents.Items[i].Labels) {
 			p.Status.MatchedAgents++
-			p.Status.Violations = append(p.Status.Violations, policyViolations(&p, &agents.Items[i], ttls, providers)...)
+			p.Status.Violations = append(p.Status.Violations, policyViolations(&p, &agents.Items[i], bounds, providers)...)
 		}
 	}
 	return ctrl.Result{}, client.IgnoreNotFound(r.Status().Update(ctx, &p))

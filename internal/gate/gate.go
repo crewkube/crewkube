@@ -321,6 +321,7 @@ func (g *Gate) Public() http.Handler {
 	mux.HandleFunc("DELETE /v1/memory/{name}", g.ownMemory)
 	mux.HandleFunc("GET /v1/knowledge/{name}", g.editKnowledge)
 	mux.HandleFunc("PUT /v1/knowledge/{name}/records/{key}", g.editKnowledge)
+	mux.HandleFunc("POST /v1/knowledge/{name}/records", g.editKnowledge)
 	mux.HandleFunc("DELETE /v1/knowledge/{name}/records/{key}", g.editKnowledge)
 	mux.HandleFunc("GET /v1/runs/{id}", g.getRun)
 	mux.HandleFunc("GET /v1/runs/{id}/events", g.runEvents)

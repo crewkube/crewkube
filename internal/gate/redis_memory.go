@@ -52,8 +52,6 @@ type redisMemory struct {
 }
 
 const (
-	redisMemoryKind    = "memory"
-	redisKnowledgeKind = "knowledge"
 	// redisNever is the expiry of a knowledge record that never expires, so one range finds the unexpired.
 	redisNever = int64(1) << 53
 )
@@ -66,6 +64,9 @@ func newRedisMemory(cfg *StoreConfig, namespace string) (*redisMemory, error) {
 	// The answers of FT.SEARCH are read in their RESP2 form.
 	opts.DisableIdentity, opts.Protocol = true, 2
 	opts.CredentialsProvider = func() (string, string) {
+		if cfg.password != "" {
+			return cfg.Username, cfg.password
+		}
 		return cfg.Username, readPassword(cfg.PasswordFile)
 	}
 	return &redisMemory{c: redis.NewClient(opts), prefix: "crewkube:" + namespace + ":",
@@ -123,8 +124,10 @@ func (s *redisMemory) ensureIndex(ctx context.Context, kind, name string, dims i
 	}
 	args := []any{"FT.CREATE", index, "ON", "HASH", "PREFIX", 1, s.prefix + kind + ":" + name + ":", "STOPWORDS", 0,
 		"SCHEMA", hText, "TEXT", "NOSTEM", hTime, "NUMERIC", "SORTABLE", hExpires, "NUMERIC", hHasvec, "TAG"}
-	if kind == redisMemoryKind {
+	if kind == recordsMemory {
 		args = append(args, hPid, "TAG", hKind, "TAG")
+	} else {
+		args = append(args, hTags, "TAG", "SEPARATOR", ",")
 	}
 	if dims > 0 {
 		// shortcut: FLAT is an exact scan of the index; switch to HNSW when memories pass about 100k records.
@@ -151,7 +154,7 @@ func vectorBytes(v []float32) []byte {
 // textQuery turns words into a query that matches any of them, with prefixes like searchQuery; only
 // letters and digits pass, so the model cannot write query syntax.
 func textQuery(query string) string {
-	words := strings.FieldsFunc(strings.ToLower(query), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	words := queryWords(query)
 	for i, w := range words {
 		if len([]rune(w)) > 1 { // the Query Engine refuses one-letter prefixes
 			words[i] = w + "*"
@@ -204,6 +207,11 @@ func (s *redisMemory) search(ctx context.Context, index, filter, query string, v
 	case vector != nil:
 		near, err := s.ft(ctx, index, "("+base+" @hasvec:{1})=>[KNN "+strconv.Itoa(limit)+" @embedding $vec AS dist]",
 			ret([]string{"dist"}, "PARAMS", 2, "vec", vectorBytes(vector), "SORTBY", "dist", "LIMIT", 0, limit)...)
+		for _, d := range near {
+			// The cosine distance, 0 to 2, as the similarity mapped to 0 to 1 like the PostgreSQL store's.
+			dist, _ := strconv.ParseFloat(d["dist"], 64)
+			d["score"] = strconv.FormatFloat(1-dist/2, 'g', -1, 64)
+		}
 		if err != nil || len(near) >= limit {
 			return near, err
 		}
@@ -269,17 +277,32 @@ const (
 	hEditor    = "editor"
 	hDigest    = "digest"
 	hPrevious  = "previous"
+	hTags      = "tags"
 )
 
 var memoryFields = []string{hId, hKind, hText, hTime, hExpires, hAgent, hRevision, hRun, hSession}
 
-func (s *redisMemory) Save(ctx context.Context, memory, partition string, rec MemoryRecord, keep int) error {
-	index, err := s.ensureIndex(ctx, redisMemoryKind, memory, len(rec.Embedding))
+func (s *redisMemory) Save(ctx context.Context, memory, partition string, rec MemoryRecord, keep, capacity int) error {
+	index, err := s.ensureIndex(ctx, recordsMemory, memory, len(rec.Embedding))
 	if err != nil {
 		return err
 	}
+	if capacity > 0 {
+		unlock, err := s.lock(ctx, recordsMemory, memory)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		n, err := s.unexpired(ctx, index)
+		if err != nil {
+			return err
+		}
+		if n >= int64(capacity) {
+			return errMemoryFull
+		}
+	}
 	pid := partitionID(partition)
-	if err := s.write(ctx, s.key(redisMemoryKind, memory, rec.ID), map[string]any{hId: rec.ID, hKind: rec.Kind, hText: rec.Text,
+	if err := s.write(ctx, s.key(recordsMemory, memory, rec.ID), map[string]any{hId: rec.ID, hKind: rec.Kind, hText: rec.Text,
 		hTime: rec.Created.UnixMilli(), hAgent: rec.Agent, hRevision: rec.Revision, hRun: rec.RunID,
 		hSession: rec.SessionID, hPartition: partition, hPid: pid}, rec.Embedding, &rec.Expires); err != nil {
 		return err
@@ -303,21 +326,23 @@ func (s *redisMemory) Search(ctx context.Context, memory, partition, query strin
 	if kind != "" {
 		filter += " @kind:{" + kind + "}" // one of memoryKinds: plain words
 	}
-	index, err := s.index(ctx, redisMemoryKind, memory)
+	index, err := s.index(ctx, recordsMemory, memory)
 	if err != nil || index == "" {
 		return nil, err
 	}
 	docs, err := s.search(ctx, index, filter, query, vector, limit, memoryFields)
 	out := make([]MemoryRecord, 0, len(docs))
 	for _, d := range docs {
+		score, _ := strconv.ParseFloat(d["score"], 64)
 		out = append(out, MemoryRecord{ID: d[hId], Kind: d[hKind], Text: d[hText], Created: millis(d[hTime]),
-			Expires: millis(d[hExpires]), Agent: d[hAgent], Revision: d[hRevision], RunID: d[hRun], SessionID: d[hSession]})
+			Expires: millis(d[hExpires]), Agent: d[hAgent], Revision: d[hRevision], RunID: d[hRun], SessionID: d[hSession],
+			Score: score})
 	}
 	return out, err
 }
 
 func (s *redisMemory) Forget(ctx context.Context, memory, partition, id string) (bool, error) {
-	key := s.key(redisMemoryKind, memory, id)
+	key := s.key(recordsMemory, memory, id)
 	owner, err := s.c.HGet(ctx, key, hPartition).Result()
 	if errors.Is(err, redis.Nil) || (err == nil && owner != partition) {
 		return false, nil
@@ -330,7 +355,7 @@ func (s *redisMemory) Forget(ctx context.Context, memory, partition, id string) 
 }
 
 func (s *redisMemory) Erase(ctx context.Context, memory, partition string) (int64, error) {
-	index, err := s.index(ctx, redisMemoryKind, memory)
+	index, err := s.index(ctx, recordsMemory, memory)
 	if err != nil {
 		return 0, err
 	}
@@ -352,9 +377,9 @@ func (s *redisMemory) Erase(ctx context.Context, memory, partition string) (int6
 	}
 }
 
-// lockKnowledge holds one knowledge for a writer, so concurrent new keys cannot pass maxRecords together.
-func (s *redisMemory) lockKnowledge(ctx context.Context, knowledge string) (func(), error) {
-	key, token := s.prefix+"lock:knowledge:"+knowledge, randomHex(16)
+// lock holds one memory or knowledge for a writer, so concurrent writes cannot pass its limit together.
+func (s *redisMemory) lock(ctx context.Context, kind, name string) (func(), error) {
+	key, token := s.prefix+"lock:"+kind+":"+name, randomHex(16)
 	for {
 		ok, err := s.c.SetNX(ctx, key, token, 10*time.Second).Result()
 		if err != nil {
@@ -382,50 +407,58 @@ func (s *redisMemory) lockKnowledge(ctx context.Context, knowledge string) (func
 }
 
 func (s *redisMemory) PutKnowledge(ctx context.Context, knowledge string, rec KnowledgeRecord, max int) (string, error) {
-	index, err := s.ensureIndex(ctx, redisKnowledgeKind, knowledge, len(rec.Embedding))
+	index, err := s.ensureIndex(ctx, recordsKnowledge, knowledge, len(rec.Embedding))
 	if err != nil {
 		return "", err
 	}
-	unlock, err := s.lockKnowledge(ctx, knowledge)
+	unlock, err := s.lock(ctx, recordsKnowledge, knowledge)
 	if err != nil {
 		return "", err
 	}
 	defer unlock()
-	key := s.key(redisKnowledgeKind, knowledge, rec.Key)
+	key := s.key(recordsKnowledge, knowledge, rec.Key)
 	previous, err := s.c.HGet(ctx, key, hDigest).Result()
 	if errors.Is(err, redis.Nil) {
-		reply, err := s.c.Do(ctx, "FT.SEARCH", index,
-			"@expires:[("+strconv.FormatInt(time.Now().UnixMilli(), 10)+" +inf]", "LIMIT", 0, 0, "DIALECT", 2).Slice()
+		n, err := s.unexpired(ctx, index)
 		if err != nil {
 			return "", err
 		}
-		if n, _ := reply[0].(int64); int(n) >= max {
+		if n >= int64(max) {
 			return "", errKnowledgeFull
 		}
 	} else if err != nil {
 		return "", err
 	}
 	return previous, s.write(ctx, key, map[string]any{hKey: rec.Key, hText: rec.Text, hSource: rec.Source,
-		hEditor: rec.Editor, hTime: rec.Updated.UnixMilli(), hDigest: rec.Digest, hPrevious: previous}, rec.Embedding, rec.Expires)
+		hEditor: rec.Editor, hTime: rec.Updated.UnixMilli(), hDigest: rec.Digest, hPrevious: previous,
+		hTags: strings.Join(rec.Tags, ",")}, rec.Embedding, rec.Expires)
 }
 
 func (s *redisMemory) DeleteKnowledge(ctx context.Context, knowledge, key string) (bool, error) {
-	n, err := s.c.Del(ctx, s.key(redisKnowledgeKind, knowledge, key)).Result()
+	n, err := s.c.Del(ctx, s.key(recordsKnowledge, knowledge, key)).Result()
 	return n > 0, err
 }
 
-func (s *redisMemory) SearchKnowledge(ctx context.Context, knowledge, query string, vector []float32,
+func (s *redisMemory) SearchKnowledge(ctx context.Context, knowledge, query string, vector []float32, tags []string,
 	limit int) ([]KnowledgeRecord, error) {
-	index, err := s.index(ctx, redisKnowledgeKind, knowledge)
+	index, err := s.index(ctx, recordsKnowledge, knowledge)
 	if err != nil || index == "" {
 		return nil, err
 	}
-	docs, err := s.search(ctx, index, "", query, vector, limit,
-		[]string{hKey, hText, hSource, hEditor, hTime, hExpires, hDigest, hPrevious})
+	var filter strings.Builder
+	for _, t := range tags {
+		filter.WriteString(" @tags:{" + tagValue(t) + "}")
+	}
+	docs, err := s.search(ctx, index, filter.String(), query, vector, limit,
+		[]string{hKey, hText, hSource, hEditor, hTime, hExpires, hDigest, hPrevious, hTags})
 	out := make([]KnowledgeRecord, 0, len(docs))
 	for _, d := range docs {
 		r := KnowledgeRecord{Key: d[hKey], Text: d[hText], Source: d[hSource], Editor: d[hEditor], Updated: millis(d[hTime]),
 			Digest: d[hDigest], Previous: d[hPrevious]}
+		r.Score, _ = strconv.ParseFloat(d["score"], 64)
+		if d[hTags] != "" {
+			r.Tags = strings.Split(d[hTags], ",")
+		}
 		if e, _ := strconv.ParseInt(d[hExpires], 10, 64); e < redisNever {
 			t := time.UnixMilli(e)
 			r.Expires = &t
@@ -443,7 +476,7 @@ func (s *redisMemory) exportUser(ctx context.Context, partition string) ([]Expor
 	}
 	var out []ExportedMemoryRecord
 	for _, name := range names {
-		index, err := s.index(ctx, redisMemoryKind, name)
+		index, err := s.index(ctx, recordsMemory, name)
 		if err != nil {
 			return nil, err
 		}
@@ -482,10 +515,47 @@ func (s *redisMemory) memories(ctx context.Context) ([]string, error) {
 	fields, err := s.c.HKeys(ctx, s.prefix+"indexes").Result()
 	var names []string
 	for _, f := range fields {
-		if name, ok := strings.CutPrefix(f, redisMemoryKind+":"); ok {
+		if name, ok := strings.CutPrefix(f, recordsMemory+":"); ok {
 			names = append(names, name)
 		}
 	}
 	slices.Sort(names)
 	return names, err
+}
+
+// tagValue escapes a tag for a TAG query: tags are letters, digits, dots, dashes, and underscores.
+func tagValue(t string) string {
+	var b strings.Builder
+	for _, r := range t {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// unexpired counts the unexpired records of an index.
+func (s *redisMemory) unexpired(ctx context.Context, index string) (int64, error) {
+	return s.count(ctx, index, "@expires:[("+strconv.FormatInt(time.Now().UnixMilli(), 10)+" +inf]")
+}
+
+func (s *redisMemory) count(ctx context.Context, index, query string) (int64, error) {
+	if index == "" {
+		return 0, nil
+	}
+	reply, err := s.c.Do(ctx, "FT.SEARCH", index, query, "LIMIT", 0, 0, "DIALECT", 2).Slice()
+	if err != nil || len(reply) == 0 {
+		return 0, err
+	}
+	n, _ := reply[0].(int64)
+	return n, nil
+}
+
+func (s *redisMemory) Records(ctx context.Context, kind, name string) (int64, error) {
+	index, err := s.index(ctx, kind, name)
+	if err != nil {
+		return 0, err
+	}
+	return s.count(ctx, index, "*")
 }

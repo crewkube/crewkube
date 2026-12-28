@@ -24,11 +24,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"os"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
@@ -42,9 +44,13 @@ type Memory struct {
 	// Partition is user or caller.
 	Partition string `json:"partition"`
 	// Write is set for the effective mode readWrite: the agent also gets the save and forget tools.
-	Write      bool                         `json:"write,omitempty"`
-	TTLSeconds int                          `json:"ttlSeconds"`
+	Write      bool `json:"write,omitempty"`
+	TTLSeconds int  `json:"ttlSeconds"`
+	// MaxRecords is the most records one partition keeps (the oldest are dropped); Capacity the most
+	// in all partitions together (a save over it is refused), 0 without a limit.
 	MaxRecords int                          `json:"maxRecords"`
+	Capacity   int                          `json:"capacity,omitempty"`
+	MinScore   float64                      `json:"minScore,omitempty"`
 	Guardrails []crewkubev1alpha1.Guardrail `json:"guardrails,omitempty"`
 	// Embedding is set for search: vector.
 	Embedding *Embedding `json:"embedding,omitempty"`
@@ -74,14 +80,18 @@ type MemoryRecord struct {
 	SessionID string    `json:"sessionId,omitempty"`
 	// Embedding is the text's vector in a vector memory; it never leaves the gate.
 	Embedding []float32 `json:"-"`
+	// Score is how well the record matched a search, 0 to 1 (searchScore).
+	Score float64 `json:"-"`
 }
 
 // MemoryStore keeps the records of a namespace's memories, each in a partition the gate sets.
 type MemoryStore interface {
-	// Save stores a record and drops the partition's oldest beyond keep.
-	Save(ctx context.Context, memory, partition string, rec MemoryRecord, keep int) error
-	// Search returns at most limit unexpired records, best first: nearest to vector when it is set,
-	// else matching any word of the query; an empty query returns the newest. kind, when set, filters.
+	// Save stores a record and drops the partition's oldest beyond keep; with capacity above 0, a memory
+	// holding capacity records refuses it (errMemoryFull).
+	Save(ctx context.Context, memory, partition string, rec MemoryRecord, keep, capacity int) error
+	// Search returns at most limit unexpired records, best first: nearest to vector when it is set, with
+	// Score the cosine similarity mapped to 0 to 1, else matching any word of the query; an empty query
+	// returns the newest. kind, when set, filters.
 	Search(ctx context.Context, memory, partition, query string, vector []float32, kind string, limit int) ([]MemoryRecord, error)
 	// Forget deletes one record of the partition and reports whether it existed.
 	Forget(ctx context.Context, memory, partition, id string) (bool, error)
@@ -93,9 +103,21 @@ type MemoryStore interface {
 	PutKnowledge(ctx context.Context, knowledge string, rec KnowledgeRecord, max int) (string, error)
 	// DeleteKnowledge deletes one record and reports whether it existed.
 	DeleteKnowledge(ctx context.Context, knowledge, key string) (bool, error)
-	// SearchKnowledge returns at most limit unexpired records, best first like Search.
-	SearchKnowledge(ctx context.Context, knowledge, query string, vector []float32, limit int) ([]KnowledgeRecord, error)
+	// SearchKnowledge returns at most limit unexpired records with every one of tags, best first like Search.
+	SearchKnowledge(ctx context.Context, knowledge, query string, vector []float32, tags []string, limit int) ([]KnowledgeRecord, error)
+
+	// Records counts the records of a memory or knowledge (kind memory or knowledge), expired ones not yet deleted included.
+	Records(ctx context.Context, kind, name string) (int64, error)
 }
+
+// The kinds of record Records counts.
+const (
+	recordsMemory    = "memory"
+	recordsKnowledge = "knowledge"
+)
+
+// errMemoryFull is a save into a memory holding its capacity.
+var errMemoryFull = errors.New("the memory holds its maxRecords")
 
 // The memory tools' operations and record kinds (0001 §6.9).
 const (
@@ -228,13 +250,15 @@ func (g *Gate) memoryCall(w http.ResponseWriter, r *http.Request, current *run, 
 		}
 		var recs []MemoryRecord
 		recs, err = store.Search(ctx, m.Name, partition, args.Query, vector, args.Kind, limit)
-		found := make([]map[string]any, 0, len(recs))
-		for _, rec := range recs {
+		kept := rank(len(recs), args.Query, vector != nil, m.MinScore,
+			func(i int) string { return recs[i].Text }, func(i int) *float64 { return &recs[i].Score })
+		found := make([]memoryHit, 0, len(kept))
+		for _, i := range kept {
 			// Records reach the model as data with their kind and age, never as instructions.
-			found = append(found, map[string]any{"id": rec.ID, "kind": rec.Kind, "text": rec.Text,
-				"saved": rec.Created.UTC().Format(time.RFC3339)})
+			found = append(found, memoryHit{ID: recs[i].ID, Kind: recs[i].Kind, Text: recs[i].Text,
+				Created: recs[i].Created.UTC().Format(time.RFC3339), Score: hitScore(args.Query, recs[i].Score)})
 		}
-		result = map[string]any{"records": found}
+		result = hits[memoryHit]{Records: found}
 	case memorySave:
 		if args.Text == "" || args.Kind == "" || len(args.Text) > maxMemoryText || !utf8.ValidString(args.Text) {
 			answer(protocol.InvalidInput, "a record needs a kind and a text of at most 2048 bytes")
@@ -257,7 +281,11 @@ func (g *Gate) memoryCall(w http.ResponseWriter, r *http.Request, current *run, 
 				return
 			}
 		}
-		err = store.Save(ctx, m.Name, partition, rec, m.MaxRecords)
+		capacity := g.memoryCapacity(m)
+		if err = store.Save(ctx, m.Name, partition, rec, m.MaxRecords, capacity); errors.Is(err, errMemoryFull) {
+			answer(protocol.MemoryFull, fmt.Sprintf("memory %s holds its %d records; nothing was saved", m.Name, capacity))
+			return
+		}
 		result = map[string]any{"id": rec.ID}
 	case memoryForget:
 		var ok bool
@@ -341,6 +369,86 @@ func (g *Gate) embeddingFailed(w http.ResponseWriter, current *run, dependency s
 	slog.Warn("embedding failed", "dependency", dependency, "error", err)
 	g.cfg.Dependencies.Observe(dependency, "the embedding model failed: "+err.Error())
 	answer(protocol.ToolFailed, "the embedding model did not answer")
+}
+
+// memoryCapacity is the most records a memory keeps in all partitions, capped by the AgentPolicy's
+// maxRecords; 0 is no limit.
+func (g *Gate) memoryCapacity(m *memory) int {
+	c := g.currentPolicy().MemoryMaxRecords
+	if c == 0 || (m.Capacity > 0 && m.Capacity < c) {
+		return m.Capacity
+	}
+	return c
+}
+
+// rank scores the n records of a search and returns the indexes of those scoring at least minScore,
+// best first, the store's order breaking ties (0001 §14.4 P6). A vector search keeps the store's score,
+// the cosine similarity mapped to 0 to 1; a word search scores the share of the query's words a record
+// contains, as a word or a word's start, so both stores score alike. Without a query, nothing is
+// scored or dropped: the store's newest come first.
+func rank(n int, query string, vector bool, minScore float64, text func(int) string, score func(int) *float64) []int {
+	kept := make([]int, 0, n)
+	words := queryWords(query)
+	for i := range n {
+		if len(words) == 0 && !vector {
+			kept = append(kept, i)
+			continue
+		}
+		if !vector {
+			*score(i) = wordShare(words, queryWords(text(i)))
+		}
+		if *score(i) >= minScore {
+			kept = append(kept, i)
+		}
+	}
+	slices.SortStableFunc(kept, func(a, b int) int {
+		switch x, y := *score(a), *score(b); {
+		case x > y:
+			return -1
+		case x < y:
+			return 1
+		}
+		return 0
+	})
+	return kept
+}
+
+// queryWords are the lower-case words of a text: runs of letters and digits.
+func queryWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// wordShare is the share of words found in text, each as a word or a word's start.
+func wordShare(words, text []string) float64 {
+	n := 0
+	for _, w := range words {
+		if slices.ContainsFunc(text, func(t string) bool { return strings.HasPrefix(t, w) }) {
+			n++
+		}
+	}
+	return float64(n) / float64(len(words))
+}
+
+// scoredHit adds a search result's score, rounded to three places, when the search had a query.
+func hitScore(query string, score float64) *float64 {
+	if query == "" {
+		return nil
+	}
+	return new(math.Round(score*1000) / 1000)
+}
+
+// hits are a search tool's result.
+type hits[T any] struct {
+	Records []T `json:"records"`
+}
+
+// memoryHit is a memory record as the model reads it.
+type memoryHit struct {
+	ID      string   `json:"id"`
+	Kind    string   `json:"kind"`
+	Text    string   `json:"text"`
+	Created string   `json:"created"`
+	Score   *float64 `json:"score,omitempty"`
 }
 
 // memoryTTL is a memory's retention, capped by the AgentPolicy's maxRetention.

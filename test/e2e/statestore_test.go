@@ -554,6 +554,25 @@ spec:
 		Expect(redis("HGET", "crewkube:crewkube-demo:knowledge:faq:hours", "editor")).
 			To(Equal("system:serviceaccount:crewkube-demo:knowledge-sync"))
 		Expect(ask("rkn-ask", "reader", "", "german")).To(ContainSubstring("Support in German runs 9 to 17."))
+
+		// An editor imports JSON Lines with tags: hours is updated by key, plans created.
+		status, body = curlAs("rkn-import", "", "-X", "POST", "-H", "Content-Type: application/x-ndjson",
+			"-H", "Authorization: Bearer "+token("knowledge-sync", "crewkube.com/"+agentNS), "--data-binary",
+			`{"key":"hours","text":"Support in German runs 8 to 18.","tags":["support","de"]}`+"\n"+
+				`{"key":"plans","text":"Plans: basic and pro.","tags":["billing"]}`, "http://reader/v1/knowledge/faq/records")
+		Expect(status).To(Equal("200"), body)
+		Expect(body).To(ContainSubstring(`{"created":1,"updated":1}`))
+		Expect(redis("HGET", "crewkube:crewkube-demo:knowledge:faq:hours", "tags")).To(Equal("support,de"))
+
+		// The operator counts the records; then the embedding is locked (a new one needs a new knowledge).
+		Eventually(func() string {
+			out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "agentknowledge", "faq",
+				"-o", "jsonpath={.status.records}"))
+			return out
+		}, 3*time.Minute, 5*time.Second).Should(Equal("2"))
+		_, err := utils.Run(exec.Command("kubectl", "-n", agentNS, "patch", "agentknowledge", "faq", "--type=merge", "-p",
+			`{"spec":{"search":"vector","embedding":{"provider":"model","model":"embed","dimensions":8}}}`))
+		Expect(err).To(MatchError(ContainSubstring("the embedding cannot change once the knowledge holds records")))
 	})
 })
 

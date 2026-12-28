@@ -607,14 +607,23 @@ spec:
                     - Hard
                     - Soft
                     type: string
+                  maxRecords:
+                    description: |-
+                      MaxRecords is the highest maxRecords a used memory may have; a memory without maxRecords violates
+                      it. The gate keeps no memory fuller than this, whatever the AgentMemory says.
+                    format: int32
+                    minimum: 1
+                    type: integer
                   maxRetention:
                     description: MaxRetention is the longest retention.ttl a used
                       memory may have.
                     type: string
                 required:
                 - enforcement
-                - maxRetention
                 type: object
+                x-kubernetes-validations:
+                - message: name maxRetention, maxRecords, or both
+                  rule: has(self.maxRetention) || has(self.maxRecords)
               models:
                 description: Models allowed to the Agents. Several matching policies
                   allow what all of them allow.

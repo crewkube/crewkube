@@ -60,7 +60,7 @@ func (e *effective) addKnowledge(a *crewkubev1alpha1.Agent, refs *references) er
 			return err
 		}
 		gk := gate.Knowledge{Name: k.Name, Description: k.Spec.Description, MaxRecords: defaultKnowledgeMaxRecords,
-			Guardrails: k.Spec.Guardrails, Editors: []string{}, Embedding: embedding}
+			Guardrails: k.Spec.Guardrails, Editors: []string{}, Embedding: embedding, MinScore: minScore(k.Spec.MinScore)}
 		if k.Spec.MaxRecords != nil {
 			gk.MaxRecords = int(*k.Spec.MaxRecords)
 		}
@@ -78,7 +78,9 @@ func (e *effective) addKnowledge(a *crewkubev1alpha1.Agent, refs *references) er
 // AgentKnowledgeReconciler reports how many Agents use each AgentKnowledge with access granted.
 type AgentKnowledgeReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	// APIReader reads the store's Secret, which the operator does not cache.
+	APIReader client.Reader
+	Scheme    *runtime.Scheme
 }
 
 // +kubebuilder:rbac:groups=crewkube.com,resources=agentknowledges,verbs=get;list;watch
@@ -101,11 +103,13 @@ func (r *AgentKnowledgeReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 			used++
 		}
 	}
-	if k.Status.UsedBy == used && k.Status.ObservedGeneration == k.Generation {
-		return ctrl.Result{}, nil
+	records, again := countRecords(ctx, r.Client, cmpOr(r.APIReader, client.Reader(r.Client)), k.Namespace, "knowledge", k.Name,
+		k.Status.Records, used)
+	if k.Status.UsedBy == used && k.Status.ObservedGeneration == k.Generation && k.Status.Records == records {
+		return ctrl.Result{RequeueAfter: again}, nil
 	}
-	k.Status.UsedBy, k.Status.ObservedGeneration = used, k.Generation
-	return ctrl.Result{}, r.Status().Update(ctx, &k)
+	k.Status.UsedBy, k.Status.ObservedGeneration, k.Status.Records = used, k.Generation, records
+	return ctrl.Result{RequeueAfter: again}, r.Status().Update(ctx, &k)
 }
 
 func (r *AgentKnowledgeReconciler) SetupWithManager(mgr ctrl.Manager) error {

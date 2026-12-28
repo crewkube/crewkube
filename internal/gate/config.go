@@ -112,6 +112,8 @@ type StoreConfig struct {
 	URL          string `json:"url"`
 	Username     string `json:"username,omitempty"`
 	PasswordFile string `json:"passwordFile"`
+	// password, when set, is used instead of the file: the operator's own checks.
+	password string
 }
 
 // Tool is one tool the gate offers the runner and calls for it.

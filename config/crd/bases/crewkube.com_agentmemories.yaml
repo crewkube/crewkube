@@ -27,6 +27,9 @@ spec:
     - jsonPath: .status.usedBy
       name: Used By
       type: integer
+    - jsonPath: .status.records
+      name: Records
+      type: integer
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
@@ -134,8 +137,9 @@ spec:
                 minLength: 1
                 type: string
               embedding:
-                description: 'Embedding is the model that turns records and queries
-                  into vectors, for search: vector.'
+                description: |-
+                  Embedding is the model that turns records and queries into vectors, for search: vector. It cannot
+                  change once the memory holds records (status.records).
                 properties:
                   dimensions:
                     description: |-
@@ -273,6 +277,21 @@ spec:
                       || has(self.patterns)'
                 maxItems: 16
                 type: array
+              maxRecords:
+                description: |-
+                  MaxRecords is the most records the memory keeps in all partitions together; a save over it is
+                  refused (MemoryFull), never dropping a record. An AgentPolicy memory rule may cap it. Default: no limit.
+                format: int32
+                maximum: 10000000
+                minimum: 1
+                type: integer
+              minScore:
+                description: |-
+                  MinScore drops search results scoring below it: 0 to 1, the share of the query's words a record
+                  contains for fulltext, the cosine similarity mapped to 0 to 1 for vector. Default: none dropped.
+                maximum: 1
+                minimum: 0
+                type: number
               partition:
                 default: user
                 description: |-
@@ -301,8 +320,8 @@ spec:
               search:
                 default: fulltext
                 description: |-
-                  Search is how records are found: fulltext, PostgreSQL full-text search, or vector, by meaning
-                  with the embedding model (pgvector).
+                  Search is how records are found: fulltext, full-text search without stemming, or vector, by
+                  meaning with the embedding model.
                 enum:
                 - fulltext
                 - vector
@@ -324,6 +343,12 @@ spec:
               observedGeneration:
                 format: int64
                 type: integer
+              records:
+                description: |-
+                  Records is how many records the memory held when the operator last counted them, every 10 minutes
+                  and on every change; while it is above 0, the embedding cannot change.
+                format: int64
+                type: integer
               usedBy:
                 description: UsedBy is the number of Agents in the namespace that
                   use the memory with access granted.
@@ -333,6 +358,12 @@ spec:
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: 'the embedding cannot change once the memory holds records: create
+            a new memory'
+          rule: '!has(oldSelf.status) || !has(oldSelf.status.records) || oldSelf.status.records
+            == 0 || (has(self.spec.embedding) == has(oldSelf.spec.embedding) && (!has(self.spec.embedding)
+            || self.spec.embedding == oldSelf.spec.embedding))'
     served: true
     storage: true
     subresources:

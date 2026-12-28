@@ -72,6 +72,19 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestParseKnowledge(t *testing.T) {
+	o, err := parse(strings.Fields("knowledge import support faq --caller sync -f faq.jsonl"), io.Discard)
+	if err != nil || o.command != commandKnowledge+" import" || o.agent != "support" || o.knowledge != "faq" ||
+		o.input != "faq.jsonl" {
+		t.Errorf("knowledge import: %+v %v", o, err)
+	}
+	for _, bad := range []string{"knowledge import support faq", "knowledge import faq --caller sync", "knowledge"} {
+		if _, err := parse(strings.Fields(bad), io.Discard); err == nil {
+			t.Errorf("%q: accepted", bad)
+		}
+	}
+}
+
 func TestPrintCatalog(t *testing.T) {
 	entry := `{"info":{"title":"support","version":"1"},"servers":[{"url":"http://support.shop.svc"}],` +
 		`"paths":{"/v1/interfaces/ask/v1":{"post":{"operationId":"ask_v1"}}},"components":{"schemas":{}}}`
@@ -158,5 +171,31 @@ func TestInvoke(t *testing.T) {
 	err := invoke(context.Background(), srv.URL, "other", "ask", "v1", nil, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "403") || !strings.Contains(err.Error(), "Forbidden") {
 		t.Errorf("an error status with its problem: %v", err)
+	}
+}
+
+func TestPostRecords(t *testing.T) {
+	var got, contentType string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got, contentType = r.Method+" "+r.URL.Path+" "+string(b), r.Header.Get("Content-Type")
+		if strings.Contains(string(b), "bad") {
+			http.Error(w, `{"code":"InvalidInput"}`, http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, `{"created":1,"updated":0}`)
+	}))
+	defer srv.Close()
+	var out bytes.Buffer
+	if err := postRecords(t.Context(), srv.URL, "t", "faq", []byte(`{"key":"a","text":"x"}`), &out); err != nil ||
+		out.String() != `{"created":1,"updated":0}`+"\n" {
+		t.Fatalf("%q %v", out.String(), err)
+	}
+	if got != `POST /v1/knowledge/faq/records {"key":"a","text":"x"}` || contentType != "application/x-ndjson" {
+		t.Errorf("request %q %q", got, contentType)
+	}
+	err := postRecords(t.Context(), srv.URL, "t", "faq", []byte("bad"), &out)
+	if err == nil || !strings.Contains(err.Error(), "InvalidInput") {
+		t.Errorf("a refused import: %v", err)
 	}
 }

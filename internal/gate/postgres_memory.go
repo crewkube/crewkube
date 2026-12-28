@@ -24,7 +24,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -88,8 +87,23 @@ func vectorLiteral(v []float32) any {
 	return "[" + strings.Join(parts, ",") + "]"
 }
 
-func (s *postgresMemory) Save(ctx context.Context, memory, partition string, rec MemoryRecord, keep int) error {
+func (s *postgresMemory) Save(ctx context.Context, memory, partition string, rec MemoryRecord, keep, capacity int) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if capacity > 0 {
+			// One saver per memory at a time, so concurrent saves cannot pass the capacity together.
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('crewkube.memory'), hashtext(current_schema() || $1))`,
+				memory); err != nil {
+				return err
+			}
+			var n int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM memory_records WHERE memory = $1 AND expires > now()`, memory).
+				Scan(&n); err != nil {
+				return err
+			}
+			if n >= capacity {
+				return errMemoryFull
+			}
+		}
 		columns, values, args := "", "", []any{rec.ID, memory, partition, rec.Kind, rec.Text, rec.Created, rec.Expires,
 			rec.Agent, rec.Revision, rec.RunID, rec.SessionID}
 		if s.vector != "" {
@@ -109,7 +123,7 @@ func (s *postgresMemory) Save(ctx context.Context, memory, partition string, rec
 // searchQuery turns words into a tsquery that matches any of them, with prefixes ("prefer" finds
 // "preferences"); only letters and digits pass, so the model cannot write tsquery syntax.
 func searchQuery(query string) string {
-	words := strings.FieldsFunc(strings.ToLower(query), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	words := queryWords(query)
 	for i, w := range words {
 		words[i] = w + ":*"
 	}
@@ -118,16 +132,16 @@ func searchQuery(query string) string {
 
 func (s *postgresMemory) Search(ctx context.Context, memory, partition, query string, vector []float32, kind string,
 	limit int) ([]MemoryRecord, error) {
-	const columns = `SELECT id, kind, text, created, expires, agent, revision, run_id, session_id
+	const columns = `SELECT id, kind, text, created, expires, agent, revision, run_id, session_id, %s
 		FROM memory_records WHERE memory = $1 AND partition_key = $2 AND expires > now() AND ($3 = '' OR kind = $3)`
 	var rows pgx.Rows
 	var err error
 	if vector != nil && s.vector != "" {
 		// Nearest by cosine distance; records saved without a vector come last.
-		rows, err = s.db.Query(ctx, columns+` ORDER BY embedding `+s.distance+` $4::`+s.vector+`, created DESC LIMIT $5`,
-			memory, partition, kind, vectorLiteral(vector), limit)
+		rows, err = s.db.Query(ctx, fmt.Sprintf(columns, s.similarity("$4"))+` ORDER BY embedding `+s.distance+` $4::`+s.vector+
+			`, created DESC LIMIT $5`, memory, partition, kind, vectorLiteral(vector), limit)
 	} else {
-		rows, err = s.db.Query(ctx, columns+` AND ($4 = '' OR words @@ to_tsquery('simple', $4))
+		rows, err = s.db.Query(ctx, fmt.Sprintf(columns, "0::float8")+` AND ($4 = '' OR words @@ to_tsquery('simple', $4))
 			ORDER BY CASE WHEN $4 = '' THEN 0 ELSE ts_rank(words, to_tsquery('simple', $4)) END DESC, created DESC
 			LIMIT $5`, memory, partition, kind, searchQuery(query), limit)
 	}
@@ -136,9 +150,20 @@ func (s *postgresMemory) Search(ctx context.Context, memory, partition, query st
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (MemoryRecord, error) {
 		var r MemoryRecord
-		err := row.Scan(&r.ID, &r.Kind, &r.Text, &r.Created, &r.Expires, &r.Agent, &r.Revision, &r.RunID, &r.SessionID)
+		err := row.Scan(&r.ID, &r.Kind, &r.Text, &r.Created, &r.Expires, &r.Agent, &r.Revision, &r.RunID, &r.SessionID, &r.Score)
 		return r, err
 	})
+}
+
+// similarity is the cosine similarity to the vector parameter mapped to 0 to 1; 0 without a vector.
+func (s *postgresMemory) similarity(param string) string {
+	return `coalesce(1 - (embedding ` + s.distance + ` ` + param + `::` + s.vector + `) / 2, 0)::float8`
+}
+
+func (s *postgresMemory) Records(ctx context.Context, kind, name string) (int64, error) {
+	var n int64
+	err := s.db.QueryRow(ctx, countSQL(kind), name).Scan(&n)
+	return n, err
 }
 
 func (s *postgresMemory) Forget(ctx context.Context, memory, partition, id string) (bool, error) {
@@ -191,16 +216,20 @@ func (s *postgresMemory) PutKnowledge(ctx context.Context, knowledge string, rec
 		} else if err != nil {
 			return err
 		}
+		tags := rec.Tags
+		if tags == nil {
+			tags = []string{}
+		}
 		columns, values, set, args := "", "", "", []any{knowledge, rec.Key, rec.Text, rec.Source, rec.Editor, rec.Updated,
-			rec.Expires, rec.Digest, previous}
+			rec.Expires, rec.Digest, previous, tags}
 		if s.vector != "" {
-			columns, values, set = ", embedding", ", $10::"+s.vector, ", embedding = EXCLUDED.embedding"
+			columns, values, set = ", embedding", ", $11::"+s.vector, ", embedding = EXCLUDED.embedding"
 			args = append(args, vectorLiteral(rec.Embedding))
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO knowledge_records (knowledge, key, text, source, editor, updated, expires, digest,
-			previous`+columns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9`+values+`) ON CONFLICT (knowledge, key) DO UPDATE SET
+			previous, tags`+columns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10`+values+`) ON CONFLICT (knowledge, key) DO UPDATE SET
 			text = EXCLUDED.text, source = EXCLUDED.source, editor = EXCLUDED.editor, updated = EXCLUDED.updated,
-			expires = EXCLUDED.expires, digest = EXCLUDED.digest, previous = EXCLUDED.previous`+set, args...)
+			expires = EXCLUDED.expires, digest = EXCLUDED.digest, previous = EXCLUDED.previous, tags = EXCLUDED.tags`+set, args...)
 		return err
 	})
 	return previous, err
@@ -211,26 +240,32 @@ func (s *postgresMemory) DeleteKnowledge(ctx context.Context, knowledge, key str
 	return tag.RowsAffected() > 0, err
 }
 
-func (s *postgresMemory) SearchKnowledge(ctx context.Context, knowledge, query string, vector []float32,
+func (s *postgresMemory) SearchKnowledge(ctx context.Context, knowledge, query string, vector []float32, tags []string,
 	limit int) ([]KnowledgeRecord, error) {
-	const columns = `SELECT key, text, source, editor, updated, expires, digest, previous FROM knowledge_records
-		WHERE knowledge = $1 AND (expires IS NULL OR expires > now())`
+	const columns = `SELECT key, text, source, editor, updated, expires, digest, previous, tags, %s FROM knowledge_records
+		WHERE knowledge = $1 AND (expires IS NULL OR expires > now()) AND tags @> $4::text[]`
+	if tags == nil {
+		tags = []string{}
+	}
 	var rows pgx.Rows
 	var err error
 	if vector != nil && s.vector != "" {
-		rows, err = s.db.Query(ctx, columns+` ORDER BY embedding `+s.distance+` $2::`+s.vector+`, updated DESC LIMIT $3`,
-			knowledge, vectorLiteral(vector), limit)
+		rows, err = s.db.Query(ctx, fmt.Sprintf(columns, s.similarity("$2"))+` ORDER BY embedding `+s.distance+` $2::`+s.vector+
+			`, updated DESC LIMIT $3`, knowledge, vectorLiteral(vector), limit, tags)
 	} else {
-		rows, err = s.db.Query(ctx, columns+` AND ($2 = '' OR words @@ to_tsquery('simple', $2))
+		rows, err = s.db.Query(ctx, fmt.Sprintf(columns, "0::float8")+` AND ($2 = '' OR words @@ to_tsquery('simple', $2))
 			ORDER BY CASE WHEN $2 = '' THEN 0 ELSE ts_rank(words, to_tsquery('simple', $2)) END DESC, updated DESC
-			LIMIT $3`, knowledge, searchQuery(query), limit)
+			LIMIT $3`, knowledge, searchQuery(query), limit, tags)
 	}
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (KnowledgeRecord, error) {
 		var r KnowledgeRecord
-		err := row.Scan(&r.Key, &r.Text, &r.Source, &r.Editor, &r.Updated, &r.Expires, &r.Digest, &r.Previous)
+		err := row.Scan(&r.Key, &r.Text, &r.Source, &r.Editor, &r.Updated, &r.Expires, &r.Digest, &r.Previous, &r.Tags, &r.Score)
+		if len(r.Tags) == 0 {
+			r.Tags = nil
+		}
 		return r, err
 	})
 }

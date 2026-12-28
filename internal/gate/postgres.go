@@ -101,6 +101,8 @@ var migrations = []string{
 		PRIMARY KEY (knowledge, key))`,
 	`CREATE INDEX knowledge_records_words ON knowledge_records USING gin (words)`,
 	`CREATE INDEX knowledge_records_expires ON knowledge_records (expires)`,
+	// Knowledge tags filter searches (0001 §14.4 P9).
+	`ALTER TABLE knowledge_records ADD COLUMN tags text[] NOT NULL DEFAULT '{}'`,
 }
 
 // openPostgres connects with the store's role to the namespace's schema and applies the migrations.

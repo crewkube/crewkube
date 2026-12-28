@@ -133,7 +133,7 @@ func TestEraseRunsAndMemory(t *testing.T) {
 	now := time.Now()
 	for i, p := range []string{userKey("idp", "alice"), userKey("idp", "alice"), userKey("idp", "bob"), "caller:alice"} {
 		rec := MemoryRecord{ID: string(rune('a' + i)), Kind: "fact", Text: "Prefers tea", Created: now, Expires: now.Add(time.Hour), Agent: "support"}
-		if err := memory.Save(ctx, "customer", p, rec, 100); err != nil {
+		if err := memory.Save(ctx, "customer", p, rec, 100, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -168,7 +168,7 @@ func TestEraseRunsAndMemory(t *testing.T) {
 	if left, _ := memory.Search(ctx, "customer", "caller:alice", "", nil, "", 10); len(left) != 1 {
 		t.Errorf("a caller partition named alice was erased: %d", len(left))
 	}
-	if left, _ := memory.SearchKnowledge(ctx, "faq", "", nil, 10); len(left) != 1 {
+	if left, _ := memory.SearchKnowledge(ctx, "faq", "", nil, nil, 10); len(left) != 1 {
 		t.Errorf("knowledge was touched: %d", len(left))
 	}
 }

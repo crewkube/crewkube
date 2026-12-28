@@ -117,6 +117,9 @@ const ApprovalNotPending = "ApprovalNotPending"
 // user context, or a caller memory in a run with one (0001 §6.9). As a problem on /v1/memory it is 403.
 const MemoryAccessDenied = "MemoryAccessDenied"
 
+// MemoryFull is the tool error of a save into a memory at its maxRecords: nothing is dropped (0001 §6.9).
+const MemoryFull = "MemoryFull"
+
 // KnowledgeFull answers an editor's write of a new key into a knowledge at its maxRecords (409, 0001 §6.10).
 const KnowledgeFull = "KnowledgeFull"
 

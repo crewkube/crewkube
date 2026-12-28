@@ -56,7 +56,8 @@ spec:
 | `approvals.enforcement` | `Hard` or `Soft`, required | |
 | `approvals.tools[]`, `.agents[]`, `.services[]`, `.toolProviders[]` | names, at least one list | Tools that must declare [`approval`](agent.md#tool): by tool name, or by the peer Agent, Service, or ToolProvider they call. A matching tool without one is a violation. |
 | `memory.enforcement` | `Hard` or `Soft`, required | |
-| `memory.maxRetention` | duration, required | The longest `retention.ttl` of an [AgentMemory](agentmemory.md) a covered Agent may use (default ttl 90 days counts). The gate also keeps no record longer, whatever the memory says. |
+| `memory.maxRetention` | duration | The longest `retention.ttl` of an [AgentMemory](agentmemory.md) a covered Agent may use (default ttl 90 days counts). The gate also keeps no record longer, whatever the memory says. |
+| `memory.maxRecords` | int, 1–10000000, from v0.5 | The most records of an AgentMemory a covered Agent may use, all partitions: a memory without `maxRecords` or with a higher one is a violation. The gate also refuses saves over it (`MemoryFull`). A `memory` rule names `maxRetention`, `maxRecords`, or both. |
 | `runtime.enforcement` | `Hard` or `Soft`, required | |
 | `runtime.runtimeClassNames` | list of strings, required | The RuntimeClasses covered Agents may run under (`workload.runtimeClassName`); an Agent without one violates the rule. |
 | `egress.enforcement` | `Hard` or `Soft`, required, from v0.5 | |

@@ -338,11 +338,13 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "agentprofile")
 		os.Exit(1)
 	}
-	if err := (&controller.AgentMemoryReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+	if err := (&controller.AgentMemoryReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader()}).
+		SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "agentmemory")
 		os.Exit(1)
 	}
-	if err := (&controller.AgentKnowledgeReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+	if err := (&controller.AgentKnowledgeReconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader()}).
+		SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "agentknowledge")
 		os.Exit(1)
 	}

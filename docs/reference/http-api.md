@@ -22,6 +22,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` and `/.
 | `GET /v1/knowledge/{name}` | For an editor of an [AgentKnowledge](agentknowledge.md) the agent uses: `{"records": [...]}` with key, text, source, editor, times, and digests, newest first, at most 1,000. See [Knowledge](#knowledge). |
 | `PUT /v1/knowledge/{name}/records/{key}` | Writes one record, `{"text", "source"?}`: `201` for a new key, `200` for a replaced one, `{"key", "digest", "previous"}`. |
 | `DELETE /v1/knowledge/{name}/records/{key}` | Deletes one record: `{"deleted": <key>}`, or `404`. |
+| `POST /v1/knowledge/{name}/records` | Imports JSON Lines, one `{"key", "text", "source"?, "tags"?}` per line, at most 32 MiB: `{"created", "updated"}`. A malformed line is `400` and writes nothing; a refused record stops the import with its error. |
 | `POST /a2a` | The [A2A adapter](#a2a): A2A 1.0 over JSON-RPC. |
 | `GET /.well-known/agent-card.json` | The A2A agent card, with one skill per interface version the caller may call. |
 | `POST /mcp` | The [MCP adapter](#mcp): the interfaces as MCP tools. |

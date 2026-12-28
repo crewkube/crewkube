@@ -116,15 +116,23 @@ type RuntimeRule struct {
 	RuntimeClassNames []string `json:"runtimeClassNames"`
 }
 
-// MemoryRule caps memory retention. The gate keeps no record longer than maxRetention, whatever the
-// AgentMemory says; an agent using a memory with a longer ttl violates the rule.
+// MemoryRule caps memory retention and size. The gate keeps no record longer than maxRetention and no
+// memory fuller than maxRecords, whatever the AgentMemory says; an agent using a memory over either
+// violates the rule.
+// +kubebuilder:validation:XValidation:rule="has(self.maxRetention) || has(self.maxRecords)",message="name maxRetention, maxRecords, or both"
 type MemoryRule struct {
 	// +required
 	Enforcement Enforcement `json:"enforcement"`
 
 	// MaxRetention is the longest retention.ttl a used memory may have.
-	// +required
-	MaxRetention metav1.Duration `json:"maxRetention"`
+	// +optional
+	MaxRetention *metav1.Duration `json:"maxRetention,omitempty"`
+
+	// MaxRecords is the highest maxRecords a used memory may have; a memory without maxRecords violates
+	// it. The gate keeps no memory fuller than this, whatever the AgentMemory says.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxRecords *int32 `json:"maxRecords,omitempty"`
 }
 
 // ModelRule is an allowlist of models.
