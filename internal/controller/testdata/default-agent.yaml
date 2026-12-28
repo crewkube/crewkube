@@ -201,6 +201,8 @@ spec:
         - mountPath: /etc/crewkube/agent
           name: agent-config
           readOnly: true
+        - mountPath: /workspace
+          name: workspace
       securityContext:
         runAsNonRoot: true
         seccompProfile:
@@ -235,6 +237,9 @@ spec:
             path: config.json
           name: helper-8d0722ec15
         name: gate-config
+      - emptyDir:
+          sizeLimit: 1Gi
+        name: workspace
       - configMap:
           name: helper-policy
           optional: true

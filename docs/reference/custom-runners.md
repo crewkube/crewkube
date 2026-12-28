@@ -8,7 +8,7 @@ spec:
     image: registry.example.com/team/pydantic-ai-runner:1.0.0
 ```
 
-The repository has a complete example in Python on Pydantic AI, [`runners/pydantic-ai/`](https://github.com/crewkube/crewkube/tree/main/runners/pydantic-ai) (about 250 lines). It passes the contract tests and runs in the end-to-end tests. It is an example to copy, not a supported CrewKube component.
+The repository has a complete example in Python on Pydantic AI, [`runners/pydantic-ai/`](https://github.com/crewkube/crewkube/tree/main/runners/pydantic-ai) (about 250 lines). It passes the contract tests and runs in the end-to-end tests. It is an example to copy, not a supported CrewKube component. A second example, [`runners/codex/`](https://github.com/crewkube/crewkube/tree/main/runners/codex), runs a coding agent: see [Coding agents](#coding-agents).
 
 ## What the image must do
 
@@ -36,13 +36,13 @@ The runner listens on `127.0.0.1:8081` only; the gate reaches it over loopback.
 
 **Isolation.** Keep nothing between executions, and keep concurrent executions apart: no per-request state in globals. A runner that cannot do that declares `maxConcurrency: 1`.
 
-**Image.** Agent Pods run as non-root with a read-only root filesystem: give the image a numeric `USER` and write nothing at run time.
+**Image.** Agent Pods run as non-root with a read-only root filesystem: give the image a numeric `USER`. The only writable directory is `/workspace` (an `emptyDir` of at most 1 GiB, contract `0.5`), for files an execution works on; it lives as long as the Pod, so delete what an execution leaves behind.
 
 ## Models and tools
 
 Every outbound call goes to the gate with the execution token, never to the internet. The runner never holds a credential.
 
-- **Models.** Point the library's provider SDK at the configuration's `model.baseURL` and use the execution token as its API key. The gate swaps it for the real key. `protocol` says which API to speak: `openai-chat` (Chat Completions) or `anthropic-messages`. Turn off the SDK's own retries, so the budget and the deadline count every call.
+- **Models.** Point the library's provider SDK at the configuration's `model.baseURL` and use the execution token as its API key. The gate swaps it for the real key. `protocol` says which API to speak: `openai-chat` (Chat Completions) or `anthropic-messages`. A runner that speaks only OpenAI's Responses API declares the protocol `openai-responses` and sends `POST {baseURL}/responses` to an `openai-chat` provider (contract `0.5`); the gate forwards it like a chat call. Providers that serve no Responses API, such as Gemini and many OpenAI-compatible servers, answer it with an error. Turn off the SDK's own retries, so the budget and the deadline count every call.
 - **Tools, over HTTP.** `GET {gateURL}/internal/tools` lists the agent's tools with their JSON Schemas; `POST {gateURL}/internal/tools/{name}/invoke` with `{"arguments": …}` calls one. Register each as a function tool of the library. An answer `{"error": …}` is a result the model should see; a problem ends the execution.
 - **Tools, over MCP.** A library that takes tools from MCP servers connects to `{gateURL}/internal/mcp` (Streamable HTTP) with `Authorization: Bearer <executionToken>`, one connection per execution. It gives the same tools with the same checks. A tool error comes back as an `isError` result; a problem that ends the execution comes back as a JSON-RPC error with code `-32000` and the problem in its data. The Pydantic AI example uses this form.
 
@@ -77,3 +77,33 @@ make contract COMMAND="python runner.py"                                  # a lo
 ```
 
 With `COMMAND`, the configuration's path is in the environment variable `CREWKUBE_AGENT_CONFIG`; read it there when it is set. The tests skip what a runner does not declare, such as streaming.
+
+## Coding agents
+
+A headless coding agent, such as OpenAI's Codex CLI or Claude Code, runs as a custom runner when a small wrapper serves the runner routes and starts the agent once per execution. The wrapper points the agent's model at the gate's model route and its MCP client at the tool route over MCP, so the agent's own loop, shell, and file edits stay inside the Pod while every model and tool call goes through the gate.
+
+```yaml
+spec:
+  runner:
+    image: registry.example.com/team/codex-runner:1.0.0
+  workload:
+    mode: Job                   # one Pod per run: every run starts with an empty /workspace
+    runtimeClassName: gvisor    # a sandbox for the commands the agent runs
+    resources:
+      runner:
+        limits:
+          memory: 1Gi
+```
+
+- **Sandbox.** The agent runs commands the model chooses. Run it in `Job` mode, so no two runs share a Pod, and on a sandboxing RuntimeClass (gVisor, Kata) where the cluster has one. The agent's own sandbox can stay off: the Pod has no credentials, reaches nothing but its gate, and has a read-only root filesystem.
+- **Provider-run tools.** Turn off the agent's web search: the gate refuses a model request that carries it (`ServerToolNotAllowed`) unless the Agent lists it in `model.serverTools`. Tools the agent runs itself (shell, file edits) are plain function tools to the gate.
+- **The execution token.** Keep it out of the agent's environment, because the agent's commands could read it. The Codex example starts a loopback proxy per execution that adds the token to each call and watches the gate's answers, so a refused call ends the execution with the gate's problem.
+
+**Codex.** [`runners/codex/`](https://github.com/crewkube/crewkube/tree/main/runners/codex) is a Go wrapper around `codex exec` (the CLI release binary, pinned by checksum). It writes a `config.toml` per execution: a model provider with `wire_api = "responses"` and no retries, the gate's tool route as the MCP server `crewkube`, approvals off, the Agent's instructions as `developer_instructions`, and web search off. It passes the interface's output schema with `--output-schema` and answers the last message as the output. It passes the contract tests (no sessions, streaming, or checkpoints) and runs in the end-to-end tests in `Job` mode. Build it from the repository root: `docker build -f runners/codex/Dockerfile .`.
+
+**Claude Code.** CrewKube ships no Claude Code image: the Claude Agent SDK, which bundles Claude Code, is governed by Anthropic's Commercial Terms of Service. A wrapper on the SDK (`claude-agent-sdk` for Python, `@anthropic-ai/claude-agent-sdk` for TypeScript) follows the same pattern, with an Agent whose ModelProvider has `type: anthropic` and a runner that declares the protocol `anthropic-messages`:
+
+- `env` with `ANTHROPIC_BASE_URL` set to the configuration's `model.baseURL` and `ANTHROPIC_API_KEY` set to the execution token (or a loopback proxy, as in the Codex example);
+- `mcp_servers={"crewkube": {"type": "http", "url": gateURL + "/internal/mcp", "headers": {"Authorization": "Bearer " + token}}}` and `allowed_tools=["mcp__crewkube__*"]`;
+- `disallowed_tools=["WebSearch", "WebFetch"]`, a `system_prompt` from the Agent's instructions, `max_turns`, and `cwd` in a fresh directory under `/workspace`;
+- `output_format={"type": "json_schema", "schema": outputSchema}`, answering the result message's `structured_output`.

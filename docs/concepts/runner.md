@@ -38,7 +38,7 @@ It is one small binary that starts fast, which suits agents that scale to zero. 
 ### Custom runners
 
 !!! info "Advanced"
-    Custom runners are supported from v0.3. [Custom runners](../reference/custom-runners.md) describes how to write one; the repository has a working example on Pydantic AI.
+    Custom runners are supported from v0.3. [Custom runners](../reference/custom-runners.md) describes how to write one; the repository has working examples on Pydantic AI and, for coding agents, on the Codex CLI.
 
 <figure markdown="span" id="figure-8-4">
   ![Runner ecosystem: every runner implements the runtime contract under the gate](../assets/diagrams/runner-ecosystem.svg)
@@ -88,7 +88,7 @@ Every agent Pod runs the runner next to the [CrewKube gate](gate.md), a sidecar 
 | Capability descriptor | `GET /v1/capabilities` lists the contract version, harness, its version, the model APIs it speaks, its optional capabilities, and how many calls it serves at once. |
 | Telemetry | OpenTelemetry export through the gate, using the GenAI semantic conventions. Direct network reachability is governed by Pod-level policy, which both containers share. |
 
-Contract tests check a runner image against the contract; the built-in runner and the Pydantic AI example pass them on every build. `make contract IMAGE=<image>` runs the same suite against any runner image; see [Custom runners](../reference/custom-runners.md).
+Contract tests check a runner image against the contract; the built-in runner and the Pydantic AI and Codex examples pass them on every build. `make contract IMAGE=<image>` runs the same suite against any runner image; see [Custom runners](../reference/custom-runners.md).
 
 ## Skills
 

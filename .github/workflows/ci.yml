@@ -76,6 +76,11 @@ jobs:
           docker build -t localhost/pydantic-ai-runner:contract runners/pydantic-ai
           make contract IMAGE=localhost/pydantic-ai-runner:contract
 
+      - name: Runtime contract against the Codex runner
+        run: |
+          docker build -f runners/codex/Dockerfile -t localhost/codex-runner:contract .
+          make contract IMAGE=localhost/codex-runner:contract
+
   e2e:
     name: End-to-end tests on kind (${{ matrix.group.name }})
     needs: verify

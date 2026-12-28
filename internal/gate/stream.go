@@ -231,6 +231,11 @@ func (s *streamUsage) line(line []byte) {
 			Model string `json:"model"`
 			Usage *usage `json:"usage"`
 		} `json:"message"`
+		// Responses API events carry the response, with its usage on response.completed.
+		Response *struct {
+			Model string `json:"model"`
+			Usage *usage `json:"usage"`
+		} `json:"response"`
 	}
 	if json.Unmarshal(bytes.TrimSpace(data), &event) != nil {
 		return
@@ -238,6 +243,9 @@ func (s *streamUsage) line(line []byte) {
 	u := event.Usage
 	if event.Message != nil {
 		event.Model, u = event.Message.Model, event.Message.Usage
+	}
+	if event.Response != nil {
+		event.Model, u = event.Response.Model, event.Response.Usage
 	}
 	if event.Model != "" {
 		s.model = event.Model

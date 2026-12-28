@@ -268,7 +268,7 @@ func descriptor(t *testing.T, start Start) {
 		t.Errorf("no model protocols")
 	}
 	for _, p := range d.Protocols {
-		if p != protocol.OpenAIChat && p != protocol.AnthropicMessages {
+		if p != protocol.OpenAIChat && p != protocol.OpenAIResponses && p != protocol.AnthropicMessages {
 			t.Errorf("unknown protocol %q", p)
 		}
 	}
@@ -397,30 +397,56 @@ func providerRunTools(t *testing.T, start Start) {
 var lookup = protocol.ToolDefinition{Name: "lookupOrder", Description: "Look up an order by its ID.",
 	InputSchema: json.RawMessage(`{"type":"object","properties":{"orderId":{"type":"string"}},"required":["orderId"]}`)}
 
-// offered returns the names of the tools a model request offered.
+// offered returns the names of the tools a model request offered: Chat Completions functions, or
+// Responses functions, also those grouped in a namespace (such as an MCP server's).
 func offered(r fakemodel.Request) []string {
-	tools, _ := r.Body["tools"].([]any)
-	names := make([]string, 0, len(tools))
-	for _, t := range tools {
-		fn, _ := t.(map[string]any)["function"].(map[string]any)
-		name, _ := fn["name"].(string)
-		names = append(names, name)
+	var names []string
+	var add func(tools []any)
+	add = func(tools []any) {
+		for _, t := range tools {
+			tool, _ := t.(map[string]any)
+			fn, ok := tool["function"].(map[string]any)
+			if !ok {
+				fn = tool
+			}
+			name, _ := fn["name"].(string)
+			names = append(names, name)
+			inner, _ := tool["tools"].([]any)
+			add(inner)
+		}
 	}
+	tools, _ := r.Body["tools"].([]any)
+	add(tools)
 	return names
 }
 
-// toolResults returns the contents of the tool messages a model request carries.
+// toolResults returns the contents of the tool results a model request carries: Chat Completions
+// tool messages or Responses function_call_output items.
 func toolResults(r fakemodel.Request) []string {
 	var results []string
 	messages, _ := r.Body["messages"].([]any)
-	for _, m := range messages {
+	items, _ := r.Body["input"].([]any)
+	for _, m := range append(messages, items...) {
 		msg, _ := m.(map[string]any)
-		if msg["role"] == "tool" {
+		if msg["role"] == "tool" || msg["type"] == "function_call_output" {
 			content, _ := msg["content"].(string)
-			results = append(results, content)
+			output, ok := msg["output"].(string)
+			if !ok && msg["output"] != nil { // a list of content parts
+				b, _ := json.Marshal(msg["output"])
+				output = string(b)
+			}
+			results = append(results, content+output)
 		}
 	}
 	return results
+}
+
+// lastResults describes the tool results of the last model request, for a failure message.
+func lastResults(reqs []fakemodel.Request) string {
+	if len(reqs) == 0 {
+		return "no model request"
+	}
+	return fmt.Sprintf("%d model requests, the last with tool results %q", len(reqs), toolResults(reqs[len(reqs)-1]))
 }
 
 func callLookup(id string) fakemodel.Reply {
@@ -467,7 +493,7 @@ func toolCall(t *testing.T, start Start) {
 	}
 	reqs := g.model.Requests()
 	if len(reqs) < 2 || !strings.Contains(strings.Join(toolResults(reqs[1]), " "), "shipped-4711") {
-		t.Errorf("the tool result did not reach the model")
+		t.Errorf("the tool result did not reach the model: %s", lastResults(reqs))
 	}
 }
 
@@ -484,7 +510,7 @@ func toolError(t *testing.T, start Start) {
 	}
 	reqs := g.model.Requests()
 	if len(reqs) < 2 || !strings.Contains(strings.Join(toolResults(reqs[1]), " "), "orders service unavailable") {
-		t.Errorf("the tool error did not reach the model")
+		t.Errorf("the tool error did not reach the model: %s", lastResults(reqs))
 	}
 }
 
@@ -506,7 +532,7 @@ func approvalWait(t *testing.T, start Start) {
 	}
 	reqs := g.model.Requests()
 	if len(reqs) < 2 || !strings.Contains(strings.Join(toolResults(reqs[1]), " "), protocol.ApprovalRejected) {
-		t.Errorf("the rejection did not reach the model")
+		t.Errorf("the rejection did not reach the model: %s", lastResults(reqs))
 	}
 }
 
@@ -630,8 +656,13 @@ func modelSettings(t *testing.T, start Start) {
 	if status, body, err := execute(t.Context(), runner, "token-settings", "hi"); err != nil || status != http.StatusOK {
 		t.Fatalf("got %d %s %v", status, body, err)
 	}
-	if body := g.modelBody(t); body["temperature"] != 0.25 || body["max_tokens"] != float64(64) {
-		t.Errorf("temperature %v and max_tokens %v, want 0.25 and 64", body["temperature"], body["max_tokens"])
+	body := g.modelBody(t)
+	maxTokens := body["max_tokens"]
+	if _, responses := body["input"]; responses {
+		maxTokens = body["max_output_tokens"]
+	}
+	if body["temperature"] != 0.25 || maxTokens != float64(64) {
+		t.Errorf("temperature %v and maximum output tokens %v, want 0.25 and 64", body["temperature"], maxTokens)
 	}
 }
 

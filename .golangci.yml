@@ -61,6 +61,10 @@ linters:
           - goconst
           - dupl
         path: _test\.go$
+      # The fake model writes the providers' wire formats as they are, keys and all.
+      - linters:
+          - goconst
+        path: test/fakemodel/
     paths:
       - third_party$
       - builtin$

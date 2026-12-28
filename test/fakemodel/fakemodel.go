@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 // Package fakemodel is a scripted model server for tests. It speaks the
-// OpenAI-compatible Chat Completions and Embeddings APIs and the Anthropic Messages API,
+// OpenAI-compatible Chat Completions, Responses, and Embeddings APIs and the Anthropic Messages API,
 // returns the replies it was given in order, and records every request, so
 // tests never depend on a real model.
 package fakemodel
@@ -72,6 +72,9 @@ type Reply struct {
 	// ArgsFromUser, with CallTools, fills every string argument of a tool call with the last user
 	// message instead of "fake", so tests choose what a tool gets.
 	ArgsFromUser bool
+	// OnlyTools, with CallTools, offers the model only the tools whose name contains it, so a runner's
+	// own tools (such as a coding agent's shell) are never called.
+	OnlyTools string
 	// Choose, with FromSchema, answers this value for an enum that has it instead of the first value, so
 	// tests can pick a decision option.
 	Choose string
@@ -172,7 +175,8 @@ func (s *Server) authorized(r *http.Request) bool {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	anthropic, embeddings := strings.HasSuffix(r.URL.Path, "/messages"), strings.HasSuffix(r.URL.Path, "/embeddings")
-	if !anthropic && !embeddings && !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+	responses := strings.HasSuffix(r.URL.Path, "/responses")
+	if !anthropic && !embeddings && !responses && !strings.HasSuffix(r.URL.Path, "/chat/completions") {
 		http.NotFound(w, r)
 		return
 	}
@@ -201,6 +205,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply, n := s.record(Request{Path: r.URL.Path, Header: r.Header.Clone(), Body: body})
+	stream, _ := body["stream"].(bool)
+	if responses {
+		body = chatView(body)
+	}
 
 	if reply.Delay > 0 {
 		select {
@@ -216,8 +224,43 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, anthropic, reply.Status, http.StatusText(reply.Status))
 		return
 	}
+	reply = shape(reply, body, responses)
+	model, _ := body["model"].(string)
+	if s.ServedModel != "" {
+		model = s.ServedModel
+	}
+	switch {
+	case responses && stream:
+		writeResponsesStream(w, reply, model, n)
+		return
+	case responses:
+		writeJSON(w, http.StatusOK, responseObject(reply, model, n))
+		return
+	}
+	if stream && !anthropic {
+		options, _ := body["stream_options"].(map[string]any)
+		withUsage, _ := options["include_usage"].(bool)
+		writeStream(w, reply, model, n, withUsage)
+		return
+	}
+	if anthropic {
+		writeJSON(w, http.StatusOK, messagesResponse(reply, model, n))
+	} else {
+		writeJSON(w, http.StatusOK, chatResponse(reply, model, n))
+	}
+}
+
+// shape is the scripted reply for this request: its tool calls, echoes, schema instance, and logprobs.
+func shape(reply Reply, body map[string]any, responses bool) Reply {
 	if reply.CallTools {
 		reply = withTools(reply, body)
+	}
+	if responses {
+		calls := slices.Clone(reply.ToolCalls)
+		for i := range calls {
+			calls[i].Name = offeredName(body, calls[i].Name)
+		}
+		reply.ToolCalls = calls
 	}
 	reply = withEcho(reply, body)
 	if reply.FromSchema && len(reply.ToolCalls) == 0 {
@@ -233,21 +276,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			t = t[n:]
 		}
 	}
-	model, _ := body["model"].(string)
-	if s.ServedModel != "" {
-		model = s.ServedModel
-	}
-	if stream, _ := body["stream"].(bool); stream && !anthropic {
-		options, _ := body["stream_options"].(map[string]any)
-		withUsage, _ := options["include_usage"].(bool)
-		writeStream(w, reply, model, n, withUsage)
-		return
-	}
-	if anthropic {
-		writeJSON(w, http.StatusOK, messagesResponse(reply, model, n))
-	} else {
-		writeJSON(w, http.StatusOK, chatResponse(reply, model, n))
-	}
+	return reply
 }
 
 func (s *Server) record(req Request) (Reply, int) {
@@ -475,6 +504,16 @@ func withTools(reply Reply, body map[string]any) Reply {
 		}
 	}
 	tools, _ := body["tools"].([]any)
+	if reply.OnlyTools != "" {
+		tools = slices.DeleteFunc(slices.Clone(tools), func(t any) bool {
+			tool, _ := t.(map[string]any)
+			if fn, ok := tool["function"].(map[string]any); ok {
+				tool = fn
+			}
+			name, _ := tool["name"].(string)
+			return !strings.Contains(name, reply.OnlyTools)
+		})
+	}
 	next := 0
 	if reply.CallAllTools {
 		next = len(results)

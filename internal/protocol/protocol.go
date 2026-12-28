@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -79,7 +80,18 @@ func CompatibleConfig(v string) bool {
 const (
 	OpenAIChat        = "openai-chat"
 	AnthropicMessages = "anthropic-messages"
+	// OpenAIResponses is the OpenAI Responses API, which a runner may speak instead of openai-chat to
+	// the same OpenAI-compatible providers: the agent configuration still names openai-chat (0002 §5).
+	OpenAIResponses = "openai-responses"
 )
+
+// ResponsesRoute is the Responses API's route under an openai-chat provider's passthrough.
+const ResponsesRoute = "responses"
+
+// Speaks says whether a runner that declares protocols can talk to a provider of protocol proto.
+func Speaks(protocols []string, proto string) bool {
+	return slices.Contains(protocols, proto) || proto == OpenAIChat && slices.Contains(protocols, OpenAIResponses)
+}
 
 // Runner capabilities (0002 §6).
 const (
@@ -242,6 +254,10 @@ type AgentConfig struct {
 	Interfaces   []InterfaceConfig `json:"interfaces"`
 	Skills       []SkillConfig     `json:"skills,omitempty"`
 }
+
+// WorkspacePath is the runner's only writable directory, an emptyDir of at most 1 GiB that lives as long
+// as its Pod (0002 §1): a Job mode run starts with an empty one.
+const WorkspacePath = "/workspace"
 
 // SkillsPath is where the operator mounts the skills, read-only, into the runner container only.
 const SkillsPath = "/etc/crewkube/skills"

@@ -1,0 +1,142 @@
+# A coding agent: the Codex runner example in Job mode, one Job per async run. Its fake model speaks the
+# Responses API and calls only the Agent's tool readFile, which Codex reaches over the gate's tool route
+# over MCP; the tool is a ToolProvider in front of the fake MCP server.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fakemodel-coding
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: fakemodel-coding
+  template:
+    metadata:
+      labels:
+        app: fakemodel-coding
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: fakemodel
+          image: ghcr.io/crewkube/fakemodel:dev
+          args: ["-only-tools", "readFile", "-text", "The README says hello."]
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fakemodel-coding
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: fakemodel-coding
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: ModelProvider
+metadata:
+  name: coding-model
+  namespace: crewkube-demo
+spec:
+  type: openai-compatible
+  url: http://fakemodel-coding/v1
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: repo-mcp
+  namespace: crewkube-demo
+spec:
+  selector:
+    matchLabels:
+      app: repo-mcp
+  template:
+    metadata:
+      labels:
+        app: repo-mcp
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: fakemcp
+          image: ghcr.io/crewkube/fakemcp:dev
+          args:
+            - -tools
+            - '[{"name":"read_file","description":"Read a file of the repository.","inputSchema":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}]'
+          ports:
+            - containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: repo-mcp
+  namespace: crewkube-demo
+spec:
+  selector:
+    app: repo-mcp
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1alpha1
+kind: ToolProvider
+metadata:
+  name: repo
+  namespace: crewkube-demo
+spec:
+  protocol: mcp
+  serviceRef:
+    name: repo-mcp
+    port: http
+---
+apiVersion: crewkube.com/v1alpha1
+kind: Agent
+metadata:
+  name: coder
+  namespace: crewkube-demo
+spec:
+  instructions: Read the files you need, then answer.
+  model:
+    provider: coding-model
+    name: fake
+  runner:
+    image: localhost/codex-runner:dev
+  callers:
+    - serviceAccount: caller
+  tools:
+    - name: readFile
+      description: Read a file of the repository.
+      target:
+        toolProvider:
+          name: repo
+          tool: read_file
+  limits:
+    concurrency: 1
+  workload:
+    mode: Job
+    resources:
+      runner:
+        requests:
+          cpu: 10m
+          memory: 128Mi
+        limits:
+          memory: 1Gi

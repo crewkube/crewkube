@@ -26,7 +26,7 @@ var errUnreadable = errors.New("the gate cannot read the model request's tools")
 // serverTools names the tools in a model request that the runner does not run itself: every tool
 // that is not a plain function, by its type without a version date, plus "mcp" for an MCP connector
 // and "web_search" for OpenAI's web search option (0002 §4.2). Unknown tool types count too.
-func serverTools(proto string, body []byte) ([]string, error) {
+func serverTools(proto, path string, body []byte) ([]string, error) {
 	top, err := object(body)
 	if err != nil {
 		return nil, err
@@ -49,6 +49,9 @@ func serverTools(proto string, body []byte) ([]string, error) {
 			add("web_search")
 		}
 	}
+	// Responses API tools the runner runs itself: functions, custom (free-form) tools, and the shell
+	// a coding agent runs in its own sandbox.
+	responsesPlain := []string{"function", "custom", "local_shell"}
 	raw, ok := top["tools"]
 	if !ok || string(raw) == "null" {
 		return names, nil
@@ -67,7 +70,17 @@ func serverTools(proto string, body []byte) ([]string, error) {
 			return nil, errUnreadable
 		}
 		switch {
-		case kind == plain || kind == "" && proto == protocol.AnthropicMessages:
+		case path == protocol.ResponsesRoute && kind == "namespace":
+			// A namespace groups tools, such as an MCP server's at a coding agent; each counts on its own.
+			inner, err := serverTools(proto, path, append([]byte(`{"tools":`), append(tool["tools"], '}')...))
+			if err != nil {
+				return nil, err
+			}
+			for _, name := range inner {
+				add(name)
+			}
+		case path == protocol.ResponsesRoute && slices.Contains(responsesPlain, kind):
+		case path != protocol.ResponsesRoute && (kind == plain || kind == "" && proto == protocol.AnthropicMessages):
 		case kind != "":
 			add(toolVersion.ReplaceAllString(kind, ""))
 		case len(tool) == 1: // a built-in tool named by its only key, as Gemini's {"google_search": {}}
@@ -135,7 +148,7 @@ func (g *Gate) checkServerTools(w http.ResponseWriter, r *http.Request) bool {
 		protocol.WriteProblem(w, http.StatusBadRequest, protocol.ServerToolNotAllowed, errUnreadable.Error())
 		return false
 	}
-	found, err := serverTools(g.cfg.Agent.Model.Protocol, body)
+	found, err := serverTools(g.cfg.Agent.Model.Protocol, r.PathValue("path"), body)
 	if err != nil {
 		protocol.WriteProblem(w, http.StatusBadRequest, protocol.ServerToolNotAllowed, err.Error())
 		return false

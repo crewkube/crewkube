@@ -817,7 +817,7 @@ func (g *Gate) checkDescriptor(ctx context.Context) error {
 	case d.Contract != protocol.ContractVersion && d.Contract != protocol.PreviousContractVersion:
 		return fmt.Errorf("runner implements contract %q, the gate %q or %q",
 			d.Contract, protocol.ContractVersion, protocol.PreviousContractVersion)
-	case !slices.Contains(d.Protocols, g.cfg.Agent.Model.Protocol):
+	case !protocol.Speaks(d.Protocols, g.cfg.Agent.Model.Protocol):
 		return fmt.Errorf("runner does not speak %s", g.cfg.Agent.Model.Protocol)
 	case d.MaxConcurrency < 1:
 		return errors.New("runner declares no concurrency")
@@ -904,8 +904,10 @@ func (g *Gate) model(w http.ResponseWriter, r *http.Request) {
 	}
 	current.modelCalls.Add(1)
 	path := r.PathValue("path")
+	proto := g.cfg.Agent.Model.Protocol
+	responses := proto == protocol.OpenAIChat && path == protocol.ResponsesRoute
 	if r.PathValue("provider") != g.cfg.Agent.Model.Provider || r.Method != http.MethodPost ||
-		path != modelRoutes[g.cfg.Agent.Model.Protocol] {
+		path != modelRoutes[proto] && !responses {
 		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown model provider or route")
 		return
 	}

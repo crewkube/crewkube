@@ -23,6 +23,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -524,6 +525,31 @@ func TestRunnerMaxConcurrency(t *testing.T) {
 	}
 	close(release)
 	<-done
+}
+
+// The Responses API route of an openai-chat provider is forwarded too, and its streamed usage charged.
+func TestResponsesRoute(t *testing.T) {
+	e := newEnv(t, options{}, fakemodel.Reply{Text: "ok"})
+	internal := httptest.NewServer(e.gate.Internal())
+	defer internal.Close()
+	current := &run{id: "run-1", budget: e.gate.newRunBudget(noBudget)}
+	e.gate.mu.Lock()
+	e.gate.runs["live"] = current
+	e.gate.mu.Unlock()
+	for _, stream := range []bool{false, true} {
+		body := fmt.Sprintf(`{"model":"small","input":"x","stream":%v,"tools":[{"type":"function","name":"a"}]}`, stream)
+		resp, b := call(t, internal.URL+"/internal/models/local/responses", "live", body)
+		if resp.StatusCode != 200 || !strings.Contains(b, `"output_tokens":5`) {
+			t.Errorf("stream %v: %d %s", stream, resp.StatusCode, b)
+		}
+	}
+	if current.budget.used[dimTokens] != 30 {
+		t.Errorf("tokens charged: %d", current.budget.used[dimTokens])
+	}
+	resp, b := call(t, internal.URL+"/internal/models/local/responses", "live", `{"model":"small","input":"x","tools":[{"type":"web_search"}]}`)
+	if resp.StatusCode != 400 || code(t, b) != protocol.ServerToolNotAllowed {
+		t.Errorf("a provider-run tool: %d %s", resp.StatusCode, b)
+	}
 }
 
 func TestInternalPort(t *testing.T) {

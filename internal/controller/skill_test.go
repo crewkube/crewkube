@@ -103,8 +103,8 @@ func TestEffectiveSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 	pod := deployment(e, testCluster).Spec.Template.Spec
-	if len(pod.Containers[1].VolumeMounts) != 2 || pod.Containers[1].VolumeMounts[1].MountPath != protocol.SkillsPath ||
-		!pod.Containers[1].VolumeMounts[1].ReadOnly || len(pod.Containers[0].VolumeMounts) != 4 {
+	if len(pod.Containers[1].VolumeMounts) != 3 || pod.Containers[1].VolumeMounts[2].MountPath != protocol.SkillsPath ||
+		!pod.Containers[1].VolumeMounts[2].ReadOnly || len(pod.Containers[0].VolumeMounts) != 4 {
 		t.Errorf("skills are mounted read-only into the runner only: gate %+v runner %+v",
 			pod.Containers[0].VolumeMounts, pod.Containers[1].VolumeMounts)
 	}

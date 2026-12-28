@@ -36,11 +36,22 @@ func TestServerTools(t *testing.T) {
 		{"openai field on anthropic is no tool", protocol.AnthropicMessages, `{"web_search_options":{}}`, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := serverTools(tc.proto, []byte(tc.body))
+			got, err := serverTools(tc.proto, "", []byte(tc.body))
 			if err != nil || !slices.Equal(got, tc.want) {
 				t.Errorf("got %v %v, want %v", got, err, tc.want)
 			}
 		})
+	}
+}
+
+// Responses API tools: functions, custom tools, and a coding agent's local shell are the runner's.
+func TestServerToolsResponses(t *testing.T) {
+	body := `{"tools":[{"type":"function","name":"a"},{"type":"custom","name":"apply_patch"},{"type":"local_shell"},` +
+		`{"type":"namespace","name":"mcp__crewkube","tools":[{"type":"function","name":"lookupOrder"},{"type":"web_search"}]},` +
+		`{"type":"web_search"},{"type":"mcp","server_url":"https://x"},{"type":"code_interpreter"}]}`
+	got, err := serverTools(protocol.OpenAIChat, protocol.ResponsesRoute, []byte(body))
+	if err != nil || !slices.Equal(got, []string{"web_search", "mcp", "code_interpreter"}) {
+		t.Errorf("got %v %v", got, err)
 	}
 }
 
@@ -51,7 +62,7 @@ func TestServerToolsUnreadable(t *testing.T) {
 		`{"tools":[],"tools":[{"type":"web_search_20250305"}]}`,
 		`{"tools":[{"type":"function","type":"web_search_preview"}]}`,
 	} {
-		if got, err := serverTools(protocol.OpenAIChat, []byte(body)); err == nil {
+		if got, err := serverTools(protocol.OpenAIChat, "", []byte(body)); err == nil {
 			t.Errorf("%s: got %v, want an error", body, got)
 		}
 	}

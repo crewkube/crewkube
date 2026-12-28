@@ -48,6 +48,7 @@ const (
 	kindConfigMap    = "ConfigMap"
 	managedBy        = "crewkube"
 	volumeSkills     = "skills"
+	volumeWorkspace  = "workspace"
 	configFile       = "config.json"
 
 	portHTTP           = "http"
@@ -315,6 +316,8 @@ func podTemplate(e *effective, c cluster) corev1.PodTemplateSpec {
 				{Name: "gate-token", Projected: &corev1.ProjectedVolumeSource{Sources: append(gateCredentials(e), userIssuerKeys(c)...)}},
 				configVolume("agent-config", configMapName(e), "agent.json"),
 				configVolume("gate-config", configMapName(e), "gate.json"),
+				// The runner's only writable directory, such as a coding agent's working tree (0002 §1).
+				{Name: volumeWorkspace, EmptyDir: &corev1.EmptyDirVolumeSource{SizeLimit: new(resource.MustParse("1Gi"))}},
 				// Not named by digest and outside the checksum: a policy change reloads, never rolls out (0001 §7.4).
 				{Name: "gate-policy", ConfigMap: &corev1.ConfigMapVolumeSource{
 					Name: policyConfigMapName(e), Optional: new(true)}},
@@ -356,10 +359,11 @@ func gateCredentials(e *effective) []corev1.VolumeProjection {
 
 // runnerMounts gives the runner its configuration and, read-only, its skills; the gate needs neither skills nor tokens of the runner.
 func runnerMounts(e *effective, config corev1.VolumeMount) []corev1.VolumeMount {
-	if len(e.skillItems) == 0 && len(e.ociSkills) == 0 {
-		return []corev1.VolumeMount{config}
+	mounts := []corev1.VolumeMount{config, {Name: volumeWorkspace, MountPath: protocol.WorkspacePath}}
+	if len(e.skillItems) > 0 || len(e.ociSkills) > 0 {
+		mounts = append(mounts, corev1.VolumeMount{Name: volumeSkills, MountPath: protocol.SkillsPath, ReadOnly: true})
 	}
-	return []corev1.VolumeMount{config, {Name: volumeSkills, MountPath: protocol.SkillsPath, ReadOnly: true}}
+	return mounts
 }
 
 func skillsVolume(e *effective) []corev1.Volume {
