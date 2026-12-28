@@ -70,6 +70,7 @@ spec:
 | `approvals` | Tools that must declare an [approval](tools.md#approval), by name or by the agent, Service, or ToolProvider they call (v0.4). |
 | `memory.maxRetention` | The longest time a [memory](memory.md) used by the agents may keep a record (v0.4). |
 | `runtime.runtimeClassNames` | The RuntimeClasses the agents must run under, such as a [sandbox](security.md#sandbox-runtimes) (v0.4). |
+| `egress.allowedHosts` | The hosts that [ToolProviders outside the cluster](../reference/toolprovider.md#servers-outside-the-cluster) used by the agents may name, such as `*.example.com` (v0.5). The egress gateway checks a `Hard` rule again at every call. |
 | `evaluations.required` | A new configuration rolls out only after its [evaluations](../reference/agentevaluation.md#gating-rollouts) passed on it (v0.4). |
 
 Memory retention, runtime classes, and evaluation gating from v0.4, egress rules in v0.5.

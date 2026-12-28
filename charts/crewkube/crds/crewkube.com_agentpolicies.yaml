@@ -141,6 +141,33 @@ spec:
                 - message: name at least one tool, agent, service, or toolProvider
                   rule: '[has(self.tools), has(self.agents), has(self.services), has(self.toolProviders)].exists(x,
                     x)'
+              egress:
+                description: |-
+                  Egress limits the hosts of the ToolProviders outside the cluster the Agents use. Several matching
+                  policies allow only the hosts every one of them allows.
+                properties:
+                  allowedHosts:
+                    description: |-
+                      AllowedHosts are host names such as api.example.com, or *.example.com for any name under
+                      example.com, each optionally with :port; without a port any port matches.
+                    items:
+                      maxLength: 259
+                      pattern: ^(\*\.)?[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*(:[0-9]{1,5})?$
+                      type: string
+                    maxItems: 64
+                    minItems: 1
+                    type: array
+                  enforcement:
+                    description: Enforcement says what a violated rule does (0001
+                      §7.4).
+                    enum:
+                    - Hard
+                    - Soft
+                    type: string
+                required:
+                - allowedHosts
+                - enforcement
+                type: object
               evaluations:
                 description: Evaluations gates the Agents' rollouts on their evaluations.
                 properties:

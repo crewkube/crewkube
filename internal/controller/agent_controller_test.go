@@ -709,6 +709,41 @@ var _ = Describe("ToolProviders", func() {
 		var cfg corev1.ConfigMap
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: configMapRef(deploymentOf(ns)())}, &cfg)).To(Succeed())
 		Expect(cfg.Data["gate.json"]).To(ContainSubstring(`"url": "http://` + egressName + "." + ns + `.svc/toolproviders/github"`))
+		var role rbacv1.Role
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: egressName}, &role)).To(Succeed())
+		Expect(role.Rules).To(ContainElement(HaveField("Resources", []string{"agentpolicies"})), "the gateway enforces egress rules")
+
+		// An egress rule that does not allow the host: Soft reports it, Hard suspends the Agent.
+		suspended := func() string {
+			var cm corev1.ConfigMap
+			var f gate.PolicyFile
+			if k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: user.Name + "-policy"}, &cm) == nil {
+				_ = json.Unmarshal([]byte(cm.Data["policy.json"]), &f)
+			}
+			return f.Suspended
+		}
+		pol := &crewkubev1alpha1.AgentPolicy{Name: "hosts", Namespace: ns, Spec: crewkubev1alpha1.AgentPolicySpec{
+			Egress: &crewkubev1alpha1.EgressRule{Enforcement: crewkubev1alpha1.EnforcementSoft, AllowedHosts: []string{"*.example.org"}}}}
+		Expect(k8sClient.Create(ctx, pol)).To(Succeed())
+		Eventually(condition(ns, condPolicyCompliant)).Should(hasReason(metav1.ConditionFalse, reasonPolicyViolation))
+		Consistently(suspended, "300ms").Should(BeEmpty())
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(pol), pol); err != nil {
+				return err
+			}
+			pol.Spec.Egress.Enforcement = crewkubev1alpha1.EnforcementHard
+			return k8sClient.Update(ctx, pol)
+		}).Should(Succeed())
+		Eventually(suspended).Should(ContainSubstring("egress rule, spec.tools[0]"))
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(pol), pol); err != nil {
+				return err
+			}
+			pol.Spec.Egress.AllowedHosts = []string{"*.example.com"}
+			return k8sClient.Update(ctx, pol)
+		}).Should(Succeed())
+		Eventually(suspended).Should(BeEmpty())
+		Eventually(condition(ns, condPolicyCompliant)).Should(hasReason(metav1.ConditionTrue, "Compliant"))
 
 		Expect(k8sClient.Delete(ctx, p)).To(Succeed())
 		Eventually(egress).Should(BeNil())

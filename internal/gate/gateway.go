@@ -247,6 +247,7 @@ type KubernetesAdmitter struct {
 
 type admission struct {
 	admitted bool
+	denial   string // for AdmitsTool
 	until    time.Time
 }
 
@@ -378,8 +379,11 @@ func AccessAdmits(access []crewkubev1alpha1.ProviderAccess, agentLabels map[stri
 }
 
 func (a *KubernetesAdmitter) get(ctx context.Context, namespace, resource, name string, into any) (bool, error) {
-	u := fmt.Sprintf("%s/apis/%s/%s/namespaces/%s/%s/%s", a.apiURL, crewkubev1alpha1.GroupVersion.Group,
-		crewkubev1alpha1.GroupVersion.Version, url.PathEscape(namespace), resource, url.PathEscape(name))
+	u := fmt.Sprintf("%s/apis/%s/%s/namespaces/%s/%s", a.apiURL, crewkubev1alpha1.GroupVersion.Group,
+		crewkubev1alpha1.GroupVersion.Version, url.PathEscape(namespace), resource)
+	if name != "" { // an empty name lists them
+		u += "/" + url.PathEscape(name)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return false, err

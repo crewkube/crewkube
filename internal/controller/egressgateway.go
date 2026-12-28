@@ -105,8 +105,10 @@ func renderEgress(namespace string, providers []*crewkubev1alpha1.ToolProvider, 
 	role := &rbacv1.Role{
 		APIVersion: rbacAPI, Kind: kindRole, ObjectMeta: egressMeta(namespace, ""),
 		// The gateway reads the Agent and the ToolProvider to check access; never Secrets, which are mounted.
-		Rules: []rbacv1.PolicyRule{{APIGroups: []string{crewkubev1alpha1.GroupVersion.Group},
-			Resources: []string{"agents", "toolproviders"}, Verbs: []string{verbGet}}},
+		Rules: []rbacv1.PolicyRule{
+			{APIGroups: []string{crewkubev1alpha1.GroupVersion.Group}, Resources: []string{"agents", "toolproviders"}, Verbs: []string{verbGet}},
+			{APIGroups: []string{crewkubev1alpha1.GroupVersion.Group}, Resources: []string{"agentpolicies"}, Verbs: []string{"list"}},
+		},
 	}
 	binding := &rbacv1.RoleBinding{
 		APIVersion: rbacAPI, Kind: kindRoleBinding, ObjectMeta: egressMeta(namespace, ""),

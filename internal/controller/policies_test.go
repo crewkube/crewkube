@@ -214,14 +214,14 @@ func TestPolicyServerTools(t *testing.T) {
 			s.Models = &crewkubev1alpha1.ModelRule{Enforcement: crewkubev1alpha1.EnforcementSoft, ServerTools: tools}
 		})
 	}
-	if v := policyViolations(new(rule()), a, nil); len(v) != 0 {
+	if v := policyViolations(new(rule()), a, nil, nil); len(v) != 0 {
 		t.Errorf("no server tools: %v", v)
 	}
 	a.Spec.Model.ServerTools = []string{"web_search", "code_execution"}
 	for p, want := range map[*crewkubev1alpha1.AgentPolicy]int{
 		new(rule()): 1, new(rule("web_search")): 1, new(rule("code_execution", "web_search")): 0,
 	} {
-		v := policyViolations(p, a, nil)
+		v := policyViolations(p, a, nil, nil)
 		if len(v) != want || want == 1 && v[0].Field != "spec.model.serverTools" {
 			t.Errorf("%v: got %v", p.Spec.Models.ServerTools, v)
 		}
@@ -229,5 +229,28 @@ func TestPolicyServerTools(t *testing.T) {
 	e, err := effectiveConfig(a, testProvider(), nil, "r")
 	if err != nil || !slices.Equal(e.agent.Model.ServerTools, a.Spec.Model.ServerTools) {
 		t.Errorf("effective config: %v %v", e, err)
+	}
+}
+
+// egress.allowedHosts names the hosts of the ToolProviders outside the cluster an Agent may use; tools
+// on ToolProviders in the cluster are not its business.
+func TestPolicyEgress(t *testing.T) {
+	a := testAgent()
+	a.Spec.Tools = []crewkubev1alpha1.Tool{
+		{Name: "local", Target: crewkubev1alpha1.ToolTarget{ToolProvider: &crewkubev1alpha1.ToolProviderTarget{Name: "inside"}}},
+		{Name: "find", Target: crewkubev1alpha1.ToolTarget{ToolProvider: &crewkubev1alpha1.ToolProviderTarget{Name: "search"}}},
+	}
+	providers := map[string]*crewkubev1alpha1.ToolProvider{
+		"inside": {Spec: crewkubev1alpha1.ToolProviderSpec{URL: "http://mcp.tools.svc/mcp"}},
+		"search": {Spec: crewkubev1alpha1.ToolProviderSpec{URL: "https://mcp.search.example/mcp"}},
+	}
+	for hosts, want := range map[string]int{"*.search.example": 0, "mcp.search.example:443": 0, "crm.example": 1} {
+		p := testPolicy("p", func(s *crewkubev1alpha1.AgentPolicySpec) {
+			s.Egress = &crewkubev1alpha1.EgressRule{Enforcement: crewkubev1alpha1.EnforcementHard, AllowedHosts: []string{hosts}}
+		})
+		v := policyViolations(&p, a, nil, providers)
+		if len(v) != want || want == 1 && (v[0].Rule != ruleEgress || v[0].Field != "spec.tools[1]") {
+			t.Errorf("%s: got %v", hosts, v)
+		}
 	}
 }

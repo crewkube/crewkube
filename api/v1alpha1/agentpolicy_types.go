@@ -71,6 +71,27 @@ type AgentPolicySpec struct {
 	// Evaluations gates the Agents' rollouts on their evaluations.
 	// +optional
 	Evaluations *EvaluationsRule `json:"evaluations,omitempty"`
+
+	// Egress limits the hosts of the ToolProviders outside the cluster the Agents use. Several matching
+	// policies allow only the hosts every one of them allows.
+	// +optional
+	Egress *EgressRule `json:"egress,omitempty"`
+}
+
+// EgressRule is an allowlist of hosts for ToolProviders outside the cluster. The operator checks it
+// against each covered Agent's tools; the egress gateway checks a Hard rule again at every call.
+// Without a rule, any host an outside ToolProvider names is allowed.
+type EgressRule struct {
+	// +required
+	Enforcement Enforcement `json:"enforcement"`
+
+	// AllowedHosts are host names such as api.example.com, or *.example.com for any name under
+	// example.com, each optionally with :port; without a port any port matches.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MaxLength=259
+	// +kubebuilder:validation:items:Pattern=`^(\*\.)?[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*(:[0-9]{1,5})?$`
+	AllowedHosts []string `json:"allowedHosts"`
 }
 
 // EvaluationsRule holds back a new configuration of an Agent, its first one included, until every

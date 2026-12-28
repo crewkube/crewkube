@@ -39,6 +39,8 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 
 	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/protocol"
@@ -107,9 +109,33 @@ func ReadEgressFile(path string) (*EgressFile, error) {
 	return &f, nil
 }
 
-// ToolAdmitter decides whether the Agent that runs as a ServiceAccount may call a ToolProvider.
+// ToolAdmitter decides whether the Agent that runs as a ServiceAccount may call a ToolProvider: an
+// empty denial admits it, otherwise it says why not.
 type ToolAdmitter interface {
-	AdmitsTool(ctx context.Context, namespace, serviceAccount, toolProvider string) (bool, error)
+	AdmitsTool(ctx context.Context, namespace, serviceAccount, toolProvider string) (denial string, err error)
+}
+
+// EgressHostAllowed says whether an https URL's host matches one of an AgentPolicy's allowedHosts:
+// a name, or *.name for any name under it, optionally with :port (without one, any port matches).
+func EgressHostAllowed(patterns []string, rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	host, port := strings.ToLower(u.Hostname()), u.Port()
+	if port == "" {
+		port = "443" // outside URLs are https
+	}
+	for _, p := range patterns {
+		name, want, hasPort := strings.Cut(p, ":")
+		if hasPort && want != port {
+			continue
+		}
+		if parent, ok := strings.CutPrefix(name, "*."); ok && strings.HasSuffix(host, "."+parent) || host == name {
+			return true
+		}
+	}
+	return false
 }
 
 // EgressGateway is the gate binary in egress mode (0001 §7.1): it authenticates the gate, checks that
@@ -268,18 +294,17 @@ func (g *EgressGateway) forward(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sa, inNamespace := strings.CutPrefix(token.Subject, "system:serviceaccount:"+g.file.Namespace+":")
-	admitted := false
+	denial := fmt.Sprintf("%s is not an Agent with a tool of ToolProvider %s that admits it", token.Subject, name)
 	if inNamespace {
-		admitted, err = g.admitter.AdmitsTool(r.Context(), g.file.Namespace, sa, name)
+		denial, err = g.admitter.AdmitsTool(r.Context(), g.file.Namespace, sa, name)
 	}
 	if err != nil {
 		slog.Warn("cannot check an agent's access", "toolProvider", name, "subject", token.Subject, "error", err)
 		protocol.WriteProblem(rec, http.StatusServiceUnavailable, protocol.ToolFailed, "the egress gateway cannot check the agent's access")
 		return
 	}
-	if !admitted {
-		protocol.WriteProblem(rec, http.StatusForbidden, protocol.Forbidden,
-			fmt.Sprintf("%s is not an Agent with a tool of ToolProvider %s that admits it", token.Subject, name))
+	if denial != "" {
+		protocol.WriteProblem(rec, http.StatusForbidden, protocol.Forbidden, denial)
 		return
 	}
 	agent = sa
@@ -322,39 +347,61 @@ func (g *EgressGateway) forward(w http.ResponseWriter, r *http.Request) {
 	proxy.ServeHTTP(rec, r)
 }
 
-// AdmitsTool says whether the Agent named like the ServiceAccount has a tool on the ToolProvider and
-// the ToolProvider's access admits it. Answers are cached briefly, like Admits.
-func (a *KubernetesAdmitter) AdmitsTool(ctx context.Context, namespace, serviceAccount, toolProvider string) (bool, error) {
+// AdmitsTool says whether the Agent named like the ServiceAccount has a tool on the ToolProvider, the
+// ToolProvider's access admits it, and no Hard egress rule of an AgentPolicy covering the Agent
+// refuses its host. Answers are cached briefly, like Admits.
+func (a *KubernetesAdmitter) AdmitsTool(ctx context.Context, namespace, serviceAccount, toolProvider string) (string, error) {
 	key := "toolprovider/" + namespace + "/" + serviceAccount + "/" + toolProvider
 	a.mu.Lock()
 	c, ok := a.cache[key]
 	a.mu.Unlock()
 	if ok && time.Now().Before(c.until) {
-		return c.admitted, nil
+		return c.denial, nil
 	}
-	admitted, err := a.lookupTool(ctx, namespace, serviceAccount, toolProvider)
+	denial, err := a.lookupTool(ctx, namespace, serviceAccount, toolProvider)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	a.mu.Lock()
-	a.cache[key] = admission{admitted: admitted, until: time.Now().Add(a.ttl)}
+	a.cache[key] = admission{denial: denial, until: time.Now().Add(a.ttl)}
 	a.mu.Unlock()
-	return admitted, nil
+	return denial, nil
 }
 
-func (a *KubernetesAdmitter) lookupTool(ctx context.Context, namespace, agentName, toolProvider string) (bool, error) {
+func (a *KubernetesAdmitter) lookupTool(ctx context.Context, namespace, agentName, toolProvider string) (string, error) {
+	notAdmitted := fmt.Sprintf("Agent %s has no tool of ToolProvider %s that admits it", agentName, toolProvider)
 	var agent crewkubev1alpha1.Agent
 	if found, err := a.get(ctx, namespace, "agents", agentName, &agent); err != nil || !found {
-		return false, err
+		return notAdmitted, err
 	}
 	if !slices.ContainsFunc(agent.Spec.Tools, func(t crewkubev1alpha1.Tool) bool {
 		return t.Target.ToolProvider != nil && t.Target.ToolProvider.Name == toolProvider
 	}) {
-		return false, nil
+		return notAdmitted, nil
 	}
 	var p crewkubev1alpha1.ToolProvider
 	if found, err := a.get(ctx, namespace, "toolproviders", toolProvider, &p); err != nil || !found {
-		return false, err
+		return notAdmitted, err
 	}
-	return AccessAdmits(p.Spec.Access, agent.Labels)
+	if ok, err := AccessAdmits(p.Spec.Access, agent.Labels); err != nil || !ok {
+		return notAdmitted, err
+	}
+	var policies crewkubev1alpha1.AgentPolicyList
+	if _, err := a.get(ctx, namespace, "agentpolicies", "", &policies); err != nil {
+		return "", err
+	}
+	for _, pol := range policies.Items {
+		r := pol.Spec.Egress
+		if r == nil || r.Enforcement != crewkubev1alpha1.EnforcementHard {
+			continue
+		}
+		sel, err := metav1.LabelSelectorAsSelector(&pol.Spec.AgentSelector)
+		if err != nil {
+			return "", err
+		}
+		if sel.Matches(labels.Set(agent.Labels)) && !EgressHostAllowed(r.AllowedHosts, p.Spec.URL) {
+			return fmt.Sprintf("AgentPolicy %s does not allow the host of ToolProvider %s", pol.Name, toolProvider), nil
+		}
+	}
+	return "", nil
 }

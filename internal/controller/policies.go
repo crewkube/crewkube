@@ -43,6 +43,7 @@ const (
 	ruleModels, ruleLimits, ruleSessions = "models", "limits", "sessions"
 	ruleApprovals                        = "approvals"
 	ruleMemory                           = "memory"
+	ruleEgress                           = "egress"
 )
 
 // policiesFor lists the AgentPolicies of the Agent's namespace that cover it, by name (0001 §7.4).
@@ -123,9 +124,10 @@ func ownBudget(a *crewkubev1alpha1.Agent) *crewkubev1alpha1.Budget {
 
 // policyViolations are the rules of one policy an Agent's own spec violates. Required guardrails are
 // always applied, so they are never violated.
-// memoryTTLs are the retention of the Agent's memories by name, for the memory rule.
+// memoryTTLs are the retention of the Agent's memories by name, for the memory rule; providers are the
+// namespace's ToolProviders by name, for the egress rule.
 func policyViolations(p *crewkubev1alpha1.AgentPolicy, a *crewkubev1alpha1.Agent,
-	memoryTTLs map[string]time.Duration) []crewkubev1alpha1.PolicyViolation {
+	memoryTTLs map[string]time.Duration, providers map[string]*crewkubev1alpha1.ToolProvider) []crewkubev1alpha1.PolicyViolation {
 	var out []crewkubev1alpha1.PolicyViolation
 	add := func(rule, field string, e crewkubev1alpha1.Enforcement) {
 		out = append(out, crewkubev1alpha1.PolicyViolation{Agent: a.Name, Rule: rule, Field: field, Enforcement: e})
@@ -179,6 +181,27 @@ func policyViolations(p *crewkubev1alpha1.AgentPolicy, a *crewkubev1alpha1.Agent
 	}
 	if r := p.Spec.Runtime; r != nil && runtimeViolation(r, a) {
 		add(ruleRuntime, "spec.workload.runtimeClassName", r.Enforcement)
+	}
+	if r := p.Spec.Egress; r != nil {
+		for _, i := range egressViolations(r, a, providers) {
+			add(ruleEgress, fmt.Sprintf("spec.tools[%d]", i), r.Enforcement)
+		}
+	}
+	return out
+}
+
+// egressViolations are the indexes of the Agent's tools on a ToolProvider outside the cluster whose
+// host the rule does not allow.
+func egressViolations(r *crewkubev1alpha1.EgressRule, a *crewkubev1alpha1.Agent,
+	providers map[string]*crewkubev1alpha1.ToolProvider) []int {
+	var out []int
+	for i, t := range a.Spec.Tools {
+		if t.Target.ToolProvider == nil {
+			continue
+		}
+		if tp := providers[t.Target.ToolProvider.Name]; tp != nil && outside(tp) && !gate.EgressHostAllowed(r.AllowedHosts, tp.Spec.URL) {
+			out = append(out, i)
+		}
 	}
 	return out
 }
@@ -243,7 +266,7 @@ func (e *effective) evaluatePolicies(a *crewkubev1alpha1.Agent, policies []crewk
 	for i := range policies {
 		p := &policies[i]
 		res.names = append(res.names, p.Name)
-		for _, v := range policyViolations(p, a, ttls) {
+		for _, v := range policyViolations(p, a, ttls, refs.toolProviders) {
 			msg := fmt.Sprintf("AgentPolicy %s: %s rule, %s", p.Name, v.Rule, v.Field)
 			res.violations = append(res.violations, msg)
 			if v.Enforcement == crewkubev1alpha1.EnforcementHard {
@@ -441,11 +464,20 @@ func (r *AgentPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, err
 	}
 	ttls := memoryTTLs(memories.Items)
+	// shortcut: like the ttls, a changed ToolProvider url shows here at the next policy or Agent change.
+	var tps crewkubev1alpha1.ToolProviderList
+	if err := r.List(ctx, &tps, client.InNamespace(p.Namespace)); err != nil {
+		return ctrl.Result{}, err
+	}
+	providers := map[string]*crewkubev1alpha1.ToolProvider{}
+	for i := range tps.Items {
+		providers[tps.Items[i].Name] = &tps.Items[i]
+	}
 	p.Status = crewkubev1alpha1.AgentPolicyStatus{ObservedGeneration: p.Generation}
 	for i := range agents.Items {
 		if selects(&p.Spec.AgentSelector, agents.Items[i].Labels) {
 			p.Status.MatchedAgents++
-			p.Status.Violations = append(p.Status.Violations, policyViolations(&p, &agents.Items[i], ttls)...)
+			p.Status.Violations = append(p.Status.Violations, policyViolations(&p, &agents.Items[i], ttls, providers)...)
 		}
 	}
 	return ctrl.Result{}, client.IgnoreNotFound(r.Status().Update(ctx, &p))

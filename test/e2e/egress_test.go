@@ -165,6 +165,32 @@ var _ = Describe("Egress", Ordered, func() {
 			"http://crewkube-egress-gateway/toolproviders/outside")
 		Expect(status).To(Equal("401"), body)
 	})
+
+	It("refuses a ToolProvider host a Hard egress rule does not allow, at rollout and in the gateway", func() {
+		ask := func(name string) (string, string) {
+			return postBody(name, "http://researcher/v1/interfaces/ask/v1", callerToken(), `{"prompt":"look it up"}`)
+		}
+		applyStdin(policy("egress-hosts", `  egress:
+    enforcement: Hard
+    allowedHosts: [api.example.com]
+`))
+		DeferCleanup(func() { kubectl("delete", "agentpolicy", "egress-hosts", "--ignore-not-found") })
+		Eventually(func() string {
+			return kubectl("get", "agent", "researcher", "-o", `jsonpath={.status.conditions[?(@.type=="PolicyCompliant")].message}`)
+		}, "1m", "2s").Should(Equal("AgentPolicy egress-hosts: egress rule, spec.tools[0]"))
+		Eventually(func() string { s, _ := ask("egress-suspended"); return s }, "3m", "5s").Should(Equal("503"))
+
+		// The gateway checks the rule itself, so a gate that still called would be refused too.
+		gateToken := token("researcher", "crewkube.com/"+agentNS+"/egress-gateway")
+		Eventually(func() string {
+			_, body := curlAs("egress-policy", "app.kubernetes.io/name=crewkube-agent", "-H", "Authorization: Bearer "+gateToken,
+				"http://crewkube-egress-gateway/toolproviders/outside")
+			return body
+		}, "1m", "5s").Should(ContainSubstring("AgentPolicy egress-hosts does not allow the host of ToolProvider outside"))
+
+		kubectl("delete", "agentpolicy", "egress-hosts")
+		Eventually(func() string { s, _ := ask("egress-resumed"); return s }, "3m", "5s").Should(Equal("200"))
+	})
 })
 
 // egressYAML (%s: the outside server's address): its credential, a ToolProvider outside the cluster,

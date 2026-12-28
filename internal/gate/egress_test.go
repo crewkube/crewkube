@@ -22,6 +22,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -33,16 +34,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4/jwt"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
-type admitToolFunc func(namespace, sa, toolProvider string) (bool, error)
+type admitToolFunc func(namespace, sa, toolProvider string) (string, error)
 
-func (f admitToolFunc) AdmitsTool(_ context.Context, namespace, sa, toolProvider string) (bool, error) {
+func (f admitToolFunc) AdmitsTool(_ context.Context, namespace, sa, toolProvider string) (string, error) {
 	return f(namespace, sa, toolProvider)
 }
 
@@ -148,11 +152,14 @@ func newEgressEnv(t *testing.T, upstream *httptest.Server) *egressEnv {
 	e.key, _ = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	verifier := oidc.NewVerifier(issuer, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&e.key.PublicKey}},
 		&oidc.Config{ClientID: EgressAudience("shop"), SupportedSigningAlgs: []string{oidc.ES256}})
-	e.g, err = NewEgressGateway(f, verifier, admitToolFunc(func(ns, sa, tp string) (bool, error) {
+	e.g, err = NewEgressGateway(f, verifier, admitToolFunc(func(ns, sa, tp string) (string, error) {
 		if sa == "broken" {
-			return false, errors.New("api server down")
+			return "", errors.New("api server down")
 		}
-		return ns == "shop" && sa == "triage" && tp == "search", nil
+		if ns == "shop" && sa == "triage" && tp == "search" {
+			return "", nil
+		}
+		return "not admitted", nil
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -246,5 +253,70 @@ func TestEgressTransportChecksResolvedAddresses(t *testing.T) {
 	_, err := egressTransport(nil, nil).RoundTrip(req)
 	if !errors.Is(err, errBlockedAddress) {
 		t.Errorf("got %v, want the address refused", err)
+	}
+}
+
+func TestEgressHostAllowed(t *testing.T) {
+	patterns := []string{"api.example.com", "*.search.example", "hooks.example.org:8443"}
+	for u, want := range map[string]bool{
+		"https://api.example.com/mcp":        true,
+		"https://API.example.com:9000/mcp":   true, // no port in the pattern: any port
+		"https://x.api.example.com/mcp":      false,
+		"https://eu.search.example/mcp":      true,
+		"https://a.b.search.example/mcp":     true,
+		"https://search.example/mcp":         false, // *. names only what is under it
+		"https://evilsearch.example/mcp":     false,
+		"https://hooks.example.org:8443/mcp": true,
+		"https://hooks.example.org/mcp":      false, // 443
+		"://bad":                             false,
+	} {
+		if got := EgressHostAllowed(patterns, u); got != want {
+			t.Errorf("%s: %v", u, got)
+		}
+	}
+}
+
+func TestAdmitsToolChecksHardEgressRules(t *testing.T) {
+	const base = "/apis/crewkube.com/v1alpha1/namespaces/shop/"
+	team := func(v string) metav1.LabelSelector {
+		return metav1.LabelSelector{MatchLabels: map[string]string{"team": v}}
+	}
+	tool := []crewkubev1alpha1.Tool{{Name: "find", Target: crewkubev1alpha1.ToolTarget{
+		ToolProvider: &crewkubev1alpha1.ToolProviderTarget{Name: "search"}}}}
+	objects := map[string]any{
+		base + "agents/triage": crewkubev1alpha1.Agent{Labels: map[string]string{"team": "support"},
+			Spec: crewkubev1alpha1.AgentSpec{Tools: tool}},
+		base + "agents/sales": crewkubev1alpha1.Agent{Labels: map[string]string{"team": "sales"},
+			Spec: crewkubev1alpha1.AgentSpec{Tools: tool}},
+		base + "agents/idle":          crewkubev1alpha1.Agent{},
+		base + "toolproviders/search": crewkubev1alpha1.ToolProvider{Spec: crewkubev1alpha1.ToolProviderSpec{URL: "https://mcp.search.example/mcp"}},
+		base + "agentpolicies": crewkubev1alpha1.AgentPolicyList{Items: []crewkubev1alpha1.AgentPolicy{
+			{Name: "soft", Spec: crewkubev1alpha1.AgentPolicySpec{
+				Egress: &crewkubev1alpha1.EgressRule{Enforcement: crewkubev1alpha1.EnforcementSoft, AllowedHosts: []string{"none.example"}}}},
+			{Name: "support-hosts", Spec: crewkubev1alpha1.AgentPolicySpec{AgentSelector: team("support"),
+				Egress: &crewkubev1alpha1.EgressRule{Enforcement: crewkubev1alpha1.EnforcementHard, AllowedHosts: []string{"*.search.example"}}}},
+			{Name: "sales-hosts", Spec: crewkubev1alpha1.AgentPolicySpec{AgentSelector: team("sales"),
+				Egress: &crewkubev1alpha1.EgressRule{Enforcement: crewkubev1alpha1.EnforcementHard, AllowedHosts: []string{"crm.example"}}}},
+		}},
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o, ok := objects[r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(o)
+	}))
+	defer api.Close()
+	a := &KubernetesAdmitter{client: api.Client(), apiURL: api.URL, ttl: time.Minute, cache: map[string]admission{}}
+	for sa, want := range map[string]string{
+		"triage": "", // a Soft rule never refuses a call
+		"sales":  "AgentPolicy sales-hosts does not allow the host of ToolProvider search",
+		"idle":   "Agent idle has no tool of ToolProvider search that admits it",
+		"ghost":  "Agent ghost has no tool of ToolProvider search that admits it",
+	} {
+		if got, err := a.AdmitsTool(context.Background(), "shop", sa, "search"); got != want || err != nil {
+			t.Errorf("%s: %q %v", sa, got, err)
+		}
 	}
 }

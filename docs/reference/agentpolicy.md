@@ -58,12 +58,14 @@ spec:
 | `memory.maxRetention` | duration, required | The longest `retention.ttl` of an [AgentMemory](agentmemory.md) a covered Agent may use (default ttl 90 days counts). The gate also keeps no record longer, whatever the memory says. |
 | `runtime.enforcement` | `Hard` or `Soft`, required | |
 | `runtime.runtimeClassNames` | list of strings, required | The RuntimeClasses covered Agents may run under (`workload.runtimeClassName`); an Agent without one violates the rule. |
+| `egress.enforcement` | `Hard` or `Soft`, required, from v0.5 | |
+| `egress.allowedHosts[]` | strings, required, from v0.5 | Hosts the [ToolProviders outside the cluster](toolprovider.md#servers-outside-the-cluster) of covered Agents may name: `api.example.com`, or `*.example.com` for any name under `example.com`, each optionally with `:port` (without one, any port). A tool on an outside ToolProvider whose host matches none is a violation; under `Hard` the egress gateway also refuses the call. ToolProviders in the cluster are not checked. Without an egress rule, any host is allowed. |
 | `evaluations.required` | bool, required | `true`: a covered Agent rolls out a new configuration only after its `OnRevision` [evaluations](agentevaluation.md#gating-rollouts) passed on it; the previous one keeps serving. |
 | `guardrails` | [Guardrails](agent.md#guardrail) | Required on every interface of the covered Agents, always applied. Input and tool-result guardrails run before the Agent's own, output guardrails after them; the same check twice keeps the stronger action. A guard agent the operator cannot resolve is left out, and the gate then blocks, as for a guard that does not answer. |
 
 ## Several policies
 
-The most restrictive wins: the lowest ceiling of each budget field, only the models and provider-run tools every policy allows, the union of required guardrails. Each violation counts under the mode of the policy whose rule it breaks, so one `Hard` policy is enough to refuse or suspend.
+The most restrictive wins: the lowest ceiling of each budget field, only the models, provider-run tools, and egress hosts every policy allows, the union of required guardrails. Each violation counts under the mode of the policy whose rule it breaks, so one `Hard` policy is enough to refuse or suspend.
 
 ## Enforcement
 

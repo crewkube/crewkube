@@ -31,15 +31,15 @@ func TestRuntimeRule(t *testing.T) {
 	p := &crewkubev1alpha1.AgentPolicy{Spec: crewkubev1alpha1.AgentPolicySpec{Runtime: &crewkubev1alpha1.RuntimeRule{
 		Enforcement: crewkubev1alpha1.EnforcementHard, RuntimeClassNames: []string{"gvisor"}}}}
 	a := testAgent()
-	if v := policyViolations(p, a, nil); len(v) != 1 || v[0].Rule != ruleRuntime || v[0].Field != "spec.workload.runtimeClassName" {
+	if v := policyViolations(p, a, nil, nil); len(v) != 1 || v[0].Rule != ruleRuntime || v[0].Field != "spec.workload.runtimeClassName" {
 		t.Errorf("no RuntimeClass: %+v", v)
 	}
 	a.Spec.Workload = &crewkubev1alpha1.Workload{RuntimeClassName: "runc"}
-	if v := policyViolations(p, a, nil); len(v) != 1 {
+	if v := policyViolations(p, a, nil, nil); len(v) != 1 {
 		t.Errorf("another RuntimeClass: %+v", v)
 	}
 	a.Spec.Workload.RuntimeClassName = "gvisor"
-	if v := policyViolations(p, a, nil); len(v) != 0 {
+	if v := policyViolations(p, a, nil, nil); len(v) != 0 {
 		t.Errorf("an allowed RuntimeClass: %+v", v)
 	}
 
