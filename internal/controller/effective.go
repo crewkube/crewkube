@@ -147,6 +147,9 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 			return nil, err
 		}
 		key := ic.Name + "/" + ic.Version
+		if err := checkIssuers(key, in.AllowedCallers, refs.issuers); err != nil {
+			return nil, err
+		}
 		subjects, asserting := callerSubjects(a, in.AllowedCallers, refs.namespaceAgents)
 		if len(asserting) > 0 {
 			userCallers[key] = asserting
@@ -556,6 +559,17 @@ func modelPricing(p *crewkubev1alpha1.ModelProvider, model string) *gate.Pricing
 	return &gate.Pricing{Input: float64(in) / 1e6, Output: float64(out) / 1e6}
 }
 
+// checkIssuers refuses an issuer caller entry that names no issuer the chart trusts.
+func checkIssuers(key string, allowed []crewkubev1alpha1.Caller, issuers []string) error {
+	for _, c := range allowed {
+		if c.Issuer != nil && !slices.Contains(issuers, c.Issuer.Name) {
+			return &invalidSpec{"IssuerNotFound", fmt.Sprintf("interface %s: no trusted issuer is named %s (Helm value userIssuers)",
+				key, c.Issuer.Name)}
+		}
+	}
+	return nil
+}
+
 // callerSubjects maps allowed callers to the token subjects of their ServiceAccounts, and lists those
 // trusted to assert a user context. Agents chosen by label come from the namespace's Agents.
 func callerSubjects(a *crewkubev1alpha1.Agent, allowed []crewkubev1alpha1.Caller,
@@ -567,6 +581,16 @@ func callerSubjects(a *crewkubev1alpha1.Agent, allowed []crewkubev1alpha1.Caller
 				if other.Name != a.Name && selects(c.AgentSelector, other.Labels) {
 					subjects = append(subjects, "system:serviceaccount:"+a.Namespace+":"+other.Name)
 				}
+			}
+			continue
+		}
+		if c.Issuer != nil {
+			// The gate admits issuer:<name> for every user, issuer:<name>#<group> for a group's users.
+			if len(c.Issuer.Groups) == 0 {
+				subjects = append(subjects, "issuer:"+c.Issuer.Name)
+			}
+			for _, group := range c.Issuer.Groups {
+				subjects = append(subjects, "issuer:"+c.Issuer.Name+"#"+group)
 			}
 			continue
 		}

@@ -75,7 +75,7 @@ spec:
                 items:
                   description: |-
                     Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, an
-                    AgentTrigger, or a Flow, of the same namespace.
+                    AgentTrigger, or a Flow, of the same namespace, or users outside the cluster with a token of an issuer.
                   properties:
                     agent:
                       description: Agent of the agent's namespace; it calls with its
@@ -139,6 +139,27 @@ spec:
                         the Flow's ServiceAccount, flow-<name>.
                       maxLength: 58
                       type: string
+                    issuer:
+                      description: |-
+                        Issuer admits callers outside the cluster with an OAuth bearer token of an issuer the cluster
+                        trusts (Helm value userIssuers, by name), issued for the audience crewkube.com/<namespace>/<agent>.
+                        The token's user is the caller and a verified user context.
+                      properties:
+                        groups:
+                          description: 'Groups admits only users in one of these groups
+                            (the issuer''s groupsClaim). Default: every user.'
+                          items:
+                            maxLength: 256
+                            type: string
+                          maxItems: 32
+                          type: array
+                        name:
+                          description: Name of the issuer in the Helm value userIssuers.
+                          pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
+                          type: string
+                      required:
+                      - name
+                      type: object
                     serviceAccount:
                       description: ServiceAccount of the agent's namespace.
                       maxLength: 253
@@ -151,9 +172,13 @@ spec:
                   type: object
                   x-kubernetes-validations:
                   - message: a caller names exactly one of serviceAccount, agent,
-                      agentSelector, trigger, or flow
+                      agentSelector, trigger, flow, or issuer
                     rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger),
-                      has(self.agentSelector), has(self.flow)].exists_one(x, x)'
+                      has(self.agentSelector), has(self.flow), has(self.issuer)].exists_one(x,
+                      x)'
+                  - message: 'an issuer''s token is the user itself: it asserts no
+                      other'
+                    rule: '!has(self.issuer) || !has(self.assertsUser) || !self.assertsUser'
                   - message: a trigger sends no user context
                     rule: '!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser'
                   - message: agents chosen by label cannot assert a user context
@@ -178,7 +203,7 @@ spec:
                       items:
                         description: |-
                           Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, an
-                          AgentTrigger, or a Flow, of the same namespace.
+                          AgentTrigger, or a Flow, of the same namespace, or users outside the cluster with a token of an issuer.
                         properties:
                           agent:
                             description: Agent of the agent's namespace; it calls
@@ -242,6 +267,29 @@ spec:
                               call with the Flow's ServiceAccount, flow-<name>.
                             maxLength: 58
                             type: string
+                          issuer:
+                            description: |-
+                              Issuer admits callers outside the cluster with an OAuth bearer token of an issuer the cluster
+                              trusts (Helm value userIssuers, by name), issued for the audience crewkube.com/<namespace>/<agent>.
+                              The token's user is the caller and a verified user context.
+                            properties:
+                              groups:
+                                description: 'Groups admits only users in one of these
+                                  groups (the issuer''s groupsClaim). Default: every
+                                  user.'
+                                items:
+                                  maxLength: 256
+                                  type: string
+                                maxItems: 32
+                                type: array
+                              name:
+                                description: Name of the issuer in the Helm value
+                                  userIssuers.
+                                pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
+                                type: string
+                            required:
+                            - name
+                            type: object
                           serviceAccount:
                             description: ServiceAccount of the agent's namespace.
                             maxLength: 253
@@ -254,10 +302,13 @@ spec:
                         type: object
                         x-kubernetes-validations:
                         - message: a caller names exactly one of serviceAccount, agent,
-                            agentSelector, trigger, or flow
+                            agentSelector, trigger, flow, or issuer
                           rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger),
-                            has(self.agentSelector), has(self.flow)].exists_one(x,
+                            has(self.agentSelector), has(self.flow), has(self.issuer)].exists_one(x,
                             x)'
+                        - message: 'an issuer''s token is the user itself: it asserts
+                            no other'
+                          rule: '!has(self.issuer) || !has(self.assertsUser) || !self.assertsUser'
                         - message: a trigger sends no user context
                           rule: '!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser'
                         - message: agents chosen by label cannot assert a user context
@@ -1001,7 +1052,7 @@ spec:
                           items:
                             description: |-
                               Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, an
-                              AgentTrigger, or a Flow, of the same namespace.
+                              AgentTrigger, or a Flow, of the same namespace, or users outside the cluster with a token of an issuer.
                             properties:
                               agent:
                                 description: Agent of the agent's namespace; it calls
@@ -1067,6 +1118,29 @@ spec:
                                   call with the Flow's ServiceAccount, flow-<name>.
                                 maxLength: 58
                                 type: string
+                              issuer:
+                                description: |-
+                                  Issuer admits callers outside the cluster with an OAuth bearer token of an issuer the cluster
+                                  trusts (Helm value userIssuers, by name), issued for the audience crewkube.com/<namespace>/<agent>.
+                                  The token's user is the caller and a verified user context.
+                                properties:
+                                  groups:
+                                    description: 'Groups admits only users in one
+                                      of these groups (the issuer''s groupsClaim).
+                                      Default: every user.'
+                                    items:
+                                      maxLength: 256
+                                      type: string
+                                    maxItems: 32
+                                    type: array
+                                  name:
+                                    description: Name of the issuer in the Helm value
+                                      userIssuers.
+                                    pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
+                                    type: string
+                                required:
+                                - name
+                                type: object
                               serviceAccount:
                                 description: ServiceAccount of the agent's namespace.
                                 maxLength: 253
@@ -1079,10 +1153,14 @@ spec:
                             type: object
                             x-kubernetes-validations:
                             - message: a caller names exactly one of serviceAccount,
-                                agent, agentSelector, trigger, or flow
+                                agent, agentSelector, trigger, flow, or issuer
                               rule: '[has(self.serviceAccount), has(self.agent), has(self.trigger),
-                                has(self.agentSelector), has(self.flow)].exists_one(x,
+                                has(self.agentSelector), has(self.flow), has(self.issuer)].exists_one(x,
                                 x)'
+                            - message: 'an issuer''s token is the user itself: it
+                                asserts no other'
+                              rule: '!has(self.issuer) || !has(self.assertsUser) ||
+                                !self.assertsUser'
                             - message: a trigger sends no user context
                               rule: '!has(self.trigger) || !has(self.assertsUser)
                                 || !self.assertsUser'

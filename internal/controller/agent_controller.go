@@ -266,7 +266,7 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 		}
 		skills[ref.Name] = &sk
 	}
-	refs := &references{skills: skills}
+	refs := &references{skills: skills, issuers: r.UserIssuers.names()}
 	if refs.policies, err = policiesFor(ctx, r.Client, a); err != nil {
 		return nil, err
 	}

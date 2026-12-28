@@ -157,4 +157,12 @@ var _ = Describe("AgentTriggers", func() {
 		a.Spec.Callers = []crewkubev1alpha1.Caller{{Trigger: "nightly", AssertsUser: true}}
 		Expect(k8sClient.Create(ctx, a)).To(MatchError(ContainSubstring("a trigger sends no user context")))
 	})
+
+	It("refuses an issuer caller that asserts users or names a second identity", func() {
+		a := agent(newNamespace())
+		a.Spec.Callers = []crewkubev1alpha1.Caller{{Issuer: &crewkubev1alpha1.IssuerCaller{Name: "login"}, AssertsUser: true}}
+		Expect(k8sClient.Create(ctx, a)).To(MatchError(ContainSubstring("it asserts no other")))
+		a.Spec.Callers = []crewkubev1alpha1.Caller{{Issuer: &crewkubev1alpha1.IssuerCaller{Name: "login"}, ServiceAccount: "web"}}
+		Expect(k8sClient.Create(ctx, a)).To(MatchError(ContainSubstring("exactly one of")))
+	})
 })

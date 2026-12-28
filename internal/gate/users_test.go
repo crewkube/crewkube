@@ -34,7 +34,10 @@ import (
 const loginAudience = "crewkube-test"
 
 // trustIssuer writes the issuer with its served keys to file, as the operator does.
-func trustIssuer(t *testing.T, file string, is *fakeissuer.Issuer) {
+func trustIssuer(t *testing.T, file string, is *fakeissuer.Issuer) { trustNamedIssuer(t, file, is, "") }
+
+// trustNamedIssuer is trustIssuer with a name, so allowedCallers can admit its tokens.
+func trustNamedIssuer(t *testing.T, file string, is *fakeissuer.Issuer, name string) {
 	t.Helper()
 	srv := httptest.NewServer(is.Handler())
 	defer srv.Close()
@@ -44,7 +47,7 @@ func trustIssuer(t *testing.T, file string, is *fakeissuer.Issuer) {
 	}
 	keys, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	b, _ := json.Marshal([]UserIssuer{{Issuer: is.URL, Audience: loginAudience, UsernameClaim: "preferred_username", Keys: keys}})
+	b, _ := json.Marshal([]UserIssuer{{Name: name, Issuer: is.URL, Audience: loginAudience, UsernameClaim: "preferred_username", Keys: keys}})
 	if err := os.WriteFile(file, b, 0o600); err != nil {
 		t.Fatal(err)
 	}

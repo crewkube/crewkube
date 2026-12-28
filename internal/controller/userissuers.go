@@ -57,6 +57,20 @@ type UserIssuers struct {
 	complete bool   // every issuer's keys were read
 }
 
+// names lists the issuers with a name, which allowedCallers[].issuer may name; none without issuers.
+func (u *UserIssuers) names() []string {
+	if u == nil {
+		return nil
+	}
+	var names []string
+	for _, is := range u.Issuers {
+		if is.Name != "" {
+			names = append(names, is.Name)
+		}
+	}
+	return names
+}
+
 // Start reads the keys now and then every 10 minutes, or every 30 s while one failed, and writes them
 // to every namespace with Agents.
 func (u *UserIssuers) Start(ctx context.Context) error {

@@ -23,7 +23,6 @@ import (
 	"net/http"
 	"os"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -319,7 +318,7 @@ func (g *Gate) ownSession(w http.ResponseWriter, r *http.Request) (string, *sess
 	iface := interfaceOf(rec.Interface)
 	cfg := g.cfg.SessionConfigs[iface]
 	current := &run{}
-	if cfg == nil || !slices.Contains(g.cfg.Callers[iface], subject) {
+	if cfg == nil || !g.allows(r, iface, subject) {
 		return notFound()
 	}
 	if _, _, c, _ := g.admit(r, iface, subject, current); c != "" || rec.Owner != sessionOwner(cfg, subject, current) {

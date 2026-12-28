@@ -24,6 +24,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
@@ -45,8 +46,8 @@ func New(url string) (*Issuer, error) {
 	return &Issuer{URL: url, key: key}, nil
 }
 
-// Token signs a token for sub and aud that expires after ttl; a negative ttl gives an expired token.
-func (i *Issuer) Token(sub, aud string, ttl time.Duration) (string, error) {
+// Token signs a token for sub and aud, in groups, that expires after ttl; a negative ttl gives an expired token.
+func (i *Issuer) Token(sub, aud string, ttl time.Duration, groups ...string) (string, error) {
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: i.key},
 		(&jose.SignerOptions{}).WithHeader(jose.HeaderKey("kid"), "test"))
 	if err != nil {
@@ -55,10 +56,10 @@ func (i *Issuer) Token(sub, aud string, ttl time.Duration) (string, error) {
 	now := time.Now()
 	return jwt.Signed(signer).Claims(jwt.Claims{Issuer: i.URL, Subject: sub, Audience: jwt.Audience{aud},
 		IssuedAt: jwt.NewNumericDate(now), Expiry: jwt.NewNumericDate(now.Add(ttl))}).
-		Claims(map[string]any{"preferred_username": sub}).Serialize()
+		Claims(map[string]any{"preferred_username": sub, "groups": groups}).Serialize()
 }
 
-// Handler serves the discovery document, the keys, and GET /token?sub=&aud= for tests that need a token.
+// Handler serves the discovery document, the keys, and GET /token?sub=&aud=&groups=a,b for tests that need a token.
 func (i *Issuer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
@@ -74,7 +75,11 @@ func (i *Issuer) Handler() http.Handler {
 		if r.URL.Query().Get("expired") != "" {
 			ttl = -time.Minute
 		}
-		token, err := i.Token(r.URL.Query().Get("sub"), r.URL.Query().Get("aud"), ttl)
+		var groups []string
+		if g := r.URL.Query().Get("groups"); g != "" {
+			groups = strings.Split(g, ",")
+		}
+		token, err := i.Token(r.URL.Query().Get("sub"), r.URL.Query().Get("aud"), ttl, groups...)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

@@ -324,6 +324,8 @@ func (g *Gate) Public() http.Handler {
 	a2aAdapter := &a2aServer{g: g, self: mux}
 	mux.Handle("POST /a2a", a2aAdapter.handler())
 	mux.HandleFunc("GET /.well-known/agent-card.json", a2aAdapter.card)
+	mux.Handle("/mcp", g.mcpAdapter(mux))
+	mux.HandleFunc("GET "+protectedResourcePath, g.protectedResource)
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /health/ready", g.ready)
 	// The kubelet cannot reach the runner's loopback port, so the runner's liveness probe comes through here.
@@ -404,7 +406,7 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusNotFound, protocol.NotFound, "unknown interface or version")
 		return
 	}
-	if !slices.Contains(g.cfg.Callers[iface], subject) {
+	if !g.allows(r, iface, subject) {
 		fail(http.StatusForbidden, protocol.Forbidden, "the caller is not allowed")
 		return
 	}
@@ -1040,11 +1042,13 @@ func (g *Gate) admit(r *http.Request, iface protocol.Interface, subject string, 
 	if current.user, current.userIssuer, current.userToken, status, c, detail = g.requestUser(r); c != "" {
 		return 0, status, c, detail
 	}
+	// A verified token proves the user itself, as does an issuer caller's own token; a user named only in
+	// headers needs a caller trusted to assert it.
+	verified := current.userToken != "" || strings.HasPrefix(subject, issuerPrefix)
 	switch {
-	case current.userToken == "" && g.cfg.RequireVerifiedUser[iface]:
+	case !verified && g.cfg.RequireVerifiedUser[iface]:
 		return 0, http.StatusBadRequest, protocol.UserContextRequired, "the interface needs a verified user token in " + userTokenHeader
-	// A verified token proves the user itself; a user named only in headers needs a caller trusted to assert it.
-	case current.userToken == "" && (current.user != "" || current.userIssuer != "") && !slices.Contains(g.cfg.UserCallers[iface], subject):
+	case !verified && (current.user != "" || current.userIssuer != "") && !slices.Contains(g.cfg.UserCallers[iface], subject):
 		return 0, http.StatusForbidden, protocol.Forbidden, "the caller may not assert a user context"
 	case current.user == "" && current.userIssuer != "":
 		return 0, http.StatusBadRequest, protocol.InvalidInput, userIssuerHeader + " needs " + userHeader

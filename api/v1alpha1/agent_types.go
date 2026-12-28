@@ -418,8 +418,9 @@ type Guardrail struct {
 }
 
 // Caller is one identity allowed to call: a ServiceAccount, another Agent, Agents by label, an
-// AgentTrigger, or a Flow, of the same namespace.
-// +kubebuilder:validation:XValidation:rule="[has(self.serviceAccount), has(self.agent), has(self.trigger), has(self.agentSelector), has(self.flow)].exists_one(x, x)",message="a caller names exactly one of serviceAccount, agent, agentSelector, trigger, or flow"
+// AgentTrigger, or a Flow, of the same namespace, or users outside the cluster with a token of an issuer.
+// +kubebuilder:validation:XValidation:rule="[has(self.serviceAccount), has(self.agent), has(self.trigger), has(self.agentSelector), has(self.flow), has(self.issuer)].exists_one(x, x)",message="a caller names exactly one of serviceAccount, agent, agentSelector, trigger, flow, or issuer"
+// +kubebuilder:validation:XValidation:rule="!has(self.issuer) || !has(self.assertsUser) || !self.assertsUser",message="an issuer's token is the user itself: it asserts no other"
 // +kubebuilder:validation:XValidation:rule="!has(self.trigger) || !has(self.assertsUser) || !self.assertsUser",message="a trigger sends no user context"
 // +kubebuilder:validation:XValidation:rule="!has(self.agentSelector) || !has(self.assertsUser) || !self.assertsUser",message="agents chosen by label cannot assert a user context"
 type Caller struct {
@@ -448,9 +449,28 @@ type Caller struct {
 	// +optional
 	AgentSelector *metav1.LabelSelector `json:"agentSelector,omitempty"`
 
+	// Issuer admits callers outside the cluster with an OAuth bearer token of an issuer the cluster
+	// trusts (Helm value userIssuers, by name), issued for the audience crewkube.com/<namespace>/<agent>.
+	// The token's user is the caller and a verified user context.
+	// +optional
+	Issuer *IssuerCaller `json:"issuer,omitempty"`
+
 	// AssertsUser trusts the caller to send a user context; from any other caller, a call with one is refused.
 	// +optional
 	AssertsUser bool `json:"assertsUser,omitempty"`
+}
+
+// IssuerCaller admits the users of a trusted issuer, or only those in some of its groups.
+type IssuerCaller struct {
+	// Name of the issuer in the Helm value userIssuers.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`
+	Name string `json:"name"`
+
+	// Groups admits only users in one of these groups (the issuer's groupsClaim). Default: every user.
+	// +optional
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:MaxLength=256
+	Groups []string `json:"groups,omitempty"`
 }
 
 // MemoryRef is one AgentMemory an agent uses.

@@ -360,7 +360,7 @@ func (g *Gate) ownMemory(w http.ResponseWriter, r *http.Request) {
 		protocol.WriteProblem(w, http.StatusUnauthorized, protocol.Unauthenticated, refused)
 		return
 	}
-	if len(g.callable(subject)) == 0 {
+	if len(g.callable(r, subject)) == 0 {
 		protocol.WriteProblem(w, http.StatusForbidden, protocol.Forbidden, "the caller may call none of the agent's interfaces")
 		return
 	}

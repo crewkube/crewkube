@@ -126,7 +126,8 @@ type options struct {
 	memories        []Memory
 	memoryStore     MemoryStore
 	knowledge       []Knowledge
-	acceptOnly      bool // a Job mode agent's gate without a runner
+	acceptOnly      bool     // a Job mode agent's gate without a runner
+	issuerCallers   []string // more entries admitting ask/v1, such as issuer:login#support
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -171,7 +172,7 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 	e.gate, err = New(Config{
 		Agent: agent,
 		Callers: map[protocol.Interface][]string{
-			{Name: "ask", Version: "v1"}: {caller}, {Name: "classify", Version: "v1"}: {caller},
+			{Name: "ask", Version: "v1"}: append([]string{caller}, o.issuerCallers...), {Name: "classify", Version: "v1"}: {caller},
 		},
 		Limits:              o.limits,
 		RunnerURL:           o.runnerURL,

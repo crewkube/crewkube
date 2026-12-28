@@ -45,6 +45,7 @@ type FlowSpec struct {
 	// FlowRun with kubectl needs RBAC instead.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:XValidation:rule="self.all(c, !has(c.issuer))",message="a Flow admits no callers with tokens of an issuer"
 	AllowedCallers []Caller `json:"allowedCallers,omitempty"`
 
 	// InputSchema is the JSON Schema 2020-12 the flow input must match. Default: any object.

@@ -138,3 +138,26 @@ userIssuers:
 ```
 
 The operator reads each issuer's signing keys (again every 10 minutes) and gives them to the gates, so agent Pods never reach the login system and rotated keys apply without restarts. An interface with `requireVerifiedUser: true` refuses calls without such a token. The token goes on only to peer agents, whose gates check it again; services and MCP servers get the username, never the token.
+
+### Callers outside the cluster
+
+From v0.5 there are two ways in from outside, and both end in the same `allowedCallers`. CrewKube creates no Ingress: the platform exposes the agent's Service as it exposes any other.
+
+- **Through an API gateway** or a front end that logs users in: it is an ordinary caller with its own ServiceAccount token and `assertsUser`, and names the user in `Crewkube-User`.
+- **Directly, with the user's own token**, as an MCP client or any OAuth 2.1 client does. Give the issuer a `name` in the chart's values, and admit its users on an interface:
+
+```yaml
+userIssuers:
+  - name: login                        # for allowedCallers[].issuer
+    issuer: https://login.example.com
+    audience: crewkube                 # for Crewkube-User-Token
+    usernameClaim: preferred_username  # default sub
+    groupsClaim: groups                # default groups
+```
+
+```yaml
+allowedCallers:
+  - issuer: {name: login, groups: [support]}   # without groups: every user of the issuer
+```
+
+The client sends `Authorization: Bearer <token>`, a token of that issuer for the audience `crewkube.com/<namespace>/<agent>`, so a token for one agent opens no other. The gate checks signature, expiry, audience, and group; the token's user is then both the caller (`issuer:<name>:<username>` in runs and audit) and a verified user context, and the token itself goes no further. The agent serves the OAuth protected resource metadata at `/.well-known/oauth-protected-resource` (the audience as `resource`, the issuers as `authorization_servers`), and its MCP adapter answers `401` with a `WWW-Authenticate` header that points there, so MCP clients find where to log in.

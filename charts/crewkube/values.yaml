@@ -67,7 +67,9 @@ cost:
 
 # OIDC issuers trusted for verified user tokens (Crewkube-User-Token): the gate takes the username
 # from a token they signed. The operator reads each issuer's keys and gives them to the gates.
-# Example: [{issuer: https://login.example.com, audience: crewkube, usernameClaim: preferred_username}]
+# With a name, allowedCallers[].issuer admits callers outside the cluster with the issuer's tokens
+# (audience crewkube.com/<namespace>/<agent>); groupsClaim (default groups) for allowedCallers[].issuer.groups.
+# Example: [{name: login, issuer: https://login.example.com, audience: crewkube, usernameClaim: preferred_username}]
 userIssuers: []
 
 # Grafana dashboards for the gate metrics, as a ConfigMap for the Grafana sidecar.

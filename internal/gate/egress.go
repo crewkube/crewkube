@@ -98,12 +98,12 @@ func ReadEgressFile(path string) (*EgressFile, error) {
 	}
 	for name, t := range f.ToolProviders {
 		u, err := url.Parse(t.URL)
-		if err != nil || u.Scheme != "https" || u.Host == "" {
+		if err != nil || u.Scheme != schemeHTTPS || u.Host == "" {
 			return nil, fmt.Errorf("%s: toolProvider %s: url must be an absolute https URL", path, name)
 		}
 		t.target = u
 		if t.CardURL != "" {
-			if t.card, err = url.Parse(t.CardURL); err != nil || t.card.Scheme != "https" || t.card.Host == "" {
+			if t.card, err = url.Parse(t.CardURL); err != nil || t.card.Scheme != schemeHTTPS || t.card.Host == "" {
 				return nil, fmt.Errorf("%s: toolProvider %s: cardURL must be an absolute https URL", path, name)
 			}
 		}

@@ -57,6 +57,8 @@ type references struct {
 	// when a caller names Agents by label.
 	policies        []crewkubev1alpha1.AgentPolicy
 	namespaceAgents []crewkubev1alpha1.Agent
+	// issuers names the trusted issuers of user tokens that allowedCallers[].issuer may name.
+	issuers []string
 }
 
 // peerTokenFile holds the gate's token for peer agents, whose audience is the namespace's (0001 §7.2).

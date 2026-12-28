@@ -1,6 +1,6 @@
 # HTTP API
 
-Every agent's Service listens on port 80. Every route except `/health/*` needs `Authorization: Bearer <ServiceAccount token>` with the audience `crewkube.com/<namespace of the agent>`.
+Every agent's Service listens on port 80. Every route except `/health/*` and `/.well-known/oauth-protected-resource` needs `Authorization: Bearer <ServiceAccount token>` with the audience `crewkube.com/<namespace of the agent>`, or, for an [issuer caller](../concepts/security.md#callers-outside-the-cluster), a token of that issuer with the audience `crewkube.com/<namespace>/<agent>`.
 
 | Route | Meaning |
 |---|---|
@@ -23,6 +23,8 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `DELETE /v1/knowledge/{name}/records/{key}` | Deletes one record: `{"deleted": <key>}`, or `404`. |
 | `POST /a2a` | The [A2A adapter](#a2a): A2A 1.0 over JSON-RPC. |
 | `GET /.well-known/agent-card.json` | The A2A agent card, with one skill per interface version the caller may call. |
+| `POST /mcp` | The [MCP adapter](#mcp): the interfaces as MCP tools. |
+| `GET /.well-known/oauth-protected-resource` | OAuth protected resource metadata (RFC 9728) for [callers outside the cluster](../concepts/security.md#callers-outside-the-cluster), when an interface admits an issuer's callers: `resource` is the audience their token needs, `authorization_servers` the issuers. Else `404`. |
 | `GET /health/live`, `GET /health/ready` | Probes. |
 
 ## Headers
@@ -74,7 +76,15 @@ From v0.5, every agent also speaks [A2A](https://a2a-protocol.org) 1.0 over JSON
 | Task ID | The run ID. `GetTask` reads the run (`submitted`, `working`, `completed`, `failed`, `canceled`); `CancelTask` cancels it. Only the caller (and user) that started it can read or cancel it. |
 | Context ID | The [session](#sessions) ID, for an interface with a `session`: a message without one starts a session, a message with it continues it (synchronous only). Without a session, the context ID is the run ID. |
 
-Not offered: streaming (`SendStreamingMessage`, `SubscribeToTask`), push notifications, `ListTasks` (use `GET /v1/runs`), the extended agent card, and messages to an existing task (a task is one call). User context and call chain go in the same headers as over HTTP.
+Not offered: streaming (`SendStreamingMessage`, `SubscribeToTask`), push notifications, `ListTasks` (use `GET /v1/runs`), the extended agent card, and messages to an existing task (a task is one call). User context and call chain go in the same headers as over HTTP. When an interface admits an issuer's callers, the card declares the issuer as an OpenID Connect security scheme.
+
+## MCP
+
+From v0.5, every agent is also an MCP server at `/mcp` (Streamable HTTP, MCP 2026-07-28 and 2025-11-25, stateless), on the same token, caller checks, schemas, guardrails, budgets, and audit as the HTTP routes:
+
+- `tools/list` offers one tool `<name>_<version>` per interface version the caller may call, with its description and input schema, and its output schema when that is an object. Interfaces with a [session](#sessions), or whose input is not a JSON object, are not offered: MCP is stateless here, and its tools take objects.
+- `tools/call` is the synchronous HTTP call. The output comes as JSON text and, when it is an object, as `structuredContent`; any refusal or failure (`InvalidInput`, `GuardrailViolation`, a failed run) is a result with `isError: true` carrying the problem, so a model can act on it.
+- Asynchronous runs and sessions go over HTTP or [A2A](#a2a). Without a valid token the answer is `401`, with `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource"` when an interface admits an issuer's callers.
 
 ## Errors
 

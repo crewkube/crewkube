@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -41,11 +42,15 @@ const userTokenHeader = "Crewkube-User-Token"
 // UserIssuer is an OIDC issuer the cluster trusts for user tokens (Helm values, 0001 §14.2 D4), with
 // the keys the operator read from it.
 type UserIssuer struct {
+	// Name lets allowedCallers[].issuer admit the issuer's tokens as callers (0001 §7.3, V7).
+	Name     string `json:"name,omitempty"`
 	Issuer   string `json:"issuer"`
 	Audience string `json:"audience"`
 	// UsernameClaim is the claim that holds the username; default sub.
-	UsernameClaim string          `json:"usernameClaim,omitempty"`
-	Keys          json.RawMessage `json:"keys,omitempty"`
+	UsernameClaim string `json:"usernameClaim,omitempty"`
+	// GroupsClaim is the claim that holds the user's groups, for allowedCallers[].issuer.groups; default groups.
+	GroupsClaim string          `json:"groupsClaim,omitempty"`
+	Keys        json.RawMessage `json:"keys,omitempty"`
 }
 
 // signingAlgs are the algorithms a user token may be signed with.
@@ -62,8 +67,12 @@ type UserIssuers struct {
 }
 
 type issuerVerifier struct {
-	verifier *oidc.IDTokenVerifier
-	claim    string
+	verifier    *oidc.IDTokenVerifier
+	keys        oidc.KeySet
+	issuer      string
+	name        string
+	claim       string
+	groupsClaim string
 }
 
 // NewUserIssuers verifies against the issuers in file; a missing file trusts no issuer.
@@ -101,9 +110,13 @@ func (u *UserIssuers) load() (map[string]issuerVerifier, error) {
 		if claim == "" {
 			claim = "sub"
 		}
-		verifiers[is.Issuer] = issuerVerifier{claim: claim, verifier: oidc.NewVerifier(is.Issuer,
-			&oidc.StaticKeySet{PublicKeys: keys},
-			&oidc.Config{ClientID: is.Audience, SupportedSigningAlgs: algNames()})}
+		groups := is.GroupsClaim
+		if groups == "" {
+			groups = "groups"
+		}
+		keySet := &oidc.StaticKeySet{PublicKeys: keys}
+		verifiers[is.Issuer] = issuerVerifier{claim: claim, keys: keySet, issuer: is.Issuer, name: is.Name, groupsClaim: groups,
+			verifier: oidc.NewVerifier(is.Issuer, keySet, &oidc.Config{ClientID: is.Audience, SupportedSigningAlgs: algNames()})}
 	}
 	u.verifiers, u.modified = verifiers, info.ModTime()
 	return verifiers, nil
@@ -119,41 +132,120 @@ func algNames() []string {
 
 // verify checks a user token's signature, issuer, audience, and expiry, and answers its username and issuer.
 func (u *UserIssuers) verify(ctx context.Context, raw string) (string, string, error) {
-	verifiers, err := u.load()
+	v, err := u.verifierOf(raw)
 	if err != nil {
 		return "", "", err
+	}
+	username, _, issuer, err := v.check(ctx, v.verifier, raw)
+	return username, issuer, err
+}
+
+// verifierOf is the trusted issuer that a token names, before its signature is checked.
+func (u *UserIssuers) verifierOf(raw string) (issuerVerifier, error) {
+	verifiers, err := u.load()
+	if err != nil {
+		return issuerVerifier{}, err
 	}
 	parsed, err := jwt.ParseSigned(raw, signingAlgs)
 	if err != nil {
-		return "", "", errors.New("the user token is not a signed JWT")
+		return issuerVerifier{}, errors.New("the user token is not a signed JWT")
 	}
 	var unverified jwt.Claims
 	if err := parsed.UnsafeClaimsWithoutVerification(&unverified); err != nil {
-		return "", "", errors.New("the user token has no claims")
+		return issuerVerifier{}, errors.New("the user token has no claims")
 	}
 	v, ok := verifiers[unverified.Issuer]
 	if !ok {
-		return "", "", fmt.Errorf("the user token's issuer %q is not trusted", unverified.Issuer)
+		return issuerVerifier{}, fmt.Errorf("the user token's issuer %q is not trusted", unverified.Issuer)
 	}
-	token, err := v.verifier.Verify(ctx, raw)
+	return v, nil
+}
+
+// check verifies a token with verifier and answers its username, groups, and issuer.
+func (v issuerVerifier) check(ctx context.Context, verifier *oidc.IDTokenVerifier, raw string) (string, []string, string, error) {
+	token, err := verifier.Verify(ctx, raw)
 	if err != nil {
-		return "", "", fmt.Errorf("the user token is not valid: %w", err)
+		return "", nil, "", fmt.Errorf("the user token is not valid: %w", err)
 	}
 	var claims map[string]any
 	if err := token.Claims(&claims); err != nil {
-		return "", "", err
+		return "", nil, "", err
 	}
 	username, _ := claims[v.claim].(string)
 	if username == "" {
-		return "", "", fmt.Errorf("the user token has no %s", v.claim)
+		return "", nil, "", fmt.Errorf("the user token has no %s", v.claim)
 	}
-	return username, token.Issuer, nil
+	var groups []string
+	if list, ok := claims[v.groupsClaim].([]any); ok {
+		for _, g := range list {
+			if s, ok := g.(string); ok {
+				groups = append(groups, s)
+			}
+		}
+	}
+	return username, groups, token.Issuer, nil
 }
 
-// requestUser is the user context of a request: from a verified user token when it carries one, else
-// the headers as sent. A token that cannot be verified, or that contradicts the headers, is refused.
+// issuerCaller is a caller that came with a token of a named issuer instead of a ServiceAccount token.
+type issuerCaller struct {
+	name, username, issuer string
+	groups                 []string
+}
+
+// subject is the caller's identity, as runs and sessions record their owner: issuer:<name>:<username>.
+func (c *issuerCaller) subject() string { return issuerPrefix + c.name + ":" + c.username }
+
+// issuerPrefix starts the subjects of issuer callers and the gate config's entries that admit them:
+// issuer:<name> admits every user of the issuer, issuer:<name>#<group> the users in one group.
+const issuerPrefix = "issuer:"
+
+// verifyCaller checks a caller token of a named issuer, issued for audience (this agent).
+func (u *UserIssuers) verifyCaller(ctx context.Context, raw, audience string) (*issuerCaller, error) {
+	v, err := u.verifierOf(raw)
+	if err != nil {
+		return nil, err
+	}
+	if v.name == "" {
+		return nil, errors.New("the token's issuer has no name, so no allowedCallers entry admits it")
+	}
+	verifier := oidc.NewVerifier(v.issuer, v.keys, &oidc.Config{ClientID: audience, SupportedSigningAlgs: algNames()})
+	username, groups, issuer, err := v.check(ctx, verifier, raw)
+	if err != nil {
+		return nil, err
+	}
+	return &issuerCaller{name: v.name, username: username, issuer: issuer, groups: groups}, nil
+}
+
+// issuerURLs answers the issuer URLs of the named issuers, for the protected resource metadata.
+func (u *UserIssuers) issuerURLs(names []string) []string {
+	verifiers, err := u.load()
+	if err != nil {
+		return nil
+	}
+	urls := []string{}
+	for issuer, v := range verifiers {
+		if v.name != "" && slices.Contains(names, v.name) {
+			urls = append(urls, issuer)
+		}
+	}
+	slices.Sort(urls)
+	return urls
+}
+
+// requestUser is the user context of a request: the caller itself when it came with an issuer's token,
+// else from a verified user token when it carries one, else the headers as sent. A token that cannot
+// be verified, or that contradicts the headers, is refused.
 func (g *Gate) requestUser(r *http.Request) (user, issuer, token string, status int, code, detail string) {
 	user, issuer, token = r.Header.Get(userHeader), r.Header.Get(userIssuerHeader), r.Header.Get(userTokenHeader)
+	if c := g.issuerCaller(r); c != nil {
+		// The caller's token proves the user; it is for this agent only, so it is not passed on to peers.
+		verified := url.PathEscape(c.username)
+		if sent, err := url.PathUnescape(user); token != "" || user != "" && (err != nil || sent != c.username) ||
+			issuer != "" && issuer != c.issuer {
+			return "", "", "", http.StatusBadRequest, protocol.InvalidInput, "the user context headers contradict the caller's token"
+		}
+		return verified, c.issuer, "", 0, "", ""
+	}
 	if token == "" {
 		return user, issuer, "", 0, "", ""
 	}

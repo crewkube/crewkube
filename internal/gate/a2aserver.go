@@ -17,12 +17,10 @@ limitations under the License.
 package gate
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"iter"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -83,7 +81,16 @@ func (s *a2aServer) card(w http.ResponseWriter, r *http.Request) {
 			"http://"+agent.Name+"."+agent.Namespace+".svc/a2a", a2a.TransportProtocolJSONRPC)},
 		DefaultInputModes: []string{a2aJSON}, DefaultOutputModes: []string{a2aJSON},
 		Skills: []a2a.AgentSkill{}}
-	for _, in := range s.g.callable(subject) {
+	if names := s.g.callerIssuers(); len(names) > 0 && s.g.cfg.UserIssuers != nil {
+		// Callers outside the cluster come with a token of these issuers (0001 §7.3, V7).
+		card.SecuritySchemes = a2a.NamedSecuritySchemes{}
+		for _, u := range s.g.cfg.UserIssuers.issuerURLs(names) {
+			card.SecuritySchemes[a2a.SecuritySchemeName(u)] = a2a.OpenIDConnectSecurityScheme{
+				OpenIDConnectURL: strings.TrimSuffix(u, "/") + "/.well-known/openid-configuration",
+				Description:      "a token with the audience " + CallerAudience(agent.Namespace, agent.Name)}
+		}
+	}
+	for _, in := range s.g.callable(r, subject) {
 		card.Skills = append(card.Skills, a2a.AgentSkill{ID: in.Name + "/" + in.Version, Name: in.Name + " " + in.Version,
 			Description: in.Description, Tags: []string{"interface"}})
 	}
@@ -92,19 +99,8 @@ func (s *a2aServer) card(w http.ResponseWriter, r *http.Request) {
 
 // call sends one request to the gate's own HTTP API with the A2A request's headers.
 func (s *a2aServer) call(ctx context.Context, method, path string, body []byte, extra http.Header) *httptest.ResponseRecorder {
-	req := httptest.NewRequestWithContext(ctx, method, path, bytes.NewReader(body))
-	if h, ok := ctx.Value(a2aHeadersKey{}).(http.Header); ok {
-		for k, v := range h {
-			if k != "Content-Length" && k != "Content-Type" && k != "Accept" && k != "Prefer" {
-				req.Header[k] = v
-			}
-		}
-	}
-	maps.Copy(req.Header, extra)
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	s.self.ServeHTTP(rec, req)
-	return rec
+	h, _ := ctx.Value(a2aHeadersKey{}).(http.Header)
+	return callSelf(ctx, s.self, h, method, path, body, extra)
 }
 
 // problemError maps a refused request to an A2A error.
@@ -208,7 +204,7 @@ func (s *a2aServer) pick(ctx context.Context, metadata ...map[string]any) (strin
 	}
 	r.Header, _ = ctx.Value(a2aHeadersKey{}).(http.Header)
 	subject, _ := s.g.authenticate(r)
-	callable := s.g.callable(subject)
+	callable := s.g.callable(r, subject)
 	if len(callable) == 1 {
 		return callable[0].Name + "/" + callable[0].Version, nil
 	}

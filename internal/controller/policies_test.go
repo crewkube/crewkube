@@ -18,6 +18,7 @@ package controller
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -252,5 +253,25 @@ func TestPolicyEgress(t *testing.T) {
 		if len(v) != want || want == 1 && (v[0].Rule != ruleEgress || v[0].Field != "spec.tools[1]") {
 			t.Errorf("%s: got %v", hosts, v)
 		}
+	}
+}
+
+func TestIssuerCallers(t *testing.T) {
+	g := guardAgent()
+	g.Spec.Interfaces[0].AllowedCallers = []crewkubev1alpha1.Caller{{ServiceAccount: "web"},
+		{Issuer: &crewkubev1alpha1.IssuerCaller{Name: "login"}},
+		{Issuer: &crewkubev1alpha1.IssuerCaller{Name: "partners", Groups: []string{"a", "b"}}}}
+	var invalid *invalidSpec
+	if _, err := effectiveConfig(g, testProvider(), &references{issuers: []string{"login"}}, "r"); !errors.As(err, &invalid) ||
+		invalid.reason != "IssuerNotFound" || !strings.Contains(invalid.message, "partners") {
+		t.Errorf("an issuer Helm does not name: %v", err)
+	}
+	e, err := effectiveConfig(g, testProvider(), &references{issuers: []string{"login", "partners"}}, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"system:serviceaccount:shop:web", "issuer:login", "issuer:partners#a", "issuer:partners#b"}
+	if got := e.gate.Callers["check/v1"]; !slices.Equal(got, want) {
+		t.Errorf("callers: %v", got)
 	}
 }

@@ -35,16 +35,68 @@ func (g *Gate) authenticate(r *http.Request) (subject, refused string) {
 	}
 	token, err := g.verifier.Verify(r.Context(), raw)
 	if err != nil {
+		if c := g.issuerCaller(r); c != nil {
+			return c.subject(), ""
+		}
 		return "", "the token is not valid for this agent"
 	}
 	return token.Subject, ""
 }
 
+// CallerAudience is the audience of caller tokens of named issuers for one agent (0001 §7.3, V7).
+func CallerAudience(namespace, agent string) string { return "crewkube.com/" + namespace + "/" + agent }
+
+// issuerCaller is the request's caller when it came with a valid token of a named issuer that an
+// allowedCallers entry of the agent names, else nil.
+func (g *Gate) issuerCaller(r *http.Request) *issuerCaller {
+	if g.cfg.UserIssuers == nil || len(g.callerIssuers()) == 0 {
+		return nil
+	}
+	raw, _ := strings.CutPrefix(r.Header.Get(authorization), "Bearer ")
+	agent := g.cfg.Agent.Agent
+	c, err := g.cfg.UserIssuers.verifyCaller(r.Context(), raw, CallerAudience(agent.Namespace, agent.Name))
+	if err != nil || !slices.Contains(g.callerIssuers(), c.name) {
+		return nil
+	}
+	return c
+}
+
+// callerIssuers names the issuers some interface admits callers of.
+func (g *Gate) callerIssuers() []string {
+	var names []string
+	for _, allowed := range g.cfg.Callers {
+		for _, a := range allowed {
+			if rest, ok := strings.CutPrefix(a, issuerPrefix); ok {
+				name, _, _ := strings.Cut(rest, "#")
+				names = append(names, name)
+			}
+		}
+	}
+	return names
+}
+
+// allows says whether subject may call iface. An issuer caller is admitted by issuer:<name>, or by
+// issuer:<name>#<group> for a group its token lists; the token is checked again for its groups.
+func (g *Gate) allows(r *http.Request, iface protocol.Interface, subject string) bool {
+	allowed := g.cfg.Callers[iface]
+	if !strings.HasPrefix(subject, issuerPrefix) {
+		return slices.Contains(allowed, subject)
+	}
+	c := g.issuerCaller(r)
+	if c == nil || c.subject() != subject {
+		return false
+	}
+	return slices.ContainsFunc(allowed, func(a string) bool {
+		name, group, grouped := strings.Cut(strings.TrimPrefix(a, issuerPrefix), "#")
+		return strings.HasPrefix(a, issuerPrefix) && name == c.name && (!grouped || slices.Contains(c.groups, group))
+	})
+}
+
 // callable lists the interfaces the caller may call, in configuration order.
-func (g *Gate) callable(subject string) []protocol.InterfaceConfig {
+func (g *Gate) callable(r *http.Request, subject string) []protocol.InterfaceConfig {
 	var out []protocol.InterfaceConfig
 	for _, ic := range g.cfg.Agent.Interfaces {
-		if slices.Contains(g.cfg.Callers[protocol.Interface{Name: ic.Name, Version: ic.Version}], subject) {
+		if g.allows(r, protocol.Interface{Name: ic.Name, Version: ic.Version}, subject) {
 			out = append(out, ic)
 		}
 	}
@@ -76,8 +128,8 @@ func (g *Gate) discovery(mux *http.ServeMux) {
 			next(w, r, subject)
 		}
 	}
-	mux.HandleFunc("GET /v1/interfaces", auth(func(w http.ResponseWriter, _ *http.Request, subject string) {
-		callable := g.callable(subject)
+	mux.HandleFunc("GET /v1/interfaces", auth(func(w http.ResponseWriter, r *http.Request, subject string) {
+		callable := g.callable(r, subject)
 		list := make([]interfaceSummary, 0, len(callable))
 		for _, ic := range callable {
 			list = append(list, interfaceSummary{ic.Name, ic.Version, ic.Description})
@@ -90,7 +142,7 @@ func (g *Gate) discovery(mux *http.ServeMux) {
 			protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown interface or version")
 			return
 		}
-		for _, ic := range g.callable(subject) {
+		for _, ic := range g.callable(r, subject) {
 			if ic.Name == iface.Name && ic.Version == iface.Version {
 				protocol.WriteJSON(w, http.StatusOK, interfaceDetail{
 					interfaceSummary{ic.Name, ic.Version, ic.Description}, ic.InputSchema, ic.OutputSchema})
@@ -99,8 +151,8 @@ func (g *Gate) discovery(mux *http.ServeMux) {
 		}
 		protocol.WriteProblem(w, http.StatusForbidden, protocol.Forbidden, "the caller is not allowed")
 	}))
-	mux.HandleFunc("GET /v1/openapi.json", auth(func(w http.ResponseWriter, _ *http.Request, subject string) {
-		protocol.WriteJSON(w, http.StatusOK, openAPI(g.cfg.Agent, g.callable(subject)))
+	mux.HandleFunc("GET /v1/openapi.json", auth(func(w http.ResponseWriter, r *http.Request, subject string) {
+		protocol.WriteJSON(w, http.StatusOK, openAPI(g.cfg.Agent, g.callable(r, subject)))
 	}))
 }
 
