@@ -277,3 +277,39 @@ func TestToolSearch(t *testing.T) {
 		t.Errorf("two tools above threshold 1: tool search with the pinned tool: %v %+v", err, e.gate.ToolSearch)
 	}
 }
+
+// An A2A ToolProvider's tool is one skill; its card is read from the endpoint's origin, or through the
+// egress gateway for an agent outside the cluster.
+func TestA2AToolProviderTool(t *testing.T) {
+	p := readyToolProvider("github")
+	p.Spec.Protocol, p.Status.Address = crewkubev1alpha1.ProtocolA2A, "http://github.shop.svc:80/a2a"
+	refs := &references{toolProviders: map[string]*crewkubev1alpha1.ToolProvider{"github": p}}
+	var invalid *invalidSpec
+	if _, err := effectiveConfig(mcpAgent(false), testProvider(), refs, "r"); !errors.As(err, &invalid) || invalid.reason != "InputSchemaRequired" {
+		t.Errorf("an A2A tool without an inputSchema: %v", err)
+	}
+	e, err := effectiveConfig(mcpAgent(true), testProvider(), refs, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl := e.gate.Tools[0]
+	if tl.MCP != nil || tl.A2A == nil || tl.A2A.Skill != "search_issues" || tl.URL != "http://github.shop.svc:80/a2a" ||
+		tl.A2A.CardURL != "http://github.shop.svc:80/.well-known/agent-card.json" {
+		t.Errorf("tool: %+v %+v", tl, tl.A2A)
+	}
+	p.Spec.URL = "https://agent.example.com/a2a/v1"
+	p.Status.Address = egressURL("shop", "github")
+	e, err = effectiveConfig(mcpAgent(true), testProvider(), refs, "r")
+	if err != nil || e.gate.Tools[0].A2A.CardURL != egressURL("shop", "github")+"/agent-card" {
+		t.Errorf("outside: %v %+v", err, e.gate.Tools[0].A2A)
+	}
+	objs, err := renderEgress("shop", []*crewkubev1alpha1.ToolProvider{p}, egressSettings{}, cluster{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range objs {
+		if cm, ok := o.(*corev1.ConfigMap); ok && !strings.Contains(cm.Data["config.json"], `"cardURL":"https://agent.example.com/.well-known/agent-card.json"`) {
+			t.Errorf("the gateway reads the card at the origin: %s", cm.Data["config.json"])
+		}
+	}
+}

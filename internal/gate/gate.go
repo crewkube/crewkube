@@ -167,6 +167,7 @@ type Gate struct {
 	memories   map[string]*memory
 	knowledge  map[string]*knowledge
 	servers    map[string]*mcpServer // by ToolProvider
+	a2a        map[string]*a2aAgent  // by ToolProvider
 	metrics    *metrics
 	breaker    breaker
 
@@ -297,7 +298,7 @@ func New(cfg Config, verifier Verifier) (*Gate, error) {
 	if err := g.compileTools(compiler); err != nil {
 		return nil, err
 	}
-	g.servers = g.mcpServers()
+	g.servers, g.a2a = g.mcpServers(), g.a2aAgents()
 	return g, nil
 }
 

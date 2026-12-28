@@ -45,7 +45,7 @@ type ToolProviderSpec struct {
 	// +optional
 	ServiceRef *ToolProviderServiceRef `json:"serviceRef,omitempty"`
 
-	// Path of the MCP endpoint with serviceRef. Default /mcp.
+	// Path of the MCP or A2A endpoint with serviceRef. Default /mcp.
 	// +optional
 	// +kubebuilder:validation:Pattern=`^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$`
 	// +kubebuilder:validation:MaxLength=1024

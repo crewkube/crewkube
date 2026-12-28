@@ -124,9 +124,6 @@ func (r *ToolProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request
 
 // check returns the server's address, or why it cannot be used.
 func (r *ToolProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1.ToolProvider) (address, reason, msg string, err error) {
-	if p.Spec.Protocol != crewkubev1alpha1.ProtocolMCP {
-		return "", "UnsupportedProtocol", fmt.Sprintf("protocol %s arrives in a later version; v0.2 supports mcp", p.Spec.Protocol), nil
-	}
 	switch ref := p.Spec.ServiceRef; {
 	case ref != nil:
 		var svc corev1.Service

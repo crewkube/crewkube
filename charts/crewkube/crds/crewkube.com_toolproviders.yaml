@@ -144,7 +144,8 @@ spec:
                 - name
                 type: object
               path:
-                description: Path of the MCP endpoint with serviceRef. Default /mcp.
+                description: Path of the MCP or A2A endpoint with serviceRef. Default
+                  /mcp.
                 maxLength: 1024
                 pattern: ^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$
                 type: string

@@ -74,9 +74,14 @@ type EgressTarget struct {
 	CredentialFile string `json:"credentialFile,omitempty"`
 	// CredentialHeader carries the credential unchanged; empty is Authorization, as "Bearer <credential>".
 	CredentialHeader string `json:"credentialHeader,omitempty"`
+	// CardURL, for an A2A agent, is where the gateway reads its agent card for GET .../agent-card.
+	CardURL string `json:"cardURL,omitempty"`
 
-	target *url.URL
+	target, card *url.URL
 }
+
+// egressCardPattern serves an A2A ToolProvider's agent card.
+const egressCardPattern = "GET /toolproviders/{name}/agent-card"
 
 // ReadEgressFile reads and checks the egress gateway configuration.
 func ReadEgressFile(path string) (*EgressFile, error) {
@@ -97,6 +102,11 @@ func ReadEgressFile(path string) (*EgressFile, error) {
 			return nil, fmt.Errorf("%s: toolProvider %s: url must be an absolute https URL", path, name)
 		}
 		t.target = u
+		if t.CardURL != "" {
+			if t.card, err = url.Parse(t.CardURL); err != nil || t.card.Scheme != "https" || t.card.Host == "" {
+				return nil, fmt.Errorf("%s: toolProvider %s: cardURL must be an absolute https URL", path, name)
+			}
+		}
 		f.ToolProviders[name] = t
 	}
 	for _, cidr := range f.PrivateNetworks {
@@ -268,6 +278,7 @@ func (g *EgressGateway) Handler() http.Handler {
 		w.WriteHeader(statusOf(!g.draining.Load()))
 	})
 	mux.HandleFunc("/toolproviders/{name}", g.forward)
+	mux.HandleFunc(egressCardPattern, g.forward)
 	return mux
 }
 
@@ -276,6 +287,10 @@ func (g *EgressGateway) forward(w http.ResponseWriter, r *http.Request) {
 	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 	agent := unknown // only admitted agents get their own label value, so callers cannot create series
 	t, known := g.file.ToolProviders[name]
+	target := t.target
+	if r.Pattern == egressCardPattern {
+		target, known = t.card, known && t.card != nil
+	}
 	defer func() {
 		if !known {
 			name = unknown
@@ -320,9 +335,9 @@ func (g *EgressGateway) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.Out.URL = &url.URL{Scheme: t.target.Scheme, Host: t.target.Host, Path: t.target.Path,
-				RawPath: t.target.RawPath, RawQuery: t.target.RawQuery}
-			pr.Out.Host = t.target.Host
+			pr.Out.URL = &url.URL{Scheme: target.Scheme, Host: target.Host, Path: target.Path,
+				RawPath: target.RawPath, RawQuery: target.RawQuery}
+			pr.Out.Host = target.Host
 			pr.Out.Header.Del(authorization) // the gate token never leaves the cluster
 			pr.Out.Header.Del("Cookie")
 			switch {

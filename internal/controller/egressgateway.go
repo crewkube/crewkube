@@ -78,6 +78,9 @@ func renderEgress(namespace string, providers []*crewkubev1alpha1.ToolProvider, 
 	ports := make([]int32, 0, len(providers))
 	for _, p := range providers {
 		t := gate.EgressTarget{URL: p.Spec.URL}
+		if p.Spec.Protocol == crewkubev1alpha1.ProtocolA2A {
+			t.CardURL = agentCardURL(p.Spec.URL)
+		}
 		if ref := p.Spec.CredentialRef; ref != nil {
 			t.CredentialHeader, t.CredentialFile = ref.Header, egressKeysPath+"/"+p.Name
 			keys = append(keys, corev1.VolumeProjection{Secret: &corev1.SecretProjection{

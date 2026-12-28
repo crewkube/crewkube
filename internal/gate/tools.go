@@ -149,6 +149,12 @@ func (g *Gate) modelTool(ctx context.Context, current *run, t Tool) protocol.Too
 		current.recordTools(s.provider, s.digest)
 		s.mu.Unlock()
 	}
+	if t.A2A != nil {
+		s := g.a2a[t.A2A.Provider]
+		s.mu.Lock()
+		current.recordTools(s.provider, s.digest)
+		s.mu.Unlock()
+	}
 	return protocol.ToolDefinition{Name: t.Name, Description: t.Description, InputSchema: in}
 }
 
@@ -213,15 +219,21 @@ func (g *Gate) invokeTool(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithDeadline(r.Context(), current.deadline)
 	defer cancel()
-	if t.MCP != nil {
+	if t.MCP != nil || t.A2A != nil {
+		call, provider := g.callMCP, ""
+		if t.A2A != nil {
+			call, provider = g.callA2A, t.A2A.Provider
+		} else {
+			provider = t.MCP.Provider
+		}
 		started := time.Now()
-		body, code, detail, err := g.callMCP(ctx, t, current, n, inv.Arguments)
+		body, code, detail, err := call(ctx, t, current, n, inv.Arguments)
 		g.recordToolCall(r.Context(), current, toolEntry(t, current, n, started, map[bool]int32{true: 200, false: 0}[err == nil], ""))
 		switch {
 		case ctx.Err() != nil && errors.Is(context.Cause(ctx), context.DeadlineExceeded):
 			protocol.WriteProblem(w, http.StatusGatewayTimeout, protocol.DeadlineExceeded, "the call's deadline passed during a tool call")
 		case err != nil:
-			g.cfg.Dependencies.Observe("toolprovider/"+t.MCP.Provider, "the server did not answer: "+err.Error())
+			g.cfg.Dependencies.Observe("toolprovider/"+provider, "the server did not answer: "+err.Error())
 			answer(protocol.ToolFailed, "the tool server did not answer")
 		case code != "":
 			answer(code, detail)

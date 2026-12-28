@@ -70,11 +70,14 @@ func (g *Gate) mcpServers() map[string]*mcpServer {
 	return servers
 }
 
-// Discover reads the tool lists of the agent's MCP servers now and then every discoveryInterval, until ctx ends.
+// Discover reads the tool lists of the agent's MCP servers and the cards of its A2A agents now and then every discoveryInterval, until ctx ends.
 func (g *Gate) Discover(ctx context.Context) {
 	for {
 		for _, s := range g.servers {
 			_ = g.discover(ctx, s)
+		}
+		for _, s := range g.a2a {
+			_ = g.discoverA2A(ctx, s)
 		}
 		select {
 		case <-ctx.Done():

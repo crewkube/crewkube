@@ -30,6 +30,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -225,6 +226,31 @@ func TestEgressGatewayForwardsOnlyToTheToolProvider(t *testing.T) {
 	if r.URL.Path != "/mcp" || r.URL.RawQuery != "v=1" || r.Header.Get("Authorization") != "" ||
 		r.Header.Get("Cookie") != "" || r.Header.Get("Mcp-Session-Id") != "s0" || r.Header.Get("X-Api-Key") != "outside-key" {
 		t.Errorf("forwarded %s %v", r.URL, r.Header)
+	}
+
+	getCard := func() int {
+		req, _ := http.NewRequest(http.MethodGet, e.url+"/toolproviders/search/agent-card", nil)
+		req.Header.Set("Authorization", "Bearer "+triage)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	if got := getCard(); got != 404 {
+		t.Errorf("an MCP ToolProvider has no card: %d", got)
+	}
+	// An A2A ToolProvider's card comes from its own card URL, never from an address in the request.
+	tp := e.g.file.ToolProviders["search"]
+	tp.card, _ = url.Parse(up.URL + "/.well-known/agent-card.json")
+	e.g.file.ToolProviders["search"] = tp
+	if got := getCard(); got != 200 {
+		t.Fatalf("card: got %d", got)
+	}
+
+	if r := <-seen; r.URL.Path != "/.well-known/agent-card.json" || r.Header.Get("X-Api-Key") != "outside-key" {
+		t.Errorf("card forwarded %s %v", r.URL, r.Header)
 	}
 }
 

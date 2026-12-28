@@ -129,6 +129,8 @@ type Tool struct {
 	TokenFile string `json:"tokenFile"`
 	// MCP, when set, makes the target one tool of an MCP server (0003 §3).
 	MCP *MCPTool `json:"mcp,omitempty"`
+	// A2A, when set, makes the target one skill of an A2A agent, URL its JSON-RPC endpoint (0001 §3).
+	A2A *A2ATool `json:"a2a,omitempty"`
 	// Peer marks a peer agent: its call gets a carved-out budget and reports its usage (0001 §6.4).
 	Peer bool `json:"peer,omitempty"`
 	// BudgetShare is the percent of the remaining budget a peer call gets; 0 means an equal share.
@@ -154,6 +156,18 @@ type MCPTool struct {
 	CredentialHeader string `json:"credentialHeader,omitempty"`
 }
 
+// A2ATool is one skill of an A2A agent CrewKube does not run.
+type A2ATool struct {
+	// Provider is the ToolProvider's name, for Degraded reports.
+	Provider string `json:"provider"`
+	// Skill is the ID of the skill in the agent card.
+	Skill string `json:"skill"`
+	// CardURL is where the gate reads the agent card; the card's own URLs are never followed.
+	CardURL string `json:"cardURL"`
+	// CredentialHeader, when set, carries the credential in TokenFile unchanged instead of as a bearer token.
+	CredentialHeader string `json:"credentialHeader,omitempty"`
+}
+
 // ReadFile reads and checks the gate-only configuration.
 func ReadFile(path string) (*File, error) {
 	data, err := os.ReadFile(path)
@@ -174,8 +188,8 @@ func ReadFile(path string) (*File, error) {
 		return nil, fmt.Errorf("%s: timeoutSeconds, maxBodyBytes, and concurrency must be positive", path)
 	}
 	for _, t := range f.Tools {
-		if u, err := url.Parse(t.URL); err != nil || u.Scheme == "" || u.Host == "" || t.Name == "" || (t.Method == "" && t.MCP == nil) {
-			return nil, fmt.Errorf("%s: tool %q needs a name, a method or an MCP tool, and an absolute URL", path, t.Name)
+		if u, err := url.Parse(t.URL); err != nil || u.Scheme == "" || u.Host == "" || t.Name == "" || (t.Method == "" && t.MCP == nil && t.A2A == nil) {
+			return nil, fmt.Errorf("%s: tool %q needs a name, a method or an MCP or A2A tool, and an absolute URL", path, t.Name)
 		}
 	}
 	f.modelURL = u

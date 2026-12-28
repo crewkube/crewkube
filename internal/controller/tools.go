@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 
 	corev1 "k8s.io/api/core/v1"
@@ -209,7 +210,18 @@ func (e *effective) addToolProviderTool(a *crewkubev1alpha1.Agent, t crewkubev1a
 		return &invalidSpec{"ToolProviderNotReady", msg}
 	}
 	gt.URL = p.Status.Address
-	gt.MCP = &gate.MCPTool{Provider: p.Name, Tool: target.Tool}
+	if p.Spec.Protocol == crewkubev1alpha1.ProtocolA2A {
+		// An agent card describes skills in words only, so the Agent says what the model sends.
+		if target.InputSchema == nil {
+			return &invalidSpec{"InputSchemaRequired", fmt.Sprintf("tool %s: a tool on an A2A ToolProvider needs an inputSchema", t.Name)}
+		}
+		gt.A2A = &gate.A2ATool{Provider: p.Name, Skill: target.Tool, CardURL: agentCardURL(p.Status.Address)}
+		if outside(p) {
+			gt.A2A.CardURL = p.Status.Address + "/agent-card"
+		}
+	} else {
+		gt.MCP = &gate.MCPTool{Provider: p.Name, Tool: target.Tool}
+	}
 	if target.InputSchema != nil {
 		gt.InputSchema = compact(target.InputSchema.Raw)
 	}
@@ -226,13 +238,27 @@ func (e *effective) addToolProviderTool(a *crewkubev1alpha1.Agent, t crewkubev1a
 		file := "toolprovider-credential-" + p.Name
 		e.toolSecrets[file] = corev1.SecretKeySelector{Name: ref.Name, Key: ref.Key}
 		gt.TokenFile = serviceAccountDir + file
-		gt.MCP.CredentialHeader = ref.Header
+		if gt.A2A != nil {
+			gt.A2A.CredentialHeader = ref.Header
+		} else {
+			gt.MCP.CredentialHeader = ref.Header
+		}
 		return nil
 	}
 	file := "toolprovider-token-" + p.Name
 	e.toolAudiences[file] = "crewkube.com/" + a.Namespace + "/" + p.Name
 	gt.TokenFile = serviceAccountDir + file
 	return nil
+}
+
+// agentCardURL is where an A2A agent with this endpoint publishes its card: the well-known path of
+// its origin.
+func agentCardURL(endpoint string) string {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return ""
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/.well-known/agent-card.json"}).String()
 }
 
 // resolveTargets reads the Agents and Services the Agent's tools name; missing ones are left out for

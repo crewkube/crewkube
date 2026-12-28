@@ -61,7 +61,7 @@ tools:
 ## Tool providers
 
 !!! info "In v0.2"
-    MCP servers inside the cluster. A2A agents and servers outside the cluster follow in v0.5.
+    MCP servers inside the cluster. From v0.5 also [A2A agents](../reference/toolprovider.md#a2a-agents) and [servers outside the cluster](../reference/toolprovider.md#servers-outside-the-cluster).
 
 An MCP server is used by many agents, so its connection is written once, in a `ToolProvider`, and agents name it:
 

@@ -29,6 +29,7 @@ Agent:
 | `ToolTargetNotFound` | `ResolvedRefs` | A tool's peer Agent, its interface version, or its Service or port does not exist. |
 | `InvalidTool` | `ResolvedRefs` | A tool is invalid, for example a schema that does not compile or an agent calling itself. |
 | `ToolProviderNotFound`, `ToolProviderNotReady`, `ToolProviderAccessDenied` | `ResolvedRefs` | The ToolProvider is missing, not ready, or does not admit this Agent. |
+| `InputSchemaRequired` | `ResolvedRefs` | A tool on an A2A ToolProvider has no `inputSchema` (v0.5). |
 | `UnsupportedRunner` | `ResolvedRefs` | A runner other than `nano`. |
 | `InvalidSchema`, `InvalidLimits`, `InvalidGuardrail` | `ResolvedRefs` | An interface, a limit, or a guardrail (CEL rule, pattern, a guard whose interface does not answer `allow`) is invalid. |
 | `GuardNotFound` | `ResolvedRefs` | A guardrail's guard agent, or its interface, does not exist. |
@@ -41,7 +42,7 @@ ModelProvider: `SecretNotFound`, `SecretKeyMissing`, `SecretNotUsable`, `Gateway
 
 StateStore: `StoreConflict`, `StoreNotIsolated`, `StoreAccessDenied`, `StoreUnreachable`, `InvalidURL`, `SecretNotFound`, `SecretNotUsable`, `SecretKeyMissing` ([checks](statestore.md#checks)).
 
-ToolProvider: `ServiceNotFound`, `InvalidURL` (also an address outside the cluster without `https`), `EgressGatewayUnavailable` (the namespace's egress gateway has no available replica yet), `UnsupportedProtocol`, `SecretNotFound`, `SecretNotUsable`; `Degraded` with `DependencyFailing` or `Healthy`.
+ToolProvider: `ServiceNotFound`, `InvalidURL` (also an address outside the cluster without `https`), `EgressGatewayUnavailable` (the namespace's egress gateway has no available replica yet), `SecretNotFound`, `SecretNotUsable`; `Degraded` with `DependencyFailing` or `Healthy`.
 
 Skill: `InvalidSkill`; for OCI skills also `EgressGatewayRequired` (registry outside the cluster), `PullFailed` (retried every minute), `SecretNotFound`, `SecretNotUsable`.
 

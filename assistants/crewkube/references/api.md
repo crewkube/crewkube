@@ -166,9 +166,9 @@ One connection to an existing MCP server. Agents use its tools by name with the 
 
 | Field | Type | Meaning |
 |---|---|---|
-| `spec.protocol` | string, required | `mcp`: MCP over Streamable HTTP, version 2026-07-28 with a fallback to 2025-11-25. (`a2a` is refused with `UnsupportedProtocol` until v0.5.) |
+| `spec.protocol` | string, required | `mcp`: MCP over Streamable HTTP, version 2026-07-28 with a fallback to 2025-11-25. `a2a` (from v0.5): an [A2A agent](#a2a-agents) that CrewKube does not run, A2A 1.0 over JSON-RPC. |
 | `spec.serviceRef` | `{name, port}` | A Service of the namespace and its port, by number or name. One of `serviceRef` and `url`. |
-| `spec.path` | string | Path of the MCP endpoint with `serviceRef`. Default `/mcp`. |
+| `spec.path` | string | Path of the MCP or A2A endpoint with `serviceRef`. Default `/mcp`. |
 | `spec.url` | string | The server's endpoint in another namespace, such as `http://x.tools.svc/mcp`, or, from v0.5, outside the cluster, such as `https://mcp.example.com/mcp`. Outside the cluster only `https` is allowed (else `InvalidURL`), and agents reach it through the namespace's [egress gateway](#servers-outside-the-cluster). |
 | `spec.credentialRef` | `{name, key, header}` | A credential sent instead of the agent's token, for servers that cannot verify Kubernetes tokens: by the gate, or for a server outside the cluster by the egress gateway, so it never enters an agent Pod. Sent in `header` unchanged, default `Authorization: Bearer <credential>`. The Secret must list `toolprovider/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
 | `spec.access[].agentSelector` | LabelSelector | Which Agents of the namespace may use the server. Default: every Agent. |
@@ -178,11 +178,17 @@ One connection to an existing MCP server. Agents use its tools by name with the 
 
 Without a credential, the gate sends a ServiceAccount token of the agent with the audience `crewkube.com/<namespace>/<toolprovider>`, which the server can verify with a TokenReview. Gates discover the granted tools at startup and every 30 seconds; a missing tool or an unreachable server makes the Agent `Degraded`.
 
+### A2A agents
+
+From v0.5, a ToolProvider with `protocol: a2a` names an A2A agent's JSON-RPC endpoint; each tool on it is one of the agent's skills (`tool` is the skill ID) and needs an `inputSchema` (else `InputSchemaRequired`), because an agent card describes skills in words only. The gate reads the agent card at `/.well-known/agent-card.json` of the endpoint's origin at startup and every 30 seconds; an unreachable agent or a skill missing from the card makes the Agent `Degraded`. It never follows the URLs inside the card: calls go to the ToolProvider's address.
+
+A call sends the arguments as one data part with `SendMessage` (header `A2A-Version: 1.0`), then follows the task until it ends. A completed task answers its first data part, else its text as `{"text": …}`, validated against an `outputSchema` when the tool has one. A failed, rejected, or cancelled task, or one asking for input, is a tool error (`ToolFailed`) the model can adapt to. When the run's deadline passes first, the gate cancels the task. The agent gets the same token, credential, user context, and call chain headers as an MCP server.
+
 ### Servers outside the cluster
 
 From v0.5, a namespace with a ToolProvider whose `url` is outside the cluster gets an **egress gateway**: the Deployment `crewkube-egress-gateway` (two replicas, the gate image in egress mode), its Service, ServiceAccount, and NetworkPolicies. The operator generates it and removes it with the last such ToolProvider. It is the only way from the namespace's agents to the internet for tools:
 
-- **No open proxy.** The gate calls `http://crewkube-egress-gateway/toolproviders/<name>` with a token for the gateway (audience `crewkube.com/<namespace>/egress-gateway`). The gateway checks that the calling Agent has a tool on that ToolProvider and that its `access` admits it, then sends the call to the ToolProvider's own `url`. No caller ever names an address. A `Hard` [egress rule](#agentpolicy) of an AgentPolicy covering the Agent that does not allow the host refuses the call (`403`).
+- **No open proxy.** The gate calls `http://crewkube-egress-gateway/toolproviders/<name>` with a token for the gateway (audience `crewkube.com/<namespace>/egress-gateway`). The gateway checks that the calling Agent has a tool on that ToolProvider and that its `access` admits it, then sends the call to the ToolProvider's own `url` (for an A2A agent, `.../agent-card` reads its card from the origin of that `url`). No caller ever names an address. A `Hard` [egress rule](#agentpolicy) of an AgentPolicy covering the Agent that does not allow the host refuses the call (`403`).
 - **The credential stays in the gateway.** It mounts the Secret of `credentialRef`; agent Pods never hold it, and the gate's token never leaves the cluster.
 - **No way back into the cluster.** The gateway checks every address it connects to, after DNS resolution: loopback, link-local (cloud metadata such as `169.254.169.254`), private, shared, and reserved addresses are refused (`502 ToolFailed`), so a name that resolves into the cluster or a private network fails. Its NetworkPolicy allows only the DNS, the API server, and the ToolProviders' ports on public addresses.
 - **HTTPS only**, with the system's CA certificates.
@@ -369,6 +375,7 @@ Agent:
 | `ToolTargetNotFound` | `ResolvedRefs` | A tool's peer Agent, its interface version, or its Service or port does not exist. |
 | `InvalidTool` | `ResolvedRefs` | A tool is invalid, for example a schema that does not compile or an agent calling itself. |
 | `ToolProviderNotFound`, `ToolProviderNotReady`, `ToolProviderAccessDenied` | `ResolvedRefs` | The ToolProvider is missing, not ready, or does not admit this Agent. |
+| `InputSchemaRequired` | `ResolvedRefs` | A tool on an A2A ToolProvider has no `inputSchema` (v0.5). |
 | `UnsupportedRunner` | `ResolvedRefs` | A runner other than `nano`. |
 | `InvalidSchema`, `InvalidLimits`, `InvalidGuardrail` | `ResolvedRefs` | An interface, a limit, or a guardrail (CEL rule, pattern, a guard whose interface does not answer `allow`) is invalid. |
 | `GuardNotFound` | `ResolvedRefs` | A guardrail's guard agent, or its interface, does not exist. |
@@ -381,7 +388,7 @@ ModelProvider: `SecretNotFound`, `SecretKeyMissing`, `SecretNotUsable`, `Gateway
 
 StateStore: `StoreConflict`, `StoreNotIsolated`, `StoreAccessDenied`, `StoreUnreachable`, `InvalidURL`, `SecretNotFound`, `SecretNotUsable`, `SecretKeyMissing` ([checks](#checks)).
 
-ToolProvider: `ServiceNotFound`, `InvalidURL` (also an address outside the cluster without `https`), `EgressGatewayUnavailable` (the namespace's egress gateway has no available replica yet), `UnsupportedProtocol`, `SecretNotFound`, `SecretNotUsable`; `Degraded` with `DependencyFailing` or `Healthy`.
+ToolProvider: `ServiceNotFound`, `InvalidURL` (also an address outside the cluster without `https`), `EgressGatewayUnavailable` (the namespace's egress gateway has no available replica yet), `SecretNotFound`, `SecretNotUsable`; `Degraded` with `DependencyFailing` or `Healthy`.
 
 Skill: `InvalidSkill`; for OCI skills also `EgressGatewayRequired` (registry outside the cluster), `PullFailed` (retried every minute), `SecretNotFound`, `SecretNotUsable`.
 
