@@ -19,6 +19,7 @@ package v1alpha1
 import (
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -683,6 +684,10 @@ type Limits struct {
 	// Budget bounds one call.
 	// +optional
 	Budget *Budget `json:"budget,omitempty"`
+
+	// MaxArtifactBytes bounds one artifact the runner writes (0001 §6.5). Default 100Mi.
+	// +optional
+	MaxArtifactBytes *resource.Quantity `json:"maxArtifactBytes,omitempty"`
 }
 
 // Budget bounds one call and the whole call tree below it: a caller's remaining budget lowers it, and

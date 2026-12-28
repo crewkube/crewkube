@@ -15,7 +15,8 @@ limitations under the License.
 */
 
 // Command fakemcp serves the fake MCP server in a cluster for end-to-end tests, at /mcp and any other path;
-// with -a2a-skills it serves the fake A2A agent instead (test/fakea2a).
+// with -a2a-skills it serves the fake A2A agent instead (test/fakea2a), with -s3 the fake object store
+// (test/fakes3).
 package main
 
 import (
@@ -28,6 +29,7 @@ import (
 
 	"github.com/crewkube/crewkube/test/fakea2a"
 	"github.com/crewkube/crewkube/test/fakemcp"
+	"github.com/crewkube/crewkube/test/fakes3"
 )
 
 func main() {
@@ -41,6 +43,8 @@ func main() {
 	tlsKey := flag.String("tls-key", "", "the certificate's key (PEM)")
 	a2aSkills := flag.String("a2a-skills", "", "serve an A2A agent with these comma-separated skills instead")
 	a2aHang := flag.Bool("a2a-hang", false, "the A2A agent never ends a task until it is cancelled")
+	s3Keys := flag.String("s3", "", "serve an S3 bucket instead, for these comma-separated <access key>=<key prefix>")
+	bucket := flag.String("s3-bucket", "agents", "the S3 bucket")
 	flag.Parse()
 
 	var list []fakemcp.Tool
@@ -50,8 +54,16 @@ func main() {
 	s := fakemcp.New(list, *stateless)
 	s.CredentialHeader = *credential
 	var handler http.Handler = s
-	if *a2aSkills != "" {
+	switch {
+	case *a2aSkills != "":
 		handler = fakea2a.New(strings.Split(*a2aSkills, ","), *a2aHang, *credential)
+	case *s3Keys != "":
+		prefixes := map[string]string{}
+		for kv := range strings.SplitSeq(*s3Keys, ",") {
+			k, v, _ := strings.Cut(kv, "=")
+			prefixes[k] = v
+		}
+		handler = fakes3.New(*bucket, prefixes)
 	}
 	srv := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	if *tlsCert != "" {

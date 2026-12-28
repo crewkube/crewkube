@@ -18,6 +18,7 @@ Agent:
 | `ConfidenceUnsupported` | `ResolvedRefs` | `minConfidence` is set, but the provider has no token probabilities. |
 | `SkillNotFound`, `SkillNotReady`, `SkillsTooLarge` | `ResolvedRefs` | A skill is missing, invalid, or not fetched yet, or the inline skills together are too large. |
 | `SkillToolMissing` | `ResolvedRefs` | A skill requires a tool the Agent does not declare. |
+| `ArtifactStoreUnavailable` | `ResolvedRefs` | A StateStore in the namespace serves `artifacts`, and it is not ready. |
 | `RunStoreUnavailable` | `ResolvedRefs` | A StateStore in the namespace serves `runs`, and it is not ready. The Agent's async runs never move silently to another store; a running Agent keeps its last configuration. |
 | `MemoryAccessDenied` | `ResolvedRefs` | An [AgentMemory](agentmemory.md) the Agent names does not exist or grants it no access. |
 | `KnowledgeAccessDenied` | `ResolvedRefs` | An [AgentKnowledge](agentknowledge.md) the Agent names does not exist or grants it no access. |

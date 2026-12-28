@@ -200,7 +200,7 @@ func openAPI(agent *protocol.AgentConfig, ifaces []protocol.InterfaceConfig) map
 		"components": map[string]any{
 			"schemas": schemas,
 			"securitySchemes": map[string]any{"serviceAccountToken": map[string]any{
-				"type": "http", "scheme": "bearer", "bearerFormat": "JWT",
+				"type": schemeHTTP, "scheme": "bearer", "bearerFormat": "JWT",
 				"description": "A ServiceAccount token with the audience crewkube.com/" + agent.Agent.Namespace + ".",
 			}},
 		},

@@ -38,6 +38,7 @@ const (
 	// sessionStoreFile and runStoreFile are where the gate reads the stores' passwords; only the gate mounts them.
 	sessionStoreFile = "statestore-password"
 	runStoreFile     = "runstore-password"
+	artifactsFile    = "artifactstore-secret-key"
 )
 
 // needsSessions reports whether any interface of the Agent has a session.
@@ -94,6 +95,35 @@ func (e *effective) addRunStore(a *crewkubev1alpha1.Agent, store *crewkubev1alph
 	e.toolSecrets[file] = corev1.SecretKeySelector{Name: ref.Name, Key: ref.Key}
 	e.gate.RunStore = &gate.StoreConfig{URL: store.Spec.URL, Username: store.Spec.Username,
 		PasswordFile: serviceAccountDir + file}
+	return nil
+}
+
+// addStores configures the gate's session, run, and artifact stores.
+func (e *effective) addStores(a *crewkubev1alpha1.Agent, refs *references) error {
+	if err := e.addSessions(a, refs.sessionStore); err != nil {
+		return err
+	}
+	if err := e.addRunStore(a, refs.runStore, refs.runsClaimed); err != nil {
+		return err
+	}
+	return e.addArtifactStore(a, refs.artifactStore, refs.artifactsClaimed)
+}
+
+// addArtifactStore gives the gate the namespace's artifact store; without one runs cannot write
+// artifacts, and a store that claims them but is not ready holds the rollout (ArtifactStoreUnavailable).
+func (e *effective) addArtifactStore(a *crewkubev1alpha1.Agent, store *crewkubev1alpha1.StateStore, claimed bool) error {
+	if !claimed {
+		return nil
+	}
+	if store == nil {
+		return &invalidSpec{gate.ArtifactStoreUnavailable,
+			"a StateStore in namespace " + a.Namespace + " serves artifacts and is not ready"}
+	}
+	ref := store.Spec.CredentialRef
+	e.toolSecrets[artifactsFile] = corev1.SecretKeySelector{Name: ref.Name, Key: ref.Key}
+	e.gate.ArtifactStore = &gate.StoreConfig{URL: store.Spec.URL, Username: store.Spec.Username,
+		PasswordFile: serviceAccountDir + artifactsFile}
+	e.gate.PresignArtifacts = store.Spec.PresignedURLs
 	return nil
 }
 

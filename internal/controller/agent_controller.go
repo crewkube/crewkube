@@ -288,6 +288,10 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 	if refs.runStore, refs.runsClaimed, err = stateStore(ctx, r.Client, a.Namespace, crewkubev1alpha1.PurposeRuns); err != nil {
 		return nil, err
 	}
+	refs.artifactStore, refs.artifactsClaimed, err = stateStore(ctx, r.Client, a.Namespace, crewkubev1alpha1.PurposeArtifacts)
+	if err != nil {
+		return nil, err
+	}
 	if err := resolveMemories(ctx, r.Client, a, refs); err != nil {
 		return nil, err
 	}

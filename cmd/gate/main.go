@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -176,19 +177,8 @@ func main() {
 	cfg.AcceptOnly = *acceptOnly
 	cfg.UserIssuers = gate.NewUserIssuers(saDir + "user-issuers.json") // written by the operator when issuers are trusted
 	cfg.PolicyPath = *policyPath
-	if f.SessionStore != nil {
-		cfg.Sessions, err = gate.NewSessionStore(ctx, f.SessionStore, agent.Agent.Namespace, agent.Agent.Name)
-		if err != nil {
-			fail("session store unavailable", err)
-		}
-	}
-	if f.MemoryStore != nil {
-		vectors := slices.ContainsFunc(f.Memories, func(m gate.Memory) bool { return m.Embedding != nil }) ||
-			slices.ContainsFunc(f.Knowledge, func(k gate.Knowledge) bool { return k.Embedding != nil })
-		cfg.MemoryStore, err = gate.NewMemoryStore(ctx, f.MemoryStore, agent.Agent.Namespace, vectors)
-		if err != nil {
-			fail("memory store unavailable", err)
-		}
+	if err := openStores(ctx, f, agent, &cfg); err != nil {
+		fail("store unavailable", err)
 	}
 	g, err := gate.New(cfg, verifier)
 	if err != nil {
@@ -461,4 +451,28 @@ func serveGateway(ctx context.Context, fail func(string, error), g interface {
 	defer cancel()
 	_ = public.Shutdown(shutdown)
 	_ = metricsSrv.Shutdown(shutdown)
+}
+
+// openStores connects to the stores the gate file names for sessions, memory, and artifacts.
+func openStores(ctx context.Context, f *gate.File, agent *protocol.AgentConfig, cfg *gate.Config) error {
+	var err error
+	if f.SessionStore != nil {
+		cfg.Sessions, err = gate.NewSessionStore(ctx, f.SessionStore, agent.Agent.Namespace, agent.Agent.Name)
+		if err != nil {
+			return fmt.Errorf("session store: %w", err)
+		}
+	}
+	if f.MemoryStore != nil {
+		vectors := slices.ContainsFunc(f.Memories, func(m gate.Memory) bool { return m.Embedding != nil }) ||
+			slices.ContainsFunc(f.Knowledge, func(k gate.Knowledge) bool { return k.Embedding != nil })
+		if cfg.MemoryStore, err = gate.NewMemoryStore(ctx, f.MemoryStore, agent.Agent.Namespace, vectors); err != nil {
+			return fmt.Errorf("memory store: %w", err)
+		}
+	}
+	if f.ArtifactStore != nil {
+		if cfg.Artifacts, err = gate.NewArtifactStore(f.ArtifactStore); err != nil {
+			return fmt.Errorf("artifact store: %w", err)
+		}
+	}
+	return nil
 }

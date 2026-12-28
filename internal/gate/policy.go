@@ -55,6 +55,8 @@ type PolicyFile struct {
 	MaxCost             int64           `json:"maxCostMicros,omitempty"`
 	// MemoryMaxRetentionSeconds caps every memory's record retention; 0 is no cap.
 	MemoryMaxRetentionSeconds int `json:"memoryMaxRetentionSeconds,omitempty"`
+	// MaxArtifactBytes caps limits.maxArtifactBytes; 0 is no cap.
+	MaxArtifactBytes int64 `json:"maxArtifactBytes,omitempty"`
 }
 
 // policy is a validated policy file, as the gate applies it.

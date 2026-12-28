@@ -59,9 +59,10 @@ spec:
             properties:
               credentialRef:
                 description: |-
-                  CredentialRef is the password. The Secret must list statestore/<name> in its crewkube.com/usable-by
-                  annotation, and the credential may reach only keys under crewkube:<namespace>: (Redis) or the
-                  schema crewkube_<namespace> (PostgreSQL).
+                  CredentialRef is the password (for s3 the secret access key). The Secret must list statestore/<name>
+                  in its crewkube.com/usable-by annotation, and the credential may reach only keys under
+                  crewkube:<namespace>: (Redis), the schema crewkube_<namespace> (PostgreSQL), or objects under
+                  <namespace>/ in the bucket (s3).
                 properties:
                   key:
                     maxLength: 253
@@ -75,18 +76,25 @@ spec:
                 - key
                 - name
                 type: object
+              presignedURLs:
+                description: |-
+                  PresignedURLs lets callers download artifacts straight from the store (s3 only): the gate checks
+                  the caller and answers with a redirect to a URL valid for 15 minutes. Only for stores the callers can
+                  reach. Default false: downloads go through the gate.
+                type: boolean
               serves:
                 description: Serves lists the state this store holds. Each purpose
                   is served by at most one StateStore in a namespace.
                 items:
                   description: 'StatePurpose is state a StateStore holds: sessions;
-                    runs and memory on PostgreSQL.'
+                    runs and memory on PostgreSQL; artifacts on s3.'
                   enum:
                   - sessions
                   - runs
                   - memory
+                  - artifacts
                   type: string
-                maxItems: 3
+                maxItems: 4
                 minItems: 1
                 type: array
                 x-kubernetes-list-type: set
@@ -95,18 +103,21 @@ spec:
                 enum:
                 - redis
                 - postgresql
+                - s3
                 type: string
               url:
                 description: |-
-                  URL of the server, such as redis://redis.data.svc:6379 (rediss:// for TLS), or
+                  URL of the server, such as redis://redis.data.svc:6379 (rediss:// for TLS),
                   postgresql://postgres.data.svc:5432/crewkube with the database name and optional parameters such as
-                  sslmode=require. It holds no user or password.
+                  sslmode=require, or for s3 the endpoint and bucket, such as https://s3.eu-central-1.amazonaws.com/agents
+                  (with ?region=<region> when the store needs one; default us-east-1). It holds no user or password.
                 maxLength: 2048
-                pattern: ^(rediss?|postgres(ql)?)://
+                pattern: ^(rediss?|postgres(ql)?|https?)://
                 type: string
               username:
-                description: 'Username is the Redis ACL user (default: the user "default")
-                  or the PostgreSQL role (required).'
+                description: |-
+                  Username is the Redis ACL user (default: the user "default"), the PostgreSQL role (required), or
+                  the s3 access key ID (required).
                 maxLength: 253
                 type: string
             required:
@@ -117,11 +128,19 @@ spec:
             type: object
             x-kubernetes-validations:
             - message: url must be redis:// or rediss:// for redis, postgres:// or
-                postgresql:// for postgresql
+                postgresql:// for postgresql, http(s)://<host>/<bucket> for s3
               rule: 'self.type == ''redis'' ? self.url.matches(''^rediss?://'') :
-                self.url.matches(''^postgres(ql)?://'')'
-            - message: username is required for postgresql
-              rule: self.type != 'postgresql' || has(self.username)
+                self.type == ''s3'' ? self.url.matches(''^https?://[^/]+/[^/?]+'')
+                : self.url.matches(''^postgres(ql)?://'')'
+            - message: username is required for postgresql (the role) and s3 (the
+                access key ID)
+              rule: self.type == 'redis' || has(self.username)
+            - message: artifacts need type s3, and an s3 store serves only artifacts
+              rule: (self.type == 's3') == ('artifacts' in self.serves) && (self.type
+                != 's3' || self.serves.size() == 1)
+            - message: presignedURLs is for type s3
+              rule: '!has(self.presignedURLs) || !self.presignedURLs || self.type
+                == ''s3'''
             - message: runs need type postgresql
               rule: self.type == 'postgresql' || !('runs' in self.serves)
             - message: memory needs type postgresql
@@ -203,11 +222,12 @@ spec:
                   spec.serves that no older StateStore claims.'
                 items:
                   description: 'StatePurpose is state a StateStore holds: sessions;
-                    runs and memory on PostgreSQL.'
+                    runs and memory on PostgreSQL; artifacts on s3.'
                   enum:
                   - sessions
                   - runs
                   - memory
+                  - artifacts
                   type: string
                 type: array
                 x-kubernetes-list-type: set

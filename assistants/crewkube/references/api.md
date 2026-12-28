@@ -36,6 +36,7 @@ kind: Agent
 | `spec.limits.budget.maxCost` | string | Most one call may cost across its call tree, a decimal amount in the cluster's currency such as `"0.50"` (at most six places). The gate estimates each answer's cost from the model's [pricing](#modelprovider), or takes the cost a model gateway reports; a model without a price costs nothing. From v0.4. |
 | `spec.limits.budget.maxDelegationDepth` | int, 0–32 | How many levels of peer agent calls may follow below this agent; `0` allows none. |
 | `spec.limits.budget.maxAgentInvocations` | int | Most peer agent calls the whole call tree below this agent may make. |
+| `spec.limits.maxArtifactBytes` | quantity | Largest [artifact](#artifacts) one run may write, such as `10Mi`. Default `100Mi`. From v0.5. |
 | `spec.workload.mode` | string | `Deployment` (default); `OnDemand`: scaled to zero with KEDA and its HTTP add-on, see [OnDemand](https://crewkube.com/concepts/agent/#ondemand); or `Job`: each asynchronous run in a Job of its own, synchronous calls refused, see [Job](https://crewkube.com/concepts/agent/#job). An interface with a `session` is refused with `Job`. |
 | `spec.workload.onDemand.maxReplicas` | int | For `OnDemand`: the most replicas KEDA starts. Default 10. |
 | `spec.workload.onDemand.idleTimeout` | duration | For `OnDemand`: how long without calls or runs before the agent scales to zero. Default `5m`. |
@@ -211,7 +212,7 @@ apiVersion: crewkube.com/v1alpha1
 kind: StateStore
 ```
 
-One connection to a Redis or PostgreSQL server that holds the state of its namespace's agents: sessions on either, asynchronous runs on PostgreSQL; long-term memory and knowledge on PostgreSQL. Agents need no field: an Agent with a session-enabled interface uses the store serving `sessions`. Unlike a ToolProvider, the operator connects to the store itself, to check it before any data lands.
+One connection to a Redis or PostgreSQL server, or an S3-compatible object store, that holds the state of its namespace's agents: sessions on either server, asynchronous runs, long-term memory and knowledge on PostgreSQL, and [artifacts](#artifacts) on S3. Agents need no field: an Agent with a session-enabled interface uses the store serving `sessions`. Unlike a ToolProvider, the operator connects to the store itself, to check it before any data lands.
 
 ```yaml
 apiVersion: crewkube.com/v1alpha1
@@ -231,11 +232,12 @@ spec:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `spec.type` | string, required | `redis`: Redis, or a server with the same commands. `postgresql`: PostgreSQL 16 or later. |
-| `spec.url` | string, required | `redis://host:port`, or `rediss://` for TLS; `postgresql://host:port/database`, with parameters such as `?sslmode=require`. No user or password in the URL. Use the Service's full name, such as `redis.data.svc`: the operator and the gates resolve it from their own namespaces. |
-| `spec.username` | string | The Redis ACL user, default `default`; the PostgreSQL role, required. |
-| `spec.credentialRef` | `{name, key}`, required | The user's password. The Secret must list `statestore/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
-| `spec.serves` | list, required | The state the store holds: `sessions`, `runs` and `memory` (PostgreSQL only). |
+| `spec.type` | string, required | `redis`: Redis, or a server with the same commands. `postgresql`: PostgreSQL 16 or later. `s3`: an S3-compatible object store, from v0.5. |
+| `spec.url` | string, required | `redis://host:port`, or `rediss://` for TLS; `postgresql://host:port/database`, with parameters such as `?sslmode=require`; `https://host/bucket` (or `http://`), with `?region=` when the store needs one (default `us-east-1`). No user or password in the URL. Use the Service's full name, such as `redis.data.svc`: the operator and the gates resolve it from their own namespaces. |
+| `spec.username` | string | The Redis ACL user, default `default`; the PostgreSQL role, required; the S3 access key ID, required. |
+| `spec.credentialRef` | `{name, key}`, required | The user's password; for S3 the secret access key. The Secret must list `statestore/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
+| `spec.serves` | list, required | The state the store holds: `sessions`, `runs` and `memory` (PostgreSQL only), `artifacts` (S3, and only it). |
+| `spec.presignedURLs` | bool | S3: callers download artifacts from a presigned URL the gate redirects to, instead of through the gate. The store must be reachable from the callers. |
 | `status.serves` | list | The purposes it holds: those of `spec.serves` that no older StateStore claims. |
 | `status.vectorSearch` | bool | PostgreSQL: the [pgvector](https://github.com/pgvector/pgvector) extension (`vector`) is installed in the database, in a schema the role may use, so the store can hold [vector memories](#agentmemory). The database owner installs it once: `CREATE EXTENSION vector;`. |
 | `status.lastChecked` | time | When the operator last checked the store. |
@@ -248,8 +250,8 @@ The operator checks a store when it or its Secret changes, and every 10 minutes,
 | Reason | Meaning |
 |---|---|
 | `StoreConflict` | An older StateStore of the namespace serves the same purpose. It keeps serving; nothing switches silently. |
-| `StoreNotIsolated` | Redis: the credential can read or write keys outside `crewkube:<namespace>:`, or run `KEYS` or `SCAN`, which list every namespace's keys. PostgreSQL: the role is a superuser, bypasses row security, may read or write all data, may create schemas, or can use another `crewkube_` schema. |
-| `StoreAccessDenied` | The credential cannot write under `crewkube:<namespace>:`, or the password is wrong. PostgreSQL: the schema `crewkube_<namespace>` does not exist, or the role lacks `USAGE` and `CREATE` on it. |
+| `StoreNotIsolated` | Redis: the credential can read or write keys outside `crewkube:<namespace>:`, or run `KEYS` or `SCAN`, which list every namespace's keys. PostgreSQL: the role is a superuser, bypasses row security, may read or write all data, may create schemas, or can use another `crewkube_` schema. S3: the access key can read or write objects outside `<namespace>/`, or list the whole bucket. |
+| `StoreAccessDenied` | The credential cannot write under `crewkube:<namespace>:` (S3: `<namespace>/`, or cannot list or delete there), or the password is wrong. PostgreSQL: the schema `crewkube_<namespace>` does not exist, or the role lacks `USAGE` and `CREATE` on it. |
 | `StoreUnreachable` | The server does not answer. |
 | `SecretNotFound`, `SecretNotUsable`, `SecretKeyMissing` | The credential cannot be used. |
 
@@ -274,6 +276,20 @@ GRANT USAGE, CREATE ON SCHEMA crewkube_support TO crewkube_support;
 A PostgreSQL store serving `runs` holds the namespace's new asynchronous runs instead of [AgentRun](#agentrun) objects: `kubectl get agentruns` no longer shows them, and the gate's HTTP API (`GET /v1/runs`, `kubectl crewkube runs`) is the way to read them. The gates claim queued runs with a conditional update, as with AgentRuns; each gate marks its Pod alive every 30 seconds, and a running run whose Pod was last seen 2 minutes ago is `Interrupted`. Runs are deleted 7 days after they were accepted. Runs of a deleted Agent stay until then. The operator counts queued runs for [OnDemand](https://crewkube.com/concepts/agent/#ondemand) agents with the store's credential. Runs already stored as AgentRuns are not moved. Only this store keeps a runner's checkpoints, so only its `Interrupted` runs can be resumed (`POST /v1/runs/{id}:resume`).
 
 There is no in-memory store for development; one Redis or PostgreSQL Pod is enough. Whoever may change a StateStore decides where users' conversations are kept: grant that like access to Secrets. Sessions are not moved when the store changes. `kubectl crewkube user erase` deletes one user's sessions, runs, and memory records from the namespace's stores ([kubectl plugin](#kubectl-crewkube)); on Redis it finds a user's sessions through a set per user under `crewkube:<namespace>:users:`, named by a digest of the user, since the credential may not `SCAN`.
+
+#### Artifacts
+
+An `s3` store serving `artifacts` keeps the files runs write ([HTTP API](#artifacts)), under `<namespace>/<agent>/<run ID>/<name>` in its bucket. Any S3-compatible store works: AWS S3, Ceph, Garage, SeaweedFS, and others. Give each namespace its own access key, allowed only its prefix, for example on AWS:
+
+```json
+{"Version": "2012-10-17", "Statement": [
+  {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+   "Resource": "arn:aws:s3:::agents/support/*"},
+  {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::agents",
+   "Condition": {"StringLike": {"s3:prefix": "support/*"}}}]}
+```
+
+The operator deletes the namespace's artifacts 7 days after they were written, at its check every 10 minutes, so the bucket needs no lifecycle rule. The gates hold the access key; runners never see it.
 
 ## Skill
 
@@ -365,6 +381,7 @@ Agent:
 | `ConfidenceUnsupported` | `ResolvedRefs` | `minConfidence` is set, but the provider has no token probabilities. |
 | `SkillNotFound`, `SkillNotReady`, `SkillsTooLarge` | `ResolvedRefs` | A skill is missing, invalid, or not fetched yet, or the inline skills together are too large. |
 | `SkillToolMissing` | `ResolvedRefs` | A skill requires a tool the Agent does not declare. |
+| `ArtifactStoreUnavailable` | `ResolvedRefs` | A StateStore in the namespace serves `artifacts`, and it is not ready. |
 | `RunStoreUnavailable` | `ResolvedRefs` | A StateStore in the namespace serves `runs`, and it is not ready. The Agent's async runs never move silently to another store; a running Agent keeps its last configuration. |
 | `MemoryAccessDenied` | `ResolvedRefs` | An [AgentMemory](#agentmemory) the Agent names does not exist or grants it no access. |
 | `KnowledgeAccessDenied` | `ResolvedRefs` | An [AgentKnowledge](#agentknowledge) the Agent names does not exist or grants it no access. |
@@ -419,6 +436,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` and `/.
 | `GET /v1/runs/{id}/events` | The run's timeline as `text/event-stream`: one `timeline` event per entry (its `id` is the entry's position), then a `result` event with the status and output or error. `Last-Event-ID` continues after that entry. |
 | `POST /v1/runs/{id}:cancel` | Cancels an asynchronous run. |
 | `POST /v1/runs/{id}:approve`, `:reject` | Answers a tool call that waits for an [approval](https://crewkube.com/concepts/tools/#approval); only an approver of its tool may, and may also read the run with `GET /v1/runs/{id}` while the call waits. Body (optional): `{"call": "<idempotency key>", "reason": "..."}`; without `call`, the run's only waiting call. `204`; `409 ApprovalNotPending` when no such call waits for this approver. |
+| `GET /v1/runs/{id}/artifacts/{name}` | An [artifact](#artifacts) the run wrote, for the caller (and user) of the run, also of a synchronous call; anyone else gets `404`. With `presignedURLs` on the store, a `307` redirect to a presigned URL valid for 15 minutes. |
 | `POST /v1/runs/{id}:resume` | Resumes an `Interrupted` run from its runner's last checkpoint: `202` and the run is queued again. Only with a PostgreSQL run store and a runner that declares `checkpoints`; otherwise `409 ResumeUnsupported`. |
 | `GET /v1/sessions/{id}` | A [session](#sessions) of the caller (and user): its turns, turn count, and state. |
 | `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |
@@ -469,6 +487,17 @@ An interface with a `session` keeps a conversation ([Sessions](https://crewkube.
 ### Knowledge
 
 `/v1/knowledge/{name}` answers only the knowledge's `editors`, any other caller `403 Forbidden`; being allowed on an interface is neither needed nor enough. A write runs the knowledge's guardrails (`422 GuardrailViolation`), and a text over 8 KiB or an invalid key is `400 InvalidInput`. In a vector knowledge, the gate embeds the text before it stores it; a failing embedding model is `502 ModelUnavailable`.
+
+### Artifacts
+
+Files too large for JSON travel by reference ([StateStore](#artifacts) `type: s3`). An interface schema marks a field with `"format": "crewkube-artifact"`; its value is a reference:
+
+```json
+{"uri": "s3://agents/support/summarizer/0b9e…/report.pdf", "mediaType": "application/pdf",
+ "size": 48213, "digest": "sha256:9f2c…"}
+```
+
+The runner writes the file through its gate, which answers the reference; the run puts it in its output. The gate refuses an output whose references the run neither wrote nor got (`502 InvalidOutput`). The caller downloads the file from `GET /v1/runs/{id}/artifacts/{name}` (the run ID is in `Crewkube-Run-Id` and in the URI). It may pass the reference on unchanged, in the input of another call of an agent of the namespace; the gate checks that the file exists, matches the reference, and belongs to the same caller (and user), else `400 InvalidInput`. Artifacts are kept 7 days, like runs. Every download is in the audit log.
 
 ### A2A
 
@@ -523,6 +552,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 503 | `PolicyViolation` | The agent is suspended: a policy change made it violate a `Hard` [AgentPolicy](#agentpolicy) rule. Not retryable until the agent or the policy is fixed. |
 | 503 | `Overloaded` | The replica is at its concurrency limit; retry after `Retry-After`. |
 | 503 | `ModelUnavailable` | The model provider did not answer or refused, or the gate's circuit breaker is open after three failures in a row (`Retry-After`). |
+| 503 | `ArtifactsUnavailable` | An input names an artifact, and no artifact store serves the namespace, or it did not answer. |
 | 503 | `SessionStoreUnavailable` | The session store did not answer; the turn was not added. |
 | 504 | `DeadlineExceeded` | The call reached `maxDuration`. |
 | 500 | `Internal` | An unexpected error in the agent. |

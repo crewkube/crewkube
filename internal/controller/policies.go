@@ -122,6 +122,30 @@ func ownBudget(a *crewkubev1alpha1.Agent) *crewkubev1alpha1.Budget {
 	return &crewkubev1alpha1.Budget{}
 }
 
+// limitsViolations are the Agent's own limits above the rule's ceilings.
+func limitsViolations(l *crewkubev1alpha1.LimitsRule, a *crewkubev1alpha1.Agent) []string {
+	var out []string
+	own := ownBudget(a)
+	for _, f := range budgetFields {
+		ceil, ok := f.get(&l.Budget)
+		if v, set := f.get(own); ok && set && v > ceil {
+			out = append(out, "spec.limits.budget."+f.name)
+		}
+	}
+	if c := l.MaxArtifactBytes; c != nil && c.Value() < maxArtifactBytes(a) {
+		out = append(out, "spec.limits.maxArtifactBytes")
+	}
+	return out
+}
+
+// maxArtifactBytes is the Agent's own artifact limit, or the default.
+func maxArtifactBytes(a *crewkubev1alpha1.Agent) int64 {
+	if a.Spec.Limits != nil && a.Spec.Limits.MaxArtifactBytes != nil {
+		return a.Spec.Limits.MaxArtifactBytes.Value()
+	}
+	return gate.DefaultMaxArtifactBytes
+}
+
 // policyViolations are the rules of one policy an Agent's own spec violates. Required guardrails are
 // always applied, so they are never violated.
 // memoryTTLs are the retention of the Agent's memories by name, for the memory rule; providers are the
@@ -143,12 +167,8 @@ func policyViolations(p *crewkubev1alpha1.AgentPolicy, a *crewkubev1alpha1.Agent
 		}
 	}
 	if l := p.Spec.Limits; l != nil {
-		own := ownBudget(a)
-		for _, f := range budgetFields {
-			ceil, ok := f.get(&l.Budget)
-			if v, set := f.get(own); ok && set && v > ceil {
-				add(ruleLimits, "spec.limits.budget."+f.name, l.Enforcement)
-			}
+		for _, field := range limitsViolations(l, a) {
+			add(ruleLimits, field, l.Enforcement)
 		}
 	}
 	if s := p.Spec.Sessions; s != nil {
@@ -251,6 +271,19 @@ type policyResult struct {
 	gatedBy []string
 }
 
+// lowerCeilings lowers the merged ceilings to a limits rule's.
+func lowerCeilings(ceil *crewkubev1alpha1.Budget, file *gate.PolicyFile, l *crewkubev1alpha1.LimitsRule) {
+	if c := l.MaxArtifactBytes; c != nil && (file.MaxArtifactBytes == 0 || c.Value() < file.MaxArtifactBytes) {
+		file.MaxArtifactBytes = c.Value()
+	}
+	for _, f := range budgetFields {
+		v, ok := f.get(&l.Budget)
+		if old, set := f.get(ceil); ok && (!set || v < old) {
+			f.set(ceil, v)
+		}
+	}
+}
+
 // evaluatePolicies merges the covering policies (the most restrictive wins) into the gate's policy file:
 // the lowest ceilings, the required guardrails with the Agent's own, and the guard agents they name.
 func (e *effective) evaluatePolicies(a *crewkubev1alpha1.Agent, policies []crewkubev1alpha1.AgentPolicy,
@@ -274,12 +307,7 @@ func (e *effective) evaluatePolicies(a *crewkubev1alpha1.Agent, policies []crewk
 			}
 		}
 		if l := p.Spec.Limits; l != nil {
-			for _, f := range budgetFields {
-				v, ok := f.get(&l.Budget)
-				if old, set := f.get(ceil); ok && (!set || v < old) {
-					f.set(ceil, v)
-				}
-			}
+			lowerCeilings(ceil, &res.file, l)
 		}
 		if p.Spec.Guardrails != nil {
 			required = append(required, p.Spec.Guardrails)

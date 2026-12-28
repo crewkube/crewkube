@@ -89,6 +89,34 @@ var _ = Describe("StateStores", func() {
 		Eventually(ready(other, "stranger")).Should(Equal("False/" + reasonSecretNotUsable))
 	})
 
+	It("admits an s3 store only for artifacts, with an access key and a bucket", func() {
+		ns := newNamespace()
+		s3 := func(change func(*crewkubev1alpha1.StateStoreSpec)) *crewkubev1alpha1.StateStore {
+			s := store(ns, "files", "https://s3.example.com/agents")
+			s.Spec.Type, s.Spec.Username, s.Spec.PresignedURLs = crewkubev1alpha1.StateStoreS3, "AKIA", true
+			s.Spec.Serves = []crewkubev1alpha1.StatePurpose{crewkubev1alpha1.PurposeArtifacts}
+			change(&s.Spec)
+			return s
+		}
+		Expect(k8sClient.Create(ctx, s3(func(*crewkubev1alpha1.StateStoreSpec) {}))).To(Succeed())
+		for why, change := range map[string]func(*crewkubev1alpha1.StateStoreSpec){
+			"no bucket":     func(s *crewkubev1alpha1.StateStoreSpec) { s.URL = "https://s3.example.com" },
+			"no access key": func(s *crewkubev1alpha1.StateStoreSpec) { s.Username = "" },
+			"more purposes": func(s *crewkubev1alpha1.StateStoreSpec) {
+				s.Serves = append(s.Serves, crewkubev1alpha1.PurposeRuns)
+			},
+			"artifacts on redis": func(s *crewkubev1alpha1.StateStoreSpec) {
+				s.Type, s.URL, s.PresignedURLs = crewkubev1alpha1.StateStoreRedis, "redis://redis.data.svc:6379", false
+			},
+			"presigned on redis": func(s *crewkubev1alpha1.StateStoreSpec) {
+				s.Type, s.URL, s.Serves = crewkubev1alpha1.StateStoreRedis, "redis://redis.data.svc:6379",
+					[]crewkubev1alpha1.StatePurpose{crewkubev1alpha1.PurposeSessions}
+			},
+		} {
+			Expect(k8sClient.Create(ctx, s3(change))).NotTo(Succeed(), why)
+		}
+	})
+
 	It("checks an unreachable store again soon: its server may only be starting", func() {
 		ns := newNamespace()
 		Expect(k8sClient.Create(ctx, secret(ns, "statestore/down"))).To(Succeed())

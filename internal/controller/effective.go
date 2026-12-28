@@ -196,7 +196,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 		if l.Concurrency != nil {
 			concurrency = int(*l.Concurrency)
 		}
-		if err := e.applyBudget(l.Budget); err != nil {
+		if err := e.applyLimits(l); err != nil {
 			return nil, err
 		}
 	}
@@ -211,10 +211,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	if err := e.addGuards(a, refs); err != nil {
 		return nil, err
 	}
-	if err := e.addSessions(a, refs.sessionStore); err != nil {
-		return nil, err
-	}
-	if err := e.addRunStore(a, refs.runStore, refs.runsClaimed); err != nil {
+	if err := e.addStores(a, refs); err != nil {
 		return nil, err
 	}
 	if err := e.addMemories(a, refs); err != nil {
@@ -266,6 +263,17 @@ func (e *effective) applyWorkload(w *crewkubev1alpha1.Workload) {
 }
 
 // applyBudget applies limits.budget: the deadline, and the limits the gate sends to the runner.
+// applyLimits applies limits.budget and limits.maxArtifactBytes.
+func (e *effective) applyLimits(l *crewkubev1alpha1.Limits) error {
+	if m := l.MaxArtifactBytes; m != nil {
+		if m.Sign() <= 0 {
+			return &invalidSpec{"InvalidLimits", "limits.maxArtifactBytes must be positive"}
+		}
+		e.gate.MaxArtifactBytes = m.Value()
+	}
+	return e.applyBudget(l.Budget)
+}
+
 func (e *effective) applyBudget(b *crewkubev1alpha1.Budget) error {
 	if b == nil {
 		return nil

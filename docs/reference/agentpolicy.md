@@ -50,6 +50,7 @@ spec:
 | `models.serverTools[]` | strings, from v0.5 | The provider-run tools an Agent may list in `model.serverTools`. Absent or empty allows none, so any `models` rule caps them. |
 | `limits.enforcement` | `Hard` or `Soft`, required | |
 | `limits.budget` | the `spec.limits.budget` fields of an [Agent](agent.md) | Ceilings. An Agent value above one is a violation; an unset value becomes the ceiling. The gate also caps every budget a caller sends at them. |
+| `limits.maxArtifactBytes` | quantity, from v0.5 | Ceiling of the Agent's `limits.maxArtifactBytes` (default 100Mi counts). The gate never stores a larger [artifact](http-api.md#artifacts). |
 | `sessions.enforcement` | `Hard` or `Soft`, required | |
 | `sessions.maxTtl` | duration, required | The longest session `ttl` an interface may set (default `ttl` 24h counts). |
 | `approvals.enforcement` | `Hard` or `Soft`, required | |

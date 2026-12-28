@@ -132,6 +132,12 @@ type Config struct {
 	// AcceptOnly is a Job mode agent's gate without a runner: it accepts asynchronous runs, which Jobs
 	// run, and refuses synchronous calls (0001 §9).
 	AcceptOnly bool
+	// Artifacts keeps the files runs write (0001 §6.5); nil refuses them with ArtifactStoreUnavailable.
+	Artifacts ArtifactStore
+	// MaxArtifactBytes bounds one artifact; 0 means DefaultMaxArtifactBytes.
+	MaxArtifactBytes int64
+	// PresignArtifacts answers downloads with a redirect to a presigned URL of the store.
+	PresignArtifacts bool
 }
 
 // tracer follows the global tracer provider, which cmd/gate sets up (internal/telemetry).
@@ -220,9 +226,10 @@ type run struct {
 	toolGuards []guard
 
 	mu        sync.Mutex
-	toolsSeen map[string]string // ToolProvider -> digest of the definitions the run saw, for the audit line
-	served    string            // the model that answered the last model call (0001 §5)
-	guarded   []string          // guardrail decisions, "<point>/<check>:<action>", for the audit line
+	toolsSeen map[string]string   // ToolProvider -> digest of the definitions the run saw, for the audit line
+	served    string              // the model that answered the last model call (0001 §5)
+	guarded   []string            // guardrail decisions, "<point>/<check>:<action>", for the audit line
+	readable  map[string]Artifact // the artifacts the run wrote or got in its input or tool results, by URI
 }
 
 // recordTools records the digest of a server's tool definitions the run saw; an undiscovered server has none.
@@ -318,6 +325,7 @@ func (g *Gate) Public() http.Handler {
 	mux.HandleFunc("GET /v1/runs/{id}", g.getRun)
 	mux.HandleFunc("GET /v1/runs/{id}/events", g.runEvents)
 	mux.HandleFunc("POST /v1/runs/{op}", g.cancelRun)
+	mux.HandleFunc("GET /v1/runs/{id}/artifacts/{name}", g.downloadArtifact)
 	mux.HandleFunc("GET /v1/sessions/{id}", g.getSession)
 	mux.HandleFunc("DELETE /v1/sessions/{id}", g.deleteSession)
 	g.discovery(mux)
@@ -343,6 +351,8 @@ func (g *Gate) Internal() http.Handler {
 	mux.HandleFunc("GET /internal/tools", g.listTools)
 	mux.HandleFunc("POST /internal/tools/{name}/invoke", g.invokeTool)
 	mux.HandleFunc("PUT /internal/checkpoints/{runId}", g.saveCheckpoint)
+	mux.HandleFunc("PUT /internal/artifacts/{name}", g.putArtifact)
+	mux.HandleFunc("GET /internal/artifacts", g.getArtifact)
 	mux.Handle("/internal/mcp", g.mcpRoute())
 	return mux
 }
@@ -438,6 +448,10 @@ func (g *Gate) invoke(w http.ResponseWriter, r *http.Request) {
 	}
 	if detail := schema.Validate(sc.input, body); detail != "" {
 		fail(http.StatusUnprocessableEntity, protocol.GuardrailViolation, "the redacted input no longer matches the input schema")
+		return
+	}
+	if status, c, detail := g.checkInputArtifacts(r.Context(), current, body); c != "" {
+		fail(status, c, detail)
 		return
 	}
 	if g.cfg.Runs != nil && preferAsync(r) {
@@ -569,6 +583,7 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 	execToken := randomHex(32)
 	current.deadline, _ = ctx.Deadline()
 	current.iface, current.toolGuards = iface, g.guardsOf(iface, sc).toolResults
+	current.seeArtifacts(artifactRefs(body)...)
 	g.mu.Lock()
 	g.runs[execToken] = current
 	g.mu.Unlock()
@@ -638,6 +653,9 @@ func (g *Gate) runOnce(parent context.Context, current *run, iface protocol.Inte
 	}
 	if detail := schema.Validate(sc.output, output); detail != "" {
 		return result{status: http.StatusBadGateway, code: protocol.OutputBlocked, detail: "the redacted output no longer matches the output schema"}
+	}
+	if detail := g.checkOutputArtifacts(current, output); detail != "" {
+		return result{status: http.StatusBadGateway, code: protocol.InvalidOutput, detail: detail}
 	}
 	if sc.state != nil {
 		// The session state is validated like the output and never reaches the caller (0001 §6.8).

@@ -32,6 +32,7 @@ kind: Agent
 | `spec.limits.budget.maxCost` | string | Most one call may cost across its call tree, a decimal amount in the cluster's currency such as `"0.50"` (at most six places). The gate estimates each answer's cost from the model's [pricing](modelprovider.md), or takes the cost a model gateway reports; a model without a price costs nothing. From v0.4. |
 | `spec.limits.budget.maxDelegationDepth` | int, 0–32 | How many levels of peer agent calls may follow below this agent; `0` allows none. |
 | `spec.limits.budget.maxAgentInvocations` | int | Most peer agent calls the whole call tree below this agent may make. |
+| `spec.limits.maxArtifactBytes` | quantity | Largest [artifact](http-api.md#artifacts) one run may write, such as `10Mi`. Default `100Mi`. From v0.5. |
 | `spec.workload.mode` | string | `Deployment` (default); `OnDemand`: scaled to zero with KEDA and its HTTP add-on, see [OnDemand](../concepts/agent.md#ondemand); or `Job`: each asynchronous run in a Job of its own, synchronous calls refused, see [Job](../concepts/agent.md#job). An interface with a `session` is refused with `Job`. |
 | `spec.workload.onDemand.maxReplicas` | int | For `OnDemand`: the most replicas KEDA starts. Default 10. |
 | `spec.workload.onDemand.idleTimeout` | duration | For `OnDemand`: how long without calls or runs before the agent scales to zero. Default `5m`. |

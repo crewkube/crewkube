@@ -107,6 +107,14 @@ spec:
                     maximum: 1024
                     minimum: 1
                     type: integer
+                  maxArtifactBytes:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: MaxArtifactBytes bounds one artifact the runner writes
+                      (0001 §6.5). Default 100Mi.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
                 type: object
               model:
                 description: ModelRef names the agent's model.

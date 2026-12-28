@@ -13,6 +13,7 @@ Every agent's Service listens on port 80. Every route except `/health/*` and `/.
 | `GET /v1/runs/{id}/events` | The run's timeline as `text/event-stream`: one `timeline` event per entry (its `id` is the entry's position), then a `result` event with the status and output or error. `Last-Event-ID` continues after that entry. |
 | `POST /v1/runs/{id}:cancel` | Cancels an asynchronous run. |
 | `POST /v1/runs/{id}:approve`, `:reject` | Answers a tool call that waits for an [approval](../concepts/tools.md#approval); only an approver of its tool may, and may also read the run with `GET /v1/runs/{id}` while the call waits. Body (optional): `{"call": "<idempotency key>", "reason": "..."}`; without `call`, the run's only waiting call. `204`; `409 ApprovalNotPending` when no such call waits for this approver. |
+| `GET /v1/runs/{id}/artifacts/{name}` | An [artifact](#artifacts) the run wrote, for the caller (and user) of the run, also of a synchronous call; anyone else gets `404`. With `presignedURLs` on the store, a `307` redirect to a presigned URL valid for 15 minutes. |
 | `POST /v1/runs/{id}:resume` | Resumes an `Interrupted` run from its runner's last checkpoint: `202` and the run is queued again. Only with a PostgreSQL run store and a runner that declares `checkpoints`; otherwise `409 ResumeUnsupported`. |
 | `GET /v1/sessions/{id}` | A [session](#sessions) of the caller (and user): its turns, turn count, and state. |
 | `DELETE /v1/sessions/{id}` | Deletes a session of the caller (and user). |
@@ -63,6 +64,17 @@ An interface with a `session` keeps a conversation ([Sessions](../concepts/inter
 ## Knowledge
 
 `/v1/knowledge/{name}` answers only the knowledge's `editors`, any other caller `403 Forbidden`; being allowed on an interface is neither needed nor enough. A write runs the knowledge's guardrails (`422 GuardrailViolation`), and a text over 8 KiB or an invalid key is `400 InvalidInput`. In a vector knowledge, the gate embeds the text before it stores it; a failing embedding model is `502 ModelUnavailable`.
+
+## Artifacts
+
+Files too large for JSON travel by reference ([StateStore](statestore.md#artifacts) `type: s3`). An interface schema marks a field with `"format": "crewkube-artifact"`; its value is a reference:
+
+```json
+{"uri": "s3://agents/support/summarizer/0b9e…/report.pdf", "mediaType": "application/pdf",
+ "size": 48213, "digest": "sha256:9f2c…"}
+```
+
+The runner writes the file through its gate, which answers the reference; the run puts it in its output. The gate refuses an output whose references the run neither wrote nor got (`502 InvalidOutput`). The caller downloads the file from `GET /v1/runs/{id}/artifacts/{name}` (the run ID is in `Crewkube-Run-Id` and in the URI). It may pass the reference on unchanged, in the input of another call of an agent of the namespace; the gate checks that the file exists, matches the reference, and belongs to the same caller (and user), else `400 InvalidInput`. Artifacts are kept 7 days, like runs. Every download is in the audit log.
 
 ## A2A
 
@@ -117,6 +129,7 @@ Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`
 | 503 | `PolicyViolation` | The agent is suspended: a policy change made it violate a `Hard` [AgentPolicy](agentpolicy.md) rule. Not retryable until the agent or the policy is fixed. |
 | 503 | `Overloaded` | The replica is at its concurrency limit; retry after `Retry-After`. |
 | 503 | `ModelUnavailable` | The model provider did not answer or refused, or the gate's circuit breaker is open after three failures in a row (`Retry-After`). |
+| 503 | `ArtifactsUnavailable` | An input names an artifact, and no artifact store serves the namespace, or it did not answer. |
 | 503 | `SessionStoreUnavailable` | The session store did not answer; the turn was not added. |
 | 504 | `DeadlineExceeded` | The call reached `maxDuration`. |
 | 500 | `Internal` | An unexpected error in the agent. |

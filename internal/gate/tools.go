@@ -355,6 +355,7 @@ func (g *Gate) toolResult(w http.ResponseWriter, current *run, t *tool, body []b
 			return
 		}
 	}
+	current.seeArtifacts(artifactRefs(body)...)
 	protocol.WriteJSON(w, http.StatusOK, protocol.ToolAnswer{Result: body})
 }
 

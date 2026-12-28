@@ -128,6 +128,10 @@ type options struct {
 	knowledge       []Knowledge
 	acceptOnly      bool     // a Job mode agent's gate without a runner
 	issuerCallers   []string // more entries admitting ask/v1, such as issuer:login#support
+	artifacts       ArtifactStore
+	maxArtifact     int64
+	presign         bool
+	askOutput       string // ask/v1's output schema instead of askOutput
 }
 
 func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
@@ -145,6 +149,9 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 	internal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { e.gate.Internal().ServeHTTP(w, r) }))
 	t.Cleanup(internal.Close)
 	agent := agentConfig()
+	if o.askOutput != "" {
+		agent.Interfaces[0].OutputSchema = json.RawMessage(o.askOutput)
+	}
 	if o.session != nil {
 		agent.Interfaces[0].Session = &protocol.Session{}
 		if o.stateSchema != "" {
@@ -198,6 +205,9 @@ func newEnv(t testing.TB, o options, replies ...fakemodel.Reply) *env {
 		MemoryStore:         o.memoryStore,
 		Knowledge:           o.knowledge,
 		AcceptOnly:          o.acceptOnly,
+		Artifacts:           o.artifacts,
+		MaxArtifactBytes:    o.maxArtifact,
+		PresignArtifacts:    o.presign,
 	}, verifier)
 	if err != nil {
 		t.Fatal(err)

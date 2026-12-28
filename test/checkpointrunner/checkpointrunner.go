@@ -18,7 +18,9 @@ limitations under the License.
 // ships declares the capability (0001 §14.3 D4). Before each execution it saves the request's input
 // as its checkpoint; a resumed execution logs the checkpoint it got and runs that input again.
 // It also adds a provider-run tool to a model request whose prompt asks for one (ServerToolTransport),
-// so tests can see the gate refuse it (0002 §4.2).
+// so tests can see the gate refuse it (0002 §4.2). An execution whose input has a "report" field
+// writes it as the artifact report.txt (0002 §4.6), after the content of the artifact in an input "doc"
+// field, and answers {"report": <its reference>} without a model call.
 package checkpointrunner
 
 import (
@@ -28,6 +30,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -55,6 +58,10 @@ func Handler(nano http.Handler, gateURL string, log *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /v1/execute", func(w http.ResponseWriter, r *http.Request) {
 		body, req, ok := read(w, r)
 		if !ok {
+			return
+		}
+		if report, ok := writeReport(gateURL, &req); ok {
+			protocol.WriteJSON(w, http.StatusOK, map[string]any{"output": map[string]json.RawMessage{"report": report}})
 			return
 		}
 		saved := save(gateURL, &req)
@@ -109,6 +116,45 @@ func save(gateURL string, req *protocol.ExecuteRequest) int {
 	}
 	_ = resp.Body.Close()
 	return resp.StatusCode
+}
+
+// writeReport writes the input's report, and the content of its doc artifact, as report.txt.
+func writeReport(gateURL string, req *protocol.ExecuteRequest) (json.RawMessage, bool) {
+	var in struct {
+		Report *string `json:"report"`
+		Doc    *struct {
+			URI string `json:"uri"`
+		} `json:"doc"`
+	}
+	if json.Unmarshal(req.Input, &in) != nil || in.Report == nil {
+		return nil, false
+	}
+	content := *in.Report
+	if in.Doc != nil {
+		path := "/internal/artifacts?uri=" + url.QueryEscape(in.Doc.URI)
+		_, doc := gateCall(gateURL, req.ExecutionToken, http.MethodGet, path, "")
+		content = doc + content
+	}
+	status, ref := gateCall(gateURL, req.ExecutionToken, http.MethodPut, "/internal/artifacts/report.txt", content)
+	if status != http.StatusCreated {
+		problem, _ := json.Marshal(ref) // a string, which no artifact schema admits: the gate refuses the output
+		return problem, true
+	}
+	return json.RawMessage(ref), true
+}
+
+// gateCall answers the status and body of a call to the gate's internal routes.
+func gateCall(gateURL, token, method, path, body string) (int, string) {
+	hr, _ := http.NewRequest(method, gateURL+path, strings.NewReader(body))
+	hr.Header.Set("Authorization", "Bearer "+token)
+	hr.Header.Set("Content-Type", "text/plain")
+	resp, err := http.DefaultClient.Do(hr)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
 }
 
 func forward(nano http.Handler, w http.ResponseWriter, r *http.Request, path string, body []byte) {

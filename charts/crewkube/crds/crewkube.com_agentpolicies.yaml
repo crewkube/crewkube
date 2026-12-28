@@ -585,8 +585,15 @@ spec:
                     - Hard
                     - Soft
                     type: string
+                  maxArtifactBytes:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: MaxArtifactBytes is the ceiling on limits.maxArtifactBytes,
+                      the default 100Mi included.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
                 required:
-                - budget
                 - enforcement
                 type: object
               memory:

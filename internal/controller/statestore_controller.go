@@ -26,6 +26,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/minio/minio-go/v7"
 	"github.com/redis/go-redis/v9"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -93,8 +94,11 @@ func (r *StateStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		}
 	}
 	scope := "keys under crewkube:" + s.Namespace + ":"
-	if s.Spec.Type == crewkubev1alpha1.StateStorePostgreSQL {
+	switch s.Spec.Type {
+	case crewkubev1alpha1.StateStorePostgreSQL:
 		scope = "schema " + gate.PostgresSchema(s.Namespace)
+	case crewkubev1alpha1.StateStoreS3:
+		scope = "objects under " + s.Namespace + "/"
 	}
 	ready := metav1.Condition{Type: condReady, Status: metav1.ConditionTrue, Reason: condReady,
 		Message: "reachable and isolated to " + scope, ObservedGeneration: s.Generation}
@@ -166,6 +170,8 @@ func (r *StateStoreReconciler) check(ctx context.Context, s *crewkubev1alpha1.St
 	case probe != nil:
 	case s.Spec.Type == crewkubev1alpha1.StateStorePostgreSQL:
 		probe = ProbePostgres
+	case s.Spec.Type == crewkubev1alpha1.StateStoreS3:
+		probe = ProbeS3
 	default:
 		probe = ProbeRedis
 	}
@@ -257,6 +263,56 @@ func ProbePostgres(ctx context.Context, s *crewkubev1alpha1.StateStore, password
 		return reasonStoreAccessDenied, "the role needs USAGE and CREATE on schema " + schema, false
 	}
 	return "", "", vector
+}
+
+// ProbeS3 checks that the access key can write and list objects under <namespace>/ of the bucket and is
+// refused everywhere else: a key just outside the prefix, a key outside every namespace, and a listing of
+// the whole bucket. It also deletes the namespace's artifacts older than their retention: the check runs
+// every storeCheckEvery, so they go within that of expiring, and the store needs no lifecycle rule.
+func ProbeS3(ctx context.Context, s *crewkubev1alpha1.StateStore, secretKey string) (reason, msg string, vector bool) {
+	c, bucket, err := gate.S3Client(s.Spec.URL, s.Spec.Username, secretKey)
+	if err != nil {
+		return reasonInvalidURL, err.Error(), false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	put := func(key string) error {
+		_, err := c.PutObject(ctx, bucket, key, strings.NewReader("ok"), 2, minio.PutObjectOptions{})
+		return err
+	}
+	denied := func(err error) bool {
+		code := minio.ToErrorResponse(err).Code
+		return code == "AccessDenied" || code == "InvalidAccessKeyId" || code == "SignatureDoesNotMatch"
+	}
+	prefix := s.Namespace + "/"
+	if err := put(prefix + "store-check"); err != nil {
+		if denied(err) {
+			return reasonStoreAccessDenied, "the access key cannot write objects under " + prefix + ": " + err.Error(), false
+		}
+		return reasonStoreUnreachable, err.Error(), false
+	}
+	for _, key := range []string{s.Namespace + "-/store-check", "store-check"} {
+		_, getErr := c.StatObject(ctx, bucket, key, minio.StatObjectOptions{})
+		if !denied(put(key)) || !denied(getErr) {
+			return reasonStoreNotIsolated, fmt.Sprintf("the access key can reach the object %s; it must reach only objects under %s", key, prefix), false
+		}
+	}
+	for o := range c.ListObjects(ctx, bucket, minio.ListObjectsOptions{MaxKeys: 1}) {
+		if !denied(o.Err) {
+			return reasonStoreNotIsolated, "the access key may list the whole bucket, which names every namespace's objects", false
+		}
+	}
+	for o := range c.ListObjects(ctx, bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+		switch {
+		case o.Err != nil:
+			return reasonStoreAccessDenied, "the access key cannot list objects under " + prefix + ": " + o.Err.Error(), false
+		case time.Since(o.LastModified) > gate.ArtifactRetention && o.Key != prefix+"store-check":
+			if err := c.RemoveObject(ctx, bucket, o.Key, minio.RemoveObjectOptions{}); err != nil {
+				return reasonStoreAccessDenied, "the access key cannot delete expired artifacts: " + err.Error(), false
+			}
+		}
+	}
+	return "", "", false
 }
 
 func isNoPerm(err error) bool {

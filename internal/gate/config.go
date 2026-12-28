@@ -83,6 +83,11 @@ type File struct {
 	Knowledge []Knowledge `json:"knowledge,omitempty"`
 	// MemoryStore is the namespace's PostgreSQL StateStore serving memory; set with Memories or Knowledge.
 	MemoryStore *StoreConfig `json:"memoryStore,omitempty"`
+	// ArtifactStore is the namespace's s3 StateStore serving artifacts; PresignArtifacts its presignedURLs.
+	ArtifactStore    *StoreConfig `json:"artifactStore,omitempty"`
+	PresignArtifacts bool         `json:"presignArtifacts,omitempty"`
+	// MaxArtifactBytes is the Agent's limits.maxArtifactBytes; 0 means the default. Policies cap it.
+	MaxArtifactBytes int64 `json:"maxArtifactBytes,omitempty"`
 
 	modelURL *url.URL
 }
@@ -236,6 +241,8 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 		Currency:            f.Currency,
 		Memories:            f.Memories,
 		Knowledge:           f.Knowledge,
+		MaxArtifactBytes:    f.MaxArtifactBytes,
+		PresignArtifacts:    f.PresignArtifacts,
 		RunnerURL:           runnerURL,
 		ModelURL:            f.modelURL,
 		ModelToken:          f.ModelTokenFile,

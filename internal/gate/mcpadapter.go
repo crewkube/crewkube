@@ -114,14 +114,14 @@ func schemaType(schema json.RawMessage) string {
 	return t
 }
 
-const schemeHTTPS = "https"
+const schemeHTTP, schemeHTTPS = "http", "https"
 
 // schemeOf is the scheme the client used: https behind a proxy that says so, else http.
 func schemeOf(r *http.Request) string {
 	if r.Header.Get("X-Forwarded-Proto") == schemeHTTPS || r.TLS != nil {
 		return schemeHTTPS
 	}
-	return "http"
+	return schemeHTTP
 }
 
 // protectedResource serves the OAuth protected resource metadata (RFC 9728) for callers outside the

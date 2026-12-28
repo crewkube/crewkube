@@ -109,6 +109,10 @@ A successful response contains one of the options. This example includes the opt
 
 Small models served inside the cluster, such as Qwen3 4B on vLLM or Ollama, are candidates for bounded decisions; `examples` help them most. Verify accuracy and confidence support on your selected configuration. The model request is sent to the configured in-cluster endpoint. Data locality also depends on that endpoint and on tool and telemetry destinations. See [Small and local models](models.md#small-and-local-models).
 
+### Artifacts
+
+A report, an image, or a generated file does not belong in a JSON body, which is at most 1 MiB. From v0.5, an interface marks such a field with `"format": "crewkube-artifact"`; the runner writes the file through its gate, and the output carries a reference with its size and digest. The caller downloads the file through the agent, which checks it is the caller's run, and may pass the reference on to another agent unchanged. Files live in the namespace's S3-compatible [StateStore](../reference/statestore.md#artifacts) for 7 days. See [Artifacts](../reference/http-api.md#artifacts).
+
 ### Other protocols
 
 Adapters for MCP and A2A expose the same interfaces with the same authorization, so MCP and A2A clients can call an agent without a second contract. From v0.5, every agent speaks [A2A](../reference/http-api.md#a2a) at `/a2a` (an interface version is a skill of its agent card, an async run is a task, a session is a context) and [MCP](../reference/http-api.md#mcp) at `/mcp` (an interface version is a tool).

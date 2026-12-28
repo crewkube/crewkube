@@ -46,6 +46,9 @@ type references struct {
 	// runStore is the namespace's ready StateStore serving runs; runsClaimed tells whether one claims them.
 	runStore    *crewkubev1alpha1.StateStore
 	runsClaimed bool
+	// artifactStore is the namespace's ready StateStore serving artifacts; artifactsClaimed whether one claims them.
+	artifactStore    *crewkubev1alpha1.StateStore
+	artifactsClaimed bool
 	// memories are the AgentMemories the Agent names that exist; memoryStore the ready store serving memory.
 	memories    map[string]*crewkubev1alpha1.AgentMemory
 	memoryStore *crewkubev1alpha1.StateStore
