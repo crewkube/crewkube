@@ -68,13 +68,14 @@ sh blueprints/ticket-triage/triage.sh
 | Lead qualification | Rate sales leads with what the CRM knows | A CRM's MCP server as a ToolProvider, a decision interface | v0.2, runnable (`blueprints/lead-qualification`) |
 | Contract review | Check contracts against the legal team's playbook | A skill as playbook, clauses rated by risk | v0.1, runnable (`blueprints/contract-review`) |
 | Product catalog enrichment | Write product listings from raw supplier data | Asynchronous batches, backpressure, a token budget | v0.2, runnable (`blueprints/catalog-enrichment`) |
-| Translation with a glossary | Translate texts and keep fixed terms | A skill as glossary, locales in the input schema | v0.1, runnable (`blueprints/translation`) |
+| Translation with a glossary | Translate texts and keep fixed terms | A skill as glossary, locales in the input schema, the agent as an MCP tool | v0.1, runnable (`blueprints/translation`) |
 | HR policy assistant | Answer employees' HR questions with their own data | User context passed to the HR system, never to the prompt | v0.2, runnable (`blueprints/hr-assistant`) |
 | Insurance claim intake | Prepare and route claims; a person decides | A peer agent with a decision interface, a shared budget | v0.2, runnable (`blueprints/claim-intake`) |
 | Meeting notes to action items | Summarize a meeting and file its tasks | A task tracker's API as a tool, typed action items | v0.2, runnable (`blueprints/meeting-notes`) |
 | Customer review analysis | Rate the sentiment of product reviews | A decision interface and its metric, PII redaction | v0.2, runnable (`blueprints/review-analysis`) |
 | Rubric grading | Suggest grades and feedback; the teacher decides | A skill as rubric, typed scores | v0.1, runnable (`blueprints/rubric-grading`) |
 | Shipment exception handling | Decide the next step for failed deliveries | A decision interface with examples | v0.1, runnable (`blueprints/shipment-exceptions`) |
+| Carrier tracking | Check the carrier's tracking before deciding | A tool outside the cluster through the egress gateway, its key only in the gateway | v0.5, runnable (`blueprints/carrier-tracking`) |
 | [Log monitoring](log-monitoring.md) | Explain alerts from Loki and Grafana | Events, Loki as a tool, decisions | v0.3, runnable (`blueprints/log-monitoring`) |
 | [Chat assistant](chat-assistant.md) | Chat with an IT assistant | Sessions, streaming, guardrails | v0.3, runnable (`blueprints/chat-assistant`); long-term memory: see Customer support |
 | Incident flow | Investigate an incident in fixed steps | A `Flow` with parallel steps, routing, and approval | v0.3, runnable (`blueprints/incident-flow`) |

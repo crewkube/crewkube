@@ -31,4 +31,5 @@ kubectl crewkube call shipment-exceptions handle/v1 --caller carrier-events -n l
 - Replace the instructions with your service levels, such as how long to wait before a reship.
 - With a model that returns token probabilities, add `minConfidence: 0.8` and `whenUnsure: escalate`, as in [soc-alert-triage](../soc-alert-triage/).
 - Post events asynchronously (`Prefer: respond-async`, `Idempotency-Key: <event ID>`); see [document-extraction](../document-extraction/) for the calls.
+- Let it read the carrier's tracking history first, from an API outside the cluster: see [carrier-tracking](../carrier-tracking/).
 - Clean up: `kubectl delete -k blueprints/shipment-exceptions`.

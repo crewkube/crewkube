@@ -176,6 +176,13 @@ func TestMCPAdapter(t *testing.T) {
 	if err != nil || !res.IsError || !strings.Contains(toJSON(t, res.Content), "InvalidInput") {
 		t.Errorf("invalid input: %+v %v", res, err)
 	}
+	m := scrape(t, e.gate)
+	for _, want := range []string{`crewkube_gate_adapter_calls_total{adapter="mcp",status="200"} 1`,
+		`crewkube_gate_adapter_calls_total{adapter="mcp",status="400"} 1`} {
+		if !strings.Contains(m, want) {
+			t.Errorf("metrics have no %s", want)
+		}
+	}
 
 	// An issuer caller sees only what it may call.
 	user, err := mcpCaller(t, e, groupToken(t, is, supportAudience, "support"))

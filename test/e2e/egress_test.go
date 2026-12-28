@@ -106,7 +106,7 @@ var _ = Describe("Egress", Ordered, func() {
 		outsideCerts(certs, ip)
 		docker("run", "-d", "--name", container, "--network", "kind", "--ip", ip, "-p", "127.0.0.1::8443",
 			"-v", certs+":/certs:ro", "ghcr.io/crewkube/fakemcp:dev", "-listen", ":8443",
-			"-tls-cert", "/certs/tls.crt", "-tls-key", "/certs/tls.key", "-credential-header", "X-Api-Key")
+			"-tls-cert", "/certs/tls.crt", "-tls-key", "/certs/tls.key", "-credential-header", "X-Api-Key", "-tools", outsideTools)
 		_, hostPort, _ = strings.Cut(docker("port", container, "8443/tcp"), "127.0.0.1:")
 		Eventually(calls, "30s", "1s").Should(MatchRegexp(`^(null|\[)`)) // up, and over HTTPS
 
@@ -191,7 +191,49 @@ var _ = Describe("Egress", Ordered, func() {
 		kubectl("delete", "agentpolicy", "egress-hosts")
 		Eventually(func() string { s, _ := ask("egress-resumed"); return s }, "3m", "5s").Should(Equal("200"))
 	})
+
+	// The blueprint as its README says, with the carrier's URL pointing at the outside server.
+	It("runs the carrier-tracking blueprint: the carrier's tool outside the cluster, its key only in the egress gateway", func() {
+		DeferCleanup(func() {
+			_, _ = utils.Run(exec.Command("kubectl", "delete", "-k", "blueprints/carrier-tracking", "--wait", "--timeout=3m"))
+		})
+		Eventually(func() error {
+			_, err := utils.Run(exec.Command("kubectl", "apply", "-k", "blueprints/carrier-tracking"))
+			return err
+		}, "1m", "3s").Should(Succeed())
+		in := func(args ...string) string {
+			out, err := utils.Run(exec.Command("kubectl", append([]string{"-n", "logistics"}, args...)...))
+			Expect(err).NotTo(HaveOccurred(), out)
+			return strings.TrimSpace(out)
+		}
+		in("patch", "toolprovider", "carrier", "--type=merge", "-p", `{"spec":{"url":"https://`+ip+`:8443/mcp"}}`)
+		applyStdin(`{"apiVersion":"crewkube.com/v1alpha1","kind":"ModelProvider","metadata":{"name":"model","namespace":"logistics"},` +
+			`"spec":{"type":"openai-compatible","url":"http://fakemodel.` + agentNS + `/v1"}}`)
+		waitAgentReadyIn("logistics", "shipment-exceptions")
+
+		bearer := in("create", "token", "carrier-events", "--audience", "crewkube.com/logistics")
+		input, err := os.ReadFile("blueprints/shipment-exceptions/samples/address.json")
+		Expect(err).NotTo(HaveOccurred())
+		var status, body string
+		Eventually(func() string { // 000: kindnet has not yet programmed the new Pod's NetworkPolicy
+			status, body = curlAs("carrier-call", "", "-H", "Content-Type: application/json", "-H", "Authorization: Bearer "+bearer,
+				"-d", string(input), "http://shipment-exceptions.logistics/v1/interfaces/handle/v1")
+			return status
+		}, "2m", "5s").ShouldNot(Equal("000"))
+		Expect(status).To(Equal("200"), body)
+		Expect(lastLine(body)).To(ContainSubstring(`"decision":`))
+		Expect(calls()).To(ContainSubstring(`"tool":"track_parcel"`))
+		Expect(calls()).To(ContainSubstring(`"credential":"replace-with-your-carrier-api-key"`))
+		Expect(in("get", "deployment", "shipment-exceptions", "-o", "jsonpath={.spec.template.spec.volumes}")).
+			NotTo(ContainSubstring("carrier-key"))
+	})
 })
+
+// outsideTools are the tools of the server outside the cluster: the researcher's and the carrier's.
+const outsideTools = `[{"name":"lookupOrder","description":"Look up an order.",` +
+	`"inputSchema":{"type":"object","properties":{"orderId":{"type":"string"}},"required":["orderId"]}},` +
+	`{"name":"track_parcel","description":"A parcel's tracking history.",` +
+	`"inputSchema":{"type":"object","properties":{"trackingNumber":{"type":"string"}},"required":["trackingNumber"]}}]`
 
 // egressYAML (%s: the outside server's address): its credential, a ToolProvider outside the cluster,
 // and an Agent whose fake model calls every tool it is offered.

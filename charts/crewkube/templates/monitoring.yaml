@@ -38,6 +38,32 @@ spec:
           targetLabel: agent
         - sourceLabels: [__meta_kubernetes_namespace]
           targetLabel: namespace
+---
+# Scrapes the generated model and egress gateways of every namespace. Their requests carry the calling
+# agent as a label of their own, so only the namespace is added.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: crewkube-gateways
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+spec:
+  namespaceSelector:
+    any: true
+  selector:
+    matchLabels:
+      app.kubernetes.io/managed-by: crewkube
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [crewkube-model-gateway, crewkube-egress-gateway]
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
 {{- end }}
 
 {{- if and .Values.operator.metrics.enabled .Values.operator.metrics.serviceMonitor.enabled }}

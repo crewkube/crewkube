@@ -121,6 +121,7 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 		"ticket-triage":    func([]string, string) { evaluationInCI() },
 		"customer-support": func([]string, string) { shopPolicy() },
 		"refund-approval":  approvedRefund,
+		"translation":      translationOverMCP,
 	}
 
 	BeforeAll(deployAgent) // the fake model in the demo namespace
@@ -259,6 +260,21 @@ const alertmanagerNotification = `{"status":"firing","alerts":[{"labels":{"alert
 
 // chatSession continues a conversation of the chat assistant: the second turn streams and sees the turn
 // count, and another user cannot continue it.
+// translationOverMCP calls the translator as an MCP client would, with the same caller token.
+func translationOverMCP(args []string, url string) {
+	bearer := args[slices.IndexFunc(args, func(a string) bool { return strings.HasPrefix(a, "Authorization: ") })]
+	call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{` + mcpMeta +
+		`,"name":"translate_v1","arguments":{"text":"Sign in to your workspace.","targetLocale":"de-DE"}}}`
+	status, body := curlAs("translate-mcp", "", "-H", "Mcp-Method: tools/call", "-H", "Mcp-Name: translate_v1",
+		"-H", "Content-Type: application/json", "-H", "Accept: application/json, text/event-stream",
+		"-H", "MCP-Protocol-Version: 2026-07-28", "-H", bearer, "-d", call,
+		strings.Replace(url, "/v1/interfaces/translate/v1", "/mcp", 1))
+	Expect(status).To(Equal("200"), body)
+	Expect(body).To(ContainSubstring(`"structuredContent":{`))
+	Expect(body).To(ContainSubstring(`"translation"`))
+	Expect(body).NotTo(ContainSubstring(`"isError":true`))
+}
+
 func chatSession(args []string, url string) {
 	status, out := curlAs("chat-1", "", slices.Concat([]string{"-D", "-"}, args, []string{url})...)
 	Expect(status).To(Equal("200"), out)

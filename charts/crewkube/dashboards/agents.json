@@ -730,6 +730,78 @@
           "legendFormat": "{{memory}} {{operation}}"
         }
       ]
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Egress gateway requests per second",
+      "description": "Tool requests to servers outside the cluster through the namespace's egress gateway, by ToolProvider and HTTP status.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 72
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (toolprovider, status) (rate(crewkube_egress_gateway_requests_total{namespace=~\"$namespace\", agent=~\"$agent\"}[$__rate_interval]))",
+          "legendFormat": "{{toolprovider}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Adapter calls per second",
+      "description": "Calls that arrived over MCP or A2A, by adapter and the HTTP status of the interface route they map to.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 72
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (adapter, status) (rate(crewkube_gate_adapter_calls_total{namespace=~\"$namespace\", agent=~\"$agent\"}[$__rate_interval]))",
+          "legendFormat": "{{adapter}} {{status}}"
+        }
+      ]
     }
   ]
 }

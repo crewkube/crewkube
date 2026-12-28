@@ -1,0 +1,25 @@
+# The blueprint plus the carrier's tracking tool, an MCP server outside the cluster that the agent
+# reaches only through the namespace's egress gateway.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: logistics
+resources:
+  - ../shipment-exceptions
+  - carrier.yaml
+patches:
+  - target:
+      kind: Agent
+      name: shipment-exceptions
+    patch: |-
+      - op: add
+        path: /spec/tools
+        value:
+          - name: trackParcel
+            description: The carrier's full tracking history of a parcel, with each scan's place and time.
+            target:
+              toolProvider:
+                name: carrier
+                tool: track_parcel
+      - op: add
+        path: /spec/limits/budget/maxToolCalls
+        value: 2

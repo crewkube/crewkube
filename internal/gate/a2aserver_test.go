@@ -95,6 +95,9 @@ func TestA2AAdapterSync(t *testing.T) {
 	if d := task.Artifacts[0].Parts[0].Data(); !strings.Contains(toJSON(t, d), "hello over A2A") {
 		t.Errorf("output: %v", d)
 	}
+	if m := scrape(t, e.gate); !strings.Contains(m, `crewkube_gate_adapter_calls_total{adapter="a2a",status="200"} 1`) {
+		t.Errorf("no adapter metric: %s", m)
+	}
 
 	// Two interfaces the caller may call: the message must name one.
 	_, err = c.SendMessage(t.Context(), a2aMessage("", map[string]any{"prompt": "hi"}))

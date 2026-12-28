@@ -23,6 +23,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -75,6 +76,7 @@ func (g *Gate) mcpAdapter(self http.Handler) http.Handler {
 					args = []byte(`{}`)
 				}
 				rec := callSelf(ctx, self, headers, http.MethodPost, path, args, nil)
+				g.metrics.adapters.WithLabelValues("mcp", strconv.Itoa(rec.Code)).Inc()
 				return mcpResult(rec), nil
 			})
 		}

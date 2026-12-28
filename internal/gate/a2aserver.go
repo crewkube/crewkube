@@ -23,6 +23,7 @@ import (
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
@@ -100,7 +101,9 @@ func (s *a2aServer) card(w http.ResponseWriter, r *http.Request) {
 // call sends one request to the gate's own HTTP API with the A2A request's headers.
 func (s *a2aServer) call(ctx context.Context, method, path string, body []byte, extra http.Header) *httptest.ResponseRecorder {
 	h, _ := ctx.Value(a2aHeadersKey{}).(http.Header)
-	return callSelf(ctx, s.self, h, method, path, body, extra)
+	rec := callSelf(ctx, s.self, h, method, path, body, extra)
+	s.g.metrics.adapters.WithLabelValues("a2a", strconv.Itoa(rec.Code)).Inc()
+	return rec
 }
 
 // problemError maps a refused request to an A2A error.

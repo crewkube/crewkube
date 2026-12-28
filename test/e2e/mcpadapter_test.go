@@ -33,6 +33,10 @@ import (
 const namedIssuers = `userIssuers=[{"name":"login","issuer":"http://issuer.crewkube-demo.svc","audience":"crewkube-test","usernameClaim":"preferred_username"}]`
 
 // Acceptance rows MCP adapter and Outside callers (0001 §13).
+// mcpMeta: MCP 2026-07-28 is stateless, so every request names its protocol version and client.
+const mcpMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
+	`"io.modelcontextprotocol/clientInfo":{"name":"e2e","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}`
+
 var _ = Describe("MCP adapter", Ordered, func() {
 	BeforeAll(func() {
 		deployAgent()
@@ -73,11 +77,8 @@ var _ = Describe("MCP adapter", Ordered, func() {
 			"Accept: application/json, text/event-stream", "-H", "MCP-Protocol-Version: 2026-07-28",
 			"-H", "Authorization: Bearer "+token, "-d", body, "http://outside/mcp")...)
 	}
-	// MCP 2026-07-28 is stateless: every request names its protocol version.
-	const meta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
-		`"io.modelcontextprotocol/clientInfo":{"name":"e2e","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}`
-	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{` + meta + `}}`
-	const callAsk = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{` + meta +
+	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{` + mcpMeta + `}}`
+	const callAsk = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{` + mcpMeta +
 		`,"name":"ask_v1","arguments":{"prompt":"Say hello"}}}`
 	audience := fmt.Sprintf("crewkube.com/%s/outside", agentNS)
 

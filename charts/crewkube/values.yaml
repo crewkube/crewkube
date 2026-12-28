@@ -39,8 +39,8 @@ agents:
   # OTLP/HTTP collector URL for every agent's traces, e.g. http://otel-collector.monitoring:4318.
   # Empty: no traces are exported (the audit log line is written either way).
   otlpEndpoint: ""
-  # A Prometheus Operator PodMonitor for every agent's gate metrics, with the labels agent and
-  # namespace that the dashboards use. Needs the PodMonitor CRD.
+  # Prometheus Operator PodMonitors for every agent's gate metrics, with the labels agent and
+  # namespace that the dashboards use, and for the generated model and egress gateways. Needs the PodMonitor CRD.
   podMonitor:
     enabled: false
   # Agents in workload mode OnDemand scale to zero with KEDA and its HTTP add-on, installed here.

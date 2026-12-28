@@ -20,13 +20,14 @@ Each blueprint has its own namespace and names a ModelProvider called `model`: s
 | [lead-qualification](lead-qualification/) | Rate sales leads with CRM data | A CRM's MCP server as `ToolProvider`, decision interface, tool-call budget | v0.2, runnable |
 | [contract-review](contract-review/) | Check contracts against the legal playbook | A Skill as playbook (OCI-ready), clauses rated by risk | v0.1, runnable |
 | [catalog-enrichment](catalog-enrichment/) | Write product listings from supplier data | Asynchronous batches, backpressure with `429` and `Retry-After`, token budget | v0.2, runnable |
-| [translation](translation/) | Translate texts with a fixed glossary | A Skill as glossary, locales in the input schema, a small model | v0.1, runnable |
+| [translation](translation/) | Translate texts with a fixed glossary | A Skill as glossary, locales in the input schema, a small model, the agent as an MCP tool | v0.1, runnable |
 | [hr-assistant](hr-assistant/) | Answer employees' HR questions | User context passed to the HR system, never to the prompt; output guardrail | v0.2, runnable |
 | [claim-intake](claim-intake/) | Prepare and route insurance claims | A peer agent with a decision interface, shared budget, PII redaction | v0.2, runnable |
 | [meeting-notes](meeting-notes/) | Turn meeting notes into tasks | A task tracker's API as a tool, typed action items | v0.2, runnable |
 | [review-analysis](review-analysis/) | Rate the sentiment of product reviews | Decision interface and its metric for dashboards, PII redaction | v0.2, runnable |
 | [rubric-grading](rubric-grading/) | Suggest grades and feedback on essays | A Skill as rubric, typed scores, a teacher decides | v0.1, runnable |
 | [shipment-exceptions](shipment-exceptions/) | Decide the next step for failed deliveries | Decision interface with examples, idempotent event posts | v0.2, runnable |
+| [carrier-tracking](carrier-tracking/) | Check the carrier's tracking before deciding | A tool outside the cluster through the egress gateway, its key only in the gateway, a blueprint built on another | v0.5, runnable |
 | [chat-assistant](chat-assistant/) | Chat with an assistant | Sessions, streaming, long-term memory, guardrails | v0.3, runnable (memory v0.4) |
 | [log-monitoring](log-monitoring/) | Explain alerts from Loki and Grafana | Events from Alertmanager, Loki as a tool, decisions | v0.3, runnable |
 | [incident-flow](incident-flow/) | Investigate an incident end to end | `Flow`: parallel steps, routing, approval | v0.3, runnable |

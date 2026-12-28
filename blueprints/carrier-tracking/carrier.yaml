@@ -1,0 +1,24 @@
+# The carrier's API key. Only the ToolProvider may use it, and only the egress gateway holds it:
+# agent Pods never see it. Replace the value with your key.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: carrier-key
+  annotations:
+    crewkube.com/usable-by: toolprovider/carrier
+stringData:
+  key: replace-with-your-carrier-api-key
+---
+# The carrier's tracking API as an MCP server on the internet. An https URL outside the cluster makes
+# CrewKube route the agent's calls through the namespace's egress gateway, which adds the key.
+apiVersion: crewkube.com/v1alpha1
+kind: ToolProvider
+metadata:
+  name: carrier
+spec:
+  protocol: mcp
+  url: https://mcp.carrier.example/mcp
+  credentialRef:
+    name: carrier-key
+    key: key
+    header: X-Api-Key
