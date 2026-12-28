@@ -478,13 +478,15 @@ func (e *execution) loadSkill(call toolCall) string {
 // the output schema as response_format gets the call again without it; the system prompt names the
 // schema and nano validates the answer (0001 §5), and later calls skip response_format.
 // A call that offers tools never sends response_format: servers with constrained decoding,
-// such as Ollama and vLLM, apply it to every token, so the model could never call a tool.
+// such as Ollama and vLLM, apply it to every token, so the model could never call a tool. The Messages
+// API applies output_config only to the final answer, so it is sent with tools too.
 func (e *execution) chat(ctx context.Context, messages []message, tools []tool) (message, error) {
 	if l := e.limits; l != nil && (l.ModelCalls > 0 && e.modelCalls >= l.ModelCalls || l.Tokens > 0 && e.tokens >= l.Tokens) {
 		return message{}, &failure{status: http.StatusUnprocessableEntity, code: protocol.BudgetExceeded,
 			detail: fmt.Sprintf("limit reached after %d model calls and %d tokens", e.modelCalls, e.tokens)}
 	}
-	structured := !e.iface.text && !e.nano.noResponseFormat.Load() && len(tools) == 0
+	structured := !e.iface.text && !e.nano.noResponseFormat.Load() &&
+		(len(tools) == 0 || e.nano.cfg.Model.Protocol == protocol.AnthropicMessages)
 	reply, status, err := e.call(ctx, messages, tools, structured)
 	if status == http.StatusBadRequest && structured {
 		if reply, _, err = e.call(ctx, messages, tools, false); err == nil {
@@ -553,6 +555,10 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 	if anthropic {
 		req := anthropicBody(model.Name, messages, tools)
 		req.Temperature, req.MaxTokens = settings.Temperature, e.maxTokens(cmp.Or(settings.MaxOutputTokens, anthropicMaxTokens))
+		if structured {
+			req.OutputConfig = &anthropicOutputConfig{Format: anthropicFormat{Type: "json_schema", Schema: e.iface.outputRaw}}
+		}
+		req.Stream = e.onDelta != nil
 		body, path = req, "/v1/messages"
 	} else {
 		// Token probabilities only for decisions, where they give the confidence (0001 §3).
@@ -606,7 +612,13 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 	var ok bool
 	if anthropic {
 		var answer anthropicResponse
-		if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
+		var err error
+		if e.onDelta != nil {
+			answer, err = readAnthropicStream(resp.Body, e.onDelta)
+		} else {
+			err = json.NewDecoder(resp.Body).Decode(&answer)
+		}
+		if err != nil {
 			return message{}, 0, usage{}, contextFailure(ctx, "the model's answer could not be read")
 		}
 		reply, u, ok = answer.reply()

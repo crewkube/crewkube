@@ -482,3 +482,47 @@ func TestEmbeddings(t *testing.T) {
 		t.Errorf("embeddings are recorded and use up no reply: %d %d", len(s.Requests()), s.next)
 	}
 }
+
+func TestMessagesStream(t *testing.T) {
+	s := New(Reply{Text: "Hello"},
+		Reply{ToolCalls: []ToolCall{{ID: "call_1", Name: "lookupOrder", Arguments: `{"id":"42"}`}}},
+		Reply{FromSchema: true})
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	stream := func(req string) string {
+		resp, err := http.Post(srv.URL+messagesPath, "application/json", strings.NewReader(req))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.Header.Get("Content-Type") != "text/event-stream" {
+			t.Errorf("content type %s", resp.Header.Get("Content-Type"))
+		}
+		body, _ := io.ReadAll(resp.Body)
+		return string(body)
+	}
+	body := stream(`{"model":"m","stream":true,"messages":[]}`)
+	for _, want := range []string{"event: message_start\ndata: ", `"input_tokens":10`, `"text":"He","type":"text_delta"`,
+		`"text":"llo","type":"text_delta"`, "event: content_block_stop", `"stop_reason":"end_turn"`, `"output_tokens":5`,
+		"event: message_stop"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("text stream has no %q: %s", want, body)
+		}
+	}
+	body = stream(`{"model":"m","stream":true,"messages":[]}`)
+	if !strings.Contains(body, `"content_block":{"type":"tool_use","id":"call_1","name":"lookupOrder","input":{}}`) ||
+		!strings.Contains(body, `"partial_json":"{\"id`) || !strings.Contains(body, `"stop_reason":"tool_use"`) {
+		t.Errorf("tool stream: %s", body)
+	}
+	// An Anthropic output_config format asks for structured output like response_format.
+	_, _, out := post(t, srv, messagesPath, `{"model":"m","messages":[],"output_config":{"format":{"type":"json_schema",`+
+		`"schema":{"type":"object","properties":{"state":{"enum":["open"]}},"required":["state"]}}}}`)
+	if text := get(t, out, "content", 0, "text"); text != `{"state":"open"}` {
+		t.Errorf("structured answer %v", out)
+	}
+	s.RefuseResponseFormat = true
+	status, _, _ := post(t, srv, messagesPath, `{"model":"m","messages":[],"output_config":{"format":{}}}`)
+	if status != http.StatusBadRequest {
+		t.Errorf("a refused output_config: %d", status)
+	}
+}

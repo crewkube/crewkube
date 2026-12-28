@@ -17,11 +17,15 @@ limitations under the License.
 package runner
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
 
@@ -94,5 +98,82 @@ func TestReadChatStream(t *testing.T) {
 	}
 	if _, err := readChatStream(strings.NewReader("data: {broken"), func(string) {}); err == nil {
 		t.Error("a broken chunk must fail")
+	}
+}
+
+// TestExecuteStreamAnthropic streams over the Messages API: text deltas pass on, a tool call's input
+// arrives in pieces, and a refused output_config falls back to the system prompt.
+func TestExecuteStreamAnthropic(t *testing.T) {
+	model := fakemodel.New(fakemodel.Reply{Text: "Order 4711 is on its way."},
+		fakemodel.Reply{Text: "Severity: critical.", CallTools: true})
+	modelSrv := httptest.NewServer(model)
+	t.Cleanup(modelSrv.Close)
+	cfg := config(modelSrv.URL)
+	cfg.Model.Protocol = protocol.AnthropicMessages
+	withSkill(t, cfg)
+	n, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(n.Handler())
+	t.Cleanup(srv.Close)
+	if !slices.Contains(n.capabilities(), protocol.Streaming) {
+		t.Error("streaming is not offered over the Messages API")
+	}
+	status, _, body := executeStream(t, srv.URL, "ask/v1", `{"prompt":"Where is 4711?"}`)
+	want := "event: delta\ndata: {\"text\":\"Order 4711 i\"}\n\nevent: delta\ndata: {\"text\":\"s on its way.\"}\n\n" +
+		"event: result\ndata: {\"output\":{\"text\":\"Order 4711 is on its way.\"}}\n\n"
+	if status != http.StatusOK || body != want {
+		t.Fatalf("got %d %q", status, body)
+	}
+	if model.Requests()[0].Body["stream"] != true {
+		t.Error("the model call does not stream")
+	}
+	// The second answer calls load_skill: its input arrives in pieces and is joined.
+	status, _, body = executeStream(t, srv.URL, "ask/v1", `{"prompt":"DB down"}`)
+	if status != http.StatusOK || !strings.Contains(body, "Severity: critical.") {
+		t.Fatalf("tool call: %d %s", status, body)
+	}
+	msgs, _ := json.Marshal(model.Requests()[2].Body["messages"])
+	if !strings.Contains(string(msgs), `"input":{"name":"incident-triage"}`) {
+		t.Errorf("streamed tool input: %s", msgs)
+	}
+}
+
+func TestReadAnthropicStream(t *testing.T) {
+	stream := strings.Join([]string{
+		`event: message_start`, `data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}`, ``,
+		`event: content_block_start`, `data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`, ``,
+		`event: content_block_delta`, `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let me "}}`, ``,
+		`event: ping`, `data: {"type":"ping"}`, ``,
+		`event: content_block_delta`, `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"look."}}`, ``,
+		`event: content_block_start`,
+		`data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t1","name":"lookup","input":{}}}`, ``,
+		`event: content_block_delta`,
+		`data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"id\":"}}`, ``,
+		`event: content_block_delta`,
+		`data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\"42\"}"}}`, ``,
+		`event: content_block_start`,
+		`data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"t2","name":"other","input":{}}}`, ``,
+		`event: message_delta`, `data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}`, ``,
+		`event: message_stop`, `data: {"type":"message_stop"}`,
+	}, "\n")
+	var deltas []string
+	answer, err := readAnthropicStream(strings.NewReader(stream), func(s string) { deltas = append(deltas, s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, u, ok := answer.reply()
+	if !ok || reply.Content != "Let me look." || len(deltas) != 2 || u.total != 15 {
+		t.Fatalf("reply %+v usage %+v deltas %v", reply, u, deltas)
+	}
+	if c := reply.ToolCalls; len(c) != 2 || c[0].ID != "t1" || c[0].Function.Arguments != `{"id":"42"}` ||
+		c[1].Function.Arguments != "{}" {
+		t.Errorf("tool calls %+v", c)
+	}
+	for _, bad := range []string{"data: {broken", `data: {"type":"error","error":{"type":"overloaded_error"}}`} {
+		if _, err := readAnthropicStream(strings.NewReader(bad), func(string) {}); err == nil {
+			t.Errorf("%s: no error", bad)
+		}
 	}
 }

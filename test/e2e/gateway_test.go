@@ -148,6 +148,16 @@ var _ = Describe("Model gateway", Ordered, func() {
 		status, body := post("call-messages", "http://messages/v1/interfaces/ask/v1", token("caller", "crewkube.com/"+agentNS))
 		Expect(status).To(Equal("200"), body)
 		Expect(body).To(ContainSubstring("Hello from the fake model"))
+
+		// nano streams over the Messages API too: the text arrives in deltas before the output.
+		status, body = curlAs("stream-messages", "", "-N", "-H", "Accept: text/event-stream", "-H", "Content-Type: application/json",
+			"-H", "Authorization: Bearer "+token("caller", "crewkube.com/"+agentNS), "-d", `{"prompt":"Say hello"}`,
+			"http://messages/v1/interfaces/ask/v1")
+		Expect(status).To(Equal("200"), body)
+		delta, output := strings.Index(body, "event: delta\n"), strings.Index(body, "event: output\n")
+		Expect(delta).To(BeNumerically(">=", 0), body)
+		Expect(output).To(BeNumerically(">", delta), body)
+		Expect(body[output:]).To(ContainSubstring("Hello from the fake model"))
 	})
 
 	It("refuses a call without a gate token of an Agent its provider admits", func() {

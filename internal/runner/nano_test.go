@@ -553,8 +553,13 @@ func TestAnthropicMessages(t *testing.T) {
 	if first.Body["max_tokens"] == nil || !strings.Contains(first.Body["system"].(string), "You help with orders.") {
 		t.Errorf("body: %v", first.Body)
 	}
-	if _, ok := reqs[1].Body["response_format"]; ok || !strings.Contains(reqs[1].Body["system"].(string), "JSON Schema") {
-		t.Errorf("structured output is asked for in the system prompt: %v", reqs[1].Body)
+	format, _ := json.Marshal(reqs[1].Body["output_config"])
+	if _, ok := reqs[1].Body["response_format"]; ok || !strings.Contains(reqs[1].Body["system"].(string), "JSON Schema") ||
+		!strings.Contains(string(format), `{"format":{"schema":{`) || !strings.Contains(string(format), `"type":"json_schema"`) {
+		t.Errorf("structured output is asked for in output_config and the system prompt: %v", reqs[1].Body)
+	}
+	if _, ok := reqs[2].Body["output_config"]; ok {
+		t.Errorf("a text interface asks for no output format: %v", reqs[2].Body)
 	}
 	tools, _ := json.Marshal(reqs[2].Body["tools"])
 	if !strings.Contains(string(tools), `"input_schema"`) || !strings.Contains(string(tools), `"name":"load_skill"`) {

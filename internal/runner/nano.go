@@ -211,12 +211,8 @@ type failure struct {
 func (f *failure) Error() string { return f.code + ": " + f.detail }
 
 // capabilities are the optional features nano offers for its configuration (0002 §6).
-// shortcut: no streaming over the Anthropic Messages API yet; its answers arrive as the final event only.
 func (n *Nano) capabilities() []string {
-	if n.cfg.Model.Protocol == protocol.OpenAIChat {
-		return []string{protocol.TokenProbabilities, protocol.History, protocol.Streaming}
-	}
-	return []string{protocol.TokenProbabilities, protocol.History}
+	return []string{protocol.TokenProbabilities, protocol.History, protocol.Streaming}
 }
 
 // execute serves /v1/execute and, with stream, /v1/execute/stream (0002 §3.5).

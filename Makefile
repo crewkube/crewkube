@@ -116,14 +116,8 @@ POSTGRES_PORT ?= 55432
 
 .PHONY: test-postgres
 test-postgres: ## Run the PostgreSQL store tests against a throwaway PostgreSQL container (make test skips them).
-	-@$(CONTAINER_TOOL) rm -f crewkube-test-postgres >/dev/null 2>&1
-	$(CONTAINER_TOOL) run -d --name crewkube-test-postgres -p 127.0.0.1:$(POSTGRES_PORT):5432 \
-		-e POSTGRES_USER=crewkube -e POSTGRES_PASSWORD=test-only -e POSTGRES_DB=crewkube $(POSTGRES_IMAGE) >/dev/null
-	rc=0; for i in $$(seq 30); do $(CONTAINER_TOOL) exec crewkube-test-postgres pg_isready -U crewkube -d crewkube >/dev/null 2>&1 && break; sleep 1; done; \
-	sleep 1; $(CONTAINER_TOOL) exec crewkube-test-postgres psql -U crewkube -d crewkube -qc 'CREATE EXTENSION vector' || rc=$$?; \
-	CREWKUBE_TEST_POSTGRES_URL=postgresql://crewkube:test-only@127.0.0.1:$(POSTGRES_PORT)/crewkube \
-		go test -race -count=1 -run 'Postgres|Backends|TestAsyncRun|TestResume|TestErase' ./internal/... || rc=$$?; \
-	$(CONTAINER_TOOL) rm -f crewkube-test-postgres >/dev/null; exit $$rc
+	@$(MAKE) --no-print-directory store-tests STORES=postgres \
+		GO_TEST="go test -race -count=1 -run 'Postgres|Backends|TestAsyncRun|TestResume|TestErase' ./internal/..."
 
 # Redis 8 with its Query Engine for the store tests of make test-redis, pinned like every image the tests run.
 REDIS_IMAGE ?= redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
@@ -131,13 +125,32 @@ REDIS_PORT ?= 56379
 
 .PHONY: test-redis
 test-redis: ## Run the Redis store tests (memory, the StateStore check) against a throwaway Redis container (make test skips them).
-	-@$(CONTAINER_TOOL) rm -f crewkube-test-redis >/dev/null 2>&1
-	$(CONTAINER_TOOL) run -d --name crewkube-test-redis -p 127.0.0.1:$(REDIS_PORT):6379 $(REDIS_IMAGE) \
-		redis-server --save '' --requirepass test-only >/dev/null
-	rc=0; for i in $$(seq 30); do $(CONTAINER_TOOL) exec crewkube-test-redis redis-cli -a test-only --no-auth-warning ping >/dev/null 2>&1 && break; sleep 1; done; \
-	CREWKUBE_TEST_REDIS_URL=redis://default:test-only@127.0.0.1:$(REDIS_PORT) \
-		go test -race -count=1 -run 'Redis|Backends' ./internal/... || rc=$$?; \
-	$(CONTAINER_TOOL) rm -f crewkube-test-redis >/dev/null; exit $$rc
+	@$(MAKE) --no-print-directory store-tests STORES=redis GO_TEST="go test -race -count=1 -run 'Redis|Backends' ./internal/..."
+
+.PHONY: test-stores
+test-stores: ## Run every gate test with both stores and report its coverage, then the operator's store tests; CI runs this.
+	@$(MAKE) --no-print-directory store-tests STORES="postgres redis" \
+		GO_TEST="go test -race -count=1 -cover ./internal/gate/ && go test -race -count=1 -run 'Postgres|Redis' ./internal/controller/"
+
+# store-tests starts the STORES (postgres, redis) as throwaway containers, runs GO_TEST with their URLs, and removes them.
+.PHONY: store-tests
+store-tests:
+	rc=0; \
+	case " $(STORES) " in *" postgres "*) \
+		$(CONTAINER_TOOL) rm -f crewkube-test-postgres >/dev/null 2>&1; \
+		$(CONTAINER_TOOL) run -d --name crewkube-test-postgres -p 127.0.0.1:$(POSTGRES_PORT):5432 \
+			-e POSTGRES_USER=crewkube -e POSTGRES_PASSWORD=test-only -e POSTGRES_DB=crewkube $(POSTGRES_IMAGE) >/dev/null; \
+		for i in $$(seq 30); do $(CONTAINER_TOOL) exec crewkube-test-postgres pg_isready -U crewkube -d crewkube >/dev/null 2>&1 && break; sleep 1; done; \
+		sleep 1; $(CONTAINER_TOOL) exec crewkube-test-postgres psql -U crewkube -d crewkube -qc 'CREATE EXTENSION vector' || rc=$$?; \
+		export CREWKUBE_TEST_POSTGRES_URL=postgresql://crewkube:test-only@127.0.0.1:$(POSTGRES_PORT)/crewkube;; esac; \
+	case " $(STORES) " in *" redis "*) \
+		$(CONTAINER_TOOL) rm -f crewkube-test-redis >/dev/null 2>&1; \
+		$(CONTAINER_TOOL) run -d --name crewkube-test-redis -p 127.0.0.1:$(REDIS_PORT):6379 $(REDIS_IMAGE) \
+			redis-server --save '' --requirepass test-only >/dev/null; \
+		for i in $$(seq 30); do $(CONTAINER_TOOL) exec crewkube-test-redis redis-cli -a test-only --no-auth-warning ping >/dev/null 2>&1 && break; sleep 1; done; \
+		export CREWKUBE_TEST_REDIS_URL=redis://default:test-only@127.0.0.1:$(REDIS_PORT);; esac; \
+	if [ $$rc = 0 ]; then $(GO_TEST) || rc=$$?; fi; \
+	$(CONTAINER_TOOL) rm -f crewkube-test-postgres crewkube-test-redis >/dev/null 2>&1; exit $$rc
 
 .PHONY: smoke
 smoke: setup-test-e2e ## Opt-in: the agent against a real small model (Ollama, Qwen3 0.6B); downloads about 4 GB.

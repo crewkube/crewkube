@@ -105,7 +105,8 @@ type Server struct {
 	// APIKey, when set, is required in the Authorization (bearer), x-api-key, or api-key header,
 	// as a provider requires its key; without it the answer is 401.
 	APIKey string
-	// RefuseResponseFormat answers 400 to a request with a response_format, as providers do that
+	// RefuseResponseFormat answers 400 to a request with a response_format or an Anthropic
+	// output_config format, as providers do that
 	// refuse a schema, without using up a reply.
 	RefuseResponseFormat bool
 	// ServedModel, when set, names the model in every answer instead of the requested one, as a
@@ -200,7 +201,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.embed(w, r, body)
 		return
 	}
-	if _, ok := body["response_format"]; ok && s.RefuseResponseFormat {
+	if s.RefuseResponseFormat && (body["response_format"] != nil || body["output_config"] != nil) {
 		writeError(w, anthropic, http.StatusBadRequest, "response_format is not supported")
 		return
 	}
@@ -237,7 +238,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, responseObject(reply, model, n))
 		return
 	}
-	if stream && !anthropic {
+	if stream && anthropic {
+		writeMessagesStream(w, messagesResponse(reply, model, n))
+		return
+	}
+	if stream {
 		options, _ := body["stream_options"].(map[string]any)
 		withUsage, _ := options["include_usage"].(bool)
 		writeStream(w, reply, model, n, withUsage)
@@ -436,11 +441,61 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// requestedSchema is the output schema of a Chat Completions response_format or an Anthropic
+// output_config format.
 func requestedSchema(body map[string]any) (map[string]any, bool) {
 	rf, _ := body["response_format"].(map[string]any)
 	js, _ := rf["json_schema"].(map[string]any)
-	sch, ok := js["schema"].(map[string]any)
+	if sch, ok := js["schema"].(map[string]any); ok {
+		return sch, true
+	}
+	oc, _ := body["output_config"].(map[string]any)
+	format, _ := oc["format"].(map[string]any)
+	sch, ok := format["schema"].(map[string]any)
 	return sch, ok
+}
+
+// writeMessagesStream answers a streaming Messages request with the events of the Anthropic API:
+// message_start with the input tokens, each block's start, its text in two text_delta events or its
+// tool input as input_json_delta events, its stop, then message_delta with the output tokens and
+// message_stop. Every event is flushed on its own.
+func writeMessagesStream(w http.ResponseWriter, m message) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	send := func(event string, data any) {
+		b, _ := json.Marshal(data)
+		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}
+	start := m
+	start.Content, start.StopReason = []contentBlock{}, ""
+	start.Usage.OutputTokens = 0
+	send("message_start", map[string]any{"type": "message_start", "message": start})
+	for i, b := range m.Content {
+		empty := b
+		empty.Text, empty.Input = "", json.RawMessage(`{}`)
+		if b.Type == "text" {
+			empty.Input = nil
+		}
+		send("content_block_start", map[string]any{"type": "content_block_start", fieldIndex: i, "content_block": empty})
+		delta := func(d map[string]any) {
+			send("content_block_delta", map[string]any{"type": "content_block_delta", fieldIndex: i, "delta": d})
+		}
+		if b.Type == "text" {
+			half := len(b.Text) / 2
+			delta(map[string]any{"type": "text_delta", "text": b.Text[:half]})
+			delta(map[string]any{"type": "text_delta", "text": b.Text[half:]})
+		} else {
+			half := len(b.Input) / 2
+			delta(map[string]any{"type": "input_json_delta", "partial_json": string(b.Input[:half])})
+			delta(map[string]any{"type": "input_json_delta", "partial_json": string(b.Input[half:])})
+		}
+		send("content_block_stop", map[string]any{"type": "content_block_stop", fieldIndex: i})
+	}
+	send("message_delta", map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": m.StopReason},
+		"usage": map[string]int{"output_tokens": m.Usage.OutputTokens}})
+	send("message_stop", map[string]any{"type": "message_stop"})
 }
 
 // instanceOf returns a minimal value that matches the schema, for the schemas tests use; an enum answers
