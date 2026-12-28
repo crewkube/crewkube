@@ -111,7 +111,7 @@ Small models served inside the cluster, such as Qwen3 4B on vLLM or Ollama, are 
 
 ### Other protocols
 
-Adapters for MCP and A2A (planned) expose the same interfaces with the same authorization, so MCP and A2A clients can call an agent without a second contract.
+Adapters for MCP and A2A expose the same interfaces with the same authorization, so MCP and A2A clients can call an agent without a second contract. From v0.5, every agent speaks [A2A](../reference/http-api.md#a2a) at `/a2a`: an interface version is a skill of its agent card, an async run is a task, a session is a context; the MCP adapter follows.
 
 <figure markdown="span" id="figure-3-2">
   ![HTTP, MCP, and A2A clients share one canonical contract through the gate](../assets/diagrams/protocol-adapters.svg)

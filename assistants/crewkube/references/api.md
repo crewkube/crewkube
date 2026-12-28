@@ -425,6 +425,8 @@ Every agent's Service listens on port 80. Every route except `/health/*` needs `
 | `GET /v1/knowledge/{name}` | For an editor of an [AgentKnowledge](#agentknowledge) the agent uses: `{"records": [...]}` with key, text, source, editor, times, and digests, newest first, at most 1,000. See [Knowledge](#knowledge). |
 | `PUT /v1/knowledge/{name}/records/{key}` | Writes one record, `{"text", "source"?}`: `201` for a new key, `200` for a replaced one, `{"key", "digest", "previous"}`. |
 | `DELETE /v1/knowledge/{name}/records/{key}` | Deletes one record: `{"deleted": <key>}`, or `404`. |
+| `POST /a2a` | The [A2A adapter](#a2a): A2A 1.0 over JSON-RPC. |
+| `GET /.well-known/agent-card.json` | The A2A agent card, with one skill per interface version the caller may call. |
 | `GET /health/live`, `GET /health/ready` | Probes. |
 
 ### Headers
@@ -463,6 +465,20 @@ An interface with a `session` keeps a conversation ([Sessions](https://crewkube.
 ### Knowledge
 
 `/v1/knowledge/{name}` answers only the knowledge's `editors`, any other caller `403 Forbidden`; being allowed on an interface is neither needed nor enough. A write runs the knowledge's guardrails (`422 GuardrailViolation`), and a text over 8 KiB or an invalid key is `400 InvalidInput`. In a vector knowledge, the gate embeds the text before it stores it; a failing embedding model is `502 ModelUnavailable`.
+
+### A2A
+
+From v0.5, every agent also speaks [A2A](https://a2a-protocol.org) 1.0 over JSON-RPC at `/a2a`, on the same port, token, caller checks, schemas, guardrails, budgets, and audit as the HTTP routes: each method is answered by the route it maps to.
+
+| A2A | CrewKube |
+|---|---|
+| Agent card (`GET /.well-known/agent-card.json`) | Served to authenticated callers only. Skill ID = `<interface>/<version>` for each interface version the caller may call. |
+| `SendMessage` | A call. The input is the message's first data part, else its text as `{"prompt": "<text>"}`. The metadata key `crewkube.com/interface` names the interface as `<name>/<version>`; a caller that may call just one interface may leave it out. The answer is a task: `completed` with the output as one data part, or `failed` with the problem's code and detail when the run started and failed. A call refused before it ran (input, caller, user context) is an A2A error instead. |
+| `returnImmediately: true` | An [asynchronous run](#asynchronous-runs): a `submitted` task whose ID is the run ID. |
+| Task ID | The run ID. `GetTask` reads the run (`submitted`, `working`, `completed`, `failed`, `canceled`); `CancelTask` cancels it. Only the caller (and user) that started it can read or cancel it. |
+| Context ID | The [session](#sessions) ID, for an interface with a `session`: a message without one starts a session, a message with it continues it (synchronous only). Without a session, the context ID is the run ID. |
+
+Not offered: streaming (`SendStreamingMessage`, `SubscribeToTask`), push notifications, `ListTasks` (use `GET /v1/runs`), the extended agent card, and messages to an existing task (a task is one call). User context and call chain go in the same headers as over HTTP.
 
 ### Errors
 

@@ -321,6 +321,9 @@ func (g *Gate) Public() http.Handler {
 	mux.HandleFunc("GET /v1/sessions/{id}", g.getSession)
 	mux.HandleFunc("DELETE /v1/sessions/{id}", g.deleteSession)
 	g.discovery(mux)
+	a2aAdapter := &a2aServer{g: g, self: mux}
+	mux.Handle("POST /a2a", a2aAdapter.handler())
+	mux.HandleFunc("GET /.well-known/agent-card.json", a2aAdapter.card)
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /health/ready", g.ready)
 	// The kubelet cannot reach the runner's loopback port, so the runner's liveness probe comes through here.
