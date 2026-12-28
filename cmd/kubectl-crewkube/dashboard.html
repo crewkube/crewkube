@@ -1,0 +1,110 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CrewKube · {{.Namespace}}</title>
+<style>
+body{font:14px/1.45 system-ui,sans-serif;margin:0;color:#0d0d0d;background:#fff}
+header{background:#0b1a4a;color:#fff;padding:.7rem 1.5rem}header a{color:#fff;text-decoration:none;font-weight:600}
+main{padding:1rem 1.5rem;max-width:72rem}a{color:#0035fa}h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:1.6rem}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.3rem .6rem;border-bottom:1px solid #e3e6ec;vertical-align:top}
+th{font-weight:600;color:#64748b}.note{background:#fff7e6;border-left:3px solid #d97706;padding:.4rem .7rem;margin:.4rem 0}
+code{font:12px ui-monospace,monospace}.muted{color:#64748b}
+@media (prefers-color-scheme:dark){body{background:#10131a;color:#e6e9f0}a{color:#6f8dff}th,td{border-color:#2a2f3a}.note{background:#2a2110}}
+</style>
+</head>
+<body>
+<header><a href="/">CrewKube</a> · namespace {{.Namespace}} <span class="muted">· read-only</span></header>
+<main>
+{{range .Notes}}<p class="note">{{.}}</p>{{end}}
+{{end}}
+
+{{define "foot"}}</main>
+</body>
+</html>
+{{end}}
+
+{{define "edges"}}{{if .}}<table><tr><th>From</th><th>To</th><th>Via</th></tr>
+{{range .}}<tr><td>{{.From}}</td><td>{{.To}}</td><td>{{.Via}}</td></tr>
+{{end}}</table>{{else}}<p class="muted">No callers or tools.</p>{{end}}{{end}}
+
+{{define "overview"}}{{template "head" .}}
+<h1>Agents</h1>
+{{if .Agents}}<table><tr><th>Agent</th><th>Status</th><th>Revision</th><th>Model</th><th>Interfaces</th></tr>
+{{range .Agents}}<tr><td><a href="/agents/{{.Name}}">{{.Name}}</a></td><td>{{ready .Status.Conditions}}</td>
+<td>{{.Status.Revision}}</td><td>{{.Spec.Model.Provider}} {{.Spec.Model.Name}}</td>
+<td>{{range .Spec.Interfaces}}{{.Name}}/{{.Version}} {{end}}</td></tr>
+{{end}}</table>{{else}}<p class="muted">No agents.</p>{{end}}
+<h2>Agent graph</h2>
+{{template "edges" .Edges}}
+<h2>Skills</h2>
+{{if .Skills}}<table><tr><th>Skill</th><th>Description</th><th>Source</th><th>Used by</th></tr>
+{{range .Skills}}<tr><td>{{.Name}}</td><td>{{.Description}}</td><td>{{.Source}}</td><td>{{range .UsedBy}}{{.}} {{end}}</td></tr>
+{{end}}</table>{{else}}<p class="muted">No skills.</p>{{end}}
+<h2>Flows</h2>
+{{if .Flows}}<table><tr><th>Flow</th><th>Steps</th><th>Newest runs</th></tr>
+{{range .Flows}}<tr><td>{{.Name}}</td><td>{{range .Steps}}{{.}}<br>{{end}}</td>
+<td>{{range .Runs}}<a href="/flowruns/{{.Name}}">{{.Name}}</a> {{.Status.Phase}}<br>{{end}}</td></tr>
+{{end}}</table>{{else}}<p class="muted">No flows.</p>{{end}}
+{{template "foot"}}{{end}}
+
+{{define "agent"}}{{template "head" .}}
+<h1>Agent {{.Agent.Name}}</h1>
+<table>
+<tr><th>Status</th><td>{{ready .Agent.Status.Conditions}}</td></tr>
+<tr><th>Revision</th><td>{{.Agent.Status.Revision}} <code>{{.Agent.Status.ConfigDigest}}</code></td></tr>
+<tr><th>Model</th><td>{{.Agent.Spec.Model.Provider}} {{.Agent.Spec.Model.Name}}</td></tr>
+<tr><th>Runner</th><td>{{with .Agent.Spec.Runner}}{{.Harness}}{{.Image}}{{else}}nano{{end}}</td></tr>
+<tr><th>Interfaces</th><td>{{range .Agent.Spec.Interfaces}}{{.Name}}/{{.Version}} {{end}}</td></tr>
+<tr><th>Skills</th><td>{{range .Agent.Spec.Skills}}{{.Name}} {{end}}</td></tr>
+<tr><th>Policies</th><td>{{range .Agent.Status.Policies}}{{.}} {{end}}</td></tr>
+</table>
+<h2>Conditions</h2>
+<table><tr><th>Type</th><th>Status</th><th>Reason</th><th>Message</th><th>Since</th></tr>
+{{range .Agent.Status.Conditions}}<tr><td>{{.Type}}</td><td>{{.Status}}</td><td>{{.Reason}}</td><td>{{.Message}}</td><td>{{when .LastTransitionTime}}</td></tr>
+{{end}}</table>
+<h2>Callers and tools</h2>
+{{template "edges" .Edges}}
+<h2>Runs{{if .ViaGate}} <span class="muted">(through the gate, of the --caller)</span>{{end}}</h2>
+{{if .Runs}}<table><tr><th>Run</th><th>Status</th><th>Interface</th><th>Created</th><th>Duration</th></tr>
+{{range .Runs}}<tr><td><a href="{{.Link}}">{{.Name}}</a></td><td>{{.Phase}}</td><td>{{.Interface}}</td><td>{{when .Created}}</td><td>{{took .Started .Completed}}</td></tr>
+{{end}}</table>{{else}}<p class="muted">No asynchronous runs.</p>{{end}}
+{{template "foot"}}{{end}}
+
+{{define "run"}}{{template "head" .}}
+<h1>Run {{.Name}}</h1>
+<table>
+<tr><th>Agent</th><td><a href="/agents/{{.Agent}}">{{.Agent}}</a> · {{.Interface}}</td></tr>
+<tr><th>Caller</th><td>{{.Caller}}</td></tr>
+<tr><th>Status</th><td>{{.Phase}}{{with .ErrorCode}} · {{.}}{{end}}</td></tr>
+<tr><th>Revision</th><td><code>{{.Revision}}</code> {{.ServedModel}}</td></tr>
+<tr><th>Created</th><td>{{when .Created}}</td></tr>
+<tr><th>Duration</th><td>{{took .Started .Completed}}</td></tr>
+</table>
+<h2>Timeline</h2>
+{{if .Timeline}}<table><tr><th>Time</th><th>Status</th><th>Tool</th><th>Answer</th><th>Duration</th><th>Approval</th><th>Peer run</th></tr>
+{{range .Timeline}}<tr><td>{{when .Time}}</td><td>{{.Phase}}</td><td>{{.Tool}}</td><td>{{if .Status}}{{.Status}}{{end}}</td>
+<td>{{if .DurationMs}}{{.DurationMs}} ms{{end}}</td><td>{{.Approval}}{{with .By}} by {{.}}{{end}}</td><td>{{.PeerRunID}}</td></tr>
+{{end}}</table>{{else}}<p class="muted">No timeline yet.</p>{{end}}
+{{if .Approvals}}<h2>Approvals</h2>
+<table><tr><th>Tool</th><th>Decision</th><th>By</th><th>Expires</th></tr>
+{{range .Approvals}}<tr><td>{{.Tool}}</td><td>{{or .Decision "waiting"}}</td><td>{{.By}}</td><td>{{when .Expires}}</td></tr>
+{{end}}</table>
+<p class="muted">Approve or reject with the run API or <code>kubectl crewkube</code>; the dashboard only reads.</p>{{end}}
+{{template "foot"}}{{end}}
+
+{{define "flowrun"}}{{template "head" .}}
+<h1>Flow run {{.Run.Name}}</h1>
+<table>
+<tr><th>Flow</th><td>{{.Run.Spec.Flow}}</td></tr>
+<tr><th>Status</th><td>{{.Run.Status.Phase}}</td></tr>
+<tr><th>Started</th><td>{{when .Run.Status.StartTime}}</td></tr>
+<tr><th>Calls</th><td>{{.Run.Status.Calls}}</td></tr>
+</table>
+<h2>Steps</h2>
+<table><tr><th>Step</th><th>Status</th><th>Started</th><th>Finished</th><th>Case</th><th>Attempts</th><th>Approved by</th></tr>
+{{range .Run.Status.Steps}}<tr><td>{{.Name}}</td><td>{{.Phase}}</td><td>{{when .StartTime}}</td><td>{{when .CompletionTime}}</td>
+<td>{{.Case}}</td><td>{{if .Attempts}}{{.Attempts}}{{end}}</td><td>{{.ApprovedBy}}</td></tr>
+{{end}}</table>
+{{template "foot"}}{{end}}

@@ -20,7 +20,8 @@ limitations under the License.
 // kubectl crewkube eval run <evaluation> [--wait] runs an AgentEvaluation again (proposal 0004);
 // kubectl crewkube flow run|approve starts a FlowRun or decides one of its approval steps (proposal 0005);
 // kubectl crewkube user erase|export erases or exports one user's data in a namespace (0001 §14.3 D8);
-// kubectl crewkube knowledge import writes records to a knowledge from JSON Lines (0001 §14.4 P9).
+// kubectl crewkube knowledge import writes records to a knowledge from JSON Lines (0001 §14.4 P9);
+// kubectl crewkube dashboard serves a read-only dashboard of a namespace on localhost (0001 §14.4 P4).
 package main
 
 import (
@@ -34,7 +35,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
+	"slices"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -52,7 +56,8 @@ import (
 )
 
 const usage = `Call a CrewKube agent as one of its allowed callers, print the interface catalog, run an evaluation,
-start and approve flow runs, erase and export a user's data, or import knowledge records.
+start and approve flow runs, erase and export a user's data, import knowledge records, or serve a
+read-only dashboard.
 
 Usage:
   kubectl crewkube call <agent> <interface>/<version> --caller <serviceaccount> [-f <file>|-] [flags]
@@ -63,6 +68,7 @@ Usage:
   kubectl crewkube flow approve <run> <step> [--reject] [--reason <text>] [flags]
   kubectl crewkube user erase|export --username <name> [--issuer <issuer>] [--image <gate image>] [flags]
   kubectl crewkube knowledge import <agent> <knowledge> --caller <editor serviceaccount> [-f <file>|-] [flags]
+  kubectl crewkube dashboard [--port <port>] [--caller <serviceaccount>] [flags]
 
 call requests a short-lived token for the ServiceAccount (you need permission to create tokens
 for it), port-forwards to one of the agent's Pods, sends the input, and prints the output.
@@ -93,6 +99,11 @@ line, to the knowledge through one of the agents that use it, as one of the know
 for it, as for call). Records with a known key are updated. A malformed line writes nothing; the
 output counts the records created and updated.
 
+dashboard serves read-only pages of the namespace on 127.0.0.1 until stopped: agents and their graph
+of callers and tools, skills, flows and their runs, and asynchronous run timelines, never inputs,
+outputs, or tool arguments. It reads with your kubeconfig, so it shows what you may read. With
+--caller it lists runs kept in a PostgreSQL StateStore through each agent's gate, as that caller.
+
 Flags:
 `
 
@@ -115,6 +126,7 @@ type options struct {
 	username, issuer       string
 	image                  string
 	knowledge              string
+	port                   int
 }
 
 func main() {
@@ -129,6 +141,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "error:", err)
 		return 2
+	}
+	if o.command == commandDashboard {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := dashboard(ctx, o, stdout); err != nil {
+			_, _ = fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		return 0
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), o.timeout)
 	defer cancel()
@@ -197,6 +218,7 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	fs.StringVar(&o.reason, "reason", "", "flow approve: the reason, recorded in the run")
 	fs.StringVar(&o.username, "username", "", "user erase|export: the user context's username")
 	fs.StringVar(&o.issuer, "issuer", "", "user erase|export: the user context's issuer (empty for an unverified user)")
+	fs.IntVar(&o.port, "port", 0, "dashboard: the local port (default: a free one)")
 	fs.StringVar(&o.image, "image", "", "user erase|export: the gate image (default: the namespace's agents')")
 	var positional []string
 	for {
@@ -232,8 +254,8 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 	if len(positional) > 1 && positional[0] == commandKnowledge {
 		return parseKnowledge(o, positional[1:])
 	}
-	if len(positional) == 1 && positional[0] == commandCatalog {
-		o.command = commandCatalog
+	if len(positional) == 1 && slices.Contains([]string{commandCatalog, commandDashboard}, positional[0]) {
+		o.command = positional[0]
 		return o, nil
 	}
 	if len(positional) == 2 && positional[0] == commandRuns {
@@ -247,7 +269,7 @@ func parse(args []string, stderr io.Writer) (*options, error) {
 		fs.Usage()
 		return nil, errors.New("expected: call <agent> <interface>/<version>, runs <agent>, catalog, " +
 			"eval run <evaluation>, flow run <flow>, flow approve <run> <step>, user erase|export, " +
-			"or knowledge import <agent> <knowledge>")
+			"knowledge import <agent> <knowledge>, or dashboard")
 	}
 	o.command, o.agent = positional[0], positional[1]
 	var ok bool

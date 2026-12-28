@@ -72,6 +72,16 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestParseDashboard(t *testing.T) {
+	o, err := parse(strings.Fields("dashboard --port 8800 -n shop"), io.Discard)
+	if err != nil || o.command != commandDashboard || o.port != 8800 || o.namespace != "shop" {
+		t.Errorf("dashboard: %+v %v", o, err)
+	}
+	if _, err := parse(strings.Fields("dashboard shop"), io.Discard); err == nil {
+		t.Error("dashboard with an argument: accepted")
+	}
+}
+
 func TestParseKnowledge(t *testing.T) {
 	o, err := parse(strings.Fields("knowledge import support faq --caller sync -f faq.jsonl"), io.Discard)
 	if err != nil || o.command != commandKnowledge+" import" || o.agent != "support" || o.knowledge != "faq" ||

@@ -27,7 +27,7 @@ The operator serves its own metrics on port 8443 at `/metrics` over HTTPS; each 
 | `crewkube_evaluation_passed`, `crewkube_evaluation_pass_rate` | The last finished run of each [AgentEvaluation](agentevaluation.md), by `namespace`, `evaluation`, and the evaluated `agent`: `1` if it met its thresholds, and the share of cases that passed. Only the leader replica reports them. |
 | `crewkube_agent_policy_compliant` | Each Agent covered by an [AgentPolicy](agentpolicy.md), by `namespace` and `agent`: `1` if it complies, `0` if it violates a rule. Agents without a policy have no series. |
 
-The dashboard shows calls, latency, concurrency, queued runs, models, cost, decisions, guardrails, sessions, tool approvals, memory calls, policies, and evaluations, filtered by namespace and agent.
+The dashboard shows calls, latency, concurrency, queued runs, models, cost, decisions, guardrails, sessions, tool approvals, memory calls, policies, and evaluations, filtered by namespace and agent. For the agent graph and single run timelines, use the plugin's read-only [`kubectl crewkube dashboard`](kubectl-plugin.md).
 
 ## Traces
 

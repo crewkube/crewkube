@@ -19,9 +19,13 @@ limitations under the License.
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -125,6 +129,45 @@ var _ = Describe("Async", Ordered, Label("tools"), func() {
 		}
 		status, _ := readRun("async-stranger", "slow", "stranger", id)
 		Expect(status).To(Equal("404"))
+	})
+
+	It("Dashboard: kubectl crewkube dashboard serves the agent graph and a run timeline, never a payload", func() {
+		id := startRun("dashboard-run", slowURL)
+		Eventually(runPhase(id), "2m", "2s").Should(Equal("Succeeded"))
+		output := kubectl("get", "agentrun", id, "-o", "jsonpath={.status.output}")
+		Expect(output).NotTo(BeEmpty())
+
+		_, err := utils.Run(exec.Command("make", "build-plugin"))
+		Expect(err).NotTo(HaveOccurred())
+		dir, _ := utils.GetProjectDir()
+		const addr = "127.0.0.1:18765"
+		cmd := exec.Command(filepath.Join(dir, "bin", "kubectl-crewkube"), "dashboard", "--port", "18765", "-n", agentNS)
+		var log bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &log, &log
+		Expect(cmd.Start()).To(Succeed())
+		DeferCleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+		page := func(path string) string {
+			resp, err := http.Get("http://" + addr + path)
+			if err != nil {
+				return ""
+			}
+			defer func() { _ = resp.Body.Close() }()
+			b, _ := io.ReadAll(resp.Body)
+			return string(b)
+		}
+		Eventually(func() string { return page("/") }, "30s", "1s").Should(ContainSubstring("Agent graph"), log.String)
+		Expect(page("/")).To(And(ContainSubstring("agent slow"), ContainSubstring("serviceaccount caller")))
+		Expect(page("/agents/slow")).To(ContainSubstring(`href="/runs/` + id + `"`))
+		run := page("/runs/" + id)
+		Expect(run).To(And(ContainSubstring("Timeline"), ContainSubstring("Succeeded"), ContainSubstring("Running")))
+		var answer map[string]any
+		Expect(json.Unmarshal([]byte(output), &answer)).To(Succeed(), output)
+		for _, v := range answer {
+			if text, ok := v.(string); ok && text != "" {
+				Expect(run).NotTo(ContainSubstring(text), "the run's output")
+			}
+		}
+		Expect(run).NotTo(ContainSubstring("Say hello"), "the run's input")
 	})
 
 	It("Tool approval: a held call goes on once an approver approves; the caller cannot; a sync run is refused at once", func() {
