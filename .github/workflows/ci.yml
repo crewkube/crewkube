@@ -65,6 +65,9 @@ jobs:
       - name: PostgreSQL store tests
         run: make test-postgres
 
+      - name: Redis store tests
+        run: make test-redis
+
       - name: Runtime contract against the runner image
         # Host networking reaches a runner bound to loopback only on a Linux Docker host.
         run: |
