@@ -653,6 +653,24 @@ A [StateStore](#statestore) is reached only from the cluster, so for each one se
 - **v1alpha1**: no compatibility guarantee; fields may change between releases.
 - **v1beta1**: replaces `v1alpha1` without conversion: reapply your resources with `apiVersion: crewkube.com/v1beta1`. From then on, CrewKube follows the [Kubernetes API deprecation policy](https://kubernetes.io/docs/reference/using-api/deprecation-policy/), with conversion to later versions.
 
+### Upgrading from v0.4 to v0.5
+
+v0.5 adds no kinds, only fields (`model.serverTools`, `allowedCallers[].issuer`, `limits.maxArtifactBytes`, the AgentPolicy `egress` rule, StateStore `type: s3`, ToolProvider `protocol: a2a` and URLs outside the cluster, memory and knowledge `minScore` and `maxRecords`); every v0.4 resource stays valid.
+
+1. **CRDs first, then the chart**, as from v0.1 to v0.2 below, with version `0.5.0`. [Upgrade](https://crewkube.com/getting-started/upgrade/) walks through every step.
+
+2. **Every agent rolls out once.** The runtime contract moved to `0.5`. The gate also runs `0.4` runners, so a custom `spec.runner.image` keeps working; storing artifacts needs a `0.5` runner.
+
+3. **Provider-run tools are refused.** The gate now reads every model request and refuses tools the provider runs itself, such as `web_search` or `code_execution`, with `ServerToolNotAllowed` (`502` to the caller) unless the Agent lists them in [`model.serverTools`](#agent). Nano never sends them; a custom runner that does needs the field.
+
+4. **Every agent speaks MCP and A2A.** `/mcp` and `/a2a` serve the same interfaces to the same callers, with the same checks, as the HTTP routes. No caller gains access; a caller the interfaces admit can now also use an MCP or A2A client.
+
+5. **New chart values.** `clusterDomain` (default `cluster.local`) decides which URLs are in the cluster; set it if your cluster uses another domain. `egressGateway.privateNetworks` and `egressGateway.caBundle` let the [egress gateway](#servers-outside-the-cluster) reach servers in a private network outside the cluster. `userIssuers[]` gain `name` and `groupsClaim` for callers outside the cluster.
+
+6. **Memory.** The operator counts each AgentMemory's and AgentKnowledge's records (`status.records`); once it is above zero, `embedding` can no longer change: create a new memory for another embedding model.
+
+7. **RBAC.** The operator's rights are unchanged; `crewkube-author` covers the new fields.
+
 ### Upgrading from v0.3 to v0.4
 
 v0.4 only adds fields and kinds (`AgentProfile`, `AgentMemory`, `AgentKnowledge`); every v0.3 resource stays valid.

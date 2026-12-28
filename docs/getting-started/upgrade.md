@@ -2,11 +2,11 @@
 
 Upgrade in this order: first the CRDs, then the operator, then the plugin. Agents keep serving the whole time; each one rolls out once onto the new gate and runner images.
 
-Enter the version to upgrade to; every command on this page follows it, so you can copy them as they are. Read the [upgrade notes](../reference/versioning.md#upgrading-from-v03-to-v04) of every version you skip.
+Enter the version to upgrade to; every command on this page follows it, so you can copy them as they are. Read the [upgrade notes](../reference/versioning.md#upgrading-from-v04-to-v05) of every version you skip.
 
 <div class="ck-version">
 <label for="ck-version">Upgrade to version</label>
-<input id="ck-version" type="text" value="0.4.0" data-default="0.4.0" spellcheck="false" autocomplete="off">
+<input id="ck-version" type="text" value="0.5.0" data-default="0.5.0" spellcheck="false" autocomplete="off">
 </div>
 
 ## 1. Check where you are
@@ -14,7 +14,7 @@ Enter the version to upgrade to; every command on this page follows it, so you c
 ```sh
 helm list --namespace crewkube-system
 # NAME      NAMESPACE        REVISION  STATUS    CHART           APP VERSION
-# crewkube  crewkube-system  1         deployed  crewkube-0.3.0  0.3.0
+# crewkube  crewkube-system  1         deployed  crewkube-0.5.0  0.5.0
 kubectl get agents --all-namespaces
 ```
 
@@ -25,8 +25,8 @@ Every Agent should be `Ready` before you start, so that a problem after the upgr
 Helm installs a chart's CRDs only on the first install and never updates them on `helm upgrade`. Apply them yourself, before the operator that needs them:
 
 ```sh
-helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.4.0 --untar --untardir /tmp/crewkube-0.4.0
-kubectl apply --server-side --force-conflicts -f /tmp/crewkube-0.4.0/crewkube/crds/
+helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.5.0 --untar --untardir /tmp/crewkube-0.5.0
+kubectl apply --server-side --force-conflicts -f /tmp/crewkube-0.5.0/crewkube/crds/
 ```
 
 CRDs of `v1alpha1` only gain fields and kinds within a version line, so your existing resources stay valid. v0.4 adds the kinds `AgentProfile`, `AgentMemory`, and `AgentKnowledge`; v0.3 added `StateStore`, `InterfaceContract`, `AgentTrigger`, `AgentPolicy`, `AgentEvaluation`, `Flow`, and `FlowRun`; v0.2 added `ToolProvider`, `Application`, and `AgentRun`.
@@ -36,7 +36,7 @@ CRDs of `v1alpha1` only gain fields and kinds within a version line, so your exi
 `--reset-then-reuse-values` keeps the values you set at install and takes the defaults of the new chart for everything else. Plain `--reuse-values` fails, because it leaves out the new chart's defaults.
 
 ```sh
-helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.4.0 \
+helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.5.0 \
   --namespace crewkube-system --reset-then-reuse-values --wait
 kubectl -n crewkube-system rollout status deployment/crewkube-controller-manager
 ```
@@ -54,8 +54,8 @@ A gate also runs runners of the previous minor contract version, so an agent wit
 Download the new archive, as in [Install](install.md#2-install-the-kubectl-plugin):
 
 ```sh
-curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.4.0/kubectl-crewkube_0.4.0_linux_amd64.tar.gz
-tar -xzf kubectl-crewkube_0.4.0_linux_amd64.tar.gz kubectl-crewkube
+curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.5.0/kubectl-crewkube_0.5.0_linux_amd64.tar.gz
+tar -xzf kubectl-crewkube_0.5.0_linux_amd64.tar.gz kubectl-crewkube
 sudo mv kubectl-crewkube /usr/local/bin/
 ```
 
@@ -69,6 +69,14 @@ kubectl get agent <name> -o jsonpath='{.status.images}'
 ```
 
 Every Agent is `Ready` again, and `status.images` names the new image digests. From v0.2, `kubectl get agents` also shows each agent's revision. Call one agent as in [First agent](first-agent.md) to be sure.
+
+## Changes in v0.5 to check
+
+- **Provider-run tools.** A model request that carries a tool the provider runs itself (`web_search`, `code_execution`, an `mcp` connector) is refused with `ServerToolNotAllowed` unless the Agent lists it in [`model.serverTools`](../reference/agent.md). Nano never sends such tools; check custom runners.
+- **Custom runners.** The runtime contract moved to `0.5`. Runners of `0.4` keep running; storing artifacts needs a `0.5` runner (see [Custom runners](../reference/custom-runners.md)).
+- **Cluster domain.** A URL that names a Service as `<service>` (in the agent's namespace) or `<service>.<namespace>`, optionally with `.svc` or `.svc.<clusterDomain>`, is in the cluster; any other is outside. If your cluster's domain is not `cluster.local`, set the chart value `clusterDomain` before agents roll out.
+- **MCP and A2A.** Every agent also answers at `/mcp` and `/a2a`, to the callers its interfaces already admit. Nothing to change; see the [HTTP API](../reference/http-api.md#mcp).
+- **Memory.** `status.records` appears on AgentMemory and AgentKnowledge; once a memory holds records, its `embedding` is fixed.
 
 ## Changes in v0.4 to check
 

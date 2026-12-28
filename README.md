@@ -7,7 +7,7 @@
 
 CrewKube is an open-source, Kubernetes-native platform for defining, deploying, connecting, and governing task-focused AI agents as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface, next to the deterministic microservices you already run. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. A built-in runner works with any major model provider, and teams that need a different agent library can bring their own runner image without changing their application-facing interfaces. CrewKube is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
 
-> **Status: alpha (v0.4).** The `v1alpha1` API can still change between minor versions. See the [roadmap](#roadmap) for what each version contains and what comes next.
+> **Status: alpha (v0.5).** The `v1alpha1` API can still change between minor versions. See the [roadmap](#roadmap) for what each version contains and what comes next.
 
 ## Why CrewKube
 
@@ -25,7 +25,7 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 You need a Kubernetes cluster whose network plugin enforces NetworkPolicies (on kind, the default kindnet does), `kubectl`, and Helm.
 
 ```sh
-helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.4.0   --namespace crewkube-system --create-namespace --wait
+helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.5.0   --namespace crewkube-system --create-namespace --wait
 ```
 
 Connect a model and deploy an agent. This example uses an OpenAI-compatible model already running in the cluster, such as Ollama or vLLM; for a hosted provider, see [model providers](docs/concepts/models.md).
@@ -166,8 +166,8 @@ echo '{"title": "Checkout latency above 2s"}' | \
 | **v0.1** | Foundation: operator, `Agent` and `Skill`, model providers with a built-in model gateway, built-in runner (nano, written in Go), CrewKube gate, versioned typed interfaces with OpenAPI, decision interfaces, a `kubectl` plugin to call agents, graceful shutdown, OpenTelemetry, Helm chart. Target: first agent in five minutes on a prepared cluster. |
 | **v0.2** | Distributed agents: support for existing model gateways, peer calls, MCP tools through tool providers, skills as OCI artifacts, asynchronous runs with cancellation, user context, budgets across the whole call tree, backpressure and rate limiting, guardrails, decision confidence and metrics, revisions, `Application` status, runtime contract tests, Argo Workflows and Temporal examples, Grafana dashboards. |
 | **v0.3** | Interoperability and conversation: a runner outside CrewKube passing the contract tests (custom runners supported, with the gate's tool route over MCP for harnesses that need it), sessions (including group sessions and session state) on Redis state stores, and streaming, live run events, tool search for agents with many tools, scheduled agents, shared interface contracts, agent evaluation as a deployment gate, `Flow` with the built-in engine and Argo Workflows, event integrations, verified user tokens, guard agents, agent policies, scale to zero with KEDA. |
-| **v0.4** *(now)* | State and governance: PostgreSQL state stores for sessions and durable runs, runner checkpoints, long-term memory (`AgentMemory`), shared knowledge (`AgentKnowledge`), erasing and exporting one user's data, agent profiles, tool approval, cost budgets, `Job` mode, sandbox runtime classes, evaluation as a rollout gate. |
-| **v0.5** | Reaching outside the cluster: egress gateway, tool providers outside the cluster and egress rules in agent policies, A2A agents as tools, A2A and MCP adapters, artifacts by reference, a read-only dashboard, memory and knowledge on Redis 8. |
+| **v0.4** | State and governance: PostgreSQL state stores for sessions and durable runs, runner checkpoints, long-term memory (`AgentMemory`), shared knowledge (`AgentKnowledge`), erasing and exporting one user's data, agent profiles, tool approval, cost budgets, `Job` mode, sandbox runtime classes, evaluation as a rollout gate. |
+| **v0.5** *(now)* | Reaching outside the cluster: egress gateway, tool providers outside the cluster and egress rules in agent policies, A2A agents as tools, A2A and MCP adapters, artifacts by reference, a read-only dashboard, memory and knowledge on Redis 8. |
 | **v1beta1** | Stable API with a compatibility guarantee: high availability, security verification, benchmarks with up to 1,000 agents, backup and recovery. |
 
 Later candidates: event sources for `AgentTrigger`, a shared skill catalog, and reusable agent packages.
