@@ -27,6 +27,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -128,7 +129,8 @@ func renderEgress(namespace string, providers []*crewkubev1beta1.ToolProvider, s
 			},
 		}}
 	return []client.Object{sa, role, binding, cm, egressDeployment(namespace, digest, keys, c), svc,
-		egressIngress(namespace, c), egressEgress(namespace, ports, s.privateNetworks, c)}, nil
+		egressIngress(namespace, c), egressEgress(namespace, ports, s.privateNetworks, c),
+		oneAtATime(egressMeta(namespace, ""), egressLabels())}, nil
 }
 
 func egressDeployment(namespace, digest string, keys []corev1.VolumeProjection, c cluster) *appsv1.Deployment {
@@ -227,5 +229,6 @@ func egressObjects(namespace string) []client.Object {
 		&appsv1.Deployment{ObjectMeta: egressMeta(namespace, "")}, &corev1.Service{ObjectMeta: egressMeta(namespace, "")},
 		&networkingv1.NetworkPolicy{ObjectMeta: egressMeta(namespace, "-ingress")},
 		&networkingv1.NetworkPolicy{ObjectMeta: egressMeta(namespace, "-egress")},
+		&policyv1.PodDisruptionBudget{ObjectMeta: egressMeta(namespace, "")},
 	}
 }

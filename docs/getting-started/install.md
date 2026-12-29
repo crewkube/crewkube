@@ -7,13 +7,18 @@ helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.5.0 \
   --namespace crewkube-system --create-namespace --wait
 ```
 
-The chart installs the operator, the CRDs `Agent`, `ModelProvider`, `ToolProvider`, `Skill`, `Application`, and `AgentRun`, and an admission webhook. The operator manages the webhook's certificate itself, so you do not need cert-manager.
+The chart installs the operator, the flow engine, the CRDs, and an admission webhook. The operator manages the webhook's certificate itself, so you do not need cert-manager.
 
 ```sh
 kubectl -n crewkube-system get pods
 # NAME                                          READY   STATUS
 # crewkube-controller-manager-6c9b7d8f5-x2k4q   1/1     Running
+# crewkube-controller-manager-6c9b7d8f5-p8r2m   1/1     Running
+# crewkube-flow-engine-7f4d9c6b8-k3n7v          1/1     Running
+# crewkube-flow-engine-7f4d9c6b8-w9q4t          1/1     Running
 ```
+
+The operator and the flow engine run two replicas each, so one can stop, for example in a node drain, without a gap: one replica leads (leader election) and takes over at once, and both serve the admission webhook and the Flow endpoint. A PodDisruptionBudget lets a drain take one at a time. On a single-node test cluster, `--set operator.replicas=1 --set flowEngine.replicas=1` saves the second Pods.
 
 ## 2. Install the kubectl plugin
 

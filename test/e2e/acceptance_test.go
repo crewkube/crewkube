@@ -256,7 +256,7 @@ var _ = Describe("Lifecycle", Ordered, func() {
 		}
 		run("scale", "deployment/crewkube-controller-manager", "--replicas=0")
 		DeferCleanup(func() {
-			run("scale", "deployment/crewkube-controller-manager", "--replicas=1")
+			run("scale", "deployment/crewkube-controller-manager", "--replicas=2")
 			run("rollout", "status", "deployment/crewkube-controller-manager", "--timeout=3m")
 		})
 		Eventually(func() string {
@@ -269,6 +269,23 @@ var _ = Describe("Lifecycle", Ordered, func() {
 		// Async work needs only the run store (v0.2): a replica accepts and claims it.
 		id := startRun("async-no-operator", askURL)
 		Eventually(runPhase(id), "1m", "2s").Should(Equal("Succeeded"))
+	})
+
+	It("Operator leader stops: the other replica admits changes and reconciles them", func() {
+		Eventually(func() []string { return replicas(namespace, "control-plane=controller-manager") }, "2m", "2s").Should(HaveLen(2))
+		old := leader(operatorLease)
+		Expect(old).NotTo(BeEmpty())
+		stopReplica(namespace, old)
+		// A ModelProvider change passes the admission webhook, which the other replica serves.
+		kubectl("annotate", "modelprovider", "local", "crewkube.test/stopped="+old, "--overwrite")
+		before := configDigest("hello")()
+		kubectl("patch", "agent", "hello", "--type=merge", "-p",
+			`{"spec":{"callers":[{"serviceAccount":"caller"},{"serviceAccount":"stranger"}]}}`)
+		Eventually(configDigest("hello"), "1m", "2s").ShouldNot(Equal(before))
+		Eventually(func() string { return leader(operatorLease) }, "1m", "2s").ShouldNot(Or(BeEmpty(), Equal(old)))
+		kubectl("patch", "agent", "hello", "--type=merge", "-p", `{"spec":{"callers":[{"serviceAccount":"caller"}]}}`)
+		kubectl("rollout", "status", "deployment/hello", "--timeout=3m")
+		waitReady()
 	})
 
 	It("Any order: an Agent, its Skill, and its Application applied in any order converge to the same state", func() {

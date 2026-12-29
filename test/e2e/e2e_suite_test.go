@@ -66,8 +66,8 @@ var _ = BeforeSuite(func() {
 		// The cluster is deleted after a failed run: keep why the operator did not become ready.
 		for _, args := range [][]string{
 			{"-n", "crewkube-system", "describe", "pods"},
-			{"-n", "crewkube-system", "logs", "deployment/crewkube-controller-manager", "--all-containers", "--tail=100"},
-			{"-n", "crewkube-system", "logs", "deployment/crewkube-controller-manager", "--all-containers", "--previous", "--tail=50"},
+			{"-n", "crewkube-system", "logs", "-l", "control-plane=controller-manager", "--prefix", "--all-containers", "--tail=100"},
+			{"-n", "crewkube-system", "logs", "-l", "control-plane=controller-manager", "--prefix", "--all-containers", "--previous", "--tail=50"},
 			{"get", "events", "-A", "--field-selector=type=Warning"},
 		} {
 			out, _ := utils.Run(exec.Command("kubectl", args...))

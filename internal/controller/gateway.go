@@ -30,6 +30,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -169,7 +170,8 @@ func renderGateway(namespace string, providers []*crewkubev1beta1.ModelProvider,
 		}}
 	return []client.Object{sa, role, binding, cm,
 		gatewayDeployment(namespace, hex.EncodeToString(digest[:])[:10], keys, longestRun, c), svc,
-		gatewayIngress(namespace, c), gatewayEgress(namespace, outsidePorts, c)}, nil
+		gatewayIngress(namespace, c), gatewayEgress(namespace, outsidePorts, c),
+		oneAtATime(gatewayMeta(namespace), gatewayLabels())}, nil
 }
 
 func urlPort(raw string) int32 {
@@ -281,5 +283,6 @@ func gatewayObjects(namespace string) []client.Object {
 		&rbacv1.RoleBinding{ObjectMeta: meta("")}, &corev1.ConfigMap{ObjectMeta: meta("")},
 		&appsv1.Deployment{ObjectMeta: meta("")}, &corev1.Service{ObjectMeta: meta("")},
 		&networkingv1.NetworkPolicy{ObjectMeta: meta("-ingress")}, &networkingv1.NetworkPolicy{ObjectMeta: meta("-egress")},
+		&policyv1.PodDisruptionBudget{ObjectMeta: meta("")},
 	}
 }

@@ -40,7 +40,7 @@ const mcpMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"
 var _ = Describe("MCP adapter", Ordered, func() {
 	BeforeAll(func() {
 		deployAgent()
-		_, err := utils.Run(exec.Command("make", "deploy", "DEPLOY_ARGS=--set-json '"+namedIssuers+"'"))
+		err := redeploy("DEPLOY_ARGS=--set-json '" + namedIssuers + "'")
 		Expect(err).NotTo(HaveOccurred())
 		// After make deploy the webhook may still route to the old operator for a moment.
 		Eventually(func() error {
@@ -59,7 +59,7 @@ var _ = Describe("MCP adapter", Ordered, func() {
 	})
 	AfterAll(func() {
 		removeAgent()
-		_, _ = utils.Run(exec.Command("make", "deploy")) // back to no trusted issuers
+		_ = redeploy() // back to no trusted issuers
 	})
 
 	issuerToken := func(name, query string) string {
@@ -91,8 +91,12 @@ var _ = Describe("MCP adapter", Ordered, func() {
 
 	It("MCP adapter: a caller with an issuer token in an admitted group lists and calls the interfaces as tools", func() {
 		token := issuerToken("mcp-token", "sub=alice&groups=support&aud="+audience)
-		status, body := mcp("mcp-list", token, list)
-		Expect(status).To(Equal("200"), body)
+		// The kubelet brings the issuer's keys into the gate's mounted ConfigMap within about a minute.
+		var status, body string
+		Eventually(func() string {
+			status, body = mcp("mcp-list", token, list)
+			return status
+		}, "2m", "5s").Should(Equal("200"), func() string { return body })
 		Expect(body).To(ContainSubstring(`"name":"ask_v1"`))
 		status, body = mcp("mcp-call", token, callAsk)
 		Expect(status).To(Equal("200"), body)

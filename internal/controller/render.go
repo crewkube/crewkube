@@ -178,12 +178,16 @@ func gateRBAC(e *effective) []client.Object {
 
 // disruptionBudget lets voluntary disruptions, such as node drains, take one replica at a time.
 func disruptionBudget(e *effective) *policyv1.PodDisruptionBudget {
+	return oneAtATime(objectMeta(e, e.name), map[string]string{labelAgent: e.name})
+}
+
+// oneAtATime is a PodDisruptionBudget that lets voluntary disruptions take one of the selected Pods at a time.
+func oneAtATime(meta metav1.ObjectMeta, selector map[string]string) *policyv1.PodDisruptionBudget {
 	return &policyv1.PodDisruptionBudget{
-		APIVersion: "policy/v1", Kind: "PodDisruptionBudget",
-		ObjectMeta: objectMeta(e, e.name),
+		APIVersion: "policy/v1", Kind: "PodDisruptionBudget", ObjectMeta: meta,
 		Spec: policyv1.PodDisruptionBudgetSpec{
 			MaxUnavailable: new(intstr.FromInt32(1)),
-			Selector:       &metav1.LabelSelector{MatchLabels: map[string]string{labelAgent: e.name}},
+			Selector:       &metav1.LabelSelector{MatchLabels: selector},
 		},
 	}
 }

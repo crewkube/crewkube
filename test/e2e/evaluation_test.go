@@ -51,7 +51,7 @@ var _ = Describe("Evaluation", Ordered, func() {
 		if CurrentSpecReport().Failed() {
 			out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "logs", "-l", "crewkube.com/evaluation-job", "--tail=50", "--prefix"))
 			_, _ = fmt.Fprintf(GinkgoWriter, "evaluation job logs:\n%s", out)
-			out, _ = utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "logs", "deployment/crewkube-controller-manager", "--tail=100"))
+			out, _ = utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "logs", "-l", "control-plane=controller-manager", "--prefix", "--tail=100"))
 			_, _ = fmt.Fprintf(GinkgoWriter, "operator logs:\n%s", out)
 		}
 		_, _ = utils.Run(exec.Command("kubectl", "delete", "--ignore-not-found", "-f", "test/e2e/testdata/evaluation.yaml"))

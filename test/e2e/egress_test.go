@@ -110,8 +110,8 @@ var _ = Describe("Egress", Ordered, func() {
 		_, hostPort, _ = strings.Cut(docker("port", container, "8443/tcp"), "127.0.0.1:")
 		Eventually(calls, "30s", "1s").Should(MatchRegexp(`^(null|\[)`)) // up, and over HTTPS
 
-		_, err := utils.Run(exec.Command("make", "deploy", fmt.Sprintf("DEPLOY_ARGS=--set egressGateway.privateNetworks={%s/32} "+
-			"--set-file egressGateway.caBundle=%s", ip, filepath.Join(certs, "ca.pem"))))
+		err := redeploy(fmt.Sprintf("DEPLOY_ARGS=--set egressGateway.privateNetworks={%s/32} "+
+			"--set-file egressGateway.caBundle=%s", ip, filepath.Join(certs, "ca.pem")))
 		Expect(err).NotTo(HaveOccurred())
 		// The webhook can still route to the operator Pod the redeploy replaced: retry until it answers.
 		Eventually(func() error {
@@ -133,7 +133,7 @@ var _ = Describe("Egress", Ordered, func() {
 		kubectl("delete", "modelprovider", "egress-model", "--ignore-not-found")
 		kubectl("delete", "secret", "outside-key", "--ignore-not-found")
 		_, _ = utils.Run(exec.Command("docker", "rm", "-f", container))
-		_, _ = utils.Run(exec.Command("make", "deploy"))
+		_ = redeploy()
 		removeAgent()
 	})
 
@@ -164,6 +164,17 @@ var _ = Describe("Egress", Ordered, func() {
 		status, body = curlAs("egress-stranger", "app.kubernetes.io/name=crewkube-agent", "-H", "Authorization: Bearer "+callerToken(),
 			"http://crewkube-egress-gateway/toolproviders/outside")
 		Expect(status).To(Equal("401"), body)
+	})
+
+	It("keeps reaching the tool server while one of the gateway's two replicas stops", func() {
+		duringReplicaStop(agentNS, "app.kubernetes.io/name=crewkube-egress-gateway", func(i int) (string, string) {
+			status, body := postBody(fmt.Sprint("egress-ha-", i), "http://researcher/v1/interfaces/ask/v1", callerToken(),
+				`{"prompt":"look it up"}`)
+			if strings.Contains(body, "ToolFailed") {
+				return "tool failed", body
+			}
+			return status, body
+		})
 	})
 
 	It("refuses a ToolProvider host a Hard egress rule does not allow, at rollout and in the gateway", func() {

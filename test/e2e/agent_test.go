@@ -115,8 +115,8 @@ func removeAgent() {
 			"custom-columns=NAME:.metadata.name,RESTARTS:.status.containerStatuses[0].restartCount,"+
 				"LAST:.status.containerStatuses[0].lastState.terminated.reason"))
 		_, _ = fmt.Fprintf(GinkgoWriter, "operator pods:\n%s", out)
-		out, _ = utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "logs", "deploy/crewkube-controller-manager",
-			"--previous", "--tail=30"))
+		out, _ = utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "logs", "-l", "control-plane=controller-manager",
+			"--prefix", "--previous", "--tail=30"))
 		_, _ = fmt.Fprintf(GinkgoWriter, "previous operator logs:\n%s", out)
 		out, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "agents", "-o", "yaml"))
 		_, _ = fmt.Fprintf(GinkgoWriter, "agents:\n%s", out)

@@ -65,7 +65,7 @@ var _ = Describe("Flow engines", Ordered, func() {
 			out, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "logs", "-l", "workflows.argoproj.io/workflow",
 				"--all-containers", "--prefix", "--tail=50"))
 			_, _ = fmt.Fprintf(GinkgoWriter, "step pods:\n%s", out)
-			out, _ = utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "logs", "deployment/crewkube-flow-engine", "--tail=100"))
+			out, _ = utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "logs", "-l", "control-plane=flow-engine", "--prefix", "--tail=100"))
 			_, _ = fmt.Fprintf(GinkgoWriter, "flow engine logs:\n%s", out)
 		}
 		_, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "delete", "flowrun", "--all", "--wait", "--timeout=3m"))

@@ -29,7 +29,7 @@ A call sends the arguments as one data part with `SendMessage` (header `A2A-Vers
 
 ## Servers outside the cluster
 
-From v0.5, a namespace with a ToolProvider whose `url` is outside the cluster gets an **egress gateway**: the Deployment `crewkube-egress-gateway` (two replicas, the gate image in egress mode), its Service, ServiceAccount, and NetworkPolicies. The operator generates it and removes it with the last such ToolProvider. It is the only way from the namespace's agents to the internet for tools:
+From v0.5, a namespace with a ToolProvider whose `url` is outside the cluster gets an **egress gateway**: the Deployment `crewkube-egress-gateway` (two replicas, the gate image in egress mode), its Service, ServiceAccount, NetworkPolicies, and a PodDisruptionBudget that lets a node drain take one replica at a time. The operator generates it and removes it with the last such ToolProvider. It is the only way from the namespace's agents to the internet for tools:
 
 - **No open proxy.** The gate calls `http://crewkube-egress-gateway/toolproviders/<name>` with a token for the gateway (audience `crewkube.com/<namespace>/egress-gateway`). The gateway checks that the calling Agent has a tool on that ToolProvider and that its `access` admits it, then sends the call to the ToolProvider's own `url` (for an A2A agent, `.../agent-card` reads its card from the origin of that `url`). No caller ever names an address. A `Hard` [egress rule](agentpolicy.md) of an AgentPolicy covering the Agent that does not allow the host refuses the call (`403`).
 - **The credential stays in the gateway.** It mounts the Secret of `credentialRef`; agent Pods never hold it, and the gate's token never leaves the cluster.

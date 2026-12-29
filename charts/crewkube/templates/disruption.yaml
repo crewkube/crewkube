@@ -1,0 +1,31 @@
+{{- /* With two replicas or more, a node drain takes one at a time: the operator's webhook and the flow engine's endpoint stay served. */ -}}
+{{- if gt (int .Values.operator.replicas) 1 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: crewkube-controller-manager
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "crewkube.selector" . | nindent 6 }}
+{{- end }}
+{{- if and .Values.flowEngine.enabled (gt (int .Values.flowEngine.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: crewkube-flow-engine
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "crewkube.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      control-plane: flow-engine
+      app.kubernetes.io/name: crewkube
+{{- end }}

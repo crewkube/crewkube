@@ -53,7 +53,7 @@ var _ = Describe("Flow", Ordered, func() {
 		if CurrentSpecReport().Failed() {
 			out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "get", "flowrun", "-o", "yaml"))
 			_, _ = fmt.Fprintf(GinkgoWriter, "flow runs:\n%s", out)
-			out, _ = utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "logs", "deployment/crewkube-flow-engine", "--tail=100"))
+			out, _ = utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "logs", "-l", "control-plane=flow-engine", "--prefix", "--tail=100"))
 			_, _ = fmt.Fprintf(GinkgoWriter, "flow engine logs:\n%s", out)
 		}
 		_, _ = utils.Run(exec.Command("kubectl", "-n", agentNS, "delete", "flowrun", "--all"))
@@ -136,6 +136,17 @@ var _ = Describe("Flow", Ordered, func() {
 		Expect(body).To(ContainSubstring(`"output":{"approvedBy":"alice","published":true}`))
 		Expect(kubectl("get", "flowrun", run, "-o", "yaml")).NotTo(ContainSubstring("published"),
 			"outputs stay in the engine's Secret")
+
+		By("stopping the flow engine's leader: the other replica serves the endpoint and takes over the runs")
+		old := leader(flowEngineLease)
+		Expect(old).NotTo(BeEmpty())
+		stopReplica(namespace, old)
+		for i := range 3 {
+			status, body = curlAs(fmt.Sprint("flow-read-ha-", i), "", "-H", "Authorization: Bearer "+callerToken(),
+				"-H", "Crewkube-User: carol", flowURL+"/runs/"+run)
+			Expect(status).To(Equal("200"), body)
+		}
+		Eventually(func() string { return leader(flowEngineLease) }, "1m", "2s").ShouldNot(Or(BeEmpty(), Equal(old)))
 
 		By("starting and approving a run with the plugin, as the requesting Kubernetes user")
 		_, err = utils.Run(exec.Command("make", "build-plugin"))

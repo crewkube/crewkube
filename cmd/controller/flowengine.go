@@ -40,6 +40,8 @@ func runFlowEngine(probeAddr, flowAddr, gateImage string, leaderElect bool) {
 		HealthProbeBindAddress: probeAddr,
 		LeaderElection:         leaderElect,
 		LeaderElectionID:       "crewkube-flow-engine",
+		// Hand over at once on a rolling update; safe, because the process exits when the manager stops.
+		LeaderElectionReleaseOnCancel: true,
 	})
 	if err != nil {
 		log.Error(err, "Failed to start manager")

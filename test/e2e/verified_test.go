@@ -33,7 +33,7 @@ const testIssuers = `userIssuers=[{"issuer":"http://issuer.crewkube-demo.svc","a
 var _ = Describe("Verified user", Ordered, func() {
 	BeforeAll(func() {
 		deployAgent()
-		_, err := utils.Run(exec.Command("make", "deploy", "DEPLOY_ARGS=--set-json '"+testIssuers+"'"))
+		err := redeploy("DEPLOY_ARGS=--set-json '" + testIssuers + "'")
 		Expect(err).NotTo(HaveOccurred())
 		_, err = utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/verified.yaml"))
 		Expect(err).NotTo(HaveOccurred())
@@ -48,7 +48,7 @@ var _ = Describe("Verified user", Ordered, func() {
 	})
 	AfterAll(func() {
 		removeAgent()
-		_, _ = utils.Run(exec.Command("make", "deploy")) // back to no trusted issuers
+		_ = redeploy() // back to no trusted issuers
 	})
 
 	userToken := func(name, query string) string {
@@ -67,8 +67,12 @@ var _ = Describe("Verified user", Ordered, func() {
 
 	It("Verified user: the gate takes the user from a token it verified; forged, expired, or missing tokens are refused", func() {
 		token := userToken("token-alice", "sub=alice&aud=crewkube-test")
-		status, body := call("verified-ok", "Crewkube-User-Token: "+token)
-		Expect(status).To(Equal("200"), body)
+		// The kubelet brings the keys into the gate's mounted ConfigMap within about a minute.
+		var status, body string
+		Eventually(func() string {
+			status, body = call("verified-ok", "Crewkube-User-Token: "+token)
+			return status
+		}, "2m", "5s").Should(Equal("200"), func() string { return body })
 		logs := kubectl("logs", "deploy/verified", "-c", "crewkube-gate")
 		Expect(logs).To(ContainSubstring(`"code":"OK"`))
 

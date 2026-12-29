@@ -155,7 +155,7 @@ The Flow reports `Ready` (reasons on [Condition reasons](conditions.md)), `url`,
 
 ## The built-in engine
 
-The flow engine is a separate Deployment, `crewkube-flow-engine`, installed by the Helm chart (`flowEngine.enabled`, default true). One replica runs at a time (leader election); every replica serves the HTTP endpoint. Agents are called asynchronously with a stable idempotency key per call, so a restarted engine continues each run where it stopped and never repeats a finished call. Service steps are called synchronously.
+The flow engine is a separate Deployment, `crewkube-flow-engine`, installed by the Helm chart (`flowEngine.enabled`, default true) with two replicas (`flowEngine.replicas`). One replica runs the runs at a time (leader election) and the other takes over at once when it stops; every replica serves the HTTP endpoint. Agents are called asynchronously with a stable idempotency key per call, so a restarted engine continues each run where it stopped and never repeats a finished call. Service steps are called synchronously.
 
 Limits: 20 steps per Flow, 50 items per `forEach`, 5 attempts per `evaluate`, 200 calls per run, 256 KiB of call results per run, 100 active runs per namespace over HTTP, retention 7 days. The engine has no open loops, sub-flows, or compensation steps; use another engine for more.
 

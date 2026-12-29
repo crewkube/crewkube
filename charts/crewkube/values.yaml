@@ -5,7 +5,8 @@ images:
   pullPolicy: IfNotPresent
 
 operator:
-  replicas: 1
+  # Two replicas: one leader reconciles, both serve the admission webhook and the run counts.
+  replicas: 2
   resources:
     requests:
       cpu: 10m
@@ -24,7 +25,8 @@ operator:
 # Without it, Flows are not ready (EngineNotInstalled).
 flowEngine:
   enabled: true
-  replicas: 1
+  # Two replicas: one leader runs FlowRuns, both serve the Flow HTTP endpoint.
+  replicas: 2
   resources:
     requests:
       cpu: 10m

@@ -84,6 +84,11 @@ spec:
             - name: https
               containerPort: 8443
             {{- end }}
+          # The Pod keeps serving until its endpoints are gone, so no call reaches a stopped replica.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 3
           livenessProbe:
             httpGet:
               path: /healthz

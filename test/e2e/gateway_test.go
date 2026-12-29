@@ -188,6 +188,12 @@ var _ = Describe("Model gateway", Ordered, func() {
 		Expect(body).To(HaveSuffix("data: [DONE]"))
 	})
 
+	It("keeps serving calls while one of its two replicas stops", func() {
+		duringReplicaStop(agentNS, "app.kubernetes.io/name=crewkube-model-gateway", func(i int) (string, string) {
+			return post(fmt.Sprint("call-gw-ha-", i), "http://gated/v1/interfaces/ask/v1", token("caller", "crewkube.com/"+agentNS))
+		})
+	})
+
 	It("is reachable only from agent Pods", func() {
 		status, _ := curlAs("gw-outsider", "", "-H", "Content-Type: application/json", "-d", chatBody, gatewayURL)
 		Expect(status).To(Equal("000"))
