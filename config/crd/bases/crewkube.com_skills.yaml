@@ -76,6 +76,7 @@ spec:
               instructions:
                 description: Instructions are the steps the agent follows once it
                   loads the skill. Required for inline skills.
+                maxLength: 131072
                 minLength: 1
                 type: string
               requires:
@@ -88,6 +89,7 @@ spec:
                       type: string
                     maxItems: 64
                     type: array
+                    x-kubernetes-list-type: set
                 type: object
               source:
                 description: Source is where an OCI skill comes from, instead of the
@@ -214,6 +216,7 @@ spec:
                 items:
                   type: string
                 type: array
+                x-kubernetes-list-type: set
               observedGeneration:
                 format: int64
                 type: integer

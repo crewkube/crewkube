@@ -31,7 +31,7 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          AgentRun is one asynchronous run of an Agent (0001 §6.2), written by the agent's gate. Its input and
+          AgentRun is one asynchronous run of an Agent, written by the agent's gate. Its input and
           output are user data: read access to agentruns is granted like read access to Secrets.
         properties:
           apiVersion:
@@ -80,7 +80,7 @@ spec:
                 type: string
               user:
                 description: User and UserIssuer are the trusted user context the
-                  run acts for (0001 §7.3).
+                  run acts for.
                 type: string
               userIssuer:
                 type: string
@@ -149,8 +149,8 @@ spec:
                 description: Output of a succeeded run.
                 x-kubernetes-preserve-unknown-fields: true
               phase:
-                description: RunPhase is where an async run stands (0001 §6.1). An
-                  empty phase is Accepted.
+                description: RunPhase is where an async run stands. An empty phase
+                  is Accepted.
                 enum:
                 - Accepted
                 - Running
@@ -164,7 +164,9 @@ spec:
                 description: Pod runs it.
                 type: string
               revision:
-                description: Revision of the Agent that runs it.
+                description: |-
+                  Revision is the configuration digest of the agent revision that runs it: the Agent's
+                  status.configDigest at the time, which names its ControllerRevision <agent>-<digest>.
                 type: string
               servedModel:
                 description: |-

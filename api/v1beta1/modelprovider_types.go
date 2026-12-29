@@ -21,7 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// ModelProviderType is the kind of model service; it sets the API the runner speaks (0002 §5).
+// ModelProviderType is the kind of model service; it sets the API the runner speaks.
 // +kubebuilder:validation:Enum=anthropic;openai;gemini;azure-openai;openai-compatible
 type ModelProviderType string
 

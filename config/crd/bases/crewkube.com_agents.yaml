@@ -153,6 +153,7 @@ spec:
                             type: string
                           maxItems: 32
                           type: array
+                          x-kubernetes-list-type: set
                         name:
                           description: Name of the issuer in the Helm value userIssuers.
                           pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
@@ -282,6 +283,7 @@ spec:
                                   type: string
                                 maxItems: 32
                                 type: array
+                                x-kubernetes-list-type: set
                               name:
                                 description: Name of the issuer in the Helm value
                                   userIssuers.
@@ -429,7 +431,7 @@ spec:
                               interface:
                                 description: 'Interface of the guard agent. Default:
                                   check.'
-                                maxLength: 63
+                                pattern: ^[a-z][a-z0-9-]{0,62}$
                                 type: string
                               maxBytes:
                                 description: MaxBytes bounds the whole JSON value
@@ -450,6 +452,7 @@ spec:
                                   type: string
                                 maxItems: 64
                                 type: array
+                                x-kubernetes-list-type: set
                               types:
                                 description: 'Types limits the pii check: email, phone,
                                   iban, card, ip. Default: all.'
@@ -466,7 +469,7 @@ spec:
                               version:
                                 description: 'Version of the guard agent''s interface.
                                   Default: v1.'
-                                maxLength: 63
+                                pattern: ^v[0-9]{1,4}$
                                 type: string
                               words:
                                 description: Words the denylist check matches as whole
@@ -475,6 +478,7 @@ spec:
                                   type: string
                                 maxItems: 256
                                 type: array
+                                x-kubernetes-list-type: set
                             type: object
                             x-kubernetes-validations:
                             - message: a guardrail is exactly one of check, cel, or
@@ -546,7 +550,7 @@ spec:
                               interface:
                                 description: 'Interface of the guard agent. Default:
                                   check.'
-                                maxLength: 63
+                                pattern: ^[a-z][a-z0-9-]{0,62}$
                                 type: string
                               maxBytes:
                                 description: MaxBytes bounds the whole JSON value
@@ -567,6 +571,7 @@ spec:
                                   type: string
                                 maxItems: 64
                                 type: array
+                                x-kubernetes-list-type: set
                               types:
                                 description: 'Types limits the pii check: email, phone,
                                   iban, card, ip. Default: all.'
@@ -583,7 +588,7 @@ spec:
                               version:
                                 description: 'Version of the guard agent''s interface.
                                   Default: v1.'
-                                maxLength: 63
+                                pattern: ^v[0-9]{1,4}$
                                 type: string
                               words:
                                 description: Words the denylist check matches as whole
@@ -592,6 +597,7 @@ spec:
                                   type: string
                                 maxItems: 256
                                 type: array
+                                x-kubernetes-list-type: set
                             type: object
                             x-kubernetes-validations:
                             - message: a guardrail is exactly one of check, cel, or
@@ -664,7 +670,7 @@ spec:
                               interface:
                                 description: 'Interface of the guard agent. Default:
                                   check.'
-                                maxLength: 63
+                                pattern: ^[a-z][a-z0-9-]{0,62}$
                                 type: string
                               maxBytes:
                                 description: MaxBytes bounds the whole JSON value
@@ -685,6 +691,7 @@ spec:
                                   type: string
                                 maxItems: 64
                                 type: array
+                                x-kubernetes-list-type: set
                               types:
                                 description: 'Types limits the pii check: email, phone,
                                   iban, card, ip. Default: all.'
@@ -701,7 +708,7 @@ spec:
                               version:
                                 description: 'Version of the guard agent''s interface.
                                   Default: v1.'
-                                maxLength: 63
+                                pattern: ^v[0-9]{1,4}$
                                 type: string
                               words:
                                 description: Words the denylist check matches as whole
@@ -710,6 +717,7 @@ spec:
                                   type: string
                                 maxItems: 256
                                 type: array
+                                x-kubernetes-list-type: set
                             type: object
                             x-kubernetes-validations:
                             - message: a guardrail is exactly one of check, cel, or
@@ -907,8 +915,8 @@ spec:
                     anyOf:
                     - type: integer
                     - type: string
-                    description: MaxArtifactBytes bounds one artifact the runner writes
-                      (0001 §6.5). Default 100Mi.
+                    description: MaxArtifactBytes bounds one artifact the runner writes.
+                      Default 100Mi.
                     pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                     x-kubernetes-int-or-string: true
                 type: object
@@ -1140,6 +1148,7 @@ spec:
                                       type: string
                                     maxItems: 32
                                     type: array
+                                    x-kubernetes-list-type: set
                                   name:
                                     description: Name of the issuer in the Helm value
                                       userIssuers.
@@ -1281,10 +1290,12 @@ spec:
                                   minLength: 1
                                   type: string
                                 port:
-                                  format: int32
-                                  maximum: 65535
-                                  minimum: 1
-                                  type: integer
+                                  anyOf:
+                                  - type: integer
+                                  - type: string
+                                  description: Port is the Service port's number or
+                                    name.
+                                  x-kubernetes-int-or-string: true
                               required:
                               - name
                               - port
@@ -1727,6 +1738,10 @@ spec:
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: 'an Agent name is a DNS label of at most 58 characters that starts
+            with a letter: its Services are named <name> and <name>-pods'
+          rule: self.metadata.name.size() <= 58 && self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$')
     served: true
     storage: true
     subresources:

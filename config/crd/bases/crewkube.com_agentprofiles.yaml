@@ -49,7 +49,7 @@ spec:
             type: object
           spec:
             description: |-
-              AgentProfileSpec holds defaults for four sections of the Agents that name the profile (0003 §7). An
+              AgentProfileSpec holds defaults for four sections of the Agents that name the profile. An
               Agent's own value wins, field by field; lists are never merged. What an agent does and who may reach
               it stay in the Agent.
             properties:
@@ -111,8 +111,8 @@ spec:
                     anyOf:
                     - type: integer
                     - type: string
-                    description: MaxArtifactBytes bounds one artifact the runner writes
-                      (0001 §6.5). Default 100Mi.
+                    description: MaxArtifactBytes bounds one artifact the runner writes.
+                      Default 100Mi.
                     pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                     x-kubernetes-int-or-string: true
                 type: object
@@ -149,7 +149,7 @@ spec:
                 type: object
               runner:
                 description: 'Runner is a custom runner: an image that implements
-                  the runtime contract (0002).'
+                  the runtime contract.'
                 properties:
                   image:
                     description: Image of the runner, in place of the built-in runner

@@ -98,7 +98,7 @@ spec:
               user:
                 description: |-
                   User is the run's user context, passed to every step. With kubectl it can only be the requesting
-                  Kubernetes user, with issuer kubernetes (proposal 0005 §2.3).
+                  Kubernetes user, with issuer kubernetes.
                 properties:
                   issuer:
                     maxLength: 253
@@ -196,8 +196,8 @@ spec:
                         CallFailed, InvalidExpression.
                       type: string
                     revisions:
-                      description: Revisions of the agents that served the step's
-                        calls.
+                      description: Revisions are the configuration digests of the
+                        agent revisions that served the step's calls.
                       items:
                         type: string
                       type: array

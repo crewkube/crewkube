@@ -21,7 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// StateStoreType is the kind of database: redis (v0.3), postgresql (v0.4), or s3 object storage (v0.5).
+// StateStoreType is the kind of database: redis, postgresql, or s3 object storage.
 // +kubebuilder:validation:Enum=redis;postgresql;s3
 type StateStoreType string
 
@@ -45,11 +45,11 @@ const (
 	PurposeRuns StatePurpose = "runs"
 	// PurposeMemory is the records of the namespace's AgentMemories.
 	PurposeMemory StatePurpose = "memory"
-	// PurposeArtifacts is the files runs write and pass by reference (0001 §6.5).
+	// PurposeArtifacts is the files runs write and pass by reference.
 	PurposeArtifacts StatePurpose = "artifacts"
 )
 
-// StateStoreSpec is one database connection for the namespace's state (0003 §4).
+// StateStoreSpec is one database connection for the namespace's state.
 // +kubebuilder:validation:XValidation:rule="self.type == 'redis' ? self.url.matches('^rediss?://') : self.type == 's3' ? self.url.matches('^https?://[^/]+/[^/?]+') : self.url.matches('^postgres(ql)?://')",message="url must be redis:// or rediss:// for redis, postgres:// or postgresql:// for postgresql, http(s)://<host>/<bucket> for s3"
 // +kubebuilder:validation:XValidation:rule="self.type == 'redis' || has(self.username)",message="username is required for postgresql (the role) and s3 (the access key ID)"
 // +kubebuilder:validation:XValidation:rule="(self.type == 's3') == ('artifacts' in self.serves) && (self.type != 's3' || self.serves.size() == 1)",message="artifacts need type s3, and an s3 store serves only artifacts"

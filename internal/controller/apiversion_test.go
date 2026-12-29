@@ -17,10 +17,14 @@ limitations under the License.
 package controller
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // v1beta1 replaces v1alpha1 without conversion (0001 §9): the CRDs serve no v1alpha1, so an object
@@ -37,5 +41,20 @@ var _ = Describe("API version", func() {
 		}
 		Expect(meta.IsNoMatchError(k8sClient.Create(ctx, agent("v1alpha1")))).To(BeTrue())
 		Expect(k8sClient.Create(ctx, agent("v1beta1"))).To(Succeed())
+	})
+
+	// An Agent's Services are named <name> and <name>-pods, so its name is a DNS label of at most 58.
+	It("refuses Agent names that its Services cannot carry", func() {
+		ns := newNamespace()
+		named := func(name string) *crewkubev1beta1.Agent {
+			a := agent(ns)
+			a.Name = name
+			return a
+		}
+		Expect(k8sClient.Create(ctx, named(strings.Repeat("a", 58)))).To(Succeed())
+		for _, name := range []string{strings.Repeat("a", 59), "1agent"} {
+			err := k8sClient.Create(ctx, named(name))
+			Expect(err).To(MatchError(ContainSubstring("an Agent name is a DNS label")), name)
+		}
 	})
 })

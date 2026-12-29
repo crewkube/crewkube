@@ -110,8 +110,7 @@ spec:
                     type: array
                     x-kubernetes-list-type: set
                   enforcement:
-                    description: Enforcement says what a violated rule does (0001
-                      §7.4).
+                    description: Enforcement says what a violated rule does.
                     enum:
                     - Hard
                     - Soft
@@ -157,9 +156,9 @@ spec:
                     maxItems: 64
                     minItems: 1
                     type: array
+                    x-kubernetes-list-type: set
                   enforcement:
-                    description: Enforcement says what a violated rule does (0001
-                      §7.4).
+                    description: Enforcement says what a violated rule does.
                     enum:
                     - Hard
                     - Soft
@@ -223,7 +222,7 @@ spec:
                           type: string
                         interface:
                           description: 'Interface of the guard agent. Default: check.'
-                          maxLength: 63
+                          pattern: ^[a-z][a-z0-9-]{0,62}$
                           type: string
                         maxBytes:
                           description: MaxBytes bounds the whole JSON value (size
@@ -244,6 +243,7 @@ spec:
                             type: string
                           maxItems: 64
                           type: array
+                          x-kubernetes-list-type: set
                         types:
                           description: 'Types limits the pii check: email, phone,
                             iban, card, ip. Default: all.'
@@ -260,7 +260,7 @@ spec:
                         version:
                           description: 'Version of the guard agent''s interface. Default:
                             v1.'
-                          maxLength: 63
+                          pattern: ^v[0-9]{1,4}$
                           type: string
                         words:
                           description: Words the denylist check matches as whole words,
@@ -269,6 +269,7 @@ spec:
                             type: string
                           maxItems: 256
                           type: array
+                          x-kubernetes-list-type: set
                       type: object
                       x-kubernetes-validations:
                       - message: a guardrail is exactly one of check, cel, or agent
@@ -338,7 +339,7 @@ spec:
                           type: string
                         interface:
                           description: 'Interface of the guard agent. Default: check.'
-                          maxLength: 63
+                          pattern: ^[a-z][a-z0-9-]{0,62}$
                           type: string
                         maxBytes:
                           description: MaxBytes bounds the whole JSON value (size
@@ -359,6 +360,7 @@ spec:
                             type: string
                           maxItems: 64
                           type: array
+                          x-kubernetes-list-type: set
                         types:
                           description: 'Types limits the pii check: email, phone,
                             iban, card, ip. Default: all.'
@@ -375,7 +377,7 @@ spec:
                         version:
                           description: 'Version of the guard agent''s interface. Default:
                             v1.'
-                          maxLength: 63
+                          pattern: ^v[0-9]{1,4}$
                           type: string
                         words:
                           description: Words the denylist check matches as whole words,
@@ -384,6 +386,7 @@ spec:
                             type: string
                           maxItems: 256
                           type: array
+                          x-kubernetes-list-type: set
                       type: object
                       x-kubernetes-validations:
                       - message: a guardrail is exactly one of check, cel, or agent
@@ -454,7 +457,7 @@ spec:
                           type: string
                         interface:
                           description: 'Interface of the guard agent. Default: check.'
-                          maxLength: 63
+                          pattern: ^[a-z][a-z0-9-]{0,62}$
                           type: string
                         maxBytes:
                           description: MaxBytes bounds the whole JSON value (size
@@ -475,6 +478,7 @@ spec:
                             type: string
                           maxItems: 64
                           type: array
+                          x-kubernetes-list-type: set
                         types:
                           description: 'Types limits the pii check: email, phone,
                             iban, card, ip. Default: all.'
@@ -491,7 +495,7 @@ spec:
                         version:
                           description: 'Version of the guard agent''s interface. Default:
                             v1.'
-                          maxLength: 63
+                          pattern: ^v[0-9]{1,4}$
                           type: string
                         words:
                           description: Words the denylist check matches as whole words,
@@ -500,6 +504,7 @@ spec:
                             type: string
                           maxItems: 256
                           type: array
+                          x-kubernetes-list-type: set
                       type: object
                       x-kubernetes-validations:
                       - message: a guardrail is exactly one of check, cel, or agent
@@ -579,8 +584,7 @@ spec:
                         type: integer
                     type: object
                   enforcement:
-                    description: Enforcement says what a violated rule does (0001
-                      §7.4).
+                    description: Enforcement says what a violated rule does.
                     enum:
                     - Hard
                     - Soft
@@ -601,8 +605,7 @@ spec:
                   records.
                 properties:
                   enforcement:
-                    description: Enforcement says what a violated rule does (0001
-                      §7.4).
+                    description: Enforcement says what a violated rule does.
                     enum:
                     - Hard
                     - Soft
@@ -653,8 +656,7 @@ spec:
                     minItems: 1
                     type: array
                   enforcement:
-                    description: Enforcement says what a violated rule does (0001
-                      §7.4).
+                    description: Enforcement says what a violated rule does.
                     enum:
                     - Hard
                     - Soft
@@ -677,8 +679,7 @@ spec:
                   RuntimeClasses, such as a sandbox.
                 properties:
                   enforcement:
-                    description: Enforcement says what a violated rule does (0001
-                      §7.4).
+                    description: Enforcement says what a violated rule does.
                     enum:
                     - Hard
                     - Soft
@@ -691,6 +692,7 @@ spec:
                     maxItems: 16
                     minItems: 1
                     type: array
+                    x-kubernetes-list-type: set
                 required:
                 - enforcement
                 - runtimeClassNames
@@ -699,8 +701,7 @@ spec:
                 description: Sessions bounds the session settings of the Agents' interfaces.
                 properties:
                   enforcement:
-                    description: Enforcement says what a violated rule does (0001
-                      §7.4).
+                    description: Enforcement says what a violated rule does.
                     enum:
                     - Hard
                     - Soft
@@ -743,7 +744,8 @@ spec:
                       description: Field of the Agent, such as spec.model.
                       type: string
                     rule:
-                      description: Rule is models, limits, or sessions.
+                      description: Rule is the violated rule's field of the policy
+                        spec, such as models, limits, or egress.
                       type: string
                   required:
                   - agent

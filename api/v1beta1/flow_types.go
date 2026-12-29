@@ -23,7 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
-// FlowEngine runs a Flow's runs (0001 §3, Engines).
+// FlowEngine runs a Flow's runs.
 // +kubebuilder:validation:Enum=crewkube;argo
 type FlowEngine string
 
@@ -34,14 +34,14 @@ const (
 	EngineArgo FlowEngine = "argo"
 )
 
-// FlowSpec is a fixed set of steps, their order, and who may start a run (0001 §3, Flows).
+// FlowSpec is a fixed set of steps, their order, and who may start a run.
 type FlowSpec struct {
 	// Engine that runs the Flow. Default crewkube.
 	// +optional
 	// +kubebuilder:default=crewkube
 	Engine FlowEngine `json:"engine,omitempty"`
 
-	// AllowedCallers may start a run over HTTP (proposal 0005 §2.2), as for an interface. Creating a
+	// AllowedCallers may start a run over HTTP, as for an interface. Creating a
 	// FlowRun with kubectl needs RBAC instead.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
@@ -85,6 +85,7 @@ type FlowStep struct {
 	// DependsOn lists steps that end before this one starts. A skipped step counts as ended.
 	// +optional
 	// +kubebuilder:validation:MaxItems=20
+	// +listType=set
 	DependsOn []string `json:"dependsOn,omitempty"`
 
 	// When is a CEL expression; false skips the step.
@@ -344,7 +345,7 @@ type FlowRunSpec struct {
 	Input *apiextensionsv1.JSON `json:"input,omitempty"`
 
 	// User is the run's user context, passed to every step. With kubectl it can only be the requesting
-	// Kubernetes user, with issuer kubernetes (proposal 0005 §2.3).
+	// Kubernetes user, with issuer kubernetes.
 	// +optional
 	User *FlowRunUser `json:"user,omitempty"`
 
@@ -488,7 +489,7 @@ type FlowStepStatus struct {
 	// +optional
 	Accepted *bool `json:"accepted,omitempty"`
 
-	// Revisions of the agents that served the step's calls.
+	// Revisions are the configuration digests of the agent revisions that served the step's calls.
 	// +optional
 	// +listType=set
 	Revisions []string `json:"revisions,omitempty"`

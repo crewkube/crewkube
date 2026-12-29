@@ -58,7 +58,7 @@ spec:
             type: object
           spec:
             description: ToolProviderSpec is one connection to a server that offers
-              tools (0003 §3).
+              tools.
             properties:
               access:
                 description: |-
@@ -150,7 +150,7 @@ spec:
                 pattern: ^/[A-Za-z0-9._~!$&'()*+,;=:@/%-]*$
                 type: string
               protocol:
-                description: 'Protocol of the server: mcp, or a2a from v0.5.'
+                description: 'Protocol of the server: mcp or a2a.'
                 enum:
                 - mcp
                 - a2a

@@ -30,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
@@ -128,7 +129,7 @@ var _ = Describe("AgentEvaluations", func() {
 		a := agent(ns)
 		a.Labels = map[string]string{"team": "support"}
 		a.Spec.Tools = []crewkubev1beta1.Tool{{Name: "lookup", Description: "Look up a customer", Target: crewkubev1beta1.ToolTarget{
-			Service: &crewkubev1beta1.ServiceTarget{ServiceRef: crewkubev1beta1.ServiceRef{Name: "crm", Port: 80}, Path: "/lookup",
+			Service: &crewkubev1beta1.ServiceTarget{ServiceRef: crewkubev1beta1.ServiceRef{Name: "crm", Port: intstr.FromInt32(80)}, Path: "/lookup",
 				InputSchema: apiextensionsv1.JSON{Raw: []byte(`{"type":"object","properties":{"id":{"type":"string"}}}`)}}}}}
 		Expect(k8sClient.Create(ctx, &corev1.Service{Namespace: ns, Name: "crm", Spec: corev1.ServiceSpec{
 			Selector: map[string]string{"app": "crm"}, Ports: []corev1.ServicePort{{Port: 80}}}})).To(Succeed())
@@ -141,7 +142,7 @@ var _ = Describe("AgentEvaluations", func() {
 		Expect(candidate.Labels).To(HaveKeyWithValue(labelEvaluation, "quality"))
 		Expect(candidate.Spec.Callers).To(Equal([]crewkubev1beta1.Caller{{ServiceAccount: "quality-eval", AssertsUser: true}}))
 		tool := candidate.Spec.Tools[0].Target.Service
-		Expect(tool.ServiceRef).To(Equal(crewkubev1beta1.ServiceRef{Name: "quality-eval", Port: 80}))
+		Expect(tool.ServiceRef).To(Equal(crewkubev1beta1.ServiceRef{Name: "quality-eval", Port: intstr.FromInt32(80)}))
 		Expect(tool.Path).To(Equal("/tools/lookup"))
 		Expect(string(tool.InputSchema.Raw)).To(ContainSubstring(`"id"`), "the model sees the tool's own schema")
 		Expect(*candidate.Spec.Workload.Replicas).To(Equal(int32(1)))

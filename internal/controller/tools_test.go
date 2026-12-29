@@ -25,6 +25,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
@@ -38,7 +39,7 @@ func toolAgent() *crewkubev1beta1.Agent {
 			Agent: &crewkubev1beta1.AgentTarget{Name: "log-summary"}}},
 		{Name: "lookupOrder", Description: "Look up an order.", Target: crewkubev1beta1.ToolTarget{
 			Service: &crewkubev1beta1.ServiceTarget{
-				ServiceRef: crewkubev1beta1.ServiceRef{Name: "orders", Port: 8080}, Path: "/orders/lookup",
+				ServiceRef: crewkubev1beta1.ServiceRef{Name: "orders", Port: intstr.FromString("http")}, Path: "/orders/lookup",
 				InputSchema: apiextensionsv1.JSON{Raw: []byte(lookupInput)}}}},
 	}
 	return a
@@ -49,7 +50,7 @@ func toolRefs() *references {
 	peer.Name = "log-summary"
 	return &references{
 		agents:   map[string]*crewkubev1beta1.Agent{"log-summary": peer},
-		services: map[string]*corev1.Service{"orders": {Name: "orders", Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{{Port: 8080}}}}},
+		services: map[string]*corev1.Service{"orders": {Name: "orders", Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{{Name: "http", Port: 8080}}}}},
 	}
 }
 
@@ -121,7 +122,9 @@ func TestToolsRefused(t *testing.T) {
 		{"missing service", "ToolTargetNotFound", "Service orders does not exist",
 			func(_ *crewkubev1beta1.Agent, r *references) { delete(r.services, "orders") }},
 		{"missing port", "ToolTargetNotFound", "Service orders has no port 9000",
-			func(a *crewkubev1beta1.Agent, _ *references) { a.Spec.Tools[1].Target.Service.ServiceRef.Port = 9000 }},
+			func(a *crewkubev1beta1.Agent, _ *references) {
+				a.Spec.Tools[1].Target.Service.ServiceRef.Port = intstr.FromInt32(9000)
+			}},
 		{"itself", "InvalidTool", "an agent cannot call itself",
 			func(a *crewkubev1beta1.Agent, r *references) {
 				a.Spec.Tools[0].Target.Agent.Name = a.Name

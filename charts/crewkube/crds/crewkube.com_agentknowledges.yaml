@@ -56,7 +56,7 @@ spec:
           spec:
             description: |-
               AgentKnowledgeSpec is shared knowledge: curated records that its editors write and the Agents it grants
-              access only read (0001 §6.10).
+              access only read.
             properties:
               access:
                 description: Access lists the Agents of the namespace that may search
@@ -159,12 +159,14 @@ spec:
                     type: integer
                   model:
                     description: Model is the embedding model's name at the provider.
+                    maxLength: 256
                     minLength: 1
                     type: string
                   provider:
                     description: |-
                       Provider names the ModelProvider; it must admit every Agent that uses the memory, and speak the
                       OpenAI embeddings API (type openai or openai-compatible).
+                    maxLength: 253
                     minLength: 1
                     type: string
                 required:
@@ -213,7 +215,7 @@ spec:
                       type: string
                     interface:
                       description: 'Interface of the guard agent. Default: check.'
-                      maxLength: 63
+                      pattern: ^[a-z][a-z0-9-]{0,62}$
                       type: string
                     maxBytes:
                       description: MaxBytes bounds the whole JSON value (size check).
@@ -233,6 +235,7 @@ spec:
                         type: string
                       maxItems: 64
                       type: array
+                      x-kubernetes-list-type: set
                     types:
                       description: 'Types limits the pii check: email, phone, iban,
                         card, ip. Default: all.'
@@ -249,7 +252,7 @@ spec:
                     version:
                       description: 'Version of the guard agent''s interface. Default:
                         v1.'
-                      maxLength: 63
+                      pattern: ^v[0-9]{1,4}$
                       type: string
                     words:
                       description: Words the denylist check matches as whole words,
@@ -258,6 +261,7 @@ spec:
                         type: string
                       maxItems: 256
                       type: array
+                      x-kubernetes-list-type: set
                   type: object
                   x-kubernetes-validations:
                   - message: a guardrail is exactly one of check, cel, or agent

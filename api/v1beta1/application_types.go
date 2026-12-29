@@ -21,8 +21,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// ApplicationSpec is empty on purpose: members name the Application in their applicationRef, so
-// adding or removing an Agent touches one file (0001 §2).
+// ApplicationSpec holds no members on purpose: members name the Application in their applicationRef, so
+// adding or removing an Agent touches one file.
 type ApplicationSpec struct {
 	// Description of the application, for people and catalogs.
 	// +optional
@@ -47,6 +47,7 @@ type ApplicationStatus struct {
 	// Unresolved lists the members whose references do not resolve, such as a tool target that does
 	// not exist, as "<agent>: <reason>".
 	// +optional
+	// +listType=set
 	Unresolved []string `json:"unresolved,omitempty"`
 
 	// Conditions: Ready when there are members and all of them are Ready.

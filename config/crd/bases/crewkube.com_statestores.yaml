@@ -55,7 +55,7 @@ spec:
             type: object
           spec:
             description: StateStoreSpec is one database connection for the namespace's
-              state (0003 §4).
+              state.
             properties:
               credentialRef:
                 description: |-

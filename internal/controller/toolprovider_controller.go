@@ -31,7 +31,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/util/intstr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -134,17 +133,15 @@ func (r *ToolProviderReconciler) check(ctx context.Context, p *crewkubev1beta1.T
 		if err != nil {
 			return "", "", "", err
 		}
-		i := slices.IndexFunc(svc.Spec.Ports, func(sp corev1.ServicePort) bool {
-			return (ref.Port.Type == intstr.Int && sp.Port == ref.Port.IntVal) || (ref.Port.Type == intstr.String && sp.Name == ref.Port.StrVal)
-		})
-		if i < 0 {
+		port, ok := servicePort(&svc, ref.Port)
+		if !ok {
 			return "", "ServiceNotFound", fmt.Sprintf("Service %s has no port %s", ref.Name, ref.Port.String()), nil
 		}
 		path := p.Spec.Path
 		if path == "" {
 			path = "/mcp"
 		}
-		address = fmt.Sprintf("http://%s.%s.svc:%d%s", svc.Name, p.Namespace, svc.Spec.Ports[i].Port, path)
+		address = fmt.Sprintf("http://%s.%s.svc:%d%s", svc.Name, p.Namespace, port, path)
 	default:
 		u, perr := url.Parse(p.Spec.URL)
 		if perr != nil || u.Host == "" {

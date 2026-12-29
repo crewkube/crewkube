@@ -52,11 +52,11 @@ spec:
             type: object
           spec:
             description: FlowSpec is a fixed set of steps, their order, and who may
-              start a run (0001 §3, Flows).
+              start a run.
             properties:
               allowedCallers:
                 description: |-
-                  AllowedCallers may start a run over HTTP (proposal 0005 §2.2), as for an interface. Creating a
+                  AllowedCallers may start a run over HTTP, as for an interface. Creating a
                   FlowRun with kubectl needs RBAC instead.
                 items:
                   description: |-
@@ -139,6 +139,7 @@ spec:
                             type: string
                           maxItems: 32
                           type: array
+                          x-kubernetes-list-type: set
                         name:
                           description: Name of the issuer in the Helm value userIssuers.
                           pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
@@ -289,6 +290,7 @@ spec:
                         type: string
                       maxItems: 20
                       type: array
+                      x-kubernetes-list-type: set
                     evaluate:
                       description: Evaluate judges each output and runs the step again
                         with feedback until it is accepted.

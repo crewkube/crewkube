@@ -455,7 +455,7 @@ var anyObject = apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)}
 // mockTarget is a tool's target redirected to the mocks, with the schemas the model saw for it.
 func (r *AgentEvaluationReconciler) mockTarget(ctx context.Context, ev *crewkubev1beta1.AgentEvaluation, namespace string,
 	t *crewkubev1beta1.Tool) (*crewkubev1beta1.ServiceTarget, error) {
-	mock := &crewkubev1beta1.ServiceTarget{ServiceRef: crewkubev1beta1.ServiceRef{Name: evaluationName(ev.Name), Port: 80},
+	mock := &crewkubev1beta1.ServiceTarget{ServiceRef: crewkubev1beta1.ServiceRef{Name: evaluationName(ev.Name), Port: intstr.FromInt32(80)},
 		Method: "POST", Path: "/tools/" + t.Name, InputSchema: anyObject}
 	switch {
 	case t.Target.Service != nil:

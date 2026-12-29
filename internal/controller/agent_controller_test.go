@@ -520,7 +520,7 @@ var _ = Describe("Tools", func() {
 			Should(ContainSubstring("Service orders does not exist"))
 
 		Expect(k8sClient.Create(ctx, &corev1.Service{Name: "orders", Namespace: ns, Spec: corev1.ServiceSpec{
-			Ports: []corev1.ServicePort{{Port: 8080}}}})).To(Succeed())
+			Ports: []corev1.ServicePort{{Name: "http", Port: 8080}}}})).To(Succeed())
 		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionTrue, "Resolved"))
 		var cm corev1.ConfigMap
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: configMapRef(deploymentOf(ns)())}, &cm)).To(Succeed())

@@ -46,8 +46,8 @@ const (
 	EvaluationError EvaluationPhase = "Error"
 )
 
-// AgentEvaluationSpec runs a dataset of cases against one interface of one Agent and checks every answer
-// (proposal 0004). The cases call a candidate copy of the Agent with mocked tools, never the live Agent.
+// AgentEvaluationSpec runs a dataset of cases against one interface of one Agent and checks every answer.
+// The cases call a candidate copy of the Agent with mocked tools, never the live Agent.
 // +kubebuilder:validation:XValidation:rule="has(self.cases) || has(self.casesFrom)",message="give cases or casesFrom"
 type AgentEvaluationSpec struct {
 	// Target is the interface evaluated.

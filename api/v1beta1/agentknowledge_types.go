@@ -22,7 +22,7 @@ import (
 )
 
 // AgentKnowledgeSpec is shared knowledge: curated records that its editors write and the Agents it grants
-// access only read (0001 §6.10).
+// access only read.
 // +kubebuilder:validation:XValidation:rule="!has(self.guardrails) || self.guardrails.all(g, !has(g.agent))",message="knowledge guardrails are built-in checks or CEL; guard agents are not supported here"
 // +kubebuilder:validation:XValidation:rule="(has(self.search) && self.search == 'vector') == has(self.embedding)",message="search: vector needs an embedding, and an embedding needs search: vector"
 type AgentKnowledgeSpec struct {

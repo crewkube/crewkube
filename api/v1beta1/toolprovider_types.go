@@ -30,15 +30,15 @@ type ToolProtocol string
 const (
 	// ProtocolMCP is MCP over Streamable HTTP, version 2026-07-28 with a fallback to 2025-11-25.
 	ProtocolMCP ToolProtocol = "mcp"
-	// ProtocolA2A is an A2A agent that CrewKube does not run (v0.5).
+	// ProtocolA2A is an A2A agent that CrewKube does not run.
 	ProtocolA2A ToolProtocol = "a2a"
 )
 
-// ToolProviderSpec is one connection to a server that offers tools (0003 §3).
+// ToolProviderSpec is one connection to a server that offers tools.
 // +kubebuilder:validation:XValidation:rule="has(self.serviceRef) != has(self.url)",message="a ToolProvider names exactly one of serviceRef or url"
 // +kubebuilder:validation:XValidation:rule="!has(self.path) || has(self.serviceRef)",message="path goes with serviceRef; a url carries its own path"
 type ToolProviderSpec struct {
-	// Protocol of the server: mcp, or a2a from v0.5.
+	// Protocol of the server: mcp or a2a.
 	Protocol ToolProtocol `json:"protocol"`
 
 	// ServiceRef names a Service of the namespace and its port, by number or name.

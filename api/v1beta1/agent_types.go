@@ -22,6 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
 // AgentSpec declares one agent. Defaults are applied in the operator's effective
@@ -158,7 +159,7 @@ type SkillRef struct {
 	IgnoreScripts bool `json:"ignoreScripts,omitempty"`
 }
 
-// Runner is a custom runner: an image that implements the runtime contract (0002).
+// Runner is a custom runner: an image that implements the runtime contract.
 type Runner struct {
 	// Image of the runner, in place of the built-in runner nano.
 	// +kubebuilder:validation:MinLength=1
@@ -251,7 +252,7 @@ const (
 	SessionOwnerCaller SessionOwner = "caller"
 )
 
-// Session configures the sessions of one interface version (0001 §6.8).
+// Session configures the sessions of one interface version.
 type Session struct {
 	// TTL is how long a session lives after its last turn. Default 24h.
 	// +optional
@@ -372,12 +373,12 @@ type Guardrail struct {
 
 	// Interface of the guard agent. Default: check.
 	// +optional
-	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z][a-z0-9-]{0,62}$`
 	Interface string `json:"interface,omitempty"`
 
 	// Version of the guard agent's interface. Default: v1.
 	// +optional
-	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^v[0-9]{1,4}$`
 	Version string `json:"version,omitempty"`
 
 	// Action on a match: block (default), redact (replace each match with [REDACTED:<type>]; built-in
@@ -405,11 +406,13 @@ type Guardrail struct {
 	// Words the denylist check matches as whole words, ignoring case.
 	// +optional
 	// +kubebuilder:validation:MaxItems=256
+	// +listType=set
 	Words []string `json:"words,omitempty"`
 
 	// Patterns the denylist check matches, as RE2 regular expressions.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
+	// +listType=set
 	Patterns []string `json:"patterns,omitempty"`
 }
 
@@ -466,6 +469,7 @@ type IssuerCaller struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=32
 	// +kubebuilder:validation:items:MaxLength=256
+	// +listType=set
 	Groups []string `json:"groups,omitempty"`
 }
 
@@ -532,7 +536,7 @@ type Tool struct {
 	Approval *ToolApproval `json:"approval,omitempty"`
 }
 
-// ToolApproval names who may approve a tool's calls and how long a call waits (0001 §3, Tools).
+// ToolApproval names who may approve a tool's calls and how long a call waits.
 type ToolApproval struct {
 	// Approvers may approve or reject a waiting call, in the form of allowedCallers. They see the call's
 	// arguments, which are user data.
@@ -663,9 +667,8 @@ type ServiceRef struct {
 	// +kubebuilder:validation:MaxLength=63
 	Name string `json:"name"`
 
-	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=65535
-	Port int32 `json:"port"`
+	// Port is the Service port's number or name.
+	Port intstr.IntOrString `json:"port"`
 }
 
 // Limits are the agent's own limits, enforced by the gate.
@@ -680,13 +683,13 @@ type Limits struct {
 	// +optional
 	Budget *Budget `json:"budget,omitempty"`
 
-	// MaxArtifactBytes bounds one artifact the runner writes (0001 §6.5). Default 100Mi.
+	// MaxArtifactBytes bounds one artifact the runner writes. Default 100Mi.
 	// +optional
 	MaxArtifactBytes *resource.Quantity `json:"maxArtifactBytes,omitempty"`
 }
 
 // Budget bounds one call and the whole call tree below it: a caller's remaining budget lowers it, and
-// each peer call gets its share (0001 §6.4).
+// each peer call gets its share.
 type Budget struct {
 	// MaxDuration is the call's deadline. Default 60s.
 	// +optional
@@ -726,7 +729,7 @@ type Budget struct {
 	MaxCost string `json:"maxCost,omitempty"`
 }
 
-// WorkloadMode says how the agent's Pods run (0001 §9).
+// WorkloadMode says how the agent's Pods run.
 // +kubebuilder:validation:Enum=Deployment;OnDemand;Job
 type WorkloadMode string
 
@@ -875,6 +878,7 @@ type ContainerImage struct {
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
 // Agent is one task-focused AI agent, deployed as its own workload.
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.size() <= 58 && self.metadata.name.matches('^[a-z]([-a-z0-9]*[a-z0-9])?$')",message="an Agent name is a DNS label of at most 58 characters that starts with a letter: its Services are named <name> and <name>-pods"
 type Agent struct {
 	metav1.TypeMeta `json:",inline"`
 

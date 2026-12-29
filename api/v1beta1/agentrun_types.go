@@ -22,7 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// RunPhase is where an async run stands (0001 §6.1). An empty phase is Accepted.
+// RunPhase is where an async run stands. An empty phase is Accepted.
 // +kubebuilder:validation:Enum=Accepted;Running;AwaitingApproval;Succeeded;Failed;Cancelled;Interrupted
 type RunPhase string
 
@@ -64,7 +64,7 @@ type AgentRunSpec struct {
 	// Caller is the token subject of the caller; only it can read or cancel the run.
 	Caller string `json:"caller"`
 
-	// User and UserIssuer are the trusted user context the run acts for (0001 §7.3).
+	// User and UserIssuer are the trusted user context the run acts for.
 	// +optional
 	User string `json:"user,omitempty"`
 	// +optional
@@ -88,7 +88,7 @@ type AgentRunSpec struct {
 	CancelRequested bool `json:"cancelRequested,omitempty"`
 }
 
-// RunError is why a run failed, with the stable code of 0001 §3.
+// RunError is why a run failed, with its stable error code.
 type RunError struct {
 	Code   string `json:"code"`
 	Detail string `json:"detail,omitempty"`
@@ -146,7 +146,8 @@ type AgentRunStatus struct {
 	// Pod runs it.
 	// +optional
 	Pod string `json:"pod,omitempty"`
-	// Revision of the Agent that runs it.
+	// Revision is the configuration digest of the agent revision that runs it: the Agent's
+	// status.configDigest at the time, which names its ControllerRevision <agent>-<digest>.
 	// +optional
 	Revision string `json:"revision,omitempty"`
 	// ServedModel is the model that answered the run's last model call, as the provider or gateway
@@ -182,7 +183,7 @@ type AgentRunStatus struct {
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
-// AgentRun is one asynchronous run of an Agent (0001 §6.2), written by the agent's gate. Its input and
+// AgentRun is one asynchronous run of an Agent, written by the agent's gate. Its input and
 // output are user data: read access to agentruns is granted like read access to Secrets.
 type AgentRun struct {
 	metav1.TypeMeta   `json:",inline"`

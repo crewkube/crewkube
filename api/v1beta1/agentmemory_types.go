@@ -21,7 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// MemoryPartition is whose records a run sees (0001 §6.9).
+// MemoryPartition is whose records a run sees.
 // +kubebuilder:validation:Enum=user;caller
 type MemoryPartition string
 
@@ -41,7 +41,7 @@ const (
 	MemoryReadWrite MemoryMode = "readWrite"
 )
 
-// AgentMemorySpec is long-term memory that agents share, kept per user or per caller (0001 §6.9).
+// AgentMemorySpec is long-term memory that agents share, kept per user or per caller.
 // +kubebuilder:validation:XValidation:rule="!has(self.guardrails) || self.guardrails.all(g, !has(g.agent))",message="memory guardrails are built-in checks or CEL; guard agents are not supported here"
 // +kubebuilder:validation:XValidation:rule="(has(self.search) && self.search == 'vector') == has(self.embedding)",message="search: vector needs an embedding, and an embedding needs search: vector"
 type AgentMemorySpec struct {
@@ -103,10 +103,12 @@ type MemoryEmbedding struct {
 	// Provider names the ModelProvider; it must admit every Agent that uses the memory, and speak the
 	// OpenAI embeddings API (type openai or openai-compatible).
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
 	Provider string `json:"provider"`
 
 	// Model is the embedding model's name at the provider.
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=256
 	Model string `json:"model"`
 
 	// Dimensions is the length of the model's vectors; it is sent with every request, and a change needs

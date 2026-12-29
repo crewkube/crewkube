@@ -38,6 +38,7 @@ type SkillSpec struct {
 	// Instructions are the steps the agent follows once it loads the skill. Required for inline skills.
 	// +optional
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=131072
 	Instructions string `json:"instructions,omitempty"`
 
 	// Files are the skill's other files by relative path, such as severity-scale.md or
@@ -86,6 +87,7 @@ type SkillRequirements struct {
 	// Tools the skill relies on.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
+	// +listType=set
 	Tools []string `json:"tools,omitempty"`
 }
 
@@ -108,6 +110,7 @@ type SkillStatus struct {
 
 	// Files lists the skill's files, SKILL.md included.
 	// +optional
+	// +listType=set
 	Files []string `json:"files,omitempty"`
 
 	// Scripts is true when the skill has files under scripts/.

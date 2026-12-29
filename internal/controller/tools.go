@@ -27,6 +27,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -34,6 +35,16 @@ import (
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/schema"
 )
+
+// servicePort finds a Service's port by number or name.
+func servicePort(svc *corev1.Service, port intstr.IntOrString) (int32, bool) {
+	for _, sp := range svc.Spec.Ports {
+		if (port.Type == intstr.Int && sp.Port == port.IntVal) || (port.Type == intstr.String && sp.Name == port.StrVal) {
+			return sp.Port, true
+		}
+	}
+	return 0, false
+}
 
 // references are the objects an Agent names that exist, by name: what effectiveConfig resolves against.
 type references struct {
@@ -133,8 +144,9 @@ func (e *effective) addTools(a *crewkubev1beta1.Agent, refs *references) error {
 			if !ok {
 				return notFound("Service %s does not exist in namespace %s", target.ServiceRef.Name, a.Namespace)
 			}
-			if !slices.ContainsFunc(svc.Spec.Ports, func(p corev1.ServicePort) bool { return p.Port == target.ServiceRef.Port }) {
-				return notFound("Service %s has no port %d", svc.Name, target.ServiceRef.Port)
+			port, ok := servicePort(svc, target.ServiceRef.Port)
+			if !ok {
+				return notFound("Service %s has no port %s", svc.Name, target.ServiceRef.Port.String())
 			}
 			gt.InputSchema = compact(target.InputSchema.Raw)
 			if target.OutputSchema != nil {
@@ -144,7 +156,7 @@ func (e *effective) addTools(a *crewkubev1beta1.Agent, refs *references) error {
 			if gt.Method == "" {
 				gt.Method = http.MethodPost
 			}
-			gt.URL = fmt.Sprintf("http://%s.%s.svc:%d%s", svc.Name, a.Namespace, target.ServiceRef.Port, target.Path)
+			gt.URL = fmt.Sprintf("http://%s.%s.svc:%d%s", svc.Name, a.Namespace, port, target.Path)
 			file := "service-token-" + svc.Name
 			gt.TokenFile = serviceAccountDir + file
 			e.toolAudiences[file] = "crewkube.com/" + a.Namespace + "/" + svc.Name

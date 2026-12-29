@@ -60,8 +60,8 @@ spec:
             type: object
           spec:
             description: |-
-              AgentEvaluationSpec runs a dataset of cases against one interface of one Agent and checks every answer
-              (proposal 0004). The cases call a candidate copy of the Agent with mocked tools, never the live Agent.
+              AgentEvaluationSpec runs a dataset of cases against one interface of one Agent and checks every answer.
+              The cases call a candidate copy of the Agent with mocked tools, never the live Agent.
             properties:
               cases:
                 description: Cases are the dataset, inline.

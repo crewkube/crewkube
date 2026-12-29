@@ -7,6 +7,7 @@ kind: Agent
 
 | Field | Type | Meaning |
 |---|---|---|
+| `metadata.name` | string | A DNS label of at most 58 characters that starts with a letter: the agent's Services are named `<name>` and `<name>-pods`. |
 | `spec.instructions` | string, required | The system prompt handed to the runner. |
 | `spec.profile` | string | An [AgentProfile](agentprofile.md) of the agent's namespace whose `model`, `runner`, `limits`, and `workload` are this agent's defaults; the agent's own values win, field by field. |
 | `spec.model.provider` | string, required unless the profile sets a model | Name of a [ModelProvider](modelprovider.md) in the agent's namespace. |
@@ -123,7 +124,7 @@ Removing a caller revokes its access as soon as the agent's gate has the new con
 | Target | Fields | Meaning |
 |---|---|---|
 | `agent` | `name`, `interface` (default `ask`), `version` (default `v1`) | An interface of another Agent of the namespace; its input schema is the tool's. The peer must list this agent in the interface's `allowedCallers`. |
-| `service` | `serviceRef {name, port}`, `method` (`POST` default, `PUT`, `PATCH`), `path`, `inputSchema`, `outputSchema`, or `contract {name, version}` instead of the schemas | One HTTP operation of a Service of the namespace; the arguments are its JSON body. A response that does not match `outputSchema` is a failed call. With `contract`, an [InterfaceContract](interfacecontract.md) version gives both schemas. |
+| `service` | `serviceRef {name, port}` (port by number or name), `method` (`POST` default, `PUT`, `PATCH`), `path`, `inputSchema`, `outputSchema`, or `contract {name, version}` instead of the schemas | One HTTP operation of a Service of the namespace; the arguments are its JSON body. A response that does not match `outputSchema` is a failed call. With `contract`, an [InterfaceContract](interfacecontract.md) version gives both schemas. |
 | `toolProvider` | `name`, `tool`, `inputSchema`, `outputSchema` | One tool of a [ToolProvider](toolprovider.md). A pinned `inputSchema` refuses calls while the server's differs. |
 
 The gate makes every tool call with the agent's own token (audience `crewkube.com/<namespace>` for peers, `crewkube.com/<namespace>/<service>` for Services), the call chain, an idempotency key, and the user context. A call chain that comes back to an agent ends the call with `422 CallCycle`.

@@ -21,7 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// AgentProfileSpec holds defaults for four sections of the Agents that name the profile (0003 §7). An
+// AgentProfileSpec holds defaults for four sections of the Agents that name the profile. An
 // Agent's own value wins, field by field; lists are never merged. What an agent does and who may reach
 // it stay in the Agent.
 // +kubebuilder:validation:XValidation:rule="has(self.model) || has(self.runner) || has(self.limits) || has(self.workload)",message="a profile sets at least one of model, runner, limits, or workload"

@@ -22,7 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// Enforcement says what a violated rule does (0001 §7.4).
+// Enforcement says what a violated rule does.
 // +kubebuilder:validation:Enum=Hard;Soft
 type Enforcement string
 
@@ -92,6 +92,7 @@ type EgressRule struct {
 	// +kubebuilder:validation:MaxItems=64
 	// +kubebuilder:validation:items:MaxLength=259
 	// +kubebuilder:validation:items:Pattern=`^(\*\.)?[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*(:[0-9]{1,5})?$`
+	// +listType=set
 	AllowedHosts []string `json:"allowedHosts"`
 }
 
@@ -113,6 +114,7 @@ type RuntimeRule struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=16
 	// +kubebuilder:validation:items:MaxLength=253
+	// +listType=set
 	RuntimeClassNames []string `json:"runtimeClassNames"`
 }
 
@@ -183,7 +185,6 @@ type LimitsRule struct {
 	MaxArtifactBytes *resource.Quantity `json:"maxArtifactBytes,omitempty"`
 }
 
-// SessionsRule bounds the session settings of an Agent's interfaces.
 // ApprovalsRule requires `approval` on the Agents' tools it matches: by tool name, or by the peer Agent,
 // Service, or ToolProvider the tool calls.
 // +kubebuilder:validation:XValidation:rule="[has(self.tools), has(self.agents), has(self.services), has(self.toolProviders)].exists(x, x)",message="name at least one tool, agent, service, or toolProvider"
@@ -209,6 +210,7 @@ type ApprovalsRule struct {
 	ToolProviders []string `json:"toolProviders,omitempty"`
 }
 
+// SessionsRule bounds the session settings of an Agent's interfaces.
 type SessionsRule struct {
 	// +required
 	Enforcement Enforcement `json:"enforcement"`
@@ -238,7 +240,7 @@ type AgentPolicyStatus struct {
 type PolicyViolation struct {
 	// Agent that violates the rule.
 	Agent string `json:"agent"`
-	// Rule is models, limits, or sessions.
+	// Rule is the violated rule's field of the policy spec, such as models, limits, or egress.
 	Rule string `json:"rule"`
 	// Field of the Agent, such as spec.model.
 	Field string `json:"field"`
