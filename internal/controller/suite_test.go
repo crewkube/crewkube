@@ -107,7 +107,9 @@ var _ = BeforeSuite(func() {
 		GateImage: "gate:test", RunnerImage: "runner:test", MetricsNamespaces: []string{"monitoring"},
 	}).SetupWithManager(mgr)).To(Succeed())
 	Expect((&ModelProviderReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme(), APIReader: mgr.GetAPIReader(),
-		GateImage: "gate:test", MetricsNamespaces: []string{"monitoring"}}).SetupWithManager(mgr)).To(Succeed())
+		GateImage: "gate:test", MetricsNamespaces: []string{"monitoring"},
+		// The Helm value modelGateway: replicas stay the default, resources are set.
+		GatewaySize: GatewaySize{Resources: resources("100m", "96Mi")}}).SetupWithManager(mgr)).To(Succeed())
 	testRegistry = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, ok := registryBlobs.Load(r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
 		if !ok {

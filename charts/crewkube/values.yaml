@@ -55,6 +55,17 @@ agents:
 # or egress gateway.
 clusterDomain: cluster.local
 
+# The model gateway CrewKube generates in each namespace with a ModelProvider: every model call of
+# the namespace's agents goes through it. Its size applies to all of them.
+modelGateway:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 64Mi
+
 # The egress gateway CrewKube generates in a namespace with a ToolProvider outside the cluster: its
 # only way out to the internet. It never connects to the cluster or to private networks, except these.
 egressGateway:

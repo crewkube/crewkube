@@ -189,6 +189,13 @@ func gatewayDeployment(namespace, digest string, keys []corev1.VolumeProjection,
 	c cluster) *appsv1.Deployment {
 	volumes := []corev1.Volume{{Name: volumeConfig, ConfigMap: &corev1.ConfigMapVolumeSource{Name: gatewayName}}}
 	mounts := []corev1.VolumeMount{{Name: volumeConfig, MountPath: "/etc/crewkube/gateway", ReadOnly: true}}
+	replicas, size := int32(2), resources("50m", "64Mi")
+	if c.modelGateway.Replicas > 0 {
+		replicas = c.modelGateway.Replicas
+	}
+	if c.modelGateway.Resources.Requests != nil || c.modelGateway.Resources.Limits != nil {
+		size = c.modelGateway.Resources
+	}
 	if len(keys) > 0 {
 		volumes = append(volumes, corev1.Volume{Name: "keys", Projected: &corev1.ProjectedVolumeSource{Sources: keys}})
 		mounts = append(mounts, corev1.VolumeMount{Name: "keys", MountPath: gatewayKeysPath, ReadOnly: true})
@@ -196,7 +203,7 @@ func gatewayDeployment(namespace, digest string, keys []corev1.VolumeProjection,
 	return &appsv1.Deployment{
 		APIVersion: appsAPI, Kind: kindDeployment, ObjectMeta: gatewayMeta(namespace),
 		Spec: appsv1.DeploymentSpec{
-			Replicas: new(int32(2)),
+			Replicas: &replicas,
 			Selector: &metav1.LabelSelector{MatchLabels: gatewayLabels()},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: gatewayLabels(), Annotations: map[string]string{annotationDigest: digest}},
@@ -216,7 +223,7 @@ func gatewayDeployment(namespace, digest string, keys []corev1.VolumeProjection,
 						},
 						LivenessProbe:   httpProbe("/health/live", 3),
 						ReadinessProbe:  httpProbe("/health/ready", 3),
-						Resources:       resources("50m", "64Mi"),
+						Resources:       size,
 						SecurityContext: hardened(),
 						VolumeMounts:    mounts,
 					}},

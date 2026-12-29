@@ -61,6 +61,7 @@ spec:
             - --user-issuers={{ toJson . }}
             {{- end }}
             - --cluster-domain={{ .Values.clusterDomain }}
+            - --model-gateway={{ toJson .Values.modelGateway }}
             {{- with .Values.egressGateway.privateNetworks }}
             - --egress-private-networks={{ join "," . }}
             {{- end }}

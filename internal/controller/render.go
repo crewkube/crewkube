@@ -78,6 +78,14 @@ type cluster struct {
 	otlpEndpoint string
 	// userIssuers is set when the cluster trusts issuers of user tokens: gates mount their keys (0001 §7.3).
 	userIssuers bool
+	// modelGateway sizes the generated model gateways (Helm value modelGateway).
+	modelGateway GatewaySize
+}
+
+// GatewaySize is the replicas and resources of the model gateways; zero values keep the defaults.
+type GatewaySize struct {
+	Replicas  int32                       `json:"replicas,omitempty"`
+	Resources corev1.ResourceRequirements `json:"resources,omitzero"`
 }
 
 type apiAddress struct {

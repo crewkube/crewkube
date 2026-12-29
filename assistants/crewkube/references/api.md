@@ -155,6 +155,8 @@ kind: ModelProvider
 
 A provider with a key, or with a URL outside the cluster, is reached through a model gateway that CrewKube runs in the namespace. The gateway holds the key and is the only workload with internet access. A provider in the cluster without a key is called directly by each agent's gate.
 
+The gateway runs two replicas, each requesting 50m CPU and 64Mi memory. The Helm value `modelGateway` (`replicas`, `resources`) sizes the gateways of all namespaces, for example `--set modelGateway.resources.limits.memory=128Mi` for many parallel streaming calls.
+
 **Existing gateways.** A gateway such as LiteLLM is a provider of type `openai-compatible`. The gate sends it `Crewkube-Agent`, `Crewkube-Run-Id`, the remaining deadline as `Crewkube-Budget: duration=<ms>ms`, and `traceparent`, and records the model it answered with (`servedModel`), so a model switched behind an alias shows. The gate is the only one that retries a `429`: at most three times, after `Retry-After`, within the call's deadline; the gateway should not retry. `make gateway-contract URL=… MODEL=…` checks a gateway against this contract.
 
 ## ToolProvider

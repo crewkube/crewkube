@@ -114,7 +114,9 @@ func main() {
 		"The address KEDA reads OnDemand agents' queued run counts from; empty serves none.")
 	flag.StringVar(&runCountsURL, "run-counts-url", "",
 		"The URL KEDA reaches the run counts at, e.g. http://crewkube-controller-manager-runs.crewkube-system:8090.")
-	var egressNetworks, egressCAFile string
+	var egressNetworks, egressCAFile, modelGateway string
+	flag.StringVar(&modelGateway, "model-gateway", "",
+		`JSON {"replicas": n, "resources": {...}} for the generated model gateways; empty keeps 2 replicas, 50m and 64Mi.`)
 	flag.StringVar(&controller.ClusterDomain, "cluster-domain", "cluster.local",
 		"The cluster's DNS domain: names under .svc.<domain> are in the cluster, others go through a gateway.")
 	flag.StringVar(&egressNetworks, "egress-private-networks", "",
@@ -306,12 +308,20 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "toolprovider")
 		os.Exit(1)
 	}
+	var gatewaySize controller.GatewaySize
+	if modelGateway != "" {
+		if err := json.Unmarshal([]byte(modelGateway), &gatewaySize); err != nil {
+			setupLog.Error(err, "Invalid --model-gateway")
+			os.Exit(1)
+		}
+	}
 	if err := (&controller.ModelProviderReconciler{
 		Client:            mgr.GetClient(),
 		Scheme:            mgr.GetScheme(),
 		APIReader:         mgr.GetAPIReader(),
 		GateImage:         gateImage,
 		MetricsNamespaces: scrapers,
+		GatewaySize:       gatewaySize,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "modelprovider")
 		os.Exit(1)

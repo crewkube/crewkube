@@ -51,6 +51,7 @@ type ModelProviderReconciler struct {
 	APIReader         client.Reader
 	GateImage         string
 	MetricsNamespaces []string
+	GatewaySize       GatewaySize
 }
 
 // +kubebuilder:rbac:groups=crewkube.com,resources=modelproviders,verbs=get;list;watch
@@ -171,6 +172,7 @@ func (r *ModelProviderReconciler) syncGateway(ctx context.Context, ns string, pr
 	if err != nil {
 		return false, err
 	}
+	c.modelGateway = r.GatewaySize
 	objs, err := renderGateway(ns, providers, longestRun, c)
 	if err != nil {
 		return false, err

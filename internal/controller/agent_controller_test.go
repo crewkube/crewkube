@@ -468,6 +468,8 @@ var _ = Describe("ModelProvider reconciler", func() {
 		Eventually(ready(ns, "hosted")).Should(Equal("False/GatewayUnavailable/gateway:true/used:1"))
 		gw := gatewayOf(ns)()
 		Expect(*gw.Spec.Replicas).To(Equal(int32(2)))
+		Expect(gw.Spec.Template.Spec.Containers[0].Resources.Requests.Cpu().String()).To(Equal("100m"))
+		Expect(gw.Spec.Template.Spec.Containers[0].Resources.Limits.Memory().String()).To(Equal("96Mi"))
 		Expect(*gw.Spec.Template.Spec.TerminationGracePeriodSeconds).To(Equal(int64(75)))
 		Expect(gw.Spec.Template.Spec.Volumes[1].Projected.Sources[0].Secret.Name).To(Equal("openai-key"))
 		By("a Pod of an older gateway configuration is still running: not ready yet, it may lack the key")
