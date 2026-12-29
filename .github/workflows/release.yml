@@ -122,7 +122,7 @@ jobs:
           fi
           curl -sSfLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
           chmod +x "$RUNNER_TEMP/bin/kind"
-          rc=0; make release-eval KIND="$RUNNER_TEMP/bin/kind" || rc=$?
+          rc=0; make release-eval TAG=dev KIND="$RUNNER_TEMP/bin/kind" || rc=$?
           cat "$RELEASE_EVAL_OUT" >> "$GITHUB_STEP_SUMMARY" || true
           exit $rc
 
@@ -132,7 +132,7 @@ jobs:
           RELEASE_EVAL_MODEL: local
           RELEASE_EVAL_OUT: ${{ runner.temp }}/release-eval-local.md
         run: |
-          rc=0; make release-eval KIND="$RUNNER_TEMP/bin/kind" || rc=$?
+          rc=0; make release-eval TAG=dev KIND="$RUNNER_TEMP/bin/kind" || rc=$?
           cat "$RELEASE_EVAL_OUT" >> "$GITHUB_STEP_SUMMARY" || true
           exit $rc
 
