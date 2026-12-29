@@ -17,6 +17,9 @@ limitations under the License.
 package controller
 
 import (
+	"slices"
+	"testing"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -149,3 +152,17 @@ var _ = Describe("InterfaceContracts", func() {
 		Expect(k8sClient.Create(ctx, a)).To(MatchError(ContainSubstring("exactly one of contract or inputSchema")))
 	})
 })
+
+func TestImplementationsSortedByName(t *testing.T) {
+	c := &crewkubev1beta1.InterfaceContract{Name: "answer-ticket",
+		Spec: crewkubev1beta1.InterfaceContractSpec{Versions: []crewkubev1beta1.ContractVersion{contractVersion(ticketInput)}}}
+	agents := make([]crewkubev1beta1.Agent, 0, 3)
+	for _, name := range []string{"b", "c", "a"} {
+		a := crewkubev1beta1.Agent{Name: name}
+		a.Spec.Interfaces = []crewkubev1beta1.Interface{{Name: "answer", Version: "v1", Contract: c.Name}}
+		agents = append(agents, a)
+	}
+	if got := implementations(c, agents)[0].Agents; !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Errorf("implementations: %v", got)
+	}
+}

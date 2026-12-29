@@ -104,7 +104,7 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if err := r.Get(ctx, req.NamespacedName, &a); err != nil {
 		if apierrors.IsNotFound(err) {
 			observeCompliance(req.NamespacedName, false, false)
-			return ctrl.Result{}, r.unpublishCatalog(ctx, req.Namespace, req.Name)
+			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, err
 	}

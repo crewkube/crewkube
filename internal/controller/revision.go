@@ -26,6 +26,9 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	eventsv1 "k8s.io/api/events/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8slabels "k8s.io/apimachinery/pkg/labels"
@@ -46,14 +49,30 @@ func CacheOptions() cache.Options {
 	agentPods, _ := k8slabels.NewRequirement(labelAgent, selection.Exists, nil)
 	triggers, _ := k8slabels.NewRequirement(labelTrigger, selection.Exists, nil)
 	ours, _ := k8slabels.NewRequirement(labelManagedBy, selection.Equals, []string{managedBy})
-	return cache.Options{ByObject: map[client.Object]cache.ByObject{
-		// Only the CronJobs of AgentTriggers, and the Jobs of AgentTriggers and AgentEvaluations.
-		&batchv1.CronJob{}: {Label: k8slabels.NewSelector().Add(*triggers)},
-		&batchv1.Job{}:     {Label: k8slabels.NewSelector().Add(*ours)},
-		&corev1.Pod{}:      {Label: k8slabels.NewSelector().Add(*agentPods)},
-		// The gates' dependency reports; other Events of the cluster stay out of the cache.
-		&eventsv1.Event{}: {Label: k8slabels.NewSelector().Add(*agentPods)},
-	}}
+	generated := k8slabels.NewSelector().Add(*ours)
+	ofAgents := k8slabels.NewSelector().Add(*agentPods)
+	return cache.Options{
+		// Server-side apply makes managedFields the larger part of many objects; nothing here reads them.
+		DefaultTransform: cache.TransformStripManagedFields(),
+		ByObject: map[client.Object]cache.ByObject{
+			// Only the CronJobs of AgentTriggers, and the Jobs of AgentTriggers and AgentEvaluations.
+			&batchv1.CronJob{}: {Label: k8slabels.NewSelector().Add(*triggers)},
+			&batchv1.Job{}:     {Label: generated},
+			&corev1.Pod{}:      {Label: ofAgents},
+			// The gates' dependency reports; other Events of the cluster stay out of the cache.
+			&eventsv1.Event{}: {Label: ofAgents},
+			// Kinds the operator reads only as objects it generated: the cluster's others stay out.
+			// ConfigMaps, ServiceAccounts, Services, and EndpointSlices stay whole: Services and
+			// evaluation cases can be anyone's.
+			&appsv1.Deployment{}:            {Label: generated},
+			&appsv1.ReplicaSet{}:            {Label: ofAgents},
+			&appsv1.ControllerRevision{}:    {Label: ofAgents},
+			&networkingv1.NetworkPolicy{}:   {Label: generated},
+			&policyv1.PodDisruptionBudget{}: {Label: generated},
+			&rbacv1.Role{}:                  {Label: generated},
+			&rbacv1.RoleBinding{}:           {Label: generated},
+		},
+	}
 }
 
 // keptRevisions is how many agent revisions the operator keeps (0001 §8, Revisions).

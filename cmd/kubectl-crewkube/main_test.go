@@ -99,14 +99,14 @@ func TestPrintCatalog(t *testing.T) {
 	entry := `{"info":{"title":"support","version":"1"},"servers":[{"url":"http://support.shop.svc"}],` +
 		`"paths":{"/v1/interfaces/ask/v1":{"post":{"operationId":"ask_v1"}}},"components":{"schemas":{}}}`
 	var out bytes.Buffer
-	if err := printCatalog("shop", map[string]string{"support.json": entry}, "", &out); err != nil {
+	if err := printCatalog("shop", map[string][]byte{"support": []byte(entry)}, "", &out); err != nil {
 		t.Fatal(err)
 	}
 	s := out.String()
 	if !strings.Contains(s, `"/support/v1/interfaces/ask/v1"`) || !strings.Contains(s, `"support_ask_v1"`) {
 		t.Errorf("catalog: %s", out.String())
 	}
-	if err := printCatalog("shop", map[string]string{"bad.json": "{"}, "", io.Discard); err == nil {
+	if err := printCatalog("shop", map[string][]byte{"bad": []byte("{")}, "", io.Discard); err == nil {
 		t.Error("a broken entry was printed")
 	}
 }

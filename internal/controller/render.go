@@ -45,6 +45,7 @@ const (
 	annotationDigest = "crewkube.com/config-digest"
 	labelName        = "app.kubernetes.io/name"
 	labelManagedBy   = "app.kubernetes.io/managed-by"
+	labelComponent   = "app.kubernetes.io/component"
 	kindConfigMap    = "ConfigMap"
 	managedBy        = "crewkube"
 	volumeSkills     = "skills"

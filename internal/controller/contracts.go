@@ -135,6 +135,8 @@ func (r *InterfaceContractReconciler) Reconcile(ctx context.Context, req ctrl.Re
 // implementations lists, per version of the contract, the Agents implementing it and those refusing an
 // incompatible edit of it.
 func implementations(c *crewkubev1beta1.InterfaceContract, agents []crewkubev1beta1.Agent) []crewkubev1beta1.ContractImplementation {
+	// The cache lists in no fixed order: by name, the status changes only when the implementations do.
+	agents = slices.SortedFunc(slices.Values(agents), func(x, y crewkubev1beta1.Agent) int { return strings.Compare(x.Name, y.Name) })
 	out := make([]crewkubev1beta1.ContractImplementation, 0, len(c.Spec.Versions))
 	for _, v := range c.Spec.Versions {
 		impl := crewkubev1beta1.ContractImplementation{Version: v.Version}

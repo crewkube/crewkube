@@ -7,12 +7,14 @@ images:
 operator:
   # Two replicas: one leader reconciles, both serve the admission webhook and the run counts.
   replicas: 2
+  # The operator caches the CrewKube objects and what it generates: the benchmark (test/bench) measured
+  # 180 MiB at 1,000 Agents. Raise the limit for clusters with a few thousand Agents.
   resources:
     requests:
       cpu: 10m
       memory: 64Mi
     limits:
-      memory: 128Mi
+      memory: 512Mi
   # Secure metrics endpoint of the operator (authenticated and authorized), port 8443.
   metrics:
     enabled: true

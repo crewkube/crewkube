@@ -25,6 +25,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
@@ -62,19 +63,23 @@ var _ = Describe("Application and catalog", func() {
 		markAvailable(ns)
 		Eventually(ready).Should(Equal("True/AllReady helper 1"))
 
-		catalog := func() map[string]string {
-			var cm corev1.ConfigMap
-			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: gate.CatalogConfigMap}, &cm); err != nil {
-				return nil
+		// One catalog ConfigMap per Agent, owned by it: envtest runs no garbage collector, so the
+		// owner reference stands for the removal.
+		owners := map[string]*crewkubev1beta1.Agent{"helper": member, "other": other}
+		catalog := func(agent string) func() string {
+			return func() string {
+				var cm corev1.ConfigMap
+				key := types.NamespacedName{Namespace: ns, Name: gate.CatalogConfigMap(agent)}
+				if err := k8sClient.Get(ctx, key, &cm); err != nil || !metav1.IsControlledBy(&cm, owners[agent]) {
+					return ""
+				}
+				return cm.Data[gate.CatalogKey]
 			}
-			return cm.Data
 		}
-		Eventually(catalog).Should(And(HaveKey("helper.json"), HaveKey("other.json")))
-		Expect(catalog()["helper.json"]).To(ContainSubstring(`"x-crewkube-application":"shop"`))
-		Expect(catalog()["other.json"]).NotTo(ContainSubstring("x-crewkube-application"))
+		Eventually(catalog("helper")).Should(ContainSubstring(`"x-crewkube-application":"shop"`))
+		Eventually(catalog("other")).Should(And(ContainSubstring(`"openapi"`), Not(ContainSubstring("x-crewkube-application"))))
 
 		Expect(k8sClient.Delete(ctx, member)).To(Succeed())
-		Eventually(catalog).Should(And(Not(HaveKey("helper.json")), HaveKey("other.json")))
 		Eventually(ready).Should(Equal("False/NoMembers  0"))
 	})
 })

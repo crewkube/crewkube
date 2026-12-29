@@ -20,21 +20,13 @@ import (
 	"context"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
-// catalogManager is the field manager of one Agent's key in the catalog ConfigMap. With one
-// manager per Agent, server-side apply keeps every Agent's key apart, and an apply without the key
-// removes it, so the shared ConfigMap needs no owner and no lock.
-func catalogManager(agent string) string { return "crewkube-catalog/" + agent }
-
-func catalogKey(agent string) string { return agent + ".json" }
-
-// publishCatalog writes the Agent's entry into its namespace's catalog.
+// publishCatalog writes the Agent's entry of its namespace's catalog: one ConfigMap per Agent, owned
+// by it, so deleting the Agent removes its entry, and no namespace outgrows a ConfigMap's 1 MiB.
 func (r *AgentReconciler) publishCatalog(ctx context.Context, a *crewkubev1beta1.Agent, e *effective) error {
 	if a.Labels[labelEvaluation] != "" {
 		return nil // an evaluation's candidate is no interface for callers
@@ -47,35 +39,11 @@ func (r *AgentReconciler) publishCatalog(ctx context.Context, a *crewkubev1beta1
 	if err != nil {
 		return err
 	}
-	return r.applyCatalog(ctx, a.Namespace, a.Name, map[string]string{catalogKey(a.Name): string(entry)})
-}
-
-// unpublishCatalog removes a deleted Agent's entry, if the catalog has one.
-func (r *AgentReconciler) unpublishCatalog(ctx context.Context, namespace, agent string) error {
-	var cm corev1.ConfigMap
-	err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: gate.CatalogConfigMap}, &cm)
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if _, ok := cm.Data[catalogKey(agent)]; !ok {
-		return nil
-	}
-	return r.applyCatalog(ctx, namespace, agent, nil)
-}
-
-func (r *AgentReconciler) applyCatalog(ctx context.Context, namespace, agent string, data map[string]string) error {
 	cm := &corev1.ConfigMap{
 		APIVersion: "v1", Kind: kindConfigMap,
-		Namespace: namespace, Name: gate.CatalogConfigMap,
-		Labels: map[string]string{labelManagedBy: managedBy, "app.kubernetes.io/component": "catalog"},
-		Data:   data,
+		ObjectMeta: objectMeta(e, gate.CatalogConfigMap(a.Name)),
+		Data:       map[string]string{gate.CatalogKey: string(entry)},
 	}
-	u, err := toUnstructured(cm)
-	if err != nil {
-		return err
-	}
-	return r.Apply(ctx, client.ApplyConfigurationFromUnstructured(u), client.FieldOwner(catalogManager(agent)), client.ForceOwnership)
+	cm.Labels[labelComponent] = gate.CatalogComponent
+	return r.apply(ctx, a, cm)
 }

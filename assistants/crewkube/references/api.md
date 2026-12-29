@@ -625,7 +625,7 @@ kubectl crewkube dashboard [--port <port>] [--caller <serviceaccount>] [-n <name
 
 `runs` lists the caller's newest asynchronous runs of the agent the same way, through the gate's `GET /v1/runs`: run ID, status, interface, creation time, and duration, never input or output. It works whether the namespace keeps runs as AgentRun objects or in a PostgreSQL [StateStore](#statestore).
 
-`catalog` prints one OpenAPI 3.1 document with the interfaces of every Agent in the namespace, or of one [Application](#application)'s Agents. Paths, operation IDs, and schemas are prefixed with the agent's name. It reads the ConfigMap `crewkube-catalog`, which the operator keeps current; you need permission to read it.
+`catalog` prints one OpenAPI 3.1 document with the interfaces of every Agent in the namespace, or of one [Application](#application)'s Agents. Paths, operation IDs, and schemas are prefixed with the agent's name. It reads the catalog ConfigMaps the operator keeps current, one per Agent (`crewkube-catalog-<agent>`, labeled `app.kubernetes.io/component=catalog`); you need permission to list ConfigMaps.
 
 `eval run` starts a new run of an [AgentEvaluation](#agentevaluation) by setting its annotation `crewkube.com/run-requested`; you need permission to patch it. With `--wait` it waits for the run's result (default timeout 35 minutes), prints the phase and the failed cases, and exits `0` when it passed, `1` when it failed, and `2` when it could not run.
 

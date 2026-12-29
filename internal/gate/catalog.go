@@ -26,9 +26,16 @@ import (
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
-// CatalogConfigMap is the interface catalog of a namespace: one key per Agent, "<agent>.json",
-// holding the OpenAPI document of all its interfaces (0001 §3, Discovery).
-const CatalogConfigMap = "crewkube-catalog"
+// The interface catalog of a namespace (0001 §3, Discovery) is one ConfigMap per Agent, labeled
+// app.kubernetes.io/component=catalog and crewkube.com/agent=<agent>, whose key CatalogKey holds the
+// OpenAPI document of all the Agent's interfaces.
+const (
+	CatalogComponent = "catalog"
+	CatalogKey       = "openapi.json"
+)
+
+// CatalogConfigMap names an Agent's catalog ConfigMap.
+func CatalogConfigMap(agent string) string { return "crewkube-catalog-" + agent }
 
 // catalogApplication marks the Application an entry belongs to, in the document's info.
 const catalogApplication = "x-crewkube-application"

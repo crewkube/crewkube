@@ -76,7 +76,7 @@ for it), port-forwards to one of the agent's Pods, sends the input, and prints t
 runs lists that caller's newest async runs of the agent the same way, wherever the namespace keeps runs.
 
 catalog prints one OpenAPI 3.1 document with the interfaces of every Agent in the namespace, or of
-one Application's Agents, from the ConfigMap crewkube-catalog (you need permission to read it).
+one Application's Agents, from the Agents' catalog ConfigMaps (you need permission to list ConfigMaps).
 
 eval run starts a new run of an AgentEvaluation (you need permission to update it). With --wait it
 waits for the result, prints the failed cases, and exits 0 when it passed, 1 when it failed, and 2
@@ -327,18 +327,20 @@ func catalog(ctx context.Context, o *options, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	cm, err := clients.CoreV1().ConfigMaps(o.namespace).Get(ctx, gate.CatalogConfigMap, metav1.GetOptions{})
+	cms, err := clients.CoreV1().ConfigMaps(o.namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: "app.kubernetes.io/component=" + gate.CatalogComponent + ",crewkube.com/agent"})
 	if err != nil {
 		return fmt.Errorf("the interface catalog of namespace %s: %w", o.namespace, err)
 	}
-	return printCatalog(o.namespace, cm.Data, o.application, stdout)
+	entries := make(map[string][]byte, len(cms.Items))
+	for _, cm := range cms.Items {
+		entries[cm.Labels["crewkube.com/agent"]] = []byte(cm.Data[gate.CatalogKey])
+	}
+	return printCatalog(o.namespace, entries, o.application, stdout)
 }
 
-func printCatalog(namespace string, data map[string]string, application string, stdout io.Writer) error {
-	entries := make(map[string][]byte, len(data))
-	for key, v := range data {
-		entries[strings.TrimSuffix(key, ".json")] = []byte(v)
-	}
+// printCatalog merges the catalog entries, keyed by agent name, into one document.
+func printCatalog(namespace string, entries map[string][]byte, application string, stdout io.Writer) error {
 	doc, err := gate.MergeCatalog(namespace, entries, application)
 	if err != nil {
 		return err
