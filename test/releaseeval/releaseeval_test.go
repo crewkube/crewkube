@@ -59,7 +59,12 @@ func TestReleaseEvaluation(t *testing.T) {
 	}
 	kubectl(t, "create", "ns", "crewkube-system")
 	// One replica each: high availability is not what this measures.
-	run(t, "make", "deploy", "DEPLOY_ARGS=--set operator.replicas=1 --set flowEngine.replicas=1")
+	if _, err := utils.Run(exec.Command("make", "deploy", "DEPLOY_ARGS=--set operator.replicas=1 --set flowEngine.replicas=1")); err != nil {
+		// What kept the control plane from starting, for a run on a machine nobody can look at.
+		pods, _ := utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "get", "pods", "-o", "wide"))
+		events, _ := utils.Run(exec.Command("kubectl", "-n", "crewkube-system", "get", "events", "--sort-by=.lastTimestamp"))
+		t.Fatalf("%v\n%s\n%s", err, pods, events)
+	}
 
 	set, err := os.ReadFile("test/releaseeval/set.yaml")
 	if err != nil {
