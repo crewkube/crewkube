@@ -273,15 +273,16 @@ func stripFences(s string) string {
 }
 
 type chatRequest struct {
-	Model          string          `json:"model"`
-	Messages       []message       `json:"messages"`
-	ResponseFormat *responseFormat `json:"response_format,omitempty"`
-	Tools          []tool          `json:"tools,omitempty"`
-	Logprobs       bool            `json:"logprobs,omitempty"`
-	Temperature    *float64        `json:"temperature,omitempty"`
-	MaxTokens      int             `json:"max_tokens,omitempty"`
-	Stream         bool            `json:"stream,omitempty"`
-	StreamOptions  *streamOptions  `json:"stream_options,omitempty"`
+	Model           string          `json:"model"`
+	Messages        []message       `json:"messages"`
+	ResponseFormat  *responseFormat `json:"response_format,omitempty"`
+	Tools           []tool          `json:"tools,omitempty"`
+	Logprobs        bool            `json:"logprobs,omitempty"`
+	ReasoningEffort string          `json:"reasoning_effort,omitempty"`
+	Temperature     *float64        `json:"temperature,omitempty"`
+	MaxTokens       int             `json:"max_tokens,omitempty"`
+	Stream          bool            `json:"stream,omitempty"`
+	StreamOptions   *streamOptions  `json:"stream_options,omitempty"`
 }
 
 type responseFormat struct {
@@ -488,6 +489,12 @@ func (e *execution) chat(ctx context.Context, messages []message, tools []tool) 
 	structured := !e.iface.text && !e.nano.noResponseFormat.Load() &&
 		(len(tools) == 0 || e.nano.cfg.Model.Protocol == protocol.AnthropicMessages)
 	reply, status, err := e.call(ctx, messages, tools, structured)
+	for range 2 { // each adjustment leaves one refused setting out, so at most two
+		if f, ok := errors.AsType[*failure](err); !ok || !f.adjusted {
+			break
+		}
+		reply, status, err = e.call(ctx, messages, tools, structured)
+	}
 	if status == http.StatusBadRequest && structured {
 		if reply, _, err = e.call(ctx, messages, tools, false); err == nil {
 			e.nano.noResponseFormat.Store(true)
@@ -547,6 +554,7 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 	model := e.nano.cfg.Model
 	anthropic := model.Protocol == protocol.AnthropicMessages
 	var body any
+	var sentLogprobs, sentEffort bool // what the provider may refuse, below
 	path := "/chat/completions"
 	var settings protocol.ModelSettings
 	if model.Settings != nil {
@@ -563,8 +571,12 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 	} else {
 		// Token probabilities only for decisions, where they give the confidence (0001 §3).
 		chat := chatRequest{Model: model.Name, Messages: messages, Tools: tools,
-			Logprobs:    e.iface.decision != nil && model.TokenProbabilities,
+			Logprobs:    e.iface.decision != nil && model.TokenProbabilities && !e.nano.noLogprobs.Load(),
 			Temperature: settings.Temperature, MaxTokens: e.maxTokens(settings.MaxOutputTokens)}
+		if len(tools) > 0 && e.nano.noReasoningWithTools.Load() {
+			chat.ReasoningEffort = "none"
+		}
+		sentLogprobs, sentEffort = chat.Logprobs, chat.ReasoningEffort != ""
 		if structured {
 			chat.ResponseFormat = &responseFormat{Type: "json_schema",
 				JSONSchema: jsonSchema{Name: e.iface.name, Schema: e.iface.outputRaw}}
@@ -605,7 +617,8 @@ func (e *execution) send(ctx context.Context, messages []message, tools []tool, 
 			detail += ": " + m
 		}
 		return message{}, resp.StatusCode, usage{}, &failure{status: http.StatusServiceUnavailable, code: protocol.ModelUnavailable,
-			detail: detail, retryAfter: resp.Header.Get("Retry-After")}
+			detail: detail, retryAfter: resp.Header.Get("Retry-After"),
+			adjusted: resp.StatusCode == http.StatusBadRequest && e.adjust(providerParam(answer), sentLogprobs, len(tools) > 0 && !sentEffort)}
 	}
 	var reply message
 	var u usage
@@ -688,6 +701,30 @@ var keyLike = regexp.MustCompile(`(?i)\b(sk|key|token|aiza)[-_][\w.*-]{4,}|[\w*-
 // refused, such as a model that no longer exists: one line, at most 200 characters, credentials masked.
 // It reads OpenAI-style and Anthropic-style errors ({"error":{"message"}}), a plain string error,
 // and the gate's and gateway's own problem details ({"detail"}).
+// adjust records a setting the provider refused, if the call sent it, so that later calls leave it out.
+func (e *execution) adjust(param string, sentLogprobs, toolsWithReasoning bool) bool {
+	switch {
+	case param == "logprobs" && sentLogprobs:
+		e.nano.noLogprobs.Store(true)
+	case param == "reasoning_effort" && toolsWithReasoning:
+		e.nano.noReasoningWithTools.Store(true)
+	default:
+		return false
+	}
+	return true
+}
+
+// providerParam is the parameter an OpenAI-style error names, {"error": {"param": ...}}.
+func providerParam(body []byte) string {
+	var answer struct {
+		Error struct {
+			Param string `json:"param"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(body, &answer)
+	return answer.Error.Param
+}
+
 func providerMessage(body io.Reader) string {
 	var answer struct {
 		Error  json.RawMessage `json:"error"`

@@ -109,6 +109,9 @@ type Server struct {
 	// output_config format, as providers do that
 	// refuse a schema, without using up a reply.
 	RefuseResponseFormat bool
+	// ReasoningModel answers 400 naming the parameter, as OpenAI's reasoning models do in Chat
+	// Completions, to logprobs and to tools without reasoning_effort none.
+	ReasoningModel bool
 	// ServedModel, when set, names the model in every answer instead of the requested one, as a
 	// gateway does that maps an alias to a model.
 	ServedModel string
@@ -199,6 +202,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if embeddings {
 		s.embed(w, r, body)
+		return
+	}
+	if s.ReasoningModel && !anthropic && refusedByReasoningModel(w, body) {
 		return
 	}
 	if s.RefuseResponseFormat && (body["response_format"] != nil || body["output_config"] != nil) {
@@ -370,6 +376,7 @@ type message struct {
 type apiError struct {
 	Type    string `json:"type"`
 	Message string `json:"message"`
+	Param   string `json:"param,omitempty"`
 }
 
 func chatResponse(r Reply, model string, n int) chatCompletion {
@@ -419,6 +426,23 @@ func messagesResponse(r Reply, model string, n int) message {
 		StopReason: stop,
 		Usage:      messagesUsage{InputTokens: 10, OutputTokens: 5},
 	}
+}
+
+// refusedByReasoningModel answers what OpenAI's reasoning models refuse in Chat Completions.
+func refusedByReasoningModel(w http.ResponseWriter, body map[string]any) bool {
+	var refused apiError
+	switch {
+	case body["logprobs"] == true:
+		refused = apiError{Message: "With this reasoning effort, omit the listed fields", Param: "logprobs"}
+	case body["tools"] != nil && body["reasoning_effort"] != "none":
+		refused = apiError{Param: "reasoning_effort",
+			Message: "On this model, function tools conflict with the default 'reasoning_effort'"}
+	default:
+		return false
+	}
+	refused.Type = "invalid_request_error"
+	writeJSON(w, http.StatusBadRequest, map[string]any{"error": refused})
+	return true
 }
 
 func writeError(w http.ResponseWriter, anthropic bool, status int, message string) {

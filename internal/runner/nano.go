@@ -52,6 +52,10 @@ type Nano struct {
 	draining   atomic.Bool
 	// noResponseFormat is set once the provider refused an output schema as response_format.
 	noResponseFormat atomic.Bool
+	// noLogprobs and noReasoningWithTools are set once an OpenAI reasoning model refused logprobs, or
+	// tools with its default reasoning effort, in Chat Completions; later calls leave out logprobs, and
+	// send reasoning_effort none with tools.
+	noLogprobs, noReasoningWithTools atomic.Bool
 
 	skills       map[string]string // skill name -> SKILL.md and its files, as load_skill returns them
 	skillsPrompt string
@@ -206,6 +210,8 @@ type failure struct {
 	code, detail       string
 	retryAfter         string
 	cancelledByTheGate bool
+	// adjusted: the provider refused a setting the next call leaves out; make the call again.
+	adjusted bool
 }
 
 func (f *failure) Error() string { return f.code + ": " + f.detail }

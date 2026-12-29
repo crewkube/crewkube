@@ -618,6 +618,45 @@ func TestRefusedResponseFormat(t *testing.T) {
 	}
 }
 
+// TestReasoningModel: an OpenAI reasoning model refuses logprobs and tools at its default reasoning
+// effort; nano calls again without logprobs, and with reasoning_effort none for tools, then and later.
+func TestReasoningModel(t *testing.T) {
+	model := fakemodel.New(
+		fakemodel.Reply{Text: `{"decision":"shipping","reason":"r"}`},
+		fakemodel.Reply{ToolCalls: []fakemodel.ToolCall{{ID: "c1", Name: "load_skill", Arguments: `{"name":"incident-triage"}`}}},
+		fakemodel.Reply{Text: "done"}, fakemodel.Reply{Text: "done again"})
+	model.ReasoningModel = true
+	modelSrv := httptest.NewServer(model)
+	t.Cleanup(modelSrv.Close)
+	cfg := config(modelSrv.URL + "/v1")
+	cfg.Model.TokenProbabilities = true
+	withSkill(t, cfg)
+	n, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(n.Handler())
+	t.Cleanup(srv.Close)
+
+	if status, _, body := execute(t, srv.URL, "route/v1", `{"q":"Where is 4711?"}`, ""); status != 200 ||
+		!strings.Contains(body, `"decision":"shipping"`) || strings.Contains(body, "confidence") {
+		t.Fatalf("a decision without token probabilities: %d %s", status, body)
+	}
+	for _, want := range []string{"done", "done again"} {
+		if status, _, body := execute(t, srv.URL, "ask/v1", `{"prompt":"x"}`, ""); status != 200 || !strings.Contains(body, want) {
+			t.Fatalf("%d %s", status, body)
+		}
+	}
+	for _, r := range model.Requests() {
+		if r.Body["logprobs"] == true || r.Body["tools"] != nil && r.Body["reasoning_effort"] != "none" {
+			t.Errorf("a refused setting was answered: %v", r.Body)
+		}
+	}
+	if len(model.Requests()) != 4 {
+		t.Errorf("answered calls: %d", len(model.Requests()))
+	}
+}
+
 func TestSpans(t *testing.T) {
 	rec := tracetest.NewSpanRecorder()
 	prevTP, prevProp := otel.GetTracerProvider(), otel.GetTextMapPropagator()
