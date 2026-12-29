@@ -247,6 +247,12 @@ docker-build: ## Build the operator, gate, runner (nano), and fake model images 
 			--build-arg PKG=$${i#*=} -t $(REGISTRY)/$${i%%=*}:$(TAG) . ; \
 	done
 
+.PHONY: image-scan
+image-scan: ## Fail on a known high or critical vulnerability with a fix in the released images $(REGISTRY)/<name>:$(TAG) (needs trivy).
+	@set -e; for name in operator gate runner; do \
+		trivy image --quiet --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed $(REGISTRY)/$$name:$(TAG); \
+	done
+
 .PHONY: kind-load
 kind-load: docker-build ## Build the images and load them into the kind cluster $(KIND_DEV_CLUSTER).
 	@set -e; for i in $(IMAGES); do $(KIND) load docker-image --name $(KIND_DEV_CLUSTER) $(REGISTRY)/$${i%%=*}:$(TAG); done

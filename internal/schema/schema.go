@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -71,7 +72,8 @@ func Validate(s *Schema, data []byte) string {
 	if err := dec.Decode(&v); err != nil {
 		return "not JSON"
 	}
-	if dec.More() {
+	// More is false at a stray } or ], so read on: only the end of the data is valid after the value.
+	if _, err := dec.Token(); err != io.EOF {
 		return "more than one JSON value"
 	}
 	err := s.Validate(v)

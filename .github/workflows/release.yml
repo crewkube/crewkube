@@ -34,6 +34,7 @@ jobs:
     env:
       REGISTRY: ghcr.io/crewkube
       COSIGN_VERSION: v3.1.6
+      TRIVY_VERSION: 0.77.0
       HELM_VERSION: v4.3.3
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -61,7 +62,10 @@ jobs:
           echo "DOCKER_CONFIG=$RUNNER_TEMP/release-docker" >> "$GITHUB_ENV"
           echo "HELM_REGISTRY_CONFIG=$RUNNER_TEMP/release-helm/registry.json" >> "$GITHUB_ENV"
 
-      - name: Install cosign, Helm, and gh
+      - name: Check for known vulnerabilities in the code
+        run: make vulncheck
+
+      - name: Install cosign, Helm, Trivy, and gh
         run: |
           bin="$RUNNER_TEMP/bin"; mkdir -p "$bin" "$RUNNER_TEMP/release"; echo "$bin" >> "$GITHUB_PATH"
           # The release binary, checked against its checksums; compiling cosign took three minutes.
@@ -71,6 +75,11 @@ jobs:
           install cosign-linux-amd64 "$bin/cosign" && rm cosign-linux-amd64
           curl -sSfL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz linux-amd64/helm
           mv linux-amd64/helm "$bin/helm" && rmdir linux-amd64
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          f="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -sSfLO "${base}/${f}"
+          curl -sSfL "${base}/trivy_${TRIVY_VERSION}_checksums.txt" | grep " ${f}$" | sha256sum -c -
+          tar -xzf "$f" -C "$bin" trivy && rm "$f"
           if ! command -v gh >/dev/null; then
             v="$(curl -sSfI https://github.com/cli/cli/releases/latest | grep -i '^location:' | sed 's#.*/tag/v##' | tr -d '\r')"
             f="gh_${v}_linux_amd64.tar.gz"
@@ -89,6 +98,13 @@ jobs:
           if [ -d "$HOME/.docker/cli-plugins" ]; then ln -sfn "$HOME/.docker/cli-plugins" "$DOCKER_CONFIG/cli-plugins"; fi
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           echo "$TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      # Built for the runner's platform first: a known high or critical vulnerability with a fix stops
+      # the release before anything is pushed.
+      - name: Scan the images
+        run: |
+          make docker-build IMAGES="operator=./cmd/controller gate=./cmd/gate runner=./cmd/runner" TAG="${VERSION}"
+          TRIVY_CACHE_DIR="$RUNNER_TEMP/trivy" make image-scan TAG="${VERSION}"
 
       - name: Build, push, and sign the images
         run: |
@@ -136,4 +152,5 @@ jobs:
         run: |
           docker buildx rm crewkube-release 2>/dev/null || true
           docker logout ghcr.io 2>/dev/null || true
-          rm -rf "$DOCKER_CONFIG" "$(dirname "$HELM_REGISTRY_CONFIG")" "$WORK"
+          for name in operator gate runner; do docker image rm "${REGISTRY}/${name}:${VERSION}" 2>/dev/null || true; done
+          rm -rf "$DOCKER_CONFIG" "$(dirname "$HELM_REGISTRY_CONFIG")" "$WORK" "$RUNNER_TEMP/trivy"

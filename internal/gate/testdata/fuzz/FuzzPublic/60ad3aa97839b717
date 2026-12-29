@@ -1,0 +1,8 @@
+go test fuzz v1
+string("POST")
+string("/v1/interfaces/ask/v1")
+string("")
+string("")
+string("]\xb8\xf5\xe6\\\x06\xc4")
+string("application/json")
+string("{\"prompt\":\"\"}}")

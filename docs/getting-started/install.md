@@ -2,6 +2,8 @@
 
 ## 1. Install CrewKube
 
+CrewKube needs a cluster whose network plugin enforces NetworkPolicy (Calico, Cilium, and kindnet do; on a managed cluster, turn on its network policy support): agent Pods reach only what their NetworkPolicies allow, and without enforcement that boundary does not exist.
+
 ```sh
 helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.5.0 \
   --namespace crewkube-system --create-namespace --wait

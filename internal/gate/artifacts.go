@@ -28,6 +28,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -96,8 +97,7 @@ type ArtifactStore interface {
 	Bucket() string
 }
 
-// artifactName is a name the runner gives an artifact (0002 §4.5); the mux already turns "." and ".."
-// into redirects, so they never reach a handler.
+// artifactName is a name the runner gives an artifact (0002 §4.5); notPlain also refuses "." and "..".
 var artifactName = regexp.MustCompile(`^[a-z0-9._-]{1,128}$`)
 
 // artifactKey is an artifact's object key.
@@ -110,10 +110,16 @@ func (g *Gate) artifactKey(runID, name string) string {
 func (g *Gate) keyOf(uri string) (string, bool) {
 	rest, ok := strings.CutPrefix(uri, "s3://"+g.cfg.Artifacts.Bucket()+"/")
 	parts := strings.Split(rest, "/")
-	if !ok || len(parts) != 4 || parts[0] != g.cfg.Agent.Agent.Namespace || !artifactName.MatchString(parts[3]) {
+	if !ok || len(parts) != 4 || parts[0] != g.cfg.Agent.Agent.Namespace || slices.ContainsFunc(parts[1:], notPlain) {
 		return "", false
 	}
 	return rest, true
+}
+
+// notPlain says whether a key segment is not a plain name: "." and ".." match the name pattern but
+// would name another object in a store that resolves them.
+func notPlain(segment string) bool {
+	return segment == "." || segment == ".." || !artifactName.MatchString(segment)
 }
 
 // artifactRefs finds the artifact references in a JSON value: objects with exactly the reference's fields.
@@ -231,7 +237,7 @@ func (g *Gate) putArtifact(w http.ResponseWriter, r *http.Request) {
 	case g.cfg.Artifacts == nil:
 		protocol.WriteProblem(w, http.StatusConflict, ArtifactsUnavailable, errNoArtifacts)
 		return
-	case !artifactName.MatchString(name):
+	case notPlain(name):
 		protocol.WriteProblem(w, http.StatusBadRequest, protocol.InvalidInput, "an artifact name is 1 to 128 characters of a-z, 0-9, '.', '_', and '-'")
 		return
 	case r.ContentLength > g.maxArtifactBytes():
@@ -353,7 +359,7 @@ func (g *Gate) downloadArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, name := r.PathValue("id"), r.PathValue("name")
-	if g.cfg.Artifacts == nil || !artifactName.MatchString(name) || !artifactName.MatchString(id) {
+	if g.cfg.Artifacts == nil || notPlain(name) || notPlain(id) {
 		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "no such artifact")
 		return
 	}

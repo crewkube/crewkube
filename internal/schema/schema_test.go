@@ -41,6 +41,9 @@ func TestValidate(t *testing.T) {
 		{`{"id":1.5,"state":"lost"}`, "at '/id': got number, want integer; at '/state': value must be one of 'open', 'closed'"},
 		{`nope`, "not JSON"},
 		{`{"id":1} {"id":2}`, "more than one JSON value"},
+		{`{"id":1}}`, "more than one JSON value"}, // a stray closing brace
+		{`{"id":1}]`, "more than one JSON value"},
+		{"{\"id\":1}\n", ""},
 	}
 	for _, tt := range tests {
 		if got := Validate(s, []byte(tt.doc)); got != tt.want {
