@@ -5,7 +5,7 @@ description: Install or uninstall CrewKube on a Kubernetes cluster and write its
 
 # CrewKube
 
-CrewKube is a Kubernetes operator that runs AI agents as services. Resources are in the API group `crewkube.com/v1beta1`; this skill covers release v0.2. Every field is in [references/api.md](references/api.md); read it before you write a field this file does not show.
+CrewKube is a Kubernetes operator that runs AI agents as services. Resources are in the API group `crewkube.com/v1beta1`; this skill covers release v0.6. Every field is in [references/api.md](references/api.md); read it before you write a field this file does not show.
 
 ## Rules
 
@@ -18,7 +18,7 @@ CrewKube is a Kubernetes operator that runs AI agents as services. Resources are
 ## Install
 
 ```sh
-helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.5.0 \
+helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.6.0 \
   --namespace crewkube-system --create-namespace --wait
 kubectl -n crewkube-system get pods
 ```
@@ -28,11 +28,11 @@ The cluster's network plugin must enforce NetworkPolicies (kind's default kindne
 The `kubectl crewkube` plugin calls agents from the user's machine. Download it for the user's OS and architecture (`uname -sm`) from the release:
 
 ```sh
-curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.5.0/kubectl-crewkube_0.5.0_linux_amd64.tar.gz
-tar -xzf kubectl-crewkube_0.5.0_linux_amd64.tar.gz kubectl-crewkube && sudo mv kubectl-crewkube /usr/local/bin/
+curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.6.0/kubectl-crewkube_0.6.0_linux_amd64.tar.gz
+tar -xzf kubectl-crewkube_0.6.0_linux_amd64.tar.gz kubectl-crewkube && sudo mv kubectl-crewkube /usr/local/bin/
 ```
 
-Archives exist for `linux`, `darwin`, `windows` with `amd64` and `arm64`. The plugin runs where `kubectl` runs, not in the cluster.
+Archives exist for `linux` and `darwin` with `amd64` and `arm64`, and for `windows` with `amd64`. The plugin runs where `kubectl` runs, not in the cluster.
 
 ## Uninstall
 

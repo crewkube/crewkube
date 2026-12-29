@@ -2,11 +2,14 @@
 
 Upgrade in this order: first the CRDs, then the operator, then the plugin. Agents keep serving the whole time; each one rolls out once onto the new gate and runner images.
 
-Enter the version to upgrade to; every command on this page follows it, so you can copy them as they are. Read the [upgrade notes](../reference/versioning.md#upgrading-from-v04-to-v05) of every version you skip.
+Enter the version to upgrade to; every command on this page follows it, so you can copy them as they are. Read the [upgrade notes](../reference/versioning.md#upgrading-from-v05-to-v06) of every version you skip.
+
+!!! warning "From v0.5 or earlier"
+    v0.6 brings the API version `crewkube.com/v1beta1`, which replaces `crewkube.com/v1alpha1` without conversion. Follow [From v0.5 to v0.6](#from-v05-to-v06) instead of the steps below.
 
 <div class="ck-version">
 <label for="ck-version">Upgrade to version</label>
-<input id="ck-version" type="text" value="0.5.0" data-default="0.5.0" spellcheck="false" autocomplete="off">
+<input id="ck-version" type="text" value="0.6.0" data-default="0.6.0" spellcheck="false" autocomplete="off">
 </div>
 
 ## 1. Check where you are
@@ -14,7 +17,7 @@ Enter the version to upgrade to; every command on this page follows it, so you c
 ```sh
 helm list --namespace crewkube-system
 # NAME      NAMESPACE        REVISION  STATUS    CHART           APP VERSION
-# crewkube  crewkube-system  1         deployed  crewkube-0.5.0  0.5.0
+# crewkube  crewkube-system  1         deployed  crewkube-0.6.0  0.6.0
 kubectl get agents --all-namespaces
 ```
 
@@ -25,8 +28,8 @@ Every Agent should be `Ready` before you start, so that a problem after the upgr
 Helm installs a chart's CRDs only on the first install and never updates them on `helm upgrade`. Apply them yourself, before the operator that needs them:
 
 ```sh
-helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.5.0 --untar --untardir /tmp/crewkube-0.5.0
-kubectl apply --server-side --force-conflicts -f /tmp/crewkube-0.5.0/crewkube/crds/
+helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.6.0 --untar --untardir /tmp/crewkube-0.6.0
+kubectl apply --server-side --force-conflicts -f /tmp/crewkube-0.6.0/crewkube/crds/
 ```
 
 CRDs of `v1alpha1` only gained fields and kinds within a version line, so your existing resources stay valid. v0.4 adds the kinds `AgentProfile`, `AgentMemory`, and `AgentKnowledge`; v0.3 added `StateStore`, `InterfaceContract`, `AgentTrigger`, `AgentPolicy`, `AgentEvaluation`, `Flow`, and `FlowRun`; v0.2 added `ToolProvider`, `Application`, and `AgentRun`.
@@ -36,7 +39,7 @@ CRDs of `v1alpha1` only gained fields and kinds within a version line, so your e
 `--reset-then-reuse-values` keeps the values you set at install and takes the defaults of the new chart for everything else. Plain `--reuse-values` fails, because it leaves out the new chart's defaults.
 
 ```sh
-helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.5.0 \
+helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.6.0 \
   --namespace crewkube-system --reset-then-reuse-values --wait
 kubectl -n crewkube-system rollout status deployment/crewkube-controller-manager
 ```
@@ -54,8 +57,8 @@ A gate also runs runners of the previous minor contract version, so an agent wit
 Download the new archive, as in [Install](install.md#2-install-the-kubectl-plugin):
 
 ```sh
-curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.5.0/kubectl-crewkube_0.5.0_linux_amd64.tar.gz
-tar -xzf kubectl-crewkube_0.5.0_linux_amd64.tar.gz kubectl-crewkube
+curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.6.0/kubectl-crewkube_0.6.0_linux_amd64.tar.gz
+tar -xzf kubectl-crewkube_0.6.0_linux_amd64.tar.gz kubectl-crewkube
 sudo mv kubectl-crewkube /usr/local/bin/
 ```
 
@@ -69,6 +72,53 @@ kubectl get agent <name> -o jsonpath='{.status.images}'
 ```
 
 Every Agent is `Ready` again, and `status.images` names the new image digests. From v0.2, `kubectl get agents` also shows each agent's revision. Call one agent as in [First agent](first-agent.md) to be sure.
+
+## From v0.5 to v0.6
+
+v0.6 serves only `crewkube.com/v1beta1`. You remove v0.5 together with its CRDs, install v0.6, and apply your resources again with the new `apiVersion`; agents do not serve in between. The [upgrade notes](../reference/versioning.md#upgrading-from-v05-to-v06) say what survives and what changes.
+
+1. **Keep your resources.** If they live in Git, change `apiVersion: crewkube.com/v1alpha1` to `crewkube.com/v1beta1` there, remove `spec.runner.harness`, and skip to step 2. Otherwise export them from the cluster and convert the file with GNU sed (`gsed` on macOS). Runs and flow runs are records, not configuration, so they are left out:
+
+    ```sh
+    kinds=$(kubectl api-resources --api-group=crewkube.com -o name | grep -v -e '^agentruns\.' -e '^flowruns\.' | paste -sd, -)
+    kubectl get "$kinds" --all-namespaces -o yaml > crewkube-v1alpha1.yaml
+    sed -e 's#^\(- \)\{0,1\}\( *\)apiVersion: crewkube.com/v1alpha1$#\1\2apiVersion: crewkube.com/v1beta1#' \
+        -e '/^    resourceVersion: /d' -e '/^    uid: /d' -e '/^      harness: /d' \
+        -e '/^      kubectl.kubernetes.io\/last-applied-configuration: /,+1d' \
+        crewkube-v1alpha1.yaml |
+      sed -e '/^    runner:$/{N;/\n      /!s/^[^\n]*\n//;}' > crewkube-v1beta1.yaml
+    ```
+
+2. **Remove v0.5 and its CRDs.** Deleting the CRDs deletes every CrewKube resource and what the operator generated for it; your own Secrets and ServiceAccounts stay, and so does the data in your StateStores.
+
+    ```sh
+    helm uninstall crewkube --namespace crewkube-system --wait
+    kubectl delete $(kubectl get crd -o name | grep '\.crewkube\.com$')
+    ```
+
+3. **Install v0.6**, as in [Install](install.md), with the values you used before:
+
+    ```sh
+    helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.6.0 \
+      --namespace crewkube-system --create-namespace --wait
+    ```
+
+4. **Apply your resources again**, from Git or the converted file:
+
+    ```sh
+    kubectl apply --server-side -f crewkube-v1beta1.yaml
+    kubectl get agents --all-namespaces --watch
+    ```
+
+    If the apply reports `failed calling webhook` right after the install, the webhook is still starting: run it again a few seconds later.
+
+5. **Upgrade the plugin** as in step 4 above; an older plugin finds nothing on a v0.6 cluster, and the v0.6 plugin refuses a v0.5 one.
+
+## Changes in v0.6 to check
+
+- **Custom runners.** The runtime contract is `1.0`; a `0.5` runner does not become ready. See [Custom runners](../reference/custom-runners.md).
+- **Control plane size.** The operator and the flow engine run two replicas each; set `operator.replicas` and `flowEngine.replicas` to `1` on a small cluster.
+- **Catalog.** One ConfigMap per Agent, `crewkube-catalog-<agent>`, replaces `crewkube-catalog`.
 
 ## Changes in v0.5 to check
 

@@ -1,6 +1,6 @@
 # Reference
 
-This page describes the API that v0.2 implements: the resources in `crewkube.com/v1beta1`, the HTTP API of every agent, and the `kubectl crewkube` plugin. [Concepts](../concepts/index.md) describe the complete design, including what later versions add.
+This page describes the API that v0.6 implements: the resources in `crewkube.com/v1beta1`, the HTTP API of every agent, and the `kubectl crewkube` plugin. [Concepts](../concepts/index.md) describe the complete design, including what later versions add.
 
 | Reference | Status |
 |---|---|
@@ -49,5 +49,5 @@ This page describes the API that v0.2 implements: the resources in `crewkube.com
 | [HTTP API](http-api.md) | Routes, headers, asynchronous runs, and error codes of every agent |
 | [Telemetry](telemetry.md) | Metrics, dashboards, traces, the audit log |
 | [kubectl crewkube](kubectl-plugin.md) | The plugin |
-| [API versioning](versioning.md) | What v1beta1 promises, upgrading from v0.1 |
+| [API versioning](versioning.md) | What v1beta1 promises, upgrading from earlier releases |
 | [Coding assistants](assistants.md) | Teach Claude Code, Codex, and other coding assistants to use CrewKube |

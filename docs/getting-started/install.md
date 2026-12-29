@@ -5,7 +5,7 @@
 CrewKube needs a cluster whose network plugin enforces NetworkPolicy (Calico, Cilium, and kindnet do; on a managed cluster, turn on its network policy support): agent Pods reach only what their NetworkPolicies allow, and without enforcement that boundary does not exist.
 
 ```sh
-helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.5.0 \
+helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.6.0 \
   --namespace crewkube-system --create-namespace --wait
 ```
 
@@ -39,8 +39,8 @@ Raise `operator.resources.limits.memory` for a cluster with a few thousand agent
 Each [release](https://github.com/crewkube/crewkube/releases) has an archive of the `kubectl crewkube` plugin for Linux, macOS, and Windows, plus `checksums.txt`. For example, on Linux amd64:
 
 ```sh
-curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.5.0/kubectl-crewkube_0.5.0_linux_amd64.tar.gz
-tar -xzf kubectl-crewkube_0.5.0_linux_amd64.tar.gz kubectl-crewkube
+curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.6.0/kubectl-crewkube_0.6.0_linux_amd64.tar.gz
+tar -xzf kubectl-crewkube_0.6.0_linux_amd64.tar.gz kubectl-crewkube
 sudo mv kubectl-crewkube /usr/local/bin/
 kubectl crewkube -h
 ```

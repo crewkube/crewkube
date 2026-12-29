@@ -2,7 +2,7 @@
 template: home.html
 title: Agentic microservices on Kubernetes
 description: "Open-source, Kubernetes-native framework for building, deploying and operating agentic microservices: task-focused AI agents with typed, versioned service interfaces."
-hero_badge: Alpha · v0.5 · Apache 2.0
+hero_badge: Beta · v0.6 · Apache 2.0
 hero_title: Agentic microservices on Kubernetes
 hero_lead: Build, deploy and operate task-focused AI agents as independent services with typed, versioned interfaces.
 hide:
@@ -122,7 +122,7 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
 
 | Milestone | Goal |
 |---|---|
-| **v0.4** | Durable runs on PostgreSQL, long-term memory and shared knowledge, tool approval, profiles, cost budgets, sandboxes. |
-| **v0.5** *(now)* | Egress gateway, A2A and MCP adapters, A2A agents as tools, artifacts, a dashboard, memory on Redis. |
+| **v0.5** | Egress gateway, A2A and MCP adapters, A2A agents as tools, artifacts, a dashboard, memory on Redis. |
+| **v0.6** *(now)* | The stable `crewkube.com/v1beta1` API, high availability, security verification, benchmarks, backup and recovery. |
 
 [Full roadmap](community/roadmap.md){ .md-button }

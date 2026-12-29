@@ -657,6 +657,26 @@ A [StateStore](#statestore) is reached only from the cluster, so for each one se
 - **v1alpha1**: no compatibility guarantee; fields may change between releases.
 - **v1beta1**: replaces `v1alpha1` without conversion: reapply your resources with `apiVersion: crewkube.com/v1beta1`. From then on, CrewKube follows the [Kubernetes API deprecation policy](https://kubernetes.io/docs/reference/using-api/deprecation-policy/), with conversion to later versions.
 
+### Upgrading from v0.5 to v0.6
+
+v0.6 serves the API as `crewkube.com/v1beta1` only. Releases up to v0.5 served `crewkube.com/v1alpha1`, and there is no conversion between the two: you remove v0.5 with its CRDs, install v0.6, and apply your resources again with the new `apiVersion`. Kubernetes does not let a CRD update drop a version it has stored objects in (`status.storedVersions`), so an in-place `helm upgrade` cannot do it. [Upgrade](../getting-started/upgrade.md#from-v05-to-v06) walks through every step.
+
+1. **Agents stop serving during the upgrade.** Removing the CRDs deletes every CrewKube resource and everything the operator generated for it: Deployments, Services, NetworkPolicies, generated Secrets and ConfigMaps. Your own Secrets, ServiceAccounts, and Services stay. Plan a maintenance window.
+
+2. **What survives.** Data in a PostgreSQL or Redis [StateStore](#statestore) (sessions, durable runs, memory, knowledge) and artifacts in S3 stay where they are, and v0.6 reads them again. Runs kept as `AgentRun` objects (the default run store) and `FlowRun` objects are deleted with their CRDs: export them first if you need them.
+
+3. **Field changes.** `spec.runner.harness` is gone: nano is the runner without `spec.runner`, and a custom runner is `runner: {image}`. An Agent's name is at most 58 characters and starts with a letter (it names a Service). Skill instructions are at most 128 KiB. A Service tool's `serviceRef.port` also takes a port name. Everything else is unchanged.
+
+4. **Runtime contract `1.0`.** The gate runs runners of contract `1.x` only; a custom runner of contract `0.5` does not become ready. Nano and the example runners speak `1.0`.
+
+5. **High availability.** The operator and the flow engine run two replicas with leader election and PodDisruptionBudgets: their requested CPU and memory double. Set `operator.replicas` and `flowEngine.replicas` to `1` on a small test cluster. The operator's memory limit is now 512 MiB.
+
+6. **New chart value.** `modelGateway.replicas` and `modelGateway.resources` size every generated model gateway.
+
+7. **Interface catalog.** The operator keeps one catalog ConfigMap per Agent, `crewkube-catalog-<agent>`, instead of one per namespace. A developer portal that read `crewkube-catalog` lists the ConfigMaps labeled `app.kubernetes.io/component=catalog` instead; `kubectl crewkube catalog` does that already.
+
+8. **Plugin.** Use the v0.6 plugin. It refuses a cluster that serves another API version, and names both.
+
 ### Upgrading from v0.4 to v0.5
 
 v0.5 adds no kinds, only fields (`model.serverTools`, `allowedCallers[].issuer`, `limits.maxArtifactBytes`, the AgentPolicy `egress` rule, StateStore `type: s3`, ToolProvider `protocol: a2a` and URLs outside the cluster, memory and knowledge `minScore` and `maxRecords`); every v0.4 resource stays valid.

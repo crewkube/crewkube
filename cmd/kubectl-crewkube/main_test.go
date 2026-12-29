@@ -95,6 +95,28 @@ func TestParseKnowledge(t *testing.T) {
 	}
 }
 
+// TestServesOurVersion: a cluster on another CrewKube API version is refused with both versions named.
+func TestServesOurVersion(t *testing.T) {
+	group := func(versions ...string) *metav1.APIGroupList {
+		g := metav1.APIGroup{Name: "crewkube.com"}
+		for _, v := range versions {
+			g.Versions = append(g.Versions, metav1.GroupVersionForDiscovery{GroupVersion: "crewkube.com/" + v, Version: v})
+		}
+		return &metav1.APIGroupList{Groups: []metav1.APIGroup{{Name: "apps"}, g}}
+	}
+	if err := servesOurVersion(group("v1beta1")); err != nil {
+		t.Error(err)
+	}
+	if err := servesOurVersion(&metav1.APIGroupList{}); err != nil {
+		t.Errorf("without CrewKube the command's own request reports it: %v", err)
+	}
+	err := servesOurVersion(group("v1alpha1"))
+	if err == nil || !strings.Contains(err.Error(), "crewkube.com/v1alpha1") ||
+		!strings.Contains(err.Error(), "crewkube.com/v1beta1") {
+		t.Errorf("another version: %v", err)
+	}
+}
+
 func TestPrintCatalog(t *testing.T) {
 	entry := `{"info":{"title":"support","version":"1"},"servers":[{"url":"http://support.shop.svc"}],` +
 		`"paths":{"/v1/interfaces/ask/v1":{"post":{"operationId":"ask_v1"}}},"components":{"schemas":{}}}`

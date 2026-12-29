@@ -52,6 +52,7 @@ import (
 	"k8s.io/client-go/transport/spdy"
 	"k8s.io/streaming/pkg/httpstream"
 
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -318,7 +319,37 @@ func connect(o *options) (*rest.Config, *kubernetes.Clientset, error) {
 		}
 	}
 	clients, err := kubernetes.NewForConfig(cfg)
-	return cfg, clients, err
+	if err != nil {
+		return nil, nil, err
+	}
+	// A discovery error is left to the command's own request, which reports it better.
+	if groups, err := clients.Discovery().ServerGroups(); err == nil {
+		if err := servesOurVersion(groups); err != nil {
+			return nil, nil, err
+		}
+	}
+	return cfg, clients, nil
+}
+
+// servesOurVersion refuses a cluster whose CrewKube serves another API version than this plugin's,
+// where every command would find nothing.
+func servesOurVersion(groups *metav1.APIGroupList) error {
+	ours := crewkubev1beta1.GroupVersion
+	for _, g := range groups.Groups {
+		if g.Name != ours.Group {
+			continue
+		}
+		served := make([]string, 0, len(g.Versions))
+		for _, v := range g.Versions {
+			if v.Version == ours.Version {
+				return nil
+			}
+			served = append(served, v.GroupVersion)
+		}
+		return fmt.Errorf("the cluster serves %s, this plugin %s: "+
+			"use the plugin of the CrewKube release installed there, or upgrade CrewKube", strings.Join(served, ", "), ours)
+	}
+	return nil
 }
 
 // catalog prints the namespace's interface catalog as one OpenAPI document.
