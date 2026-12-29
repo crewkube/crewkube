@@ -106,6 +106,36 @@ jobs:
           make docker-build IMAGES="operator=./cmd/controller gate=./cmd/gate runner=./cmd/runner" TAG="${VERSION}"
           TRIVY_CACHE_DIR="$RUNNER_TEMP/trivy" make image-scan TAG="${VERSION}"
 
+      # The release evaluation set (0001 §14.5 B5) on the hosted model, in its own kind cluster: a
+      # pass rate below the bound stops the release before anything is pushed.
+      - name: Evaluate on the hosted model
+        env:
+          KIND_VERSION: v0.33.0
+          RELEASE_EVAL_API_KEY: ${{ secrets.RELEASE_EVAL_API_KEY }}
+          RELEASE_EVAL_MODEL: hosted
+          RELEASE_EVAL_MODEL_NAME: gpt-6-luna
+          RELEASE_EVAL_OUT: ${{ runner.temp }}/release-eval.md
+        run: |
+          if [ -z "$RELEASE_EVAL_API_KEY" ]; then
+            echo "::error::Repository secret RELEASE_EVAL_API_KEY is missing: no release without the evaluation"
+            exit 1
+          fi
+          curl -sSfLo "$RUNNER_TEMP/bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          chmod +x "$RUNNER_TEMP/bin/kind"
+          rc=0; make release-eval KIND="$RUNNER_TEMP/bin/kind" || rc=$?
+          cat "$RELEASE_EVAL_OUT" >> "$GITHUB_STEP_SUMMARY" || true
+          exit $rc
+
+      # The same set on a small local model in Ollama (about 25 minutes on CPU).
+      - name: Evaluate on the local model
+        env:
+          RELEASE_EVAL_MODEL: local
+          RELEASE_EVAL_OUT: ${{ runner.temp }}/release-eval-local.md
+        run: |
+          rc=0; make release-eval KIND="$RUNNER_TEMP/bin/kind" || rc=$?
+          cat "$RELEASE_EVAL_OUT" >> "$GITHUB_STEP_SUMMARY" || true
+          exit $rc
+
       - name: Build, push, and sign the images
         run: |
           docker buildx rm crewkube-release 2>/dev/null || true # left over from a failed run

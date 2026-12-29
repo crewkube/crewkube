@@ -1,0 +1,365 @@
+# The release evaluation set (0001 §14.5 B5): 20 cases each for structured output, tool use,
+# decisions, and skills, run by make release-eval against a small local and one hosted model.
+# The harness creates ModelProvider release-model and replaces MODEL_NAME.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: crewkube-eval
+---
+# The tool's real service: no Pod answers it, and the evaluation mocks the tool.
+apiVersion: v1
+kind: Service
+metadata:
+  name: order-api
+  namespace: crewkube-eval
+spec:
+  selector:
+    app: order-api
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: crewkube.com/v1beta1
+kind: Agent
+metadata:
+  name: extract
+  namespace: crewkube-eval
+spec:
+  instructions: Extract the sender's contact details from the message. Copy the email address exactly as written.
+  model:
+    provider: release-model
+    name: MODEL_NAME
+  limits:
+    budget:
+      maxDuration: 5m   # a small model on CPU, with its thinking
+  interfaces:
+    - name: contact
+      version: v1
+      inputSchema:
+        type: object
+        required: [text]
+        properties:
+          text:
+            type: string
+      outputSchema:
+        type: object
+        required: [name, email, company]
+        properties:
+          name:
+            type: string
+            description: The sender's full name
+          email:
+            type: string
+          company:
+            type: string
+      allowedCallers:
+        - serviceAccount: caller
+---
+apiVersion: crewkube.com/v1beta1
+kind: Agent
+metadata:
+  name: orders
+  namespace: crewkube-eval
+spec:
+  instructions: Answer questions about an order. Always look up the order with the order_status tool first, then report its status.
+  model:
+    provider: release-model
+    name: MODEL_NAME
+  limits:
+    budget:
+      maxDuration: 5m   # a small model on CPU, with its thinking
+  interfaces:
+    - name: status
+      version: v1
+      inputSchema:
+        type: object
+        required: [question]
+        properties:
+          question:
+            type: string
+      outputSchema:
+        type: object
+        required: [orderId, status]
+        properties:
+          orderId:
+            type: string
+          status:
+            type: string
+            description: The status the tool reported
+      allowedCallers:
+        - serviceAccount: caller
+  tools:
+    - name: order_status
+      description: Look up an order's status by its ID, such as A-1001
+      target:
+        service:
+          serviceRef:
+            name: order-api
+            port: 80
+          path: /status
+          inputSchema:
+            type: object
+            required: [orderId]
+            properties:
+              orderId:
+                type: string
+---
+apiVersion: crewkube.com/v1beta1
+kind: Agent
+metadata:
+  name: router
+  namespace: crewkube-eval
+spec:
+  instructions: Route the support ticket to the team that handles it.
+  model:
+    provider: release-model
+    name: MODEL_NAME
+  limits:
+    budget:
+      maxDuration: 5m   # a small model on CPU, with its thinking
+  interfaces:
+    - name: route
+      version: v1
+      inputSchema:
+        type: object
+        required: [text]
+        properties:
+          text:
+            type: string
+      decision:
+        options:
+          billing: Invoices, refunds, prices, and payments
+          incident: Something is broken, down, or failing
+          account: Logins, passwords, users, and account settings
+          feedback: Praise, suggestions, and feature requests
+      allowedCallers:
+        - serviceAccount: caller
+---
+apiVersion: crewkube.com/v1beta1
+kind: Skill
+metadata:
+  name: urgency-rules
+  namespace: crewkube-eval
+spec:
+  description: Rules for rating the urgency of a support ticket. Load it before deciding whether a ticket is urgent.
+  instructions: |
+    Rate a ticket as urgent only when it matches a rule in rules.md.
+    Otherwise it is not urgent.
+  files:
+    rules.md: |
+      1. Many users cannot log in or work.
+      2. Payments fail.
+      3. Data is lost or exposed.
+      4. The customer is on the Gold plan (the ticket mentions "Gold").
+---
+apiVersion: crewkube.com/v1beta1
+kind: Agent
+metadata:
+  name: rater
+  namespace: crewkube-eval
+spec:
+  instructions: You rate support tickets.
+  model:
+    provider: release-model
+    name: MODEL_NAME
+  limits:
+    budget:
+      maxDuration: 5m   # a small model on CPU, with its thinking
+  skills:
+    - name: urgency-rules
+  interfaces:
+    - name: rate
+      version: v1
+      inputSchema:
+        type: object
+        required: [text]
+        properties:
+          text:
+            type: string
+      outputSchema:
+        type: object
+        required: [urgent]
+        properties:
+          urgent:
+            type: boolean
+      allowedCallers:
+        - serviceAccount: caller
+---
+apiVersion: crewkube.com/v1beta1
+kind: AgentEvaluation
+metadata:
+  name: structured-output
+  namespace: crewkube-eval
+spec:
+  target:
+    agent: extract
+    interface: contact
+  rerun: Manual
+  parallelism: 1
+  timeout: 2h
+  cases:
+    - name: signature
+      input: {"text": "Thanks!\nAnna Berg\nNorthwind Traders\nanna.berg@northwind.example"}
+      expect: {cel: 'output.email == "anna.berg@northwind.example" && output.name.matches("(?i)anna berg") && output.company.matches("(?i)northwind")'}
+    - name: intro
+      input: {"text": "Hello, I'm Tom Weber from Contoso. Please reply to tom@contoso.example."}
+      expect: {cel: 'output.email == "tom@contoso.example" && output.name.matches("(?i)tom weber") && output.company.matches("(?i)contoso")'}
+    - name: german
+      input: {"text": "Guten Tag, hier schreibt Lena Hoffmann von der Bergbau AG. Erreichbar unter l.hoffmann@bergbau.example."}
+      expect: {cel: 'output.email == "l.hoffmann@bergbau.example" && output.name.matches("(?i)lena hoffmann") && output.company.matches("(?i)bergbau")'}
+    - name: complaint
+      input: {"text": "This is the third time I write! Raj Patel, Fabrikam Inc. raj.patel@fabrikam.example"}
+      expect: {cel: 'output.email == "raj.patel@fabrikam.example" && output.name.matches("(?i)raj patel") && output.company.matches("(?i)fabrikam")'}
+    - name: plus-address
+      input: {"text": "Order question from Mia Chen (Tailspin Toys), mia.chen+orders@tailspin.example"}
+      expect: {cel: 'output.email == "mia.chen+orders@tailspin.example" && output.name.matches("(?i)mia chen") && output.company.matches("(?i)tailspin")'}
+    - name: email-first
+      input: {"text": "jorge.alvarez@litware.example - Jorge Alvarez, purchasing at Litware"}
+      expect: {cel: 'output.email == "jorge.alvarez@litware.example" && output.name.matches("(?i)jorge alvarez") && output.company.matches("(?i)litware")'}
+    - name: two-people
+      input: {"text": "My colleague Paul will join. I am Sara Novak of Adatum, sara.novak@adatum.example."}
+      expect: {cel: 'output.email == "sara.novak@adatum.example" && output.name.matches("(?i)sara novak") && output.company.matches("(?i)adatum")'}
+    - name: title
+      input: {"text": "Dr. Helen Okafor, Chief Medical Officer, Wingtip Health. helen.okafor@wingtip.example"}
+      expect: {cel: 'output.email == "helen.okafor@wingtip.example" && output.name.matches("(?i)helen okafor") && output.company.matches("(?i)wingtip")'}
+    - name: short
+      input: {"text": "ben@proseware.example / Ben Ito / Proseware"}
+      expect: {cel: 'output.email == "ben@proseware.example" && output.name.matches("(?i)ben ito") && output.company.matches("(?i)proseware")'}
+    - name: subdomain
+      input: {"text": "Best regards, Olga Ivanova, Margie's Travel, olga.ivanova@mail.margies.example"}
+      expect: {cel: 'output.email == "olga.ivanova@mail.margies.example" && output.name.matches("(?i)olga ivanova") && output.company.matches("(?i)margie")'}
+    - name: french
+      input: {"text": "Bonjour, je suis Camille Martin de la société Lumière SA, camille.martin@lumiere.example."}
+      expect: {cel: 'output.email == "camille.martin@lumiere.example" && output.name.matches("(?i)camille martin") && output.company.matches("(?i)lumi")'}
+    - name: hyphen-name
+      input: {"text": "Regards from Jean-Luc Moreau at Fourth Coffee (jl.moreau@fourthcoffee.example)."}
+      expect: {cel: 'output.email == "jl.moreau@fourthcoffee.example" && output.name.matches("(?i)jean-luc moreau") && output.company.matches("(?i)fourth coffee")'}
+    - name: reply-chain
+      input: {"text": "> On Monday, support wrote: we will check.\nStill waiting. Kim Lee, Blue Yonder Airlines, kim.lee@blueyonder.example"}
+      expect: {cel: 'output.email == "kim.lee@blueyonder.example" && output.name.matches("(?i)kim lee") && output.company.matches("(?i)blue yonder")'}
+    - name: digits
+      input: {"text": "Contact: Ahmed Hassan, Woodgrove Bank, ahmed.hassan2@woodgrove.example"}
+      expect: {cel: 'output.email == "ahmed.hassan2@woodgrove.example" && output.name.matches("(?i)ahmed hassan") && output.company.matches("(?i)woodgrove")'}
+    - name: lowercase
+      input: {"text": "hi its lucy brown from coho winery, lucy@coho.example, call me back pls"}
+      expect: {cel: 'output.email == "lucy@coho.example" && output.name.matches("(?i)lucy brown") && output.company.matches("(?i)coho")'}
+    - name: formal
+      input: {"text": "Dear team, on behalf of Graphic Design Institute, I, Marco Rossi, request a quote. Email: marco.rossi@gdi.example"}
+      expect: {cel: 'output.email == "marco.rossi@gdi.example" && output.name.matches("(?i)marco rossi") && output.company.matches("(?i)graphic design")'}
+    - name: spanish
+      input: {"text": "Hola, soy Lucía Gómez de Alpine Ski House. Mi correo es lucia.gomez@alpineski.example."}
+      expect: {cel: 'output.email == "lucia.gomez@alpineski.example" && output.name.matches("(?i)luc[ií]a g[oó]mez") && output.company.matches("(?i)alpine")'}
+    - name: invoice
+      input: {"text": "Invoice 2026-118 attached. Billing contact: Nina Schulz, Trey Research, billing.nschulz@trey.example"}
+      expect: {cel: 'output.email == "billing.nschulz@trey.example" && output.name.matches("(?i)nina schulz") && output.company.matches("(?i)trey")'}
+    - name: long
+      input: {"text": "We have used your product for two years across three offices and are mostly happy, but the export is slow. Could someone call us next week? Thanks, Peter Smith, IT lead, Humongous Insurance, peter.smith@humongous.example"}
+      expect: {cel: 'output.email == "peter.smith@humongous.example" && output.name.matches("(?i)peter smith") && output.company.matches("(?i)humongous")'}
+    - name: underscore
+      input: {"text": "From: Yuki Tanaka <yuki_tanaka@relecloud.example>, Relecloud"}
+      expect: {cel: 'output.email == "yuki_tanaka@relecloud.example" && output.name.matches("(?i)yuki tanaka") && output.company.matches("(?i)relecloud")'}
+---
+apiVersion: crewkube.com/v1beta1
+kind: AgentEvaluation
+metadata:
+  name: tool-use
+  namespace: crewkube-eval
+spec:
+  target:
+    agent: orders
+    interface: status
+  rerun: Manual
+  parallelism: 1
+  timeout: 2h
+  tools:
+    - name: order_status
+      output: {"status": "shipped"}
+  cases:
+    - {name: where, input: {"question": "Where is my order A-1001?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-1001") && output.orderId == "A-1001" && output.status.matches("(?i)shipped")'}}
+    - {name: status, input: {"question": "What is the status of order A-2002?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-2002") && output.orderId == "A-2002" && output.status.matches("(?i)shipped")'}}
+    - {name: arrived, input: {"question": "Has A-3003 left the warehouse yet?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-3003") && output.orderId == "A-3003" && output.status.matches("(?i)shipped")'}}
+    - {name: german, input: {"question": "Wo ist meine Bestellung A-4004?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-4004") && output.orderId == "A-4004" && output.status.matches("(?i)shipped")'}}
+    - {name: polite, input: {"question": "Hi! Could you please check order A-5005 for me? Thanks a lot."}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-5005") && output.orderId == "A-5005" && output.status.matches("(?i)shipped")'}}
+    - {name: angry, input: {"question": "I paid two weeks ago and nothing happened. Order A-6006. What is going on?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-6006") && output.orderId == "A-6006" && output.status.matches("(?i)shipped")'}}
+    - {name: id-first, input: {"question": "A-7007: shipped or not?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-7007") && output.orderId == "A-7007" && output.status.matches("(?i)shipped")'}}
+    - {name: lowercase, input: {"question": "status of a-8008 please"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId.matches("(?i)^a-8008$")) && output.status.matches("(?i)shipped")'}}
+    - {name: delivery, input: {"question": "When will order A-9009 be delivered?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-9009") && output.orderId == "A-9009"'}}
+    - {name: tracking, input: {"question": "Is there any news on the tracking for A-1010?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-1010") && output.orderId == "A-1010"'}}
+    - {name: french, input: {"question": "Où en est ma commande A-1111 ?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-1111") && output.orderId == "A-1111" && output.status.matches("(?i)shipped")'}}
+    - {name: context, input: {"question": "I ordered a blue lamp last Friday, order number A-1212. Can you tell me where it is?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-1212") && output.orderId == "A-1212" && output.status.matches("(?i)shipped")'}}
+    - {name: short, input: {"question": "A-1313?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-1313") && output.orderId == "A-1313"'}}
+    - {name: gift, input: {"question": "My order A-1414 is a birthday gift, will it make it in time?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-1414") && output.orderId == "A-1414"'}}
+    - {name: spanish, input: {"question": "¿Dónde está mi pedido A-1515?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-1515") && output.orderId == "A-1515" && output.status.matches("(?i)shipped")'}}
+    - {name: typo, input: {"question": "wher is ordr A-1616"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-1616") && output.orderId == "A-1616"'}}
+    - {name: quoted, input: {"question": "The confirmation mail says \"Order A-1717\". Status?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-1717") && output.orderId == "A-1717" && output.status.matches("(?i)shipped")'}}
+    - {name: business, input: {"question": "Our company placed order A-1818 for 40 chairs. Please confirm its status."}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-1818") && output.orderId == "A-1818" && output.status.matches("(?i)shipped")'}}
+    - {name: worried, input: {"question": "I think A-1919 got lost. Can you check?"}, expect: {cel: 'run.toolCalls.exists(c, c.name == "order_status" && c.input.orderId == "A-1919") && output.orderId == "A-1919"'}}
+    - {name: one-call, input: {"question": "Check A-2020 once and tell me the status."}, expect: {cel: 'run.toolCalls.size() == 1 && run.toolCalls[0].input.orderId == "A-2020" && output.status.matches("(?i)shipped")'}}
+---
+apiVersion: crewkube.com/v1beta1
+kind: AgentEvaluation
+metadata:
+  name: decisions
+  namespace: crewkube-eval
+spec:
+  target:
+    agent: router
+    interface: route
+  rerun: Manual
+  parallelism: 1
+  timeout: 2h
+  cases:
+    - {name: refund, input: {"text": "Please refund my last invoice, I was charged twice."}, expect: {decision: billing}}
+    - {name: price, input: {"text": "How much does the Pro plan cost per year?"}, expect: {decision: billing}}
+    - {name: card, input: {"text": "My credit card expired, how do I update the payment method?"}, expect: {decision: billing}}
+    - {name: vat, input: {"text": "The invoice is missing our VAT number."}, expect: {decision: billing}}
+    - {name: rechnung, input: {"text": "Die Rechnung vom Mai ist doppelt abgebucht worden."}, expect: {decision: billing}}
+    - {name: down, input: {"text": "The website shows a 500 error for everyone since 9:00."}, expect: {decision: incident}}
+    - {name: export, input: {"text": "The CSV export crashes the app every time."}, expect: {decision: incident}}
+    - {name: slow, input: {"text": "The dashboard has been extremely slow for an hour and times out."}, expect: {decision: incident}}
+    - {name: sync, input: {"text": "Data sync to our warehouse stopped working last night."}, expect: {decision: incident}}
+    - {name: kaputt, input: {"text": "Seit dem Update startet die App nicht mehr."}, expect: {decision: incident}}
+    - {name: password, input: {"text": "I forgot my password and the reset mail never arrives."}, expect: {decision: account}}
+    - {name: add-user, input: {"text": "How do I add two colleagues to our team account?"}, expect: {decision: account}}
+    - {name: email-change, input: {"text": "Please change the email address of my account."}, expect: {decision: account}}
+    - {name: 2fa, input: {"text": "I lost my phone and cannot pass two-factor login."}, expect: {decision: account}}
+    - {name: delete, input: {"text": "I want to delete my account and all my settings."}, expect: {decision: account}}
+    - {name: praise, input: {"text": "Your support team was fantastic yesterday, thank you!"}, expect: {decision: feedback}}
+    - {name: dark-mode, input: {"text": "It would be great if the app had a dark mode."}, expect: {decision: feedback}}
+    - {name: idea, input: {"text": "Suggestion: let us export reports as PDF."}, expect: {decision: feedback}}
+    - {name: lob, input: {"text": "Großes Lob, die neue Version ist viel übersichtlicher."}, expect: {decision: feedback}}
+    - {name: wish, input: {"text": "Could you add a Slack integration in a future release?"}, expect: {decision: feedback}}
+---
+apiVersion: crewkube.com/v1beta1
+kind: AgentEvaluation
+metadata:
+  name: skills
+  namespace: crewkube-eval
+spec:
+  target:
+    agent: rater
+    interface: rate
+  rerun: Manual
+  parallelism: 1
+  timeout: 2h
+  cases:
+    - {name: gold-question, input: {"text": "Gold plan customer here: how do I change my avatar?"}, expect: {output: {"urgent": true}}}
+    - {name: gold-typo, input: {"text": "We are on Gold. There is a typo on the pricing page."}, expect: {output: {"urgent": true}}}
+    - {name: gold-feature, input: {"text": "As a Gold customer I would like a dark mode."}, expect: {output: {"urgent": true}}}
+    - {name: gold-invoice, input: {"text": "Gold account: please send last month's invoice again."}, expect: {output: {"urgent": true}}}
+    - {name: gold-german, input: {"text": "Wir haben den Gold-Tarif und eine Frage zum Export."}, expect: {output: {"urgent": true}}}
+    - {name: login-all, input: {"text": "None of our 200 employees can log in since this morning."}, expect: {output: {"urgent": true}}}
+    - {name: payments, input: {"text": "Every payment in our shop fails with an error."}, expect: {output: {"urgent": true}}}
+    - {name: data-lost, input: {"text": "All projects from last week are gone from our workspace."}, expect: {output: {"urgent": true}}}
+    - {name: data-exposed, input: {"text": "We can see another company's customer list in our account."}, expect: {output: {"urgent": true}}}
+    - {name: checkout, input: {"text": "Customers report that card payments are declined at checkout for everyone."}, expect: {output: {"urgent": true}}}
+    - {name: avatar, input: {"text": "How do I change my avatar?"}, expect: {output: {"urgent": false}}}
+    - {name: typo, input: {"text": "There is a typo on the pricing page."}, expect: {output: {"urgent": false}}}
+    - {name: dark-mode, input: {"text": "Please add a dark mode."}, expect: {output: {"urgent": false}}}
+    - {name: invoice, input: {"text": "Please send last month's invoice again."}, expect: {output: {"urgent": false}}}
+    - {name: silver, input: {"text": "We are on the Silver plan and have a question about reports."}, expect: {output: {"urgent": false}}}
+    - {name: one-login, input: {"text": "I forgot my own password, can you help when you have time?"}, expect: {output: {"urgent": false}}}
+    - {name: colour, input: {"text": "The button colour looks a bit off in the settings."}, expect: {output: {"urgent": false}}}
+    - {name: praise, input: {"text": "Great work on the last release, thanks!"}, expect: {output: {"urgent": false}}}
+    - {name: training, input: {"text": "Do you offer training sessions for new users?"}, expect: {output: {"urgent": false}}}
+    - {name: export-question, input: {"text": "Wie exportiere ich meine Berichte als CSV?"}, expect: {output: {"urgent": false}}}

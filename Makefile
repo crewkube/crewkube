@@ -196,6 +196,15 @@ verify: check vulncheck ## CI: check, known vulnerabilities, and generated files
 vulncheck: ## Report known vulnerabilities in dependencies and the standard library.
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
+.PHONY: release-eval
+RELEASE_EVAL_CLUSTER ?= crewkube-release-eval
+release-eval: manifests generate docker-build ## The release evaluation set (test/releaseeval) in its own kind cluster; RELEASE_EVAL_MODEL=local (Ollama) or hosted.
+	export KUBECONFIG=/tmp/$(RELEASE_EVAL_CLUSTER).kubeconfig; rc=0; \
+	$(KIND) delete cluster --name $(RELEASE_EVAL_CLUSTER) >/dev/null 2>&1 || true; \
+	$(KIND) create cluster --name $(RELEASE_EVAL_CLUSTER) && \
+	KIND=$(KIND) KIND_CLUSTER=$(RELEASE_EVAL_CLUSTER) go test -tags=releaseeval -timeout 4h -count=1 -v ./test/releaseeval/ || rc=$$?; \
+	$(KIND) delete cluster --name $(RELEASE_EVAL_CLUSTER); exit $$rc
+
 .PHONY: bench
 BENCH_CLUSTER ?= crewkube-bench
 bench: manifests generate docker-build ## Benchmarks in their own kind cluster (test/bench): 10 and 100 real agents, 1,000 on KWOK nodes; report in /tmp/crewkube-bench.md.
