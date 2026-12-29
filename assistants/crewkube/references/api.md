@@ -530,6 +530,7 @@ From v0.5, every agent is also an MCP server at `/mcp` (Streamable HTTP, MCP 202
 - `tools/list` offers one tool `<name>_<version>` per interface version the caller may call, with its description and input schema, and its output schema when that is an object. Interfaces with a [session](#sessions), or whose input is not a JSON object, are not offered: MCP is stateless here, and its tools take objects.
 - `tools/call` is the synchronous HTTP call. The output comes as JSON text and, when it is an object, as `structuredContent`; any refusal or failure (`InvalidInput`, `GuardrailViolation`, a failed run) is a result with `isError: true` carrying the problem, so a model can act on it.
 - Asynchronous runs and sessions go over HTTP or [A2A](#a2a). Without a valid token the answer is `401`, with `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource"` when an interface admits an issuer's callers.
+- Limit: the metadata's `resource` is the token audience `crewkube.com/<namespace>/<agent>`, not the URL the client connects to. MCP clients that check it against that URL before signing the user in (as the MCP authorization spec asks) stop there. Get the token from the issuer yourself and configure the client to send it as `Authorization: Bearer <token>`.
 
 ### Errors
 
