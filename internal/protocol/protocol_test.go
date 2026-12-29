@@ -31,7 +31,7 @@ func write(t *testing.T, content string) string {
 	return p
 }
 
-const valid = `{"contract":"0.5","gateURL":"http://127.0.0.1:8082","agent":{"namespace":"shop","name":"support"},
+const valid = `{"contract":"1.0","gateURL":"http://127.0.0.1:8082","agent":{"namespace":"shop","name":"support"},
 "model":{"provider":"local","protocol":"openai-chat","name":"m","baseURL":"http://127.0.0.1:8082/internal/models/local"},
 "interfaces":[{"name":"ask","version":"v1","inputSchema":{},"outputSchema":{}}],"futureField":true}`
 
@@ -48,11 +48,11 @@ func TestReadAgentConfig(t *testing.T) {
 func TestReadAgentConfigRefuses(t *testing.T) {
 	for name, content := range map[string]string{
 		"not JSON":         `{`,
-		"no gateURL":       `{"contract":"0.5","model":{"provider":"p","protocol":"openai-chat"},"interfaces":[{}]}`,
+		"no gateURL":       `{"contract":"1.0","model":{"provider":"p","protocol":"openai-chat"},"interfaces":[{}]}`,
 		"other contract":   `{"contract":"9.9","model":{"provider":"p","protocol":"openai-chat"},"interfaces":[{}]}`,
-		"no provider":      `{"contract":"0.5","gateURL":"http://g","model":{"protocol":"openai-chat"},"interfaces":[{}]}`,
-		"unknown protocol": `{"contract":"0.5","gateURL":"http://g","model":{"provider":"p","protocol":"grpc"},"interfaces":[{}]}`,
-		"no interfaces":    `{"contract":"0.5","gateURL":"http://g","model":{"provider":"p","protocol":"openai-chat"}}`,
+		"no provider":      `{"contract":"1.0","gateURL":"http://g","model":{"protocol":"openai-chat"},"interfaces":[{}]}`,
+		"unknown protocol": `{"contract":"1.0","gateURL":"http://g","model":{"provider":"p","protocol":"grpc"},"interfaces":[{}]}`,
+		"no interfaces":    `{"contract":"1.0","gateURL":"http://g","model":{"provider":"p","protocol":"openai-chat"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := ReadAgentConfig(write(t, content)); err == nil {
@@ -64,11 +64,22 @@ func TestReadAgentConfigRefuses(t *testing.T) {
 
 func TestCompatibleConfig(t *testing.T) {
 	for v, want := range map[string]bool{
-		ContractVersion: true, "0.6": true, // its own and the next minor version (0002 §2)
-		"0.4": false, "0.7": false, "1.5": false, "": false, "0": false, "0.x": false,
+		ContractVersion: true, "1.1": true, // its own and the next minor version (0002 §2)
+		"0.5": false, "1.2": false, "2.0": false, "": false, "1": false, "1.x": false,
 	} {
 		if got := CompatibleConfig(v); got != want {
 			t.Errorf("CompatibleConfig(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
+
+func TestRunsRunner(t *testing.T) {
+	for v, want := range map[string]bool{
+		ContractVersion: true, // and the previous minor version, which 1.0 does not have (0002 §6)
+		"0.5":           false, "0.9": false, "1.1": false, "2.0": false, "": false, "1.x": false,
+	} {
+		if got := RunsRunner(v); got != want {
+			t.Errorf("RunsRunner(%q) = %v, want %v", v, got, want)
 		}
 	}
 }

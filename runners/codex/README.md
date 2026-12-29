@@ -1,6 +1,6 @@
 # Codex runner
 
-An example of a custom CrewKube runner for a coding agent: OpenAI's [Codex CLI](https://github.com/openai/codex) (`codex exec`, Apache-2.0) behind the runtime contract 0.5. A Go wrapper starts Codex once per execution in a fresh directory under `/workspace`. Codex speaks the Responses API to the gate's model route and reaches the agent's tools over the gate's tool route over MCP. It is an example to copy, not a supported CrewKube component; [Custom runners](https://crewkube.com/reference/custom-runners/#coding-agents) explains the setup.
+An example of a custom CrewKube runner for a coding agent: OpenAI's [Codex CLI](https://github.com/openai/codex) (`codex exec`, Apache-2.0) behind the runtime contract 1.0. A Go wrapper starts Codex once per execution in a fresh directory under `/workspace`. Codex speaks the Responses API to the gate's model route and reaches the agent's tools over the gate's tool route over MCP. It is an example to copy, not a supported CrewKube component; [Custom runners](https://crewkube.com/reference/custom-runners/#coding-agents) explains the setup.
 
 ```sh
 docker build -f runners/codex/Dockerfile -t registry.example.com/team/codex-runner:1.0.0 .   # from the repository root

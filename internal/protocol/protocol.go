@@ -61,19 +61,31 @@ const (
 )
 
 // ContractVersion is the runtime contract version (0002) this code implements.
-const ContractVersion = "0.5"
+const ContractVersion = "1.0"
 
-// PreviousContractVersion is the older minor version a gate still runs (0002 §6).
-const PreviousContractVersion = "0.4"
+// ownMinor is ContractVersion's minor version.
+var ownMinor, _ = minorOf(ContractVersion)
+
+// minorOf returns the minor version of v when v is a version of ContractVersion's major version.
+func minorOf(v string) (int, bool) {
+	major, minor, ok := strings.Cut(v, ".")
+	ownMajor, _, _ := strings.Cut(ContractVersion, ".")
+	m, err := strconv.Atoi(minor)
+	return m, ok && err == nil && major == ownMajor
+}
 
 // CompatibleConfig reports whether a runner of ContractVersion accepts a configuration of version v:
 // the same major version and its own or the next minor version (0002 §2).
 func CompatibleConfig(v string) bool {
-	major, minor, ok := strings.Cut(v, ".")
-	ownMajor, ownMinor, _ := strings.Cut(ContractVersion, ".")
-	m, err1 := strconv.Atoi(minor)
-	own, err2 := strconv.Atoi(ownMinor)
-	return ok && err1 == nil && err2 == nil && major == ownMajor && (m == own || m == own+1)
+	m, ok := minorOf(v)
+	return ok && (m == ownMinor || m == ownMinor+1)
+}
+
+// RunsRunner reports whether a gate of ContractVersion runs a runner of contract v: the same major
+// version and its own or the previous minor version (0002 §6).
+func RunsRunner(v string) bool {
+	m, ok := minorOf(v)
+	return ok && (m == ownMinor || m == ownMinor-1)
 }
 
 // Model protocols a runner can speak to the gate (0002 §5).

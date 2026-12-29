@@ -258,8 +258,8 @@ func descriptor(t *testing.T, start Start) {
 	if err := json.Unmarshal(body, &d); err != nil {
 		t.Fatalf("not a descriptor: %s", body)
 	}
-	if d.Contract != protocol.ContractVersion && d.Contract != protocol.PreviousContractVersion {
-		t.Errorf("contract %q, want %q or %q", d.Contract, protocol.ContractVersion, protocol.PreviousContractVersion)
+	if !protocol.RunsRunner(d.Contract) {
+		t.Errorf("contract %q, which a gate of contract %s does not run", d.Contract, protocol.ContractVersion)
 	}
 	if d.Harness == "" || d.Version == "" {
 		t.Errorf("harness and version are required: %+v", d)
@@ -621,7 +621,7 @@ func capabilities(t *testing.T, runnerURL string) protocol.Capabilities {
 func requires(t *testing.T, runnerURL, since, capability string) {
 	t.Helper()
 	d := capabilities(t, runnerURL)
-	if minor(d.Contract) < minor(since) {
+	if older(d.Contract, since) {
 		t.Skipf("contract %s, the test needs %s", d.Contract, since)
 	}
 	if capability != "" && !slices.Contains(d.Capabilities, capability) {
@@ -630,10 +630,17 @@ func requires(t *testing.T, runnerURL, since, capability string) {
 }
 
 // minor is the minor version of a 0.x contract version.
-func minor(v string) int {
-	_, m, _ := strings.Cut(v, ".")
-	n, _ := strconv.Atoi(m)
-	return n
+// older says whether contract version a comes before b.
+func older(a, b string) bool {
+	part := func(v string) (int, int) {
+		major, minor, _ := strings.Cut(v, ".")
+		x, _ := strconv.Atoi(major)
+		y, _ := strconv.Atoi(minor)
+		return x, y
+	}
+	am, an := part(a)
+	bm, bn := part(b)
+	return am < bm || am == bm && an < bn
 }
 
 // modelBody is the first model request the fake gate saw.

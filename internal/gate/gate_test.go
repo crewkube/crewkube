@@ -686,13 +686,16 @@ func TestReadinessChecksTheDescriptor(t *testing.T) {
 	}
 }
 
-// A gate runs a runner one minor contract version older (0002 §6, D2).
-func TestReadinessAcceptsThePreviousContract(t *testing.T) {
-	d := goodDescriptor
-	d.Contract = protocol.PreviousContractVersion
-	e := newEnv(t, options{runnerURL: fakeRunner(t, d, nil)})
-	if s := getStatus(t, e.public.URL+"/health/ready"); s != 200 {
-		t.Errorf("ready %d with a contract %s runner", s, d.Contract)
+// A gate runs a runner of its own contract version or the minor version before it, never one of
+// another major version (0002 §6).
+func TestReadinessChecksTheContract(t *testing.T) {
+	for v, want := range map[string]int{protocol.ContractVersion: 200, "0.5": 503} {
+		d := goodDescriptor
+		d.Contract = v
+		e := newEnv(t, options{runnerURL: fakeRunner(t, d, nil)})
+		if s := getStatus(t, e.public.URL+"/health/ready"); s != want {
+			t.Errorf("ready %d with a contract %s runner, want %d", s, v, want)
+		}
 	}
 }
 

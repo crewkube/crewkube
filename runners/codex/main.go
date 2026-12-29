@@ -47,7 +47,7 @@ import (
 )
 
 // contract is the runtime contract version this runner implements (0002).
-const contract = "0.5"
+const contract = "1.0"
 
 // endingCodes are the problems of the gate that end an execution, whatever the model makes of them
 // (0002 §4.2, §4.3), as nano ends it.

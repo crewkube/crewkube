@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""A CrewKube runner built on Pydantic AI: an example of a custom runner (runtime contract 0.4).
+"""A CrewKube runner built on Pydantic AI: an example of a custom runner (runtime contract 1.0).
 
 It serves the runner protocol on 127.0.0.1:8081, sends model calls to the gate's passthrough with the
 execution token as the API key, and reaches the agent's tools through the gate's tool route over MCP.
@@ -27,7 +27,7 @@ import uvicorn
 from fastmcp.exceptions import McpError, ToolError
 from openai import AsyncOpenAI
 from pydantic_ai import Agent, NativeOutput, StructuredDict, UsageLimits
-from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UsageLimitExceeded
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.mcp import MCPToolset
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 from pydantic_ai.models.openai import OpenAIChatModel
@@ -39,8 +39,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-CONTRACT = "0.4"  # one minor version behind the gate, which still runs it (0002 §6)
-VERSION = "0.4.0"
+CONTRACT = "1.0"
+VERSION = "1.0.0"
 CONFIG_PATH = os.environ.get("CREWKUBE_AGENT_CONFIG", "/etc/crewkube/agent/config.json")
 # JSON-RPC error code of a tool route problem that ends the execution (0002 §4.4).
 TOOL_ROUTE_PROBLEM = -32000
@@ -133,7 +133,7 @@ class Runner:
                           "properties": {"output": output_schema, "state": state_schema}}
             output_type = NativeOutput(StructuredDict(schema, name="output"))
 
-        # A tool call waiting for an approval stays open up to the deadline (0002 §4.3, contract 0.4).
+        # A tool call waiting for an approval stays open up to the deadline (0002 §4.3).
         toolset = MCPToolset(self.cfg["gateURL"] + "/internal/mcp", headers={"Authorization": "Bearer " + token},
                              tool_error_behavior="error", process_tool_call=call_tool, read_timeout=seconds)
         instructions = "\n\n".join(p for p in (self.cfg.get("instructions"), iface.get("description"),
@@ -170,6 +170,11 @@ class Runner:
             raise Failure(504, "DeadlineExceeded", "the deadline passed") from e
         except UsageLimitExceeded as e:
             raise Failure(422, "BudgetExceeded", str(e)) from e
+        except ModelHTTPError as e:
+            # The gate's refusal of a provider-run tool ends the execution with its code (0002 §4.2).
+            if isinstance(e.body, dict) and e.body.get("code") == "ServerToolNotAllowed":
+                raise Failure(400, "ServerToolNotAllowed", str(e.body.get("detail", ""))) from e
+            raise Failure(503, "ModelUnavailable", str(e)) from e
         except ModelAPIError as e:
             raise Failure(503, "ModelUnavailable", str(e)) from e
         except UnexpectedModelBehavior as e:

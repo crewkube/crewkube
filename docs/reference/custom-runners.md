@@ -26,9 +26,9 @@ The runner listens on `127.0.0.1:8081` only; the gate reaches it over loopback.
 
 **Execution.** The request carries `runId`, `executionToken`, `interface` (name and version), the validated `input`, a `deadline`, the remaining `limits` (`modelCalls`, `toolCalls`, `tokens`), and for a session `history` (earlier `{input, output}` turns) and `state`. Answer `{"output": …}`, plus `"state": …` for an interface with session state. The gate validates the output against the interface's schema, so a runner may pass the model's answer on as it is. Stop at once when the gate closes the connection: that is how the gate cancels.
 
-**Checkpoints.** A runner that declares `checkpoints` (contract `0.4`) may save its progress during an asynchronous execution: `PUT /internal/checkpoints/{runId}` on the gate with the execution's token and any JSON value of at most 1 MiB, its own format; a newer one replaces the older. The gate answers `204`, or `409 CheckpointsUnavailable` when the run cannot keep checkpoints (a synchronous call, or runs not kept in PostgreSQL); go on without them. When the caller resumes an `Interrupted` run, the gate calls `POST /v1/executions/resume` with the execute request and `checkpoint`, the last saved value, and expects the execute answer. No runner CrewKube ships declares it; `test/checkpointrunner` in the repository is a small example used by the tests.
+**Checkpoints.** A runner that declares `checkpoints` may save its progress during an asynchronous execution: `PUT /internal/checkpoints/{runId}` on the gate with the execution's token and any JSON value of at most 1 MiB, its own format; a newer one replaces the older. The gate answers `204`, or `409 CheckpointsUnavailable` when the run cannot keep checkpoints (a synchronous call, or runs not kept in PostgreSQL); go on without them. When the caller resumes an `Interrupted` run, the gate calls `POST /v1/executions/resume` with the execute request and `checkpoint`, the last saved value, and expects the execute answer. No runner CrewKube ships declares it; `test/checkpointrunner` in the repository is a small example used by the tests.
 
-**Artifacts.** A runner writes a file for its output with `PUT /internal/artifacts/{name}` on the gate (contract `0.5`): the execution's token, the content as the body, its `Content-Type`, and a name of 1 to 128 characters of `a-z`, `0-9`, `.`, `_`, `-`. The gate stores it and answers `201` with the reference `{uri, mediaType, size, digest}`, which the runner puts into an output field marked `"format": "crewkube-artifact"`. `GET /internal/artifacts?uri=<uri>` reads a file whose reference the execution got in its input or a tool result, or wrote itself; anything else is `404`. Problems: `409 ArtifactsUnavailable` (no artifact store serves the namespace; `503` when it fails), `409 ArtifactExists`, `413 PayloadTooLarge` (over `limits.maxArtifactBytes`). A runner that never uses artifacts needs no change.
+**Artifacts.** A runner writes a file for its output with `PUT /internal/artifacts/{name}` on the gate: the execution's token, the content as the body, its `Content-Type`, and a name of 1 to 128 characters of `a-z`, `0-9`, `.`, `_`, `-`. The gate stores it and answers `201` with the reference `{uri, mediaType, size, digest}`, which the runner puts into an output field marked `"format": "crewkube-artifact"`. `GET /internal/artifacts?uri=<uri>` reads a file whose reference the execution got in its input or a tool result, or wrote itself; anything else is `404`. Problems: `409 ArtifactsUnavailable` (no artifact store serves the namespace; `503` when it fails), `409 ArtifactExists`, `413 PayloadTooLarge` (over `limits.maxArtifactBytes`). A runner that never uses artifacts needs no change.
 
 **Streaming.** A runner that declares `streaming` also serves `POST /v1/execute/stream` with the same request. It answers `200` with `text/event-stream`: `delta` events `{"text": …}` as the model writes, for display only, then exactly one `result` event with the execute answer or one `error` event with a problem. A failure before the first event may be a plain problem. The gate calls it only when a caller asks for a stream; without the capability, the caller's stream carries the final output alone.
 
@@ -54,9 +54,9 @@ Either way, every target (MCP server, HTTP service, peer agent) looks the same t
 
 ```json
 {
-  "contract": "0.3",
+  "contract": "1.0",
   "harness": "pydantic-ai",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "protocols": ["openai-chat"],
   "capabilities": ["history"],
   "maxConcurrency": 16
@@ -65,7 +65,7 @@ Either way, every target (MCP server, HTTP service, peer agent) looks the same t
 
 `capabilities` lists the optional features the runner supports: `history` (sessions: `history` and `state`), `streaming`, `tokenProbabilities` (decision confidence), `nativeTools`, `skills`, `codeExecution`, `checkpoints`. An Agent that needs one the runner lacks is not served: `history` for an interface with a session, `tokenProbabilities` for `minConfidence`. The gate then stays not ready and reports `UnsupportedCapability` in the Agent's `Degraded` condition, under `runner`. Without `streaming`, the gate still serves streams, with the whole result as the only event.
 
-A gate runs runners of its own contract version and of the one before, so a runner keeps working across one CrewKube release. The v0.4 gate speaks contract `0.4` and runs `0.3` runners, such as the Pydantic AI example. Everything a contract version adds is a capability.
+The contract is at version `1.0`. A gate runs runners of its own contract version and of the minor version before it, so a runner keeps working across one CrewKube release; a new major version is a breaking change. Everything a minor version adds is a capability.
 
 ## Test it
 
