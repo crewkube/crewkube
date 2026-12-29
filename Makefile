@@ -196,6 +196,16 @@ verify: check vulncheck ## CI: check, known vulnerabilities, and generated files
 vulncheck: ## Report known vulnerabilities in dependencies and the standard library.
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
+.PHONY: bench
+BENCH_CLUSTER ?= crewkube-bench
+bench: manifests generate docker-build ## Benchmarks in their own kind cluster (test/bench): 10 and 100 real agents, 1,000 on KWOK nodes; report in /tmp/crewkube-bench.md.
+	@# Its own kubeconfig, so the current context of yours stays as it is.
+	export KUBECONFIG=/tmp/$(BENCH_CLUSTER).kubeconfig; rc=0; \
+	$(KIND) delete cluster --name $(BENCH_CLUSTER) >/dev/null 2>&1 || true; \
+	$(KIND) create cluster --name $(BENCH_CLUSTER) --config test/bench/kind.yaml && \
+	KIND=$(KIND) KIND_CLUSTER=$(BENCH_CLUSTER) go test -tags=bench -timeout 4h -count=1 -v ./test/bench/ || rc=$$?; \
+	$(KIND) delete cluster --name $(BENCH_CLUSTER); exit $$rc
+
 .PHONY: e2e
 e2e: test-e2e ## Run all end-to-end tests in their own kind cluster.
 

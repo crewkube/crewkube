@@ -22,6 +22,18 @@ kubectl -n crewkube-system get pods
 
 The operator and the flow engine run two replicas each, so one can stop, for example in a node drain, without a gap: one replica leads (leader election) and takes over at once, and both serve the admission webhook and the Flow endpoint. A PodDisruptionBudget lets a drain take one at a time. On a single-node test cluster, `--set operator.replicas=1 --set flowEngine.replicas=1` saves the second Pods.
 
+**Sizing.** Measured on one kind node with the benchmark in `test/bench/` (`make bench`), with a fake model so only CrewKube's own cost shows:
+
+| Measure | Result |
+|---|---|
+| Latency a call adds over calling the model directly | 3–4 ms at p50 with 10 agents (one call at a time), 4 ms with 100 agents |
+| Gate per agent Pod | 8 MiB memory, about 1m CPU idle |
+| Built-in runner per agent Pod | 4 MiB memory, about 1m CPU idle |
+| Time to Ready | 10 agents in 13 s, 100 agents in 52 s, 1,000 agents in about 6 minutes |
+| Operator with 1,000 agents in one namespace | 180 MiB memory at its peak (the chart's limit is 512Mi), 9,000 generated objects |
+
+Raise `operator.resources.limits.memory` for a cluster with a few thousand agents. The operator reconciles one Agent at a time: with 1,000 Agents, a change to one of them took about a minute to apply while the operator was still catching up.
+
 ## 2. Install the kubectl plugin
 
 Each [release](https://github.com/crewkube/crewkube/releases) has an archive of the `kubectl crewkube` plugin for Linux, macOS, and Windows, plus `checksums.txt`. For example, on Linux amd64:
