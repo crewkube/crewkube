@@ -16,6 +16,7 @@ nav = [
     { "Skills" = "getting-started/skills.md" },
     { "Call from the cluster" = "getting-started/cluster-calls.md" },
     { "Operate" = "getting-started/operate.md" },
+    { "Back up and restore" = "getting-started/backup.md" },
     { "Upgrade" = "getting-started/upgrade.md" },
     { "Uninstall" = "getting-started/uninstall.md" },
   ] },
@@ -135,6 +136,7 @@ toggle.name = "Switch to system preference"
 "getting-started/skills/" = "lucide/sparkles"
 "getting-started/cluster-calls/" = "lucide/network"
 "getting-started/operate/" = "lucide/gauge"
+"getting-started/backup/" = "lucide/archive-restore"
 "getting-started/upgrade/" = "lucide/circle-arrow-up"
 "getting-started/uninstall/" = "lucide/trash-2"
 "concepts/agent/" = "lucide/bot"

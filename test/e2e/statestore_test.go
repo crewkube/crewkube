@@ -414,6 +414,42 @@ spec:
 		Expect(ask("kn-ask-bob", "reader", "bob", "german")).To(ContainSubstring("Support in German runs 9 to 17."))
 	})
 
+	// Back up and restore (docs getting-started/backup.md): the namespace's schema dumped with pg_dump,
+	// lost, and restored with pg_restore; the gates read it again without a restart.
+	It("Backup and recovery: a restored PostgreSQL schema serves its runs, memory, and knowledge again", func() {
+		pg := func(args ...string) string {
+			out, err := utils.Run(exec.Command("kubectl", append([]string{"-n", agentNS, "exec", "deploy/postgres", "--"}, args...)...))
+			Expect(err).NotTo(HaveOccurred(), out)
+			return strings.TrimSpace(out)
+		}
+		ask := func(name, agent, prompt string) string {
+			var status, body string
+			Eventually(func() string {
+				status, body = curlAs(name, "", "-H", "Content-Type: application/json", "-H", "Authorization: Bearer "+callerToken(),
+					"-H", "Crewkube-User: alice", "-d", `{"prompt":"`+prompt+`"}`, "http://"+agent+"/v1/interfaces/ask/v1")
+				return status
+			}, "1m", "3s").Should(Equal("200"), body)
+			return body
+		}
+		id := startRun("backup-run", "http://pgasync/v1/interfaces/ask/v1", "Idempotency-Key: backup-1")
+		runStatus := func() string {
+			_, run := readRun("backup-read", "pgasync", "caller", id)
+			return run.Status
+		}
+		Eventually(runStatus, "2m", "3s").Should(Equal("Succeeded"))
+		ask("backup-save", "writer", "Restored in German")
+
+		pg("pg_dump", "-U", "crewkube", "-d", "crewkube", "-n", "crewkube_crewkube_demo", "-Fc", "-f", "/tmp/demo.dump")
+		pg("psql", "-U", "crewkube", "-d", "crewkube", "-c", "DROP SCHEMA crewkube_crewkube_demo CASCADE")
+		Expect(runStatus()).To(BeEmpty(), "the run is gone with the schema")
+
+		pg("pg_restore", "-U", "crewkube", "-d", "crewkube", "/tmp/demo.dump")
+		Eventually(runStatus, "1m", "3s").Should(Equal("Succeeded"))
+		recalled := ask("backup-recall", "reader", "german")
+		Expect(recalled).To(ContainSubstring("Restored in German"))
+		Expect(recalled).To(ContainSubstring("Support in German runs 9 to 17."))
+	})
+
 	It("Erasure and export: one user's sessions, runs, and memory records are exported, then erased; another user's stay", func() {
 		sql := func(q string) string {
 			out, _ := utils.Run(exec.Command("kubectl", "-n", agentNS, "exec", "deploy/postgres", "--", "psql", "-U", "crewkube",
