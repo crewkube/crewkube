@@ -98,8 +98,10 @@ func (d *JobDispatcher) dispatch(ctx context.Context) error {
 func (d *JobDispatcher) dispatchAgent(ctx context.Context, t *corev1.PodTemplate) error {
 	agent := t.Labels[labelAgent]
 	limit, _ := strconv.Atoi(t.Annotations[annotationConcurrency])
+	// Read past the cache: a Job created a tick ago may not be in it yet, and counting it as missing
+	// would start more runs than the agent's concurrency.
 	var jobs batchv1.JobList
-	if err := d.Client.List(ctx, &jobs, client.InNamespace(t.Namespace), client.MatchingLabels{labelAgent: agent},
+	if err := d.APIReader.List(ctx, &jobs, client.InNamespace(t.Namespace), client.MatchingLabels{labelAgent: agent},
 		client.HasLabels{labelRun}); err != nil {
 		return err
 	}

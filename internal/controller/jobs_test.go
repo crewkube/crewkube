@@ -150,6 +150,33 @@ func TestJobDispatcher(t *testing.T) {
 	}
 }
 
+// TestJobDispatcherReadsPastTheCache: Jobs the cache does not show yet still count, so a lagging cache
+// never starts more runs than the agent's concurrency.
+func TestJobDispatcherReadsPastTheCache(t *testing.T) {
+	e, _ := effectiveConfig(jobAgent(), testProvider(), nil, "r")
+	tmpl := runTemplate(e, testCluster)
+	queued := func(name string) client.Object {
+		r := &crewkubev1beta1.AgentRun{}
+		r.Name, r.Namespace = name, "shop"
+		r.Labels = map[string]string{crewkubev1beta1.RunLabelAgent: "helper", gate.RunLabelPhase: "Accepted"}
+		return r
+	}
+	running := func(run string) client.Object { return runJob(tmpl, run) }
+	cached := fake.NewClientBuilder().WithScheme(testScheme()).WithObjects(tmpl, queued("aaa"), queued("bbb"), queued("ccc")).Build()
+	api := fake.NewClientBuilder().WithScheme(testScheme()).WithObjects(tmpl, queued("aaa"), queued("bbb"), queued("ccc"),
+		running("aaa"), running("bbb")).Build()
+	if err := (&JobDispatcher{Client: cached, APIReader: api}).dispatch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var list batchv1.JobList
+	if err := cached.List(t.Context(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 0 {
+		t.Errorf("created %d Jobs while two of a concurrency of two run", len(list.Items))
+	}
+}
+
 var _ = Describe("Job mode", func() {
 	It("refuses an interface with a session", func() {
 		a := sessionAgent()
