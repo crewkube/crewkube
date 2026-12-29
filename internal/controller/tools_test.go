@@ -26,19 +26,19 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 const lookupInput = `{"type":"object","properties":{"orderId":{"type":"string"}},"required":["orderId"]}`
 
-func toolAgent() *crewkubev1alpha1.Agent {
+func toolAgent() *crewkubev1beta1.Agent {
 	a := testAgent()
-	a.Spec.Tools = []crewkubev1alpha1.Tool{
-		{Name: "summarize", Description: "Summarize logs.", Target: crewkubev1alpha1.ToolTarget{
-			Agent: &crewkubev1alpha1.AgentTarget{Name: "log-summary"}}},
-		{Name: "lookupOrder", Description: "Look up an order.", Target: crewkubev1alpha1.ToolTarget{
-			Service: &crewkubev1alpha1.ServiceTarget{
-				ServiceRef: crewkubev1alpha1.ServiceRef{Name: "orders", Port: 8080}, Path: "/orders/lookup",
+	a.Spec.Tools = []crewkubev1beta1.Tool{
+		{Name: "summarize", Description: "Summarize logs.", Target: crewkubev1beta1.ToolTarget{
+			Agent: &crewkubev1beta1.AgentTarget{Name: "log-summary"}}},
+		{Name: "lookupOrder", Description: "Look up an order.", Target: crewkubev1beta1.ToolTarget{
+			Service: &crewkubev1beta1.ServiceTarget{
+				ServiceRef: crewkubev1beta1.ServiceRef{Name: "orders", Port: 8080}, Path: "/orders/lookup",
 				InputSchema: apiextensionsv1.JSON{Raw: []byte(lookupInput)}}}},
 	}
 	return a
@@ -48,14 +48,14 @@ func toolRefs() *references {
 	peer := testAgent()
 	peer.Name = "log-summary"
 	return &references{
-		agents:   map[string]*crewkubev1alpha1.Agent{"log-summary": peer},
+		agents:   map[string]*crewkubev1beta1.Agent{"log-summary": peer},
 		services: map[string]*corev1.Service{"orders": {Name: "orders", Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{{Port: 8080}}}}},
 	}
 }
 
 func TestToolsResolveToTheirTargets(t *testing.T) {
 	a := toolAgent()
-	a.Spec.Limits = &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxToolCalls: new(int32(5)),
+	a.Spec.Limits = &crewkubev1beta1.Limits{Budget: &crewkubev1beta1.Budget{MaxToolCalls: new(int32(5)),
 		MaxDelegationDepth: new(int32(0)), MaxAgentInvocations: new(int32(7))}}
 	a.Spec.Tools[0].BudgetShare = new(int32(30))
 	e, err := effectiveConfig(a, testProvider(), toolRefs(), "r")
@@ -110,29 +110,29 @@ func TestToolsResolveToTheirTargets(t *testing.T) {
 func TestToolsRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason, message string
-		change                func(*crewkubev1alpha1.Agent, *references)
+		change                func(*crewkubev1beta1.Agent, *references)
 	}{
 		{"missing peer", "ToolTargetNotFound", "Agent log-summary does not exist",
-			func(_ *crewkubev1alpha1.Agent, r *references) { delete(r.agents, "log-summary") }},
+			func(_ *crewkubev1beta1.Agent, r *references) { delete(r.agents, "log-summary") }},
 		{"missing interface", "ToolTargetNotFound", "Agent log-summary has no interface summarize/v2",
-			func(a *crewkubev1alpha1.Agent, _ *references) {
+			func(a *crewkubev1beta1.Agent, _ *references) {
 				a.Spec.Tools[0].Target.Agent.Interface, a.Spec.Tools[0].Target.Agent.Version = "summarize", "v2"
 			}},
 		{"missing service", "ToolTargetNotFound", "Service orders does not exist",
-			func(_ *crewkubev1alpha1.Agent, r *references) { delete(r.services, "orders") }},
+			func(_ *crewkubev1beta1.Agent, r *references) { delete(r.services, "orders") }},
 		{"missing port", "ToolTargetNotFound", "Service orders has no port 9000",
-			func(a *crewkubev1alpha1.Agent, _ *references) { a.Spec.Tools[1].Target.Service.ServiceRef.Port = 9000 }},
+			func(a *crewkubev1beta1.Agent, _ *references) { a.Spec.Tools[1].Target.Service.ServiceRef.Port = 9000 }},
 		{"itself", "InvalidTool", "an agent cannot call itself",
-			func(a *crewkubev1alpha1.Agent, r *references) {
+			func(a *crewkubev1beta1.Agent, r *references) {
 				a.Spec.Tools[0].Target.Agent.Name = a.Name
 				r.agents[a.Name] = a
 			}},
 		{"pinned not declared", "InvalidTool", "pinned tool refund is not declared",
-			func(a *crewkubev1alpha1.Agent, _ *references) {
-				a.Spec.ToolSearch = &crewkubev1alpha1.ToolSearch{Threshold: 1, Pinned: []string{"refund"}}
+			func(a *crewkubev1beta1.Agent, _ *references) {
+				a.Spec.ToolSearch = &crewkubev1beta1.ToolSearch{Threshold: 1, Pinned: []string{"refund"}}
 			}},
 		{"bad schema", "InvalidTool", "tool lookupOrder: input schema",
-			func(a *crewkubev1alpha1.Agent, _ *references) {
+			func(a *crewkubev1beta1.Agent, _ *references) {
 				a.Spec.Tools[1].Target.Service.InputSchema.Raw = []byte(`{"type":"nonsense"}`)
 			}},
 	} {
@@ -150,10 +150,10 @@ func TestToolsRefused(t *testing.T) {
 
 func TestSkillRequiresADeclaredTool(t *testing.T) {
 	a, refs := toolAgent(), toolRefs()
-	a.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: "incident-triage"}}
+	a.Spec.Skills = []crewkubev1beta1.SkillRef{{Name: "incident-triage"}}
 	s := testSkill()
-	s.Spec.Requires = &crewkubev1alpha1.SkillRequirements{Tools: []string{"lookupOrder"}}
-	refs.skills = map[string]*crewkubev1alpha1.Skill{s.Name: s}
+	s.Spec.Requires = &crewkubev1beta1.SkillRequirements{Tools: []string{"lookupOrder"}}
+	refs.skills = map[string]*crewkubev1beta1.Skill{s.Name: s}
 	if _, err := effectiveConfig(a, testProvider(), refs, "r"); err != nil {
 		t.Errorf("a declared required tool: %v", err)
 	}
@@ -164,28 +164,28 @@ func TestSkillRequiresADeclaredTool(t *testing.T) {
 	}
 }
 
-func readyToolProvider(name string) *crewkubev1alpha1.ToolProvider {
-	return &crewkubev1alpha1.ToolProvider{
+func readyToolProvider(name string) *crewkubev1beta1.ToolProvider {
+	return &crewkubev1beta1.ToolProvider{
 		Name: name, Namespace: "shop", Generation: 2,
-		Spec: crewkubev1alpha1.ToolProviderSpec{Protocol: crewkubev1alpha1.ProtocolMCP},
-		Status: crewkubev1alpha1.ToolProviderStatus{Address: "http://" + name + ".shop.svc:80/mcp", Conditions: []metav1.Condition{
+		Spec: crewkubev1beta1.ToolProviderSpec{Protocol: crewkubev1beta1.ProtocolMCP},
+		Status: crewkubev1beta1.ToolProviderStatus{Address: "http://" + name + ".shop.svc:80/mcp", Conditions: []metav1.Condition{
 			{Type: condReady, Status: metav1.ConditionTrue, ObservedGeneration: 2}}},
 	}
 }
 
-func mcpAgent(pinned bool) *crewkubev1alpha1.Agent {
+func mcpAgent(pinned bool) *crewkubev1beta1.Agent {
 	a := testAgent()
-	target := &crewkubev1alpha1.ToolProviderTarget{Name: "github", Tool: "search_issues"}
+	target := &crewkubev1beta1.ToolProviderTarget{Name: "github", Tool: "search_issues"}
 	if pinned {
 		target.InputSchema = &apiextensionsv1.JSON{Raw: []byte(lookupInput)}
 	}
-	a.Spec.Tools = []crewkubev1alpha1.Tool{{Name: "searchIssues", Description: "Search issues.",
-		Target: crewkubev1alpha1.ToolTarget{ToolProvider: target}}}
+	a.Spec.Tools = []crewkubev1beta1.Tool{{Name: "searchIssues", Description: "Search issues.",
+		Target: crewkubev1beta1.ToolTarget{ToolProvider: target}}}
 	return a
 }
 
 func TestToolProviderTool(t *testing.T) {
-	refs := &references{toolProviders: map[string]*crewkubev1alpha1.ToolProvider{"github": readyToolProvider("github")}}
+	refs := &references{toolProviders: map[string]*crewkubev1beta1.ToolProvider{"github": readyToolProvider("github")}}
 	e, err := effectiveConfig(mcpAgent(false), testProvider(), refs, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +204,7 @@ func TestToolProviderTool(t *testing.T) {
 	}
 
 	// A credential replaces the token and reaches the gate as a Secret projection.
-	refs.toolProviders["github"].Spec.CredentialRef = &crewkubev1alpha1.ToolCredentialRef{Name: "gh", Key: "token", Header: "X-Api-Key"}
+	refs.toolProviders["github"].Spec.CredentialRef = &crewkubev1beta1.ToolCredentialRef{Name: "gh", Key: "token", Header: "X-Api-Key"}
 	e, err = effectiveConfig(mcpAgent(false), testProvider(), refs, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -233,24 +233,24 @@ func TestToolProviderTool(t *testing.T) {
 func TestToolProviderToolRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason string
-		change       func(*crewkubev1alpha1.ToolProvider) *crewkubev1alpha1.ToolProvider
+		change       func(*crewkubev1beta1.ToolProvider) *crewkubev1beta1.ToolProvider
 	}{
-		{"missing", "ToolProviderNotFound", func(*crewkubev1alpha1.ToolProvider) *crewkubev1alpha1.ToolProvider { return nil }},
-		{"access", "ToolProviderAccessDenied", func(p *crewkubev1alpha1.ToolProvider) *crewkubev1alpha1.ToolProvider {
-			p.Spec.Access = []crewkubev1alpha1.ProviderAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "other"}}}}
+		{"missing", "ToolProviderNotFound", func(*crewkubev1beta1.ToolProvider) *crewkubev1beta1.ToolProvider { return nil }},
+		{"access", "ToolProviderAccessDenied", func(p *crewkubev1beta1.ToolProvider) *crewkubev1beta1.ToolProvider {
+			p.Spec.Access = []crewkubev1beta1.ProviderAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "other"}}}}
 			return p
 		}},
-		{"not ready", "ToolProviderNotReady", func(p *crewkubev1alpha1.ToolProvider) *crewkubev1alpha1.ToolProvider {
+		{"not ready", "ToolProviderNotReady", func(p *crewkubev1beta1.ToolProvider) *crewkubev1beta1.ToolProvider {
 			p.Status.Conditions[0].Status, p.Status.Conditions[0].Message = metav1.ConditionFalse, "Service gh does not exist"
 			return p
 		}},
-		{"stale status", "ToolProviderNotReady", func(p *crewkubev1alpha1.ToolProvider) *crewkubev1alpha1.ToolProvider {
+		{"stale status", "ToolProviderNotReady", func(p *crewkubev1beta1.ToolProvider) *crewkubev1beta1.ToolProvider {
 			p.Generation = 3
 			return p
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			refs := &references{toolProviders: map[string]*crewkubev1alpha1.ToolProvider{}}
+			refs := &references{toolProviders: map[string]*crewkubev1beta1.ToolProvider{}}
 			if p := tc.change(readyToolProvider("github")); p != nil {
 				refs.toolProviders["github"] = p
 			}
@@ -266,7 +266,7 @@ func TestToolProviderToolRefused(t *testing.T) {
 // Tool search turns on only above the threshold, with the pinned tools (0001 §3, Tool search).
 func TestToolSearch(t *testing.T) {
 	a := toolAgent()
-	a.Spec.ToolSearch = &crewkubev1alpha1.ToolSearch{Threshold: 2, Pinned: []string{"lookupOrder"}}
+	a.Spec.ToolSearch = &crewkubev1beta1.ToolSearch{Threshold: 2, Pinned: []string{"lookupOrder"}}
 	e, err := effectiveConfig(a, testProvider(), toolRefs(), "r")
 	if err != nil || e.gate.ToolSearch != nil {
 		t.Errorf("two tools at threshold 2: no tool search: %v %+v", err, e.gate.ToolSearch)
@@ -282,8 +282,8 @@ func TestToolSearch(t *testing.T) {
 // egress gateway for an agent outside the cluster.
 func TestA2AToolProviderTool(t *testing.T) {
 	p := readyToolProvider("github")
-	p.Spec.Protocol, p.Status.Address = crewkubev1alpha1.ProtocolA2A, "http://github.shop.svc:80/a2a"
-	refs := &references{toolProviders: map[string]*crewkubev1alpha1.ToolProvider{"github": p}}
+	p.Spec.Protocol, p.Status.Address = crewkubev1beta1.ProtocolA2A, "http://github.shop.svc:80/a2a"
+	refs := &references{toolProviders: map[string]*crewkubev1beta1.ToolProvider{"github": p}}
 	var invalid *invalidSpec
 	if _, err := effectiveConfig(mcpAgent(false), testProvider(), refs, "r"); !errors.As(err, &invalid) || invalid.reason != "InputSchemaRequired" {
 		t.Errorf("an A2A tool without an inputSchema: %v", err)
@@ -303,7 +303,7 @@ func TestA2AToolProviderTool(t *testing.T) {
 	if err != nil || e.gate.Tools[0].A2A.CardURL != egressURL("shop", "github")+"/agent-card" {
 		t.Errorf("outside: %v %+v", err, e.gate.Tools[0].A2A)
 	}
-	objs, err := renderEgress("shop", []*crewkubev1alpha1.ToolProvider{p}, egressSettings{}, cluster{})
+	objs, err := renderEgress("shop", []*crewkubev1beta1.ToolProvider{p}, egressSettings{}, cluster{})
 	if err != nil {
 		t.Fatal(err)
 	}

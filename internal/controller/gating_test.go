@@ -28,30 +28,30 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 func TestEvaluationGate(t *testing.T) {
-	ev := func(name string, rerun crewkubev1alpha1.EvaluationRerun, digest string, phase crewkubev1alpha1.EvaluationPhase) crewkubev1alpha1.AgentEvaluation {
-		return crewkubev1alpha1.AgentEvaluation{Name: name, Spec: crewkubev1alpha1.AgentEvaluationSpec{
-			Target: crewkubev1alpha1.TriggerTarget{Agent: "a"}, Rerun: rerun},
-			Status: crewkubev1alpha1.AgentEvaluationStatus{ConfigDigest: digest, Phase: phase}}
+	ev := func(name string, rerun crewkubev1beta1.EvaluationRerun, digest string, phase crewkubev1beta1.EvaluationPhase) crewkubev1beta1.AgentEvaluation {
+		return crewkubev1beta1.AgentEvaluation{Name: name, Spec: crewkubev1beta1.AgentEvaluationSpec{
+			Target: crewkubev1beta1.TriggerTarget{Agent: "a"}, Rerun: rerun},
+			Status: crewkubev1beta1.AgentEvaluationStatus{ConfigDigest: digest, Phase: phase}}
 	}
-	other := ev("other", "", "d", crewkubev1alpha1.EvaluationFailed)
+	other := ev("other", "", "d", crewkubev1beta1.EvaluationFailed)
 	other.Spec.Target.Agent = "b"
 	for _, c := range []struct {
 		name   string
-		list   []crewkubev1alpha1.AgentEvaluation
+		list   []crewkubev1beta1.AgentEvaluation
 		reason string
 	}{
-		{"none", []crewkubev1alpha1.AgentEvaluation{other}, reasonEvaluationPending},
-		{"only manual", []crewkubev1alpha1.AgentEvaluation{ev("m", crewkubev1alpha1.RerunManual, "d", crewkubev1alpha1.EvaluationPassed)}, reasonEvaluationPending},
-		{"passed", []crewkubev1alpha1.AgentEvaluation{ev("q", "", "d", crewkubev1alpha1.EvaluationPassed),
-			ev("m", crewkubev1alpha1.RerunManual, "d", crewkubev1alpha1.EvaluationFailed), other}, ""},
-		{"passed on another configuration", []crewkubev1alpha1.AgentEvaluation{ev("q", "", "old", crewkubev1alpha1.EvaluationPassed)}, reasonEvaluationPending},
-		{"running", []crewkubev1alpha1.AgentEvaluation{ev("q", "", "d", crewkubev1alpha1.EvaluationRunning)}, reasonEvaluationPending},
-		{"failed", []crewkubev1alpha1.AgentEvaluation{ev("q", "", "d", crewkubev1alpha1.EvaluationPassed),
-			ev("r", "", "d", crewkubev1alpha1.EvaluationError)}, reasonEvaluationFailed},
+		{"none", []crewkubev1beta1.AgentEvaluation{other}, reasonEvaluationPending},
+		{"only manual", []crewkubev1beta1.AgentEvaluation{ev("m", crewkubev1beta1.RerunManual, "d", crewkubev1beta1.EvaluationPassed)}, reasonEvaluationPending},
+		{"passed", []crewkubev1beta1.AgentEvaluation{ev("q", "", "d", crewkubev1beta1.EvaluationPassed),
+			ev("m", crewkubev1beta1.RerunManual, "d", crewkubev1beta1.EvaluationFailed), other}, ""},
+		{"passed on another configuration", []crewkubev1beta1.AgentEvaluation{ev("q", "", "old", crewkubev1beta1.EvaluationPassed)}, reasonEvaluationPending},
+		{"running", []crewkubev1beta1.AgentEvaluation{ev("q", "", "d", crewkubev1beta1.EvaluationRunning)}, reasonEvaluationPending},
+		{"failed", []crewkubev1beta1.AgentEvaluation{ev("q", "", "d", crewkubev1beta1.EvaluationPassed),
+			ev("r", "", "d", crewkubev1beta1.EvaluationError)}, reasonEvaluationFailed},
 	} {
 		if reason, why := evaluationGate(c.list, "a", "d"); reason != c.reason {
 			t.Errorf("%s: %q (%s), want %q", c.name, reason, why, c.reason)
@@ -63,23 +63,23 @@ var _ = Describe("Evaluation gating", func() {
 	It("holds each new configuration until its evaluation passed on it; the previous one keeps serving", func() {
 		ns := newNamespace()
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
-		Expect(k8sClient.Create(ctx, &crewkubev1alpha1.AgentPolicy{Namespace: ns, Name: "gate", Spec: crewkubev1alpha1.AgentPolicySpec{
+		Expect(k8sClient.Create(ctx, &crewkubev1beta1.AgentPolicy{Namespace: ns, Name: "gate", Spec: crewkubev1beta1.AgentPolicySpec{
 			AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}},
-			Evaluations:   &crewkubev1alpha1.EvaluationsRule{Required: true}}})).To(Succeed())
-		Expect(k8sClient.Create(ctx, &crewkubev1alpha1.AgentEvaluation{Namespace: ns, Name: "quality", Spec: crewkubev1alpha1.AgentEvaluationSpec{
-			Target: crewkubev1alpha1.TriggerTarget{Agent: "helper"},
-			Cases:  []crewkubev1alpha1.EvaluationCase{{Name: "one", Input: apiextensionsv1.JSON{Raw: []byte(`{"prompt":"hi"}`)}}}}})).To(Succeed())
+			Evaluations:   &crewkubev1beta1.EvaluationsRule{Required: true}}})).To(Succeed())
+		Expect(k8sClient.Create(ctx, &crewkubev1beta1.AgentEvaluation{Namespace: ns, Name: "quality", Spec: crewkubev1beta1.AgentEvaluationSpec{
+			Target: crewkubev1beta1.TriggerTarget{Agent: "helper"},
+			Cases:  []crewkubev1beta1.EvaluationCase{{Name: "one", Input: apiextensionsv1.JSON{Raw: []byte(`{"prompt":"hi"}`)}}}}})).To(Succeed())
 		a := agent(ns)
 		a.Labels = map[string]string{"team": "support"}
 		Expect(k8sClient.Create(ctx, a)).To(Succeed())
 
-		agentStatus := func() crewkubev1alpha1.AgentStatus {
-			var got crewkubev1alpha1.Agent
+		agentStatus := func() crewkubev1beta1.AgentStatus {
+			var got crewkubev1beta1.Agent
 			_ = k8sClient.Get(ctx, client.ObjectKeyFromObject(a), &got)
 			return got.Status
 		}
-		evaluation := func() crewkubev1alpha1.AgentEvaluationStatus {
-			var ev crewkubev1alpha1.AgentEvaluation
+		evaluation := func() crewkubev1beta1.AgentEvaluationStatus {
+			var ev crewkubev1beta1.AgentEvaluation
 			_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "quality"}, &ev)
 			return ev.Status
 		}
@@ -124,7 +124,7 @@ var _ = Describe("Evaluation gating", func() {
 		Consistently(func() int { return len(evaluationJobs(ns)) }, "2s").Should(Equal(1), "no second run on the same configuration")
 
 		By("holding a change while the previous configuration serves")
-		updateAgent(a, func(a *crewkubev1alpha1.Agent) { a.Spec.Instructions += " Be brief." })
+		updateAgent(a, func(a *crewkubev1beta1.Agent) { a.Spec.Instructions += " Be brief." })
 		Eventually(func() string { return agentStatus().PendingDigest }).ShouldNot(BeEmpty())
 		Expect(agentStatus().ConfigDigest).To(Equal(first))
 		Expect(configMapRef(deploymentOf(ns)())).To(HaveSuffix(first))
@@ -140,7 +140,7 @@ func evaluationJobs(ns string) []batchv1.Job {
 
 // A configuration evaluated before comes back: its run key repeats, its Job must not.
 func TestEvaluationJobName(t *testing.T) {
-	ev := &crewkubev1alpha1.AgentEvaluation{Name: "q"}
+	ev := &crewkubev1beta1.AgentEvaluation{Name: "q"}
 	first := evaluationJob(ev, "1/a/", "", "gate").Name
 	again := evaluationJob(ev, "1/a/", "q-b", "gate").Name
 	if first == again {

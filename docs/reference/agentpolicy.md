@@ -1,14 +1,14 @@
 # AgentPolicy
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentPolicy
 ```
 
 Rules for the Agents of its namespace: allowed models, ceilings for limits, session bounds, required guardrails, and tools that need an approval. The operator evaluates it; each agent's gate enforces it. A policy never grants access. See [Policies](../concepts/policies.md) for how rules combine and take effect.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentPolicy
 metadata:
   name: production

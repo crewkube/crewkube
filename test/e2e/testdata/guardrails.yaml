@@ -1,6 +1,6 @@
 # Guardrails: ask redacts personal data and blocks a denied word in its input; strict has an output
 # rule the fake model's answer ("Hello from the fake model") breaks.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: guarded
@@ -51,7 +51,7 @@ spec:
 ---
 # Guard agents: the fake model answers a minimal instance of the verdict schema, so denier always
 # answers allow false and approver (allow is enum [true]) always allow true.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: denier
@@ -77,7 +77,7 @@ spec:
       allowedCallers:
         - agent: screened
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: approver
@@ -104,7 +104,7 @@ spec:
 ---
 # screened: ask is allowed in by approver, and its tool's result is blocked by denier; block is
 # blocked by denier at the input.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: screened

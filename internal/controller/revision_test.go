@@ -31,13 +31,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
-func agentStatus(ns string) func() crewkubev1alpha1.AgentStatus {
-	return func() crewkubev1alpha1.AgentStatus {
-		var a crewkubev1alpha1.Agent
+func agentStatus(ns string) func() crewkubev1beta1.AgentStatus {
+	return func() crewkubev1beta1.AgentStatus {
+		var a crewkubev1beta1.Agent
 		_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper"}, &a)
 		return a.Status
 	}
@@ -50,9 +50,9 @@ func revisions(ns string) []appsv1.ControllerRevision {
 }
 
 // setInstructions changes the configuration and waits until the operator has recorded it.
-func setInstructions(a *crewkubev1alpha1.Agent, text string) {
+func setInstructions(a *crewkubev1beta1.Agent, text string) {
 	before := agentStatus(a.Namespace)().ConfigDigest
-	updateAgent(a, func(a *crewkubev1alpha1.Agent) { a.Spec.Instructions = text })
+	updateAgent(a, func(a *crewkubev1beta1.Agent) { a.Spec.Instructions = text })
 	if before != "" {
 		Eventually(func() string { return agentStatus(a.Namespace)().ConfigDigest }).ShouldNot(Equal(before))
 	}
@@ -86,7 +86,7 @@ var _ = Describe("Revisions", func() {
 		Expect(string(cr.Data.Raw)).To(ContainSubstring("Answer briefly."))
 
 		By("a change outside the configuration creates no revision")
-		updateAgent(a, func(a *crewkubev1alpha1.Agent) { a.Labels = map[string]string{"team": "shop"} })
+		updateAgent(a, func(a *crewkubev1beta1.Agent) { a.Labels = map[string]string{"team": "shop"} })
 		Consistently(func() int { return len(revisions(ns)) }, "500ms").Should(Equal(1))
 
 		By("a new configuration is a new revision; one that comes back is the newest again")
@@ -129,11 +129,11 @@ var _ = Describe("Revisions", func() {
 			return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper"}, &policyv1.PodDisruptionBudget{})
 		}
 		Consistently(pdb, "300ms").ShouldNot(Succeed())
-		updateAgent(a, func(a *crewkubev1alpha1.Agent) {
-			a.Spec.Workload = &crewkubev1alpha1.Workload{Replicas: new(int32(2))}
+		updateAgent(a, func(a *crewkubev1beta1.Agent) {
+			a.Spec.Workload = &crewkubev1beta1.Workload{Replicas: new(int32(2))}
 		})
 		Eventually(pdb).Should(Succeed())
-		updateAgent(a, func(a *crewkubev1alpha1.Agent) { a.Spec.Workload = nil })
+		updateAgent(a, func(a *crewkubev1beta1.Agent) { a.Spec.Workload = nil })
 		Eventually(pdb).ShouldNot(Succeed())
 	})
 })
@@ -163,5 +163,5 @@ var _ = Describe("Degraded", func() {
 })
 
 func corev1ObjectReference(ns string) corev1.ObjectReference {
-	return corev1.ObjectReference{APIVersion: "crewkube.com/v1alpha1", Kind: "Agent", Namespace: ns, Name: "helper"}
+	return corev1.ObjectReference{APIVersion: "crewkube.com/v1beta1", Kind: "Agent", Namespace: ns, Name: "helper"}
 }

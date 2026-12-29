@@ -32,7 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // validator answers SubjectAccessReviews: only admin may read Secrets, and only the Secret openai-key.
@@ -53,9 +53,9 @@ func validator(t *testing.T, reviews *[]authorizationv1.SubjectAccessReviewSpec,
 	return &ModelProviderValidator{Client: c}
 }
 
-func request(t *testing.T, user string, p, old *crewkubev1alpha1.ModelProvider) admission.Request {
+func request(t *testing.T, user string, p, old *crewkubev1beta1.ModelProvider) admission.Request {
 	t.Helper()
-	raw := func(o *crewkubev1alpha1.ModelProvider) runtime.RawExtension {
+	raw := func(o *crewkubev1beta1.ModelProvider) runtime.RawExtension {
 		if o == nil {
 			return runtime.RawExtension{}
 		}
@@ -69,11 +69,11 @@ func request(t *testing.T, user string, p, old *crewkubev1alpha1.ModelProvider) 
 	}
 }
 
-func provider(secret string) *crewkubev1alpha1.ModelProvider {
-	p := &crewkubev1alpha1.ModelProvider{Name: "openai", Namespace: "shop",
-		Spec: crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderOpenAI}}
+func provider(secret string) *crewkubev1beta1.ModelProvider {
+	p := &crewkubev1beta1.ModelProvider{Name: "openai", Namespace: "shop",
+		Spec: crewkubev1beta1.ModelProviderSpec{Type: crewkubev1beta1.ProviderOpenAI}}
 	if secret != "" {
-		p.Spec.CredentialRef = &crewkubev1alpha1.SecretKeyRef{Name: secret, Key: "api-key"}
+		p.Spec.CredentialRef = &crewkubev1beta1.SecretKeyRef{Name: secret, Key: "api-key"}
 	}
 	return p
 }
@@ -83,7 +83,7 @@ func TestModelProviderValidator(t *testing.T) {
 	v := validator(t, &reviews, false)
 	for name, tc := range map[string]struct {
 		user     string
-		p, old   *crewkubev1alpha1.ModelProvider
+		p, old   *crewkubev1beta1.ModelProvider
 		allowed  bool
 		reviewed bool
 	}{
@@ -121,15 +121,15 @@ func TestModelProviderValidator(t *testing.T) {
 func TestToolProviderValidator(t *testing.T) {
 	var reviews []authorizationv1.SubjectAccessReviewSpec
 	v := &ToolProviderValidator{Client: validator(t, &reviews, false).Client}
-	tp := func(secret string) *crewkubev1alpha1.ToolProvider {
-		p := &crewkubev1alpha1.ToolProvider{Name: "tools", Namespace: "shop",
-			Spec: crewkubev1alpha1.ToolProviderSpec{Protocol: crewkubev1alpha1.ProtocolMCP, URL: "http://x.tools.svc/mcp"}}
+	tp := func(secret string) *crewkubev1beta1.ToolProvider {
+		p := &crewkubev1beta1.ToolProvider{Name: "tools", Namespace: "shop",
+			Spec: crewkubev1beta1.ToolProviderSpec{Protocol: crewkubev1beta1.ProtocolMCP, URL: "http://x.tools.svc/mcp"}}
 		if secret != "" {
-			p.Spec.CredentialRef = &crewkubev1alpha1.ToolCredentialRef{Name: secret, Key: "token"}
+			p.Spec.CredentialRef = &crewkubev1beta1.ToolCredentialRef{Name: secret, Key: "token"}
 		}
 		return p
 	}
-	req := func(user string, p, old *crewkubev1alpha1.ToolProvider) admission.Request {
+	req := func(user string, p, old *crewkubev1beta1.ToolProvider) admission.Request {
 		r := request(t, user, nil, nil)
 		r.Object.Raw, _ = json.Marshal(p)
 		if old != nil {
@@ -139,7 +139,7 @@ func TestToolProviderValidator(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		user    string
-		p, old  *crewkubev1alpha1.ToolProvider
+		p, old  *crewkubev1beta1.ToolProvider
 		allowed bool
 	}{
 		"no credential":               {"dev", tp(""), nil, true},
@@ -159,20 +159,20 @@ func TestToolProviderValidator(t *testing.T) {
 func TestSkillValidator(t *testing.T) {
 	var reviews []authorizationv1.SubjectAccessReviewSpec
 	v := &SkillValidator{Client: validator(t, &reviews, false).Client}
-	skill := func(secret string) *crewkubev1alpha1.Skill {
-		s := &crewkubev1alpha1.Skill{Name: "playbook", Namespace: "shop"}
+	skill := func(secret string) *crewkubev1beta1.Skill {
+		s := &crewkubev1beta1.Skill{Name: "playbook", Namespace: "shop"}
 		if secret == "inline" {
 			s.Spec.Description, s.Spec.Instructions = "d", "i"
 			return s
 		}
-		s.Spec.Source = &crewkubev1alpha1.SkillSource{OCI: crewkubev1alpha1.OCIArtifact{
+		s.Spec.Source = &crewkubev1beta1.SkillSource{OCI: crewkubev1beta1.OCIArtifact{
 			Reference: "registry.skills.svc:5000/legal/playbook@sha256:" + strings.Repeat("0", 64)}}
 		if secret != "" {
 			s.Spec.Source.OCI.PullSecretRef = &corev1.LocalObjectReference{Name: secret}
 		}
 		return s
 	}
-	req := func(user string, s, old *crewkubev1alpha1.Skill) admission.Request {
+	req := func(user string, s, old *crewkubev1beta1.Skill) admission.Request {
 		r := request(t, user, nil, nil)
 		r.Object.Raw, _ = json.Marshal(s)
 		if old != nil {
@@ -182,7 +182,7 @@ func TestSkillValidator(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		user    string
-		s, old  *crewkubev1alpha1.Skill
+		s, old  *crewkubev1beta1.Skill
 		allowed bool
 	}{
 		"inline skill":                     {"dev", skill("inline"), nil, true},

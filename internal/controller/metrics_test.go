@@ -22,24 +22,24 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"k8s.io/apimachinery/pkg/types"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 func TestObserveEvaluation(t *testing.T) {
-	ev := &crewkubev1alpha1.AgentEvaluation{Spec: crewkubev1alpha1.AgentEvaluationSpec{
-		Target: crewkubev1alpha1.TriggerTarget{Agent: "triage"}}}
+	ev := &crewkubev1beta1.AgentEvaluation{Spec: crewkubev1beta1.AgentEvaluationSpec{
+		Target: crewkubev1beta1.TriggerTarget{Agent: "triage"}}}
 	ev.Namespace, ev.Name = "metrics-test", "quality"
-	ev.Status.Phase = crewkubev1alpha1.EvaluationPassed
-	ev.Status.Metrics = &crewkubev1alpha1.EvaluationMetrics{PassRate: new(1.0)}
+	ev.Status.Phase = crewkubev1beta1.EvaluationPassed
+	ev.Status.Metrics = &crewkubev1beta1.EvaluationMetrics{PassRate: new(1.0)}
 	observeEvaluation(ev)
 
 	// A new run keeps the last result; a failed one replaces it, also under a new target.
-	ev.Status.Phase, ev.Spec.Target.Agent = crewkubev1alpha1.EvaluationRunning, "triage-v2"
+	ev.Status.Phase, ev.Spec.Target.Agent = crewkubev1beta1.EvaluationRunning, "triage-v2"
 	observeEvaluation(ev)
 	if got := testutil.ToFloat64(evaluationPassed.WithLabelValues("metrics-test", "quality", "triage")); got != 1 {
 		t.Errorf("running: passed %v", got)
 	}
-	ev.Status.Phase, ev.Status.Metrics.PassRate = crewkubev1alpha1.EvaluationFailed, new(0.5)
+	ev.Status.Phase, ev.Status.Metrics.PassRate = crewkubev1beta1.EvaluationFailed, new(0.5)
 	observeEvaluation(ev)
 	if n := testutil.CollectAndCount(evaluationPassed); n != 1 {
 		t.Errorf("%d series, want one", n)

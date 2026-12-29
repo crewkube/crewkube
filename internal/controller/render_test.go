@@ -34,25 +34,25 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/yaml"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
 
-func testProvider() *crewkubev1alpha1.ModelProvider {
-	return &crewkubev1alpha1.ModelProvider{
+func testProvider() *crewkubev1beta1.ModelProvider {
+	return &crewkubev1beta1.ModelProvider{
 		Name: "local", Namespace: "shop",
-		Spec: crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderOpenAICompatible, URL: "http://ollama:11434/v1"},
+		Spec: crewkubev1beta1.ModelProviderSpec{Type: crewkubev1beta1.ProviderOpenAICompatible, URL: "http://ollama:11434/v1"},
 	}
 }
 
-func testAgent() *crewkubev1alpha1.Agent {
-	return &crewkubev1alpha1.Agent{
+func testAgent() *crewkubev1beta1.Agent {
+	return &crewkubev1beta1.Agent{
 		Name: "helper", Namespace: "shop",
-		Spec: crewkubev1alpha1.AgentSpec{
+		Spec: crewkubev1beta1.AgentSpec{
 			Instructions: "Answer briefly.",
-			Model:        crewkubev1alpha1.ModelRef{Provider: "local", Name: "qwen3:0.6b"},
-			Callers:      []crewkubev1alpha1.Caller{{ServiceAccount: "frontend"}, {Agent: "planner"}},
+			Model:        crewkubev1beta1.ModelRef{Provider: "local", Name: "qwen3:0.6b"},
+			Callers:      []crewkubev1beta1.Caller{{ServiceAccount: "frontend"}, {Agent: "planner"}},
 		},
 	}
 }
@@ -116,11 +116,11 @@ func TestEffectiveDefaultsAndOverrides(t *testing.T) {
 	}
 
 	a := testAgent()
-	a.Spec.Limits = &crewkubev1alpha1.Limits{Concurrency: new(int32(9)), Budget: &crewkubev1alpha1.Budget{
+	a.Spec.Limits = &crewkubev1beta1.Limits{Concurrency: new(int32(9)), Budget: &crewkubev1beta1.Budget{
 		MaxDuration: &metav1.Duration{Duration: 90 * time.Second}, MaxModelCalls: new(int32(3)), MaxTokens: new(int64(5000)),
 	}}
-	a.Spec.Workload = &crewkubev1alpha1.Workload{Replicas: new(int32(3))}
-	a.Spec.Runner = &crewkubev1alpha1.Runner{Harness: "nano", Image: "my/runner:2"}
+	a.Spec.Workload = &crewkubev1beta1.Workload{Replicas: new(int32(3))}
+	a.Spec.Runner = &crewkubev1beta1.Runner{Image: "my/runner:2"}
 	o, err := effectiveConfig(a, testProvider(), nil, "runner:1")
 	if err != nil {
 		t.Fatal(err)
@@ -140,11 +140,11 @@ func TestEffectiveDefaultsAndOverrides(t *testing.T) {
 func TestEffectiveInterfacesAndSchemaFormatting(t *testing.T) {
 	a := testAgent()
 	a.Spec.Callers = nil
-	a.Spec.Interfaces = []crewkubev1alpha1.Interface{{
+	a.Spec.Interfaces = []crewkubev1beta1.Interface{{
 		Name: "classify", Version: "v2", Instructions: "Pick one.",
 		InputSchema:        apiextensionsv1.JSON{Raw: []byte(`{"type": "object"}`)},
 		OutputSchema:       &apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)},
-		AllowedCallers:     []crewkubev1alpha1.Caller{{ServiceAccount: "x"}, {Agent: "front", AssertsUser: true}},
+		AllowedCallers:     []crewkubev1beta1.Caller{{ServiceAccount: "x"}, {Agent: "front", AssertsUser: true}},
 		RequireUserContext: true,
 	}}
 	e, err := effectiveConfig(a, testProvider(), nil, "r")
@@ -166,29 +166,26 @@ func TestEffectiveInterfacesAndSchemaFormatting(t *testing.T) {
 
 func TestEffectiveRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
-		change func(*crewkubev1alpha1.Agent, *crewkubev1alpha1.ModelProvider)
+		change func(*crewkubev1beta1.Agent, *crewkubev1beta1.ModelProvider)
 		reason string
 	}{
-		"other runner": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
-			a.Spec.Runner = &crewkubev1alpha1.Runner{Harness: "claude"}
-		}, "UnsupportedRunner"},
-		"provider access": {func(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider) {
+		"provider access": {func(a *crewkubev1beta1.Agent, p *crewkubev1beta1.ModelProvider) {
 			a.Labels = map[string]string{"team": "sales"}
-			p.Spec.Access = []crewkubev1alpha1.ProviderAccess{{AgentSelector: metav1.LabelSelector{
+			p.Spec.Access = []crewkubev1beta1.ProviderAccess{{AgentSelector: metav1.LabelSelector{
 				MatchLabels: map[string]string{"team": "support"}}}}
 		}, "ModelProviderAccessDenied"},
-		"invalid schema": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
+		"invalid schema": {func(a *crewkubev1beta1.Agent, _ *crewkubev1beta1.ModelProvider) {
 			a.Spec.Callers = nil
-			a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "x", Version: "v1",
+			a.Spec.Interfaces = []crewkubev1beta1.Interface{{Name: "x", Version: "v1",
 				InputSchema:  apiextensionsv1.JSON{Raw: []byte(`{"type":"nope"}`)},
 				OutputSchema: &apiextensionsv1.JSON{Raw: []byte(`{}`)}}}
 		}, "InvalidSchema"},
-		"confidence without token probabilities": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
+		"confidence without token probabilities": {func(a *crewkubev1beta1.Agent, _ *crewkubev1beta1.ModelProvider) {
 			*a = *decisionAgent()
 			a.Spec.Interfaces[0].Decision.MinConfidence, a.Spec.Interfaces[0].Decision.WhenUnsure = new(0.8), "escalate"
 		}, "ConfidenceUnsupported"},
-		"tiny deadline": {func(a *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.ModelProvider) {
-			a.Spec.Limits = &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxDuration: &metav1.Duration{Duration: time.Millisecond}}}
+		"tiny deadline": {func(a *crewkubev1beta1.Agent, _ *crewkubev1beta1.ModelProvider) {
+			a.Spec.Limits = &crewkubev1beta1.Limits{Budget: &crewkubev1beta1.Budget{MaxDuration: &metav1.Duration{Duration: time.Millisecond}}}
 		}, "InvalidLimits"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -203,18 +200,18 @@ func TestEffectiveRefuses(t *testing.T) {
 	}
 }
 
-func decisionAgent() *crewkubev1alpha1.Agent {
+func decisionAgent() *crewkubev1beta1.Agent {
 	a := testAgent()
 	a.Spec.Callers = nil
-	a.Spec.Interfaces = []crewkubev1alpha1.Interface{{
+	a.Spec.Interfaces = []crewkubev1beta1.Interface{{
 		Name: "decide", Version: "v1", Description: "Pick a route.",
 		InputSchema: apiextensionsv1.JSON{Raw: []byte(`{"type":"object","properties":{"title":{"type":"string"}},"required":["title"]}`)},
-		Decision: &crewkubev1alpha1.Decision{
+		Decision: &crewkubev1beta1.Decision{
 			Options:  map[string]string{"escalate": "A person must look now", "ignore": "Noise", "auto-resolve": "Known fix"},
 			Reason:   true,
-			Examples: []crewkubev1alpha1.DecisionExample{{Input: apiextensionsv1.JSON{Raw: []byte(`{"title":"Disk full"}`)}, Decision: "escalate"}},
+			Examples: []crewkubev1beta1.DecisionExample{{Input: apiextensionsv1.JSON{Raw: []byte(`{"title":"Disk full"}`)}, Decision: "escalate"}},
 		},
-		AllowedCallers: []crewkubev1alpha1.Caller{{ServiceAccount: "x"}},
+		AllowedCallers: []crewkubev1beta1.Caller{{ServiceAccount: "x"}},
 	}}
 	return a
 }
@@ -235,9 +232,9 @@ func TestEffectiveDecision(t *testing.T) {
 		t.Errorf("generated output schema:\n%s\nwant\n%s", ic.OutputSchema, want)
 	}
 
-	for name, change := range map[string]func(*crewkubev1alpha1.Decision){
-		"example with an unknown option": func(d *crewkubev1alpha1.Decision) { d.Examples[0].Decision = "panic" },
-		"example input not matching":     func(d *crewkubev1alpha1.Decision) { d.Examples[0].Input.Raw = []byte(`{"title":3}`) },
+	for name, change := range map[string]func(*crewkubev1beta1.Decision){
+		"example with an unknown option": func(d *crewkubev1beta1.Decision) { d.Examples[0].Decision = "panic" },
+		"example input not matching":     func(d *crewkubev1beta1.Decision) { d.Examples[0].Input.Raw = []byte(`{"title":3}`) },
 	} {
 		a := decisionAgent()
 		change(a.Spec.Interfaces[0].Decision)
@@ -286,7 +283,7 @@ func TestRenderTelemetry(t *testing.T) {
 func TestDecisionConfidenceSettings(t *testing.T) {
 	a, p := decisionAgent(), testProvider()
 	a.Spec.Interfaces[0].Decision.MinConfidence, a.Spec.Interfaces[0].Decision.WhenUnsure = new(0.8), "escalate"
-	p.Spec.Capabilities = []crewkubev1alpha1.ModelCapability{crewkubev1alpha1.ModelTokenProbabilities}
+	p.Spec.Capabilities = []crewkubev1beta1.ModelCapability{crewkubev1beta1.ModelTokenProbabilities}
 	e, err := effectiveConfig(a, p, nil, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -304,12 +301,12 @@ func TestDecisionConfidenceSettings(t *testing.T) {
 // The provider's settings for the agent's model name reach the runner; other names get none (0001 §5).
 func TestModelSettings(t *testing.T) {
 	a, p := testAgent(), testProvider()
-	p.Spec.Models = []crewkubev1alpha1.ModelSettings{
+	p.Spec.Models = []crewkubev1beta1.ModelSettings{
 		{Name: "other", Temperature: new(1.0)},
 		{Name: a.Spec.Model.Name, Temperature: new(0.2), MaxOutputTokens: new(int32(512)),
-			Pricing: &crewkubev1alpha1.ModelPricing{Input: "3", Output: "0.15"}},
+			Pricing: &crewkubev1beta1.ModelPricing{Input: "3", Output: "0.15"}},
 	}
-	a.Spec.Limits = &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxCost: "0.25"}}
+	a.Spec.Limits = &crewkubev1beta1.Limits{Budget: &crewkubev1beta1.Budget{MaxCost: "0.25"}}
 	e, err := effectiveConfig(a, p, nil, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -332,8 +329,8 @@ func TestModelSettings(t *testing.T) {
 
 func TestGuardrailsReachTheGate(t *testing.T) {
 	a := decisionAgent()
-	a.Spec.Interfaces[0].Guardrails = &crewkubev1alpha1.Guardrails{
-		Input: []crewkubev1alpha1.Guardrail{{Check: "pii", Action: "redact"}}}
+	a.Spec.Interfaces[0].Guardrails = &crewkubev1beta1.Guardrails{
+		Input: []crewkubev1beta1.Guardrail{{Check: "pii", Action: "redact"}}}
 	e, err := effectiveConfig(a, testProvider(), nil, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -346,7 +343,7 @@ func TestGuardrailsReachTheGate(t *testing.T) {
 		t.Error("without guardrails gate.json is unchanged, so the digest stays")
 	}
 
-	a.Spec.Interfaces[0].Guardrails.Output = []crewkubev1alpha1.Guardrail{{CEL: "self.("}}
+	a.Spec.Interfaces[0].Guardrails.Output = []crewkubev1beta1.Guardrail{{CEL: "self.("}}
 	var invalid *invalidSpec
 	if _, err := effectiveConfig(a, testProvider(), nil, "r"); !errors.As(err, &invalid) || invalid.reason != "InvalidGuardrail" {
 		t.Errorf("an invalid rule is refused: %v", err)

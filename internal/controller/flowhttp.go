@@ -33,7 +33,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/schema"
@@ -99,32 +99,32 @@ func (s *FlowServer) start(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var f crewkubev1alpha1.Flow
+	var f crewkubev1beta1.Flow
 	if err := s.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &f); err != nil {
 		notFoundOr(w, err, "unknown flow")
 		return
 	}
-	var agents []crewkubev1alpha1.Agent
-	if slices.ContainsFunc(f.Spec.AllowedCallers, func(c crewkubev1alpha1.Caller) bool { return c.AgentSelector != nil }) {
-		var list crewkubev1alpha1.AgentList
+	var agents []crewkubev1beta1.Agent
+	if slices.ContainsFunc(f.Spec.AllowedCallers, func(c crewkubev1beta1.Caller) bool { return c.AgentSelector != nil }) {
+		var list crewkubev1beta1.AgentList
 		if err := s.Client.List(ctx, &list, client.InNamespace(ns)); err != nil {
 			protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.Internal, "the agents could not be listed")
 			return
 		}
 		agents = list.Items
 	}
-	subjects, asserting := callerSubjects(&crewkubev1alpha1.Agent{Namespace: ns}, f.Spec.AllowedCallers, agents)
+	subjects, asserting := callerSubjects(&crewkubev1beta1.Agent{Namespace: ns}, f.Spec.AllowedCallers, agents)
 	if !slices.Contains(subjects, subject) {
 		protocol.WriteProblem(w, http.StatusForbidden, protocol.Forbidden, "the caller is not in the flow's allowedCallers")
 		return
 	}
-	var user *crewkubev1alpha1.FlowRunUser
+	var user *crewkubev1beta1.FlowRunUser
 	if u := r.Header.Get("Crewkube-User"); u != "" {
 		if !slices.Contains(asserting, subject) {
 			protocol.WriteProblem(w, http.StatusForbidden, protocol.Forbidden, "the caller may not send a user context")
 			return
 		}
-		user = &crewkubev1alpha1.FlowRunUser{Username: u, Issuer: r.Header.Get("Crewkube-User-Issuer")}
+		user = &crewkubev1beta1.FlowRunUser{Username: u, Issuer: r.Header.Get("Crewkube-User-Issuer")}
 	}
 	if ready := findCondition(f.Status.Conditions, condReady); ready == nil || ready.Status != "True" {
 		protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.Overloaded, "the flow is not ready")
@@ -155,13 +155,13 @@ func (s *FlowServer) start(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	run := &crewkubev1alpha1.FlowRun{Namespace: ns, Annotations: map[string]string{annotationCaller: subject},
+	run := &crewkubev1beta1.FlowRun{Namespace: ns, Annotations: map[string]string{annotationCaller: subject},
 		Labels: map[string]string{labelFlow: name},
-		Spec:   crewkubev1alpha1.FlowRunSpec{Flow: name, Input: &apiextensionsv1.JSON{Raw: body}, User: user}}
+		Spec:   crewkubev1beta1.FlowRunSpec{Flow: name, Input: &apiextensionsv1.JSON{Raw: body}, User: user}}
 	if key := r.Header.Get("Idempotency-Key"); key != "" {
 		sum := sha256.Sum256([]byte(subject + "\n" + key))
 		run.Name = name + "-" + hex.EncodeToString(sum[:])[:10]
-		var existing crewkubev1alpha1.FlowRun
+		var existing crewkubev1beta1.FlowRun
 		if err := s.Client.Get(ctx, client.ObjectKeyFromObject(run), &existing); err == nil {
 			s.accepted(w, &existing, subject)
 			return
@@ -169,7 +169,7 @@ func (s *FlowServer) start(w http.ResponseWriter, r *http.Request) {
 	} else {
 		run.GenerateName = name + "-"
 	}
-	var runs crewkubev1alpha1.FlowRunList
+	var runs crewkubev1beta1.FlowRunList
 	if err := s.Client.List(ctx, &runs, client.InNamespace(ns)); err != nil {
 		protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.Internal, "the runs could not be listed")
 		return
@@ -198,14 +198,14 @@ func (s *FlowServer) start(w http.ResponseWriter, r *http.Request) {
 	s.accepted(w, run, subject)
 }
 
-func (s *FlowServer) accepted(w http.ResponseWriter, run *crewkubev1alpha1.FlowRun, subject string) {
+func (s *FlowServer) accepted(w http.ResponseWriter, run *crewkubev1beta1.FlowRun, subject string) {
 	if run.Annotations[annotationCaller] != subject {
 		protocol.WriteProblem(w, http.StatusConflict, protocol.InvalidInput, "the idempotency key names another caller's run")
 		return
 	}
 	phase := run.Status.Phase
 	if phase == "" {
-		phase = crewkubev1alpha1.FlowRunPending
+		phase = crewkubev1beta1.FlowRunPending
 	}
 	w.Header().Set("Location", "/v1/namespaces/"+run.Namespace+"/flows/"+run.Spec.Flow+"/runs/"+run.Name)
 	protocol.WriteJSON(w, http.StatusAccepted, map[string]any{"runId": run.Name, "status": phase})
@@ -213,11 +213,11 @@ func (s *FlowServer) accepted(w http.ResponseWriter, run *crewkubev1alpha1.FlowR
 
 // flowRunView is what GET answers: status, steps without outputs, and the run's output once it succeeded.
 type flowRunView struct {
-	RunID  string                            `json:"runId"`
-	Status crewkubev1alpha1.FlowRunPhase     `json:"status"`
-	Steps  []crewkubev1alpha1.FlowStepStatus `json:"steps,omitempty"`
-	Output json.RawMessage                   `json:"output,omitempty"`
-	Error  string                            `json:"error,omitempty"`
+	RunID  string                           `json:"runId"`
+	Status crewkubev1beta1.FlowRunPhase     `json:"status"`
+	Steps  []crewkubev1beta1.FlowStepStatus `json:"steps,omitempty"`
+	Output json.RawMessage                  `json:"output,omitempty"`
+	Error  string                           `json:"error,omitempty"`
 }
 
 // get answers a run only to the caller that started it; any other run is NotFound.
@@ -227,10 +227,10 @@ func (s *FlowServer) get(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var run crewkubev1alpha1.FlowRun
+	var run crewkubev1beta1.FlowRun
 	err := s.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: r.PathValue("run")}, &run)
 	if err == nil && (run.Spec.Flow != r.PathValue("flow") || run.Annotations[annotationCaller] != subject) {
-		err = apierrors.NewNotFound(crewkubev1alpha1.GroupVersion.WithResource("flowruns").GroupResource(), run.Name)
+		err = apierrors.NewNotFound(crewkubev1beta1.GroupVersion.WithResource("flowruns").GroupResource(), run.Name)
 	}
 	if err != nil {
 		notFoundOr(w, err, "unknown run")
@@ -238,9 +238,9 @@ func (s *FlowServer) get(w http.ResponseWriter, r *http.Request) {
 	}
 	view := flowRunView{RunID: run.Name, Status: run.Status.Phase, Steps: run.Status.Steps, Error: run.Status.Error}
 	if view.Status == "" {
-		view.Status = crewkubev1alpha1.FlowRunPending
+		view.Status = crewkubev1beta1.FlowRunPending
 	}
-	if view.Status == crewkubev1alpha1.FlowRunSucceeded {
+	if view.Status == crewkubev1beta1.FlowRunSucceeded {
 		var sec corev1.Secret
 		if err := s.Reader.Get(ctx, client.ObjectKey{Namespace: ns, Name: memoName(&run)}, &sec); err == nil {
 			view.Output = sec.Data[outputKey]

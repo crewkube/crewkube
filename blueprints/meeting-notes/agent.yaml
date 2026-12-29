@@ -5,7 +5,7 @@ metadata:
   name: notes-app
 ---
 # Summarizes a meeting and files each action item in the task tracker.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: meeting-notes

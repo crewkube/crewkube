@@ -95,7 +95,7 @@ spec:
     - port: 5432
 ---
 # Every AgentMemory and AgentKnowledge in the namespace keeps its records here.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: StateStore
 metadata:
   name: memory

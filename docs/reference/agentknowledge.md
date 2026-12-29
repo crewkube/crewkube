@@ -1,14 +1,14 @@
 # AgentKnowledge
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentKnowledge
 ```
 
 Shared knowledge: curated records that are the same for every user, such as plans and prices or escalation rules. Its editors, the ServiceAccounts of a sync job or an editing tool, write the records; the Agents it grants access only search them, through a tool the gate serves. See [Knowledge](../concepts/memory.md#knowledge). From v0.4.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentKnowledge
 metadata:
   name: billing

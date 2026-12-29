@@ -24,7 +24,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // TestProbePostgres runs against the database of make test-postgres, as its owner: it creates the roles
@@ -56,8 +56,8 @@ func TestProbePostgres(t *testing.T) {
 	}
 	u, _ := url.Parse(raw)
 	u.User = nil // the probe takes user and password from the StateStore, as the operator does
-	store := &crewkubev1alpha1.StateStore{Namespace: "probe-a", Spec: crewkubev1alpha1.StateStoreSpec{
-		Type: crewkubev1alpha1.StateStorePostgreSQL, URL: u.String(), Username: "probe_a"}}
+	store := &crewkubev1beta1.StateStore{Namespace: "probe-a", Spec: crewkubev1beta1.StateStoreSpec{
+		Type: crewkubev1beta1.StateStorePostgreSQL, URL: u.String(), Username: "probe_a"}}
 	probe := func(password string) string {
 		reason, msg, _ := ProbePostgres(ctx, store, password)
 		t.Log(reason, msg)

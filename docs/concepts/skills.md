@@ -12,7 +12,7 @@ A **skill** is know-how an agent loads when a task needs it: a description, inst
 A `Skill` holds the skill itself. One file, `kubectl apply`, done:
 
 ```yaml title="incident-triage.yaml"
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: incident-triage

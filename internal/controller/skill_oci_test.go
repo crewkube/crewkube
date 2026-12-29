@@ -27,7 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/oci"
 )
 
@@ -42,17 +42,17 @@ func publish(files map[string][]byte) string {
 	return digest
 }
 
-func ociSkillObject(ns, name, reference string) *crewkubev1alpha1.Skill {
-	return &crewkubev1alpha1.Skill{
+func ociSkillObject(ns, name, reference string) *crewkubev1beta1.Skill {
+	return &crewkubev1beta1.Skill{
 		Namespace: ns, Name: name,
-		Spec: crewkubev1alpha1.SkillSpec{Source: &crewkubev1alpha1.SkillSource{OCI: crewkubev1alpha1.OCIArtifact{
+		Spec: crewkubev1beta1.SkillSpec{Source: &crewkubev1beta1.SkillSource{OCI: crewkubev1beta1.OCIArtifact{
 			Reference: reference, PlainHTTP: true}}},
 	}
 }
 
 func skillReady(ns, name string) func() string {
 	return func() string {
-		var s crewkubev1alpha1.Skill
+		var s crewkubev1beta1.Skill
 		if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &s); err != nil {
 			return err.Error()
 		}
@@ -105,7 +105,7 @@ var _ = Describe("OCI skills", func() {
 		By("an Agent that uses it")
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		a := agent(ns)
-		a.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: "runbook"}}
+		a.Spec.Skills = []crewkubev1beta1.SkillRef{{Name: "runbook"}}
 		Expect(k8sClient.Create(ctx, a)).To(Succeed())
 		Eventually(func() string {
 			d := deploymentOf(ns)()

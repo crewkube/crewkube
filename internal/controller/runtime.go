@@ -26,7 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 const (
@@ -50,7 +50,7 @@ func (r *AgentReconciler) resolveRuntimeClass(ctx context.Context, e *effective)
 }
 
 // runtimeViolation reports an Agent that does not run under one of the rule's RuntimeClasses.
-func runtimeViolation(r *crewkubev1alpha1.RuntimeRule, a *crewkubev1alpha1.Agent) bool {
+func runtimeViolation(r *crewkubev1beta1.RuntimeRule, a *crewkubev1beta1.Agent) bool {
 	name := ""
 	if w := a.Spec.Workload; w != nil {
 		name = w.RuntimeClassName
@@ -61,7 +61,7 @@ func runtimeViolation(r *crewkubev1alpha1.RuntimeRule, a *crewkubev1alpha1.Agent
 // agentsWithRuntimeClass maps a RuntimeClass to the Agents that may run under it: those naming it, and
 // those with a profile, which may set it.
 func (r *AgentReconciler) agentsWithRuntimeClass(ctx context.Context, o client.Object) []reconcile.Request {
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents); err != nil {
 		return nil
 	}

@@ -40,7 +40,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -61,7 +61,7 @@ const (
 
 // StoreProbe connects to a store with its password and returns why it cannot hold the namespace's state,
 // or empty reason when it can, and whether it can hold vectors.
-type StoreProbe func(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string, vector bool)
+type StoreProbe func(ctx context.Context, s *crewkubev1beta1.StateStore, password string) (reason, msg string, vector bool)
 
 // StateStoreReconciler checks each StateStore: its credential, that no older store of the namespace claims
 // its purposes, and, by connecting, that the store is reachable and isolated to the namespace (0003 §4).
@@ -78,11 +78,11 @@ type StateStoreReconciler struct {
 
 // Reconcile checks one StateStore and checks it again after storeCheckEvery.
 func (r *StateStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var s crewkubev1alpha1.StateStore
+	var s crewkubev1beta1.StateStore
 	if err := r.Get(ctx, req.NamespacedName, &s); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	var stores crewkubev1alpha1.StateStoreList
+	var stores crewkubev1beta1.StateStoreList
 	if err := r.List(ctx, &stores, client.InNamespace(s.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -96,9 +96,9 @@ func (r *StateStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 	scope := "keys under crewkube:" + s.Namespace + ":"
 	switch s.Spec.Type {
-	case crewkubev1alpha1.StateStorePostgreSQL:
+	case crewkubev1beta1.StateStorePostgreSQL:
 		scope = "schema " + gate.PostgresSchema(s.Namespace)
-	case crewkubev1alpha1.StateStoreS3:
+	case crewkubev1beta1.StateStoreS3:
 		scope = "objects under " + s.Namespace + "/"
 	}
 	ready := metav1.Condition{Type: condReady, Status: metav1.ConditionTrue, Reason: condReady,
@@ -123,8 +123,8 @@ func (r *StateStoreReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 // claimed returns the purposes s holds, and StoreConflict when an older StateStore of the namespace claims
 // one of them: the older one keeps it, so nothing switches silently.
-func claimed(s *crewkubev1alpha1.StateStore, stores []crewkubev1alpha1.StateStore) (serves []crewkubev1alpha1.StatePurpose, reason, msg string) {
-	older := func(o *crewkubev1alpha1.StateStore) bool {
+func claimed(s *crewkubev1beta1.StateStore, stores []crewkubev1beta1.StateStore) (serves []crewkubev1beta1.StatePurpose, reason, msg string) {
+	older := func(o *crewkubev1beta1.StateStore) bool {
 		if !o.CreationTimestamp.Equal(&s.CreationTimestamp) {
 			return o.CreationTimestamp.Before(&s.CreationTimestamp)
 		}
@@ -132,7 +132,7 @@ func claimed(s *crewkubev1alpha1.StateStore, stores []crewkubev1alpha1.StateStor
 	}
 	var conflicts []string
 	for _, p := range s.Spec.Serves {
-		i := slices.IndexFunc(stores, func(o crewkubev1alpha1.StateStore) bool {
+		i := slices.IndexFunc(stores, func(o crewkubev1beta1.StateStore) bool {
 			return o.Name != s.Name && o.DeletionTimestamp == nil && older(&o) && slices.Contains(o.Spec.Serves, p)
 		})
 		if i >= 0 {
@@ -148,7 +148,7 @@ func claimed(s *crewkubev1alpha1.StateStore, stores []crewkubev1alpha1.StateStor
 }
 
 // check reads the store's credential and probes the store with it.
-func (r *StateStoreReconciler) check(ctx context.Context, s *crewkubev1alpha1.StateStore) (reason, msg string, vector bool, err error) {
+func (r *StateStoreReconciler) check(ctx context.Context, s *crewkubev1beta1.StateStore) (reason, msg string, vector bool, err error) {
 	ref := s.Spec.CredentialRef
 	var secret corev1.Secret
 	err = r.APIReader.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: ref.Name}, &secret)
@@ -169,9 +169,9 @@ func (r *StateStoreReconciler) check(ctx context.Context, s *crewkubev1alpha1.St
 	probe := r.Probe
 	switch {
 	case probe != nil:
-	case s.Spec.Type == crewkubev1alpha1.StateStorePostgreSQL:
+	case s.Spec.Type == crewkubev1beta1.StateStorePostgreSQL:
 		probe = ProbePostgres
-	case s.Spec.Type == crewkubev1alpha1.StateStoreS3:
+	case s.Spec.Type == crewkubev1beta1.StateStoreS3:
 		probe = ProbeS3
 	default:
 		probe = ProbeRedis
@@ -183,7 +183,7 @@ func (r *StateStoreReconciler) check(ctx context.Context, s *crewkubev1alpha1.St
 // ProbeRedis checks that the credential can write under crewkube:<namespace>: and is refused everywhere
 // else: a key just outside the prefix (which also catches a pattern without the closing colon), a key
 // outside crewkube:, and KEYS and SCAN, whose results no key pattern limits.
-func ProbeRedis(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string, vector bool) {
+func ProbeRedis(ctx context.Context, s *crewkubev1beta1.StateStore, password string) (reason, msg string, vector bool) {
 	opts, err := redis.ParseURL(s.Spec.URL)
 	if err != nil {
 		return reasonInvalidURL, err.Error(), false
@@ -219,8 +219,8 @@ func ProbeRedis(ctx context.Context, s *crewkubev1alpha1.StateStore, password st
 // own indexes, and may not run the commands that see past its prefix: FT._LIST names every namespace's
 // indexes, the FT.DICT* dictionaries and FT.CONFIG are shared by all (0001 §14.6 D11). vector reports
 // a usable Query Engine.
-func probeQueryEngine(ctx context.Context, c *redis.Client, s *crewkubev1alpha1.StateStore) (reason, msg string, vector bool) {
-	memory := slices.Contains(s.Spec.Serves, crewkubev1alpha1.PurposeMemory)
+func probeQueryEngine(ctx context.Context, c *redis.Client, s *crewkubev1beta1.StateStore) (reason, msg string, vector bool) {
+	memory := slices.Contains(s.Spec.Serves, crewkubev1beta1.PurposeMemory)
 	unknown := func(err error) bool {
 		return err != nil && strings.Contains(strings.ToLower(err.Error()), "unknown command")
 	}
@@ -244,7 +244,7 @@ func probeQueryEngine(ctx context.Context, c *redis.Client, s *crewkubev1alpha1.
 
 // ProbePostgres checks that the role can use and create tables in the namespace's schema, and nothing
 // beyond it: no superuser or data-reading role, no new schemas, no other namespace's schema.
-func ProbePostgres(ctx context.Context, s *crewkubev1alpha1.StateStore, password string) (reason, msg string, vector bool) {
+func ProbePostgres(ctx context.Context, s *crewkubev1beta1.StateStore, password string) (reason, msg string, vector bool) {
 	cfg, err := pgx.ParseConfig(s.Spec.URL)
 	if err != nil {
 		return reasonInvalidURL, err.Error(), false
@@ -297,7 +297,7 @@ func ProbePostgres(ctx context.Context, s *crewkubev1alpha1.StateStore, password
 // refused everywhere else: a key just outside the prefix, a key outside every namespace, and a listing of
 // the whole bucket. It also deletes the namespace's artifacts older than their retention: the check runs
 // every storeCheckEvery, so they go within that of expiring, and the store needs no lifecycle rule.
-func ProbeS3(ctx context.Context, s *crewkubev1alpha1.StateStore, secretKey string) (reason, msg string, vector bool) {
+func ProbeS3(ctx context.Context, s *crewkubev1beta1.StateStore, secretKey string) (reason, msg string, vector bool) {
 	c, bucket, err := gate.S3Client(s.Spec.URL, s.Spec.Username, secretKey)
 	if err != nil {
 		return reasonInvalidURL, err.Error(), false
@@ -351,7 +351,7 @@ func isNoPerm(err error) bool {
 // a change to one store can end or start another's conflict.
 func (r *StateStoreReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	inNamespace := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
-		var list crewkubev1alpha1.StateStoreList
+		var list crewkubev1beta1.StateStoreList
 		if err := r.List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
 			return nil
 		}
@@ -364,7 +364,7 @@ func (r *StateStoreReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("statestore").
 		// Spec changes only: every check writes status (lastChecked), which must not start another check.
-		Watches(&crewkubev1alpha1.StateStore{}, inNamespace, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&crewkubev1beta1.StateStore{}, inNamespace, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Watches(&corev1.Secret{}, inNamespace, builder.OnlyMetadata).
 		Complete(r)
 }

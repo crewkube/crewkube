@@ -6,7 +6,7 @@ metadata:
 ---
 # Picks the team for a ticket. A decision interface answers with exactly one option; CrewKube
 # generates the output schema {decision, reason, unsure} and the prompt from the options.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: ticket-triage

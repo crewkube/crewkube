@@ -1,7 +1,7 @@
 # Skill
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 ```
 

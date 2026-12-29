@@ -23,32 +23,32 @@ import (
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // guardAgent is an agent whose check/v1 interface answers a verdict.
-func guardAgent() *crewkubev1alpha1.Agent {
+func guardAgent() *crewkubev1beta1.Agent {
 	g := testAgent()
 	g.Name = "prompt-guard"
 	verdict := apiextensionsv1.JSON{Raw: []byte(`{"type":"object","required":["allow"],` +
 		`"properties":{"allow":{"type":"boolean"},"reason":{"type":"string"}}}`)}
-	g.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "check", Version: "v1",
+	g.Spec.Interfaces = []crewkubev1beta1.Interface{{Name: "check", Version: "v1",
 		InputSchema: apiextensionsv1.JSON{Raw: []byte(`{}`)}, OutputSchema: &verdict}}
 	return g
 }
 
 func TestGuards(t *testing.T) {
 	a := testAgent()
-	a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "ask", Version: "v1",
+	a.Spec.Interfaces = []crewkubev1beta1.Interface{{Name: "ask", Version: "v1",
 		InputSchema: jsonOf(askInput), OutputSchema: new(jsonOf(askOutput)),
-		Guardrails: &crewkubev1alpha1.Guardrails{
-			Input:       []crewkubev1alpha1.Guardrail{{Agent: "prompt-guard"}},
-			ToolResults: []crewkubev1alpha1.Guardrail{{Agent: "prompt-guard", Action: "flag"}},
+		Guardrails: &crewkubev1beta1.Guardrails{
+			Input:       []crewkubev1beta1.Guardrail{{Agent: "prompt-guard"}},
+			ToolResults: []crewkubev1beta1.Guardrail{{Agent: "prompt-guard", Action: "flag"}},
 		}}}
 	if got := guardAgents(&a.Spec); !slices.Equal(got, []string{"prompt-guard"}) {
 		t.Errorf("guard agents: %v", got)
 	}
-	refs := &references{agents: map[string]*crewkubev1alpha1.Agent{"prompt-guard": guardAgent()}}
+	refs := &references{agents: map[string]*crewkubev1beta1.Agent{"prompt-guard": guardAgent()}}
 	e, err := effectiveConfig(a, testProvider(), refs, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -64,8 +64,8 @@ func TestGuards(t *testing.T) {
 
 	var invalid *invalidSpec
 	for reason, refs := range map[string]*references{
-		"GuardNotFound": {agents: map[string]*crewkubev1alpha1.Agent{}},
-		reasonInvalidGuardrail: {agents: map[string]*crewkubev1alpha1.Agent{"prompt-guard": func() *crewkubev1alpha1.Agent {
+		"GuardNotFound": {agents: map[string]*crewkubev1beta1.Agent{}},
+		reasonInvalidGuardrail: {agents: map[string]*crewkubev1beta1.Agent{"prompt-guard": func() *crewkubev1beta1.Agent {
 			g := guardAgent()
 			g.Spec.Interfaces[0].OutputSchema = new(jsonOf(askOutput))
 			return g

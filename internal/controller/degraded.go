@@ -27,7 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -39,7 +39,7 @@ const degradedWindow = 5 * time.Minute
 // failingDependencies reads the dependency reports of the current revision's gates and returns the
 // dependencies that a Pod reported failing within degradedWindow and has not reported recovered since,
 // as "<dependency> (<pod>): <note>", and when the oldest of those reports expires (0 for none).
-func (r *AgentReconciler) failingDependencies(ctx context.Context, a *crewkubev1alpha1.Agent, digest string,
+func (r *AgentReconciler) failingDependencies(ctx context.Context, a *crewkubev1beta1.Agent, digest string,
 	now time.Time) ([]string, time.Duration, error) {
 	var events eventsv1.EventList
 	if err := r.List(ctx, &events, client.InNamespace(a.Namespace),

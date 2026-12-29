@@ -34,7 +34,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/oci"
 	"github.com/crewkube/crewkube/internal/protocol"
@@ -47,7 +47,6 @@ const (
 	defaultConcurrency = 4
 	defaultMaxBody     = 1 << 20
 	defaultReplicas    = 1
-	defaultHarness     = "nano"
 	// gateInternalURL is the gate's loopback-only internal port (0002 §4).
 	gateInternalURL = "http://127.0.0.1:8082"
 )
@@ -101,18 +100,18 @@ type invalidSpec struct{ reason, message string }
 func (e *invalidSpec) Error() string { return e.reason + ": " + e.message }
 
 // protocols maps a provider type to the API the runner speaks (0002 §5).
-var protocols = map[crewkubev1alpha1.ModelProviderType]string{
-	crewkubev1alpha1.ProviderOpenAI:           protocol.OpenAIChat,
-	crewkubev1alpha1.ProviderAzureOpenAI:      protocol.OpenAIChat,
-	crewkubev1alpha1.ProviderGemini:           protocol.OpenAIChat,
-	crewkubev1alpha1.ProviderOpenAICompatible: protocol.OpenAIChat,
-	crewkubev1alpha1.ProviderAnthropic:        protocol.AnthropicMessages,
+var protocols = map[crewkubev1beta1.ModelProviderType]string{
+	crewkubev1beta1.ProviderOpenAI:           protocol.OpenAIChat,
+	crewkubev1beta1.ProviderAzureOpenAI:      protocol.OpenAIChat,
+	crewkubev1beta1.ProviderGemini:           protocol.OpenAIChat,
+	crewkubev1beta1.ProviderOpenAICompatible: protocol.OpenAIChat,
+	crewkubev1beta1.ProviderAnthropic:        protocol.AnthropicMessages,
 }
 
 // effectiveConfig applies the defaults to an Agent and checks what the API server cannot:
 // the schemas, the runner, and the provider. defaultRunnerImage is the operator's nano image.
 // refs holds the Skills, Agents, and Services the Agent names that exist; nil means none.
-func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider,
+func effectiveConfig(a *crewkubev1beta1.Agent, p *crewkubev1beta1.ModelProvider,
 	refs *references, defaultRunnerImage string) (*effective, error) {
 	if refs == nil {
 		refs = &references{}
@@ -126,12 +125,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	}
 
 	if r := spec.Runner; r != nil {
-		if r.Harness != "" && r.Harness != defaultHarness {
-			return nil, &invalidSpec{"UnsupportedRunner", fmt.Sprintf("runner %q: the only built-in runner is %s; a custom runner sets runner.image", r.Harness, defaultHarness)}
-		}
-		if r.Image != "" {
-			e.runnerImage = r.Image
-		}
+		e.runnerImage = r.Image
 	}
 	if err := checkProvider(a, p); err != nil {
 		return nil, err
@@ -140,7 +134,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 	interfaces := interfacesOf(&spec)
 	compiler := schema.NewCompiler()
 	callers, userCallers, requireUser, requireVerified := map[string][]string{}, map[string][]string{}, []string{}, []string{}
-	guardrails := map[string]*crewkubev1alpha1.Guardrails{}
+	guardrails := map[string]*crewkubev1beta1.Guardrails{}
 	for _, in := range interfaces {
 		ic, err := interfaceConfig(compiler, in)
 		if err != nil {
@@ -242,7 +236,7 @@ func effectiveConfig(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvide
 }
 
 // applyWorkload applies the replicas and compute resources the Agent sets.
-func (e *effective) applyWorkload(w *crewkubev1alpha1.Workload) {
+func (e *effective) applyWorkload(w *crewkubev1beta1.Workload) {
 	if w == nil {
 		return
 	}
@@ -250,7 +244,7 @@ func (e *effective) applyWorkload(w *crewkubev1alpha1.Workload) {
 		e.replicas, e.replicasSet = *w.Replicas, true
 	}
 	e.applyOnDemand(w)
-	e.jobMode = w.Mode == crewkubev1alpha1.ModeJob
+	e.jobMode = w.Mode == crewkubev1beta1.ModeJob
 	e.runtimeClass = w.RuntimeClassName
 	if r := w.Resources; r != nil {
 		if r.Gate != nil {
@@ -264,7 +258,7 @@ func (e *effective) applyWorkload(w *crewkubev1alpha1.Workload) {
 
 // applyBudget applies limits.budget: the deadline, and the limits the gate sends to the runner.
 // applyLimits applies limits.budget and limits.maxArtifactBytes.
-func (e *effective) applyLimits(l *crewkubev1alpha1.Limits) error {
+func (e *effective) applyLimits(l *crewkubev1beta1.Limits) error {
 	if m := l.MaxArtifactBytes; m != nil {
 		if m.Sign() <= 0 {
 			return &invalidSpec{"InvalidLimits", "limits.maxArtifactBytes must be positive"}
@@ -274,7 +268,7 @@ func (e *effective) applyLimits(l *crewkubev1alpha1.Limits) error {
 	return e.applyBudget(l.Budget)
 }
 
-func (e *effective) applyBudget(b *crewkubev1alpha1.Budget) error {
+func (e *effective) applyBudget(b *crewkubev1beta1.Budget) error {
 	if b == nil {
 		return nil
 	}
@@ -310,18 +304,18 @@ func (e *effective) applyBudget(b *crewkubev1alpha1.Budget) error {
 
 // tokenProbabilities reports whether a provider's models return token probabilities (0001 §3):
 // openai and azure-openai by type, an openai-compatible provider only when it declares them.
-func tokenProbabilities(p *crewkubev1alpha1.ModelProvider) bool {
+func tokenProbabilities(p *crewkubev1beta1.ModelProvider) bool {
 	switch p.Spec.Type {
-	case crewkubev1alpha1.ProviderOpenAI, crewkubev1alpha1.ProviderAzureOpenAI:
+	case crewkubev1beta1.ProviderOpenAI, crewkubev1beta1.ProviderAzureOpenAI:
 		return true
-	case crewkubev1alpha1.ProviderOpenAICompatible:
-		return slices.Contains(p.Spec.Capabilities, crewkubev1alpha1.ModelTokenProbabilities)
+	case crewkubev1beta1.ProviderOpenAICompatible:
+		return slices.Contains(p.Spec.Capabilities, crewkubev1beta1.ModelTokenProbabilities)
 	}
 	return false
 }
 
 // addGuardrails checks an interface's guardrails and hands them to the gate, which enforces them.
-func addGuardrails(all map[string]*crewkubev1alpha1.Guardrails, key string, g *crewkubev1alpha1.Guardrails) error {
+func addGuardrails(all map[string]*crewkubev1beta1.Guardrails, key string, g *crewkubev1beta1.Guardrails) error {
 	if g == nil || len(g.Input)+len(g.Output)+len(g.ToolResults) == 0 {
 		return nil
 	}
@@ -333,7 +327,7 @@ func addGuardrails(all map[string]*crewkubev1alpha1.Guardrails, key string, g *c
 }
 
 // checkConfidence refuses minConfidence on a provider without token probabilities (0001 §3).
-func checkConfidence(ic protocol.InterfaceConfig, p *crewkubev1alpha1.ModelProvider) error {
+func checkConfidence(ic protocol.InterfaceConfig, p *crewkubev1beta1.ModelProvider) error {
 	if ic.Decision == nil || ic.Decision.MinConfidence == nil || tokenProbabilities(p) {
 		return nil
 	}
@@ -343,7 +337,7 @@ func checkConfidence(ic protocol.InterfaceConfig, p *crewkubev1alpha1.ModelProvi
 }
 
 // checkProvider refuses a provider the Agent cannot use.
-func checkProvider(a *crewkubev1alpha1.Agent, p *crewkubev1alpha1.ModelProvider) error {
+func checkProvider(a *crewkubev1beta1.Agent, p *crewkubev1beta1.ModelProvider) error {
 	if admitted, err := gate.ProviderAdmits(p, a.Labels); err != nil || !admitted {
 		return &invalidSpec{"ModelProviderAccessDenied",
 			fmt.Sprintf("ModelProvider %s does not admit this Agent: no entry of its access matches the Agent's labels", p.Name)}
@@ -359,7 +353,7 @@ const maxConfigMap = 900 << 10
 
 // addSkills checks the Agent's skills (0001 §5): each exists and is valid, the Agent declares the
 // tools it requires, and a skill with scripts is used with ignoreScripts, because nano cannot run code.
-func (e *effective) addSkills(a *crewkubev1alpha1.Agent, skills map[string]*crewkubev1alpha1.Skill) error {
+func (e *effective) addSkills(a *crewkubev1beta1.Agent, skills map[string]*crewkubev1beta1.Skill) error {
 	e.skillData = map[string]string{}
 	for i, ref := range a.Spec.Skills {
 		s, ok := skills[ref.Name]
@@ -380,7 +374,7 @@ func (e *effective) addSkills(a *crewkubev1alpha1.Agent, skills map[string]*crew
 		}
 		if s.Spec.Requires != nil {
 			for _, tool := range s.Spec.Requires.Tools {
-				if !slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool { return t.Name == tool }) {
+				if !slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1beta1.Tool) bool { return t.Name == tool }) {
 					return &invalidSpec{"SkillToolMissing", fmt.Sprintf(
 						"Skill %s requires the tool %s, which the agent does not declare", s.Name, tool)}
 				}
@@ -413,7 +407,7 @@ const pullSecretDir = "/etc/crewkube/pull/"
 
 // addOCISkill records an OCI skill as the Skill's status describes it; the init container fetches
 // the files and checks them against the digest.
-func (e *effective) addOCISkill(s *crewkubev1alpha1.Skill, ignoreScripts bool) {
+func (e *effective) addOCISkill(s *crewkubev1beta1.Skill, ignoreScripts bool) {
 	src := s.Spec.Source.OCI
 	item := oci.FetchItem{Name: s.Name, Reference: src.Reference, PlainHTTP: src.PlainHTTP, IgnoreScripts: ignoreScripts}
 	if src.PullSecretRef != nil {
@@ -454,7 +448,7 @@ func resources(cpu, memory string) corev1.ResourceRequirements {
 
 // interfaceConfig checks one interface and turns it into its runner configuration;
 // for a decision interface it generates the output schema.
-func interfaceConfig(compiler *schema.Compiler, in crewkubev1alpha1.Interface) (protocol.InterfaceConfig, error) {
+func interfaceConfig(compiler *schema.Compiler, in crewkubev1beta1.Interface) (protocol.InterfaceConfig, error) {
 	id := in.Name + "/" + in.Version
 	ic := protocol.InterfaceConfig{
 		Name: in.Name, Version: in.Version, Description: in.Description, Instructions: in.Instructions,
@@ -542,8 +536,8 @@ func compact(raw []byte) json.RawMessage {
 func jsonOf(raw json.RawMessage) apiextensionsv1.JSON { return apiextensionsv1.JSON{Raw: raw} }
 
 // modelSettings are the provider's settings for the agent's model name, or nil (0001 §5, models[]).
-func modelSettings(p *crewkubev1alpha1.ModelProvider, model string) *protocol.ModelSettings {
-	i := slices.IndexFunc(p.Spec.Models, func(m crewkubev1alpha1.ModelSettings) bool { return m.Name == model })
+func modelSettings(p *crewkubev1beta1.ModelProvider, model string) *protocol.ModelSettings {
+	i := slices.IndexFunc(p.Spec.Models, func(m crewkubev1beta1.ModelSettings) bool { return m.Name == model })
 	if i < 0 {
 		return nil
 	}
@@ -556,8 +550,8 @@ func modelSettings(p *crewkubev1alpha1.ModelProvider, model string) *protocol.Mo
 }
 
 // modelPricing is the provider's price for the agent's model name, for the gate only, or nil (0001 §6.4).
-func modelPricing(p *crewkubev1alpha1.ModelProvider, model string) *gate.Pricing {
-	i := slices.IndexFunc(p.Spec.Models, func(m crewkubev1alpha1.ModelSettings) bool { return m.Name == model })
+func modelPricing(p *crewkubev1beta1.ModelProvider, model string) *gate.Pricing {
+	i := slices.IndexFunc(p.Spec.Models, func(m crewkubev1beta1.ModelSettings) bool { return m.Name == model })
 	if i < 0 || p.Spec.Models[i].Pricing == nil {
 		return nil
 	}
@@ -568,7 +562,7 @@ func modelPricing(p *crewkubev1alpha1.ModelProvider, model string) *gate.Pricing
 }
 
 // checkIssuers refuses an issuer caller entry that names no issuer the chart trusts.
-func checkIssuers(key string, allowed []crewkubev1alpha1.Caller, issuers []string) error {
+func checkIssuers(key string, allowed []crewkubev1beta1.Caller, issuers []string) error {
 	for _, c := range allowed {
 		if c.Issuer != nil && !slices.Contains(issuers, c.Issuer.Name) {
 			return &invalidSpec{"IssuerNotFound", fmt.Sprintf("interface %s: no trusted issuer is named %s (Helm value userIssuers)",
@@ -580,8 +574,8 @@ func checkIssuers(key string, allowed []crewkubev1alpha1.Caller, issuers []strin
 
 // callerSubjects maps allowed callers to the token subjects of their ServiceAccounts, and lists those
 // trusted to assert a user context. Agents chosen by label come from the namespace's Agents.
-func callerSubjects(a *crewkubev1alpha1.Agent, allowed []crewkubev1alpha1.Caller,
-	namespaceAgents []crewkubev1alpha1.Agent) (subjects, asserting []string) {
+func callerSubjects(a *crewkubev1beta1.Agent, allowed []crewkubev1beta1.Caller,
+	namespaceAgents []crewkubev1beta1.Agent) (subjects, asserting []string) {
 	subjects = []string{}
 	for _, c := range allowed {
 		if c.AgentSelector != nil {

@@ -22,14 +22,14 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // The embedding of a memory or knowledge holding records cannot change (0001 §14.4 P8): the API server
 // refuses it by status.records, which the operator counts.
 var _ = Describe("Embedding lock", func() {
-	embedding := func(model string) *crewkubev1alpha1.MemoryEmbedding {
-		return &crewkubev1alpha1.MemoryEmbedding{Provider: "embedder", Model: model, Dimensions: 16}
+	embedding := func(model string) *crewkubev1beta1.MemoryEmbedding {
+		return &crewkubev1beta1.MemoryEmbedding{Provider: "embedder", Model: model, Dimensions: 16}
 	}
 	// records sets status.records, as the operator does after counting; with no store it keeps it.
 	records := func(o client.Object, set func(int64), n int64) {
@@ -53,7 +53,7 @@ var _ = Describe("Embedding lock", func() {
 
 	It("refuses an embedding change of a memory or knowledge with records, and allows it while empty", func() {
 		ns := newNamespace()
-		m := testMemory(crewkubev1alpha1.MemoryRead)
+		m := testMemory(crewkubev1beta1.MemoryRead)
 		m.Namespace, m.Spec.Search, m.Spec.Embedding = ns, "vector", embedding("small")
 		Expect(k8sClient.Create(ctx, m)).To(Succeed())
 		Expect(change(m, func() { m.Spec.Embedding.Model = "large" })).To(Succeed(), "an empty memory")
@@ -64,10 +64,10 @@ var _ = Describe("Embedding lock", func() {
 		Expect(change(m, func() { m.Spec.Embedding, m.Spec.Search = nil, "fulltext" })).NotTo(Succeed(), "nor be removed")
 		Expect(change(m, func() { m.Spec.Description = "Still the same records." })).To(Succeed(), "other fields change")
 
-		k := &crewkubev1alpha1.AgentKnowledge{Name: "faq", Namespace: ns, Spec: crewkubev1alpha1.AgentKnowledgeSpec{
+		k := &crewkubev1beta1.AgentKnowledge{Name: "faq", Namespace: ns, Spec: crewkubev1beta1.AgentKnowledgeSpec{
 			Description: "Support hours.", Search: "vector", Embedding: embedding("small"),
-			Editors: []crewkubev1alpha1.KnowledgeEditor{{ServiceAccount: "sync"}},
-			Access:  []crewkubev1alpha1.KnowledgeAccess{{AgentSelector: m.Spec.Access[0].AgentSelector}}}}
+			Editors: []crewkubev1beta1.KnowledgeEditor{{ServiceAccount: "sync"}},
+			Access:  []crewkubev1beta1.KnowledgeAccess{{AgentSelector: m.Spec.Access[0].AgentSelector}}}}
 		Expect(k8sClient.Create(ctx, k)).To(Succeed())
 		records(k, func(n int64) { k.Status.Records = n }, 1)
 		Expect(change(k, func() { k.Spec.Embedding.Dimensions = 32 })).

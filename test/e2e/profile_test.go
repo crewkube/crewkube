@@ -26,7 +26,7 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-const profiles = `apiVersion: crewkube.com/v1alpha1
+const profiles = `apiVersion: crewkube.com/v1beta1
 kind: AgentProfile
 metadata:
   name: small
@@ -40,7 +40,7 @@ spec:
     budget:
       maxModelCalls: 7
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: profiled

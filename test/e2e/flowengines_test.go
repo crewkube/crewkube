@@ -80,7 +80,7 @@ var _ = Describe("Flow engines", Ordered, func() {
 	}
 	start := func(flow string) string {
 		cmd := exec.Command("kubectl", "-n", agentNS, "create", "-o", "name", "-f", "-")
-		cmd.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1alpha1","kind":"FlowRun","metadata":{"generateName":"` +
+		cmd.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1beta1","kind":"FlowRun","metadata":{"generateName":"` +
 			flow + `-"},"spec":{"flow":"` + flow + `","input":{"id":"INC-5"}}}`)
 		out, err := utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred())

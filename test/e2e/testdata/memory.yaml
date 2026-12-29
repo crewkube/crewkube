@@ -44,7 +44,7 @@ spec:
     - port: 80
       targetPort: 8080
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: memory-model
@@ -53,7 +53,7 @@ spec:
   type: openai-compatible
   url: http://memory-model/v1
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentMemory
 metadata:
   name: customer
@@ -76,7 +76,7 @@ spec:
       mode: read
 ---
 # Records that expire after 5 seconds.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentMemory
 metadata:
   name: scratch
@@ -96,7 +96,7 @@ spec:
       mode: read
 ---
 # Searched by meaning: the fake model's embeddings, stored with pgvector.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentMemory
 metadata:
   name: notes
@@ -121,7 +121,7 @@ spec:
           app: memory-reader
       mode: read
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: writer
@@ -144,7 +144,7 @@ spec:
     - name: notes
       mode: readWrite
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: reader
@@ -169,7 +169,7 @@ spec:
     - name: faq
 ---
 # Not granted by the memory: never rolled out.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: nosy
@@ -190,7 +190,7 @@ metadata:
   name: knowledge-sync
   namespace: crewkube-demo
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentKnowledge
 metadata:
   name: faq
@@ -208,7 +208,7 @@ spec:
           app: memory-reader
 ---
 # Not granted by the knowledge: never rolled out.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: loner

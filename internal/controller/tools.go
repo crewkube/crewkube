@@ -30,36 +30,36 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/schema"
 )
 
 // references are the objects an Agent names that exist, by name: what effectiveConfig resolves against.
 type references struct {
-	skills        map[string]*crewkubev1alpha1.Skill
-	agents        map[string]*crewkubev1alpha1.Agent
+	skills        map[string]*crewkubev1beta1.Skill
+	agents        map[string]*crewkubev1beta1.Agent
 	services      map[string]*corev1.Service
-	toolProviders map[string]*crewkubev1alpha1.ToolProvider
+	toolProviders map[string]*crewkubev1beta1.ToolProvider
 	// sessionStore is the namespace's ready StateStore serving sessions, for an Agent with sessions.
-	sessionStore *crewkubev1alpha1.StateStore
+	sessionStore *crewkubev1beta1.StateStore
 	// runStore is the namespace's ready StateStore serving runs; runsClaimed tells whether one claims them.
-	runStore    *crewkubev1alpha1.StateStore
+	runStore    *crewkubev1beta1.StateStore
 	runsClaimed bool
 	// artifactStore is the namespace's ready StateStore serving artifacts; artifactsClaimed whether one claims them.
-	artifactStore    *crewkubev1alpha1.StateStore
+	artifactStore    *crewkubev1beta1.StateStore
 	artifactsClaimed bool
 	// memories are the AgentMemories the Agent names that exist; memoryStore the ready store serving memory.
-	memories    map[string]*crewkubev1alpha1.AgentMemory
-	memoryStore *crewkubev1alpha1.StateStore
+	memories    map[string]*crewkubev1beta1.AgentMemory
+	memoryStore *crewkubev1beta1.StateStore
 	// knowledge are the AgentKnowledges the Agent names that exist; their records are in memoryStore.
-	knowledge map[string]*crewkubev1alpha1.AgentKnowledge
+	knowledge map[string]*crewkubev1beta1.AgentKnowledge
 	// embedders are the ModelProviders that vector memories and knowledge name for their embeddings, those that exist.
-	embedders map[string]*crewkubev1alpha1.ModelProvider
+	embedders map[string]*crewkubev1beta1.ModelProvider
 	// policies are the AgentPolicies that cover the Agent; namespaceAgents the namespace's Agents, read
 	// when a caller names Agents by label.
-	policies        []crewkubev1alpha1.AgentPolicy
-	namespaceAgents []crewkubev1alpha1.Agent
+	policies        []crewkubev1beta1.AgentPolicy
+	namespaceAgents []crewkubev1beta1.Agent
 	// issuers names the trusted issuers of user tokens that allowedCallers[].issuer may name.
 	issuers []string
 }
@@ -68,12 +68,12 @@ type references struct {
 const peerTokenFile = "peer-token"
 
 // interfacesOf returns an Agent's interfaces, the default ask/v1 when it declares none (decision 7).
-func interfacesOf(spec *crewkubev1alpha1.AgentSpec) []crewkubev1alpha1.Interface {
+func interfacesOf(spec *crewkubev1beta1.AgentSpec) []crewkubev1beta1.Interface {
 	if len(spec.Interfaces) > 0 {
 		return spec.Interfaces
 	}
 	out := jsonOf(askOutput)
-	return []crewkubev1alpha1.Interface{{
+	return []crewkubev1beta1.Interface{{
 		Name: defaultInterface, Version: "v1", Description: "Answer a prompt with text.", AllowedCallers: spec.Callers,
 		InputSchema: jsonOf(askInput), OutputSchema: &out,
 	}}
@@ -82,7 +82,7 @@ func interfacesOf(spec *crewkubev1alpha1.AgentSpec) []crewkubev1alpha1.Interface
 // addTools resolves every tool's target into the gate's tool configuration (0001 §3, Tools): a peer
 // Agent's interface and version must exist, a Service and its port must exist, and every schema must
 // compile. Addresses come from Service identity; nothing waits for Pods or calls a target.
-func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error {
+func (e *effective) addTools(a *crewkubev1beta1.Agent, refs *references) error {
 	compiler := schema.NewCompiler()
 	// Every gate gets the peer token: a policy can require a guard agent without a Pod change (0001 §7.4).
 	e.toolAudiences = map[string]string{peerTokenFile: "crewkube.com/" + a.Namespace}
@@ -112,7 +112,7 @@ func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error 
 			if !ok {
 				return notFound("Agent %s does not exist in namespace %s", target.Name, a.Namespace)
 			}
-			i := slices.IndexFunc(interfacesOf(&peer.Spec), func(in crewkubev1alpha1.Interface) bool {
+			i := slices.IndexFunc(interfacesOf(&peer.Spec), func(in crewkubev1beta1.Interface) bool {
 				return in.Name == name && in.Version == version
 			})
 			if i < 0 {
@@ -177,13 +177,13 @@ func (e *effective) addTools(a *crewkubev1alpha1.Agent, refs *references) error 
 
 // addToolSearch turns tool search on when the Agent declares more tools than its threshold (0001 §3).
 // Pinned tools must be declared.
-func (e *effective) addToolSearch(a *crewkubev1alpha1.Agent) error {
+func (e *effective) addToolSearch(a *crewkubev1beta1.Agent) error {
 	s := a.Spec.ToolSearch
 	if s == nil {
 		return nil
 	}
 	for _, name := range s.Pinned {
-		if !slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool { return t.Name == name }) {
+		if !slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1beta1.Tool) bool { return t.Name == name }) {
 			return &invalidSpec{reasonInvalidTool, "toolSearch: pinned tool " + name + " is not declared"}
 		}
 	}
@@ -195,7 +195,7 @@ func (e *effective) addToolSearch(a *crewkubev1alpha1.Agent) error {
 
 // addToolProviderTool resolves one tool of a ToolProvider: it must exist, admit the Agent, and be ready
 // for its current generation, whose resolved address the gate calls (0003 §3).
-func (e *effective) addToolProviderTool(a *crewkubev1alpha1.Agent, t crewkubev1alpha1.Tool, refs *references, gt *gate.Tool) error {
+func (e *effective) addToolProviderTool(a *crewkubev1beta1.Agent, t crewkubev1beta1.Tool, refs *references, gt *gate.Tool) error {
 	target := t.Target.ToolProvider
 	p, ok := refs.toolProviders[target.Name]
 	if !ok {
@@ -215,7 +215,7 @@ func (e *effective) addToolProviderTool(a *crewkubev1alpha1.Agent, t crewkubev1a
 		return &invalidSpec{"ToolProviderNotReady", msg}
 	}
 	gt.URL = p.Status.Address
-	if p.Spec.Protocol == crewkubev1alpha1.ProtocolA2A {
+	if p.Spec.Protocol == crewkubev1beta1.ProtocolA2A {
 		// An agent card describes skills in words only, so the Agent says what the model sends.
 		if target.InputSchema == nil {
 			return &invalidSpec{"InputSchemaRequired", fmt.Sprintf("tool %s: a tool on an A2A ToolProvider needs an inputSchema", t.Name)}
@@ -268,13 +268,13 @@ func agentCardURL(endpoint string) string {
 
 // resolveTargets reads the Agents and Services the Agent's tools name; missing ones are left out for
 // addTools to report.
-func (r *AgentReconciler) resolveTargets(ctx context.Context, a *crewkubev1alpha1.Agent, refs *references) error {
-	refs.agents, refs.services = map[string]*crewkubev1alpha1.Agent{}, map[string]*corev1.Service{}
-	refs.toolProviders = map[string]*crewkubev1alpha1.ToolProvider{}
+func (r *AgentReconciler) resolveTargets(ctx context.Context, a *crewkubev1beta1.Agent, refs *references) error {
+	refs.agents, refs.services = map[string]*crewkubev1beta1.Agent{}, map[string]*corev1.Service{}
+	refs.toolProviders = map[string]*crewkubev1beta1.ToolProvider{}
 	tools := slices.Clone(a.Spec.Tools)
 	for _, name := range slices.Concat(guardAgents(&a.Spec), policyGuardAgents(refs.policies)) { // looked up like a peer
-		tools = append(tools, crewkubev1alpha1.Tool{Name: "guard " + name,
-			Target: crewkubev1alpha1.ToolTarget{Agent: &crewkubev1alpha1.AgentTarget{Name: name}}})
+		tools = append(tools, crewkubev1beta1.Tool{Name: "guard " + name,
+			Target: crewkubev1beta1.ToolTarget{Agent: &crewkubev1beta1.AgentTarget{Name: name}}})
 	}
 	for _, t := range tools {
 		var obj client.Object
@@ -282,11 +282,11 @@ func (r *AgentReconciler) resolveTargets(ctx context.Context, a *crewkubev1alpha
 		switch {
 		case t.Target.ToolProvider != nil:
 			name = t.Target.ToolProvider.Name
-			p := &crewkubev1alpha1.ToolProvider{}
+			p := &crewkubev1beta1.ToolProvider{}
 			refs.toolProviders[name], obj = p, p
 		case t.Target.Agent != nil:
 			name = t.Target.Agent.Name
-			peer := &crewkubev1alpha1.Agent{}
+			peer := &crewkubev1beta1.Agent{}
 			refs.agents[name], obj = peer, peer
 		case t.Target.Service != nil:
 			name = t.Target.Service.ServiceRef.Name
@@ -327,14 +327,14 @@ func (r *AgentReconciler) resolveTargets(ctx context.Context, a *crewkubev1alpha
 // agentsCalling maps an Agent, a Service, or a ToolProvider to the Agents of its namespace whose tools target it, so a
 // changed interface or a Service that appears reaches its callers.
 func (r *AgentReconciler) agentsCalling(ctx context.Context, o client.Object) []reconcile.Request {
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
 		return nil
 	}
-	_, isAgent := o.(*crewkubev1alpha1.Agent)
+	_, isAgent := o.(*crewkubev1beta1.Agent)
 	policyGuard := false // a guard a policy requires reaches every Agent: the policies decide whom it covers
 	if isAgent {
-		var policies crewkubev1alpha1.AgentPolicyList
+		var policies crewkubev1beta1.AgentPolicyList
 		if err := r.List(ctx, &policies, client.InNamespace(o.GetNamespace())); err != nil {
 			return nil
 		}
@@ -344,11 +344,11 @@ func (r *AgentReconciler) agentsCalling(ctx context.Context, o client.Object) []
 	for _, a := range agents.Items {
 		// Agents that allow callers by label must see an Agent appear, change labels, or go.
 		byLabel := isAgent && a.Name != o.GetName() && callsByLabel(&a.Spec)
-		if policyGuard || byLabel || slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool {
+		if policyGuard || byLabel || slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1beta1.Tool) bool {
 			switch o.(type) {
 			case *corev1.Service:
 				return t.Target.Service != nil && t.Target.Service.ServiceRef.Name == o.GetName()
-			case *crewkubev1alpha1.ToolProvider:
+			case *crewkubev1beta1.ToolProvider:
 				return t.Target.ToolProvider != nil && t.Target.ToolProvider.Name == o.GetName()
 			}
 			return t.Target.Agent != nil && t.Target.Agent.Name == o.GetName()

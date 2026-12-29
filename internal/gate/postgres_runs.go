@@ -29,7 +29,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // Run store timings in PostgreSQL: a gate marks its Pod alive every podBeat; a Running run whose Pod was
@@ -62,9 +62,9 @@ func NewPostgresRunStore(ctx context.Context, cfg *StoreConfig, namespace, pod s
 	return s, nil
 }
 
-func (s *postgresRuns) Create(ctx context.Context, run *crewkubev1alpha1.AgentRun) error {
+func (s *postgresRuns) Create(ctx context.Context, run *crewkubev1beta1.AgentRun) error {
 	c := run.DeepCopy()
-	c.Status = crewkubev1alpha1.AgentRunStatus{}
+	c.Status = crewkubev1beta1.AgentRunStatus{}
 	c.CreationTimestamp = metav1.Time{}
 	doc, err := json.Marshal(c)
 	if err != nil {
@@ -72,7 +72,7 @@ func (s *postgresRuns) Create(ctx context.Context, run *crewkubev1alpha1.AgentRu
 	}
 	tag, err := s.db.Exec(ctx, `INSERT INTO runs (name, agent, phase, doc, version, created)
 		VALUES ($1, $2, $3, $4, 1, now()) ON CONFLICT (name) DO NOTHING`,
-		c.Name, c.Labels[crewkubev1alpha1.RunLabelAgent], c.Labels[RunLabelPhase], doc)
+		c.Name, c.Labels[crewkubev1beta1.RunLabelAgent], c.Labels[RunLabelPhase], doc)
 	if err != nil {
 		return err
 	}
@@ -82,7 +82,7 @@ func (s *postgresRuns) Create(ctx context.Context, run *crewkubev1alpha1.AgentRu
 	return nil
 }
 
-func (s *postgresRuns) Get(ctx context.Context, name string) (*crewkubev1alpha1.AgentRun, error) {
+func (s *postgresRuns) Get(ctx context.Context, name string) (*crewkubev1beta1.AgentRun, error) {
 	var doc []byte
 	var version int64
 	var created time.Time
@@ -96,8 +96,8 @@ func (s *postgresRuns) Get(ctx context.Context, name string) (*crewkubev1alpha1.
 	return decodeRun(doc, version, created)
 }
 
-func decodeRun(doc []byte, version int64, created time.Time) (*crewkubev1alpha1.AgentRun, error) {
-	var r crewkubev1alpha1.AgentRun
+func decodeRun(doc []byte, version int64, created time.Time) (*crewkubev1beta1.AgentRun, error) {
+	var r crewkubev1beta1.AgentRun
 	if err := json.Unmarshal(doc, &r); err != nil {
 		return nil, err
 	}
@@ -113,7 +113,7 @@ func (s *postgresRuns) List(ctx context.Context, selector string) ([]RunMeta, er
 	if err != nil {
 		return nil, err
 	}
-	agent, _ := sel.RequiresExactMatch(crewkubev1alpha1.RunLabelAgent)
+	agent, _ := sel.RequiresExactMatch(crewkubev1beta1.RunLabelAgent)
 	rows, err := s.db.Query(ctx, `SELECT name, version, created, doc->'metadata'->'labels' FROM runs
 		WHERE $1 = '' OR agent = $1`, agent)
 	if err != nil {
@@ -135,7 +135,7 @@ func (s *postgresRuns) List(ctx context.Context, selector string) ([]RunMeta, er
 	return out, rows.Err()
 }
 
-func (s *postgresRuns) SetPhase(ctx context.Context, name, resourceVersion string, phase crewkubev1alpha1.RunPhase,
+func (s *postgresRuns) SetPhase(ctx context.Context, name, resourceVersion string, phase crewkubev1beta1.RunPhase,
 	annotations map[string]string) error {
 	meta := map[string]any{keyLabels: map[string]any{RunLabelPhase: string(phase)}}
 	if len(annotations) > 0 {
@@ -231,7 +231,7 @@ func (s *postgresRuns) Checkpoint(ctx context.Context, name string) (json.RawMes
 // shortcut: polls (one query per watch every 500 ms) rather than LISTEN/NOTIFY, which would hold a
 // connection per watch; switch when many run event streams are open at once.
 func (s *postgresRuns) Watch(ctx context.Context, name, resourceVersion string,
-	changed func(*crewkubev1alpha1.AgentRun) bool) (bool, error) {
+	changed func(*crewkubev1beta1.AgentRun) bool) (bool, error) {
 	t := time.NewTicker(watchPoll)
 	defer t.Stop()
 	for {
@@ -325,13 +325,13 @@ func (s *postgresRuns) interrupt(ctx context.Context, name, detail string) error
 	if err != nil {
 		return err
 	}
-	phase := crewkubev1alpha1.RunInterrupted
+	phase := crewkubev1beta1.RunInterrupted
 	now := metav1.Now()
-	timeline := append(r.Status.Timeline, crewkubev1alpha1.TimelineEntry{Time: now, Phase: phase})
+	timeline := append(r.Status.Timeline, crewkubev1beta1.TimelineEntry{Time: now, Phase: phase})
 	err = s.patch(ctx, name, r.ResourceVersion, map[string]any{
 		keyMetadata: map[string]any{keyLabels: map[string]any{RunLabelPhase: string(phase)}},
 		"status": map[string]any{fieldPhase: phase, fieldCompletion: now, fieldTimeline: timeline,
-			fieldError: crewkubev1alpha1.RunError{Code: string(phase), Detail: detail}}})
+			fieldError: crewkubev1beta1.RunError{Code: string(phase), Detail: detail}}})
 	if errors.Is(err, errRunConflict) || errors.Is(err, errRunNotFound) {
 		return nil // changed meanwhile: the next sweep looks again
 	}

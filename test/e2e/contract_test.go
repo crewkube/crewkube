@@ -25,7 +25,7 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-const ticketContract = `apiVersion: crewkube.com/v1alpha1
+const ticketContract = `apiVersion: crewkube.com/v1beta1
 kind: InterfaceContract
 metadata:
   name: answer-ticket
@@ -39,7 +39,7 @@ spec:
 %s`
 
 func contractAgent(name string, versions ...string) string {
-	out := fmt.Sprintf(`apiVersion: crewkube.com/v1alpha1
+	out := fmt.Sprintf(`apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: %s

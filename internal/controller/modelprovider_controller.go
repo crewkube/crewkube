@@ -38,7 +38,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // ModelProviderReconciler checks each ModelProvider of a namespace, keeps the namespace's model
@@ -61,18 +61,18 @@ type ModelProviderReconciler struct {
 // Reconcile handles the namespace of the request.
 func (r *ModelProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	ns := req.Namespace
-	var providers crewkubev1alpha1.ModelProviderList
+	var providers crewkubev1beta1.ModelProviderList
 	if err := r.List(ctx, &providers, client.InNamespace(ns)); err != nil {
 		return ctrl.Result{}, err
 	}
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(ns)); err != nil {
 		return ctrl.Result{}, err
 	}
 	withProfiles(ctx, r.Client, agents.Items)
 
 	conds := map[string]metav1.Condition{}
-	var gatewayed []*crewkubev1alpha1.ModelProvider
+	var gatewayed []*crewkubev1beta1.ModelProvider
 	for i := range providers.Items {
 		p := &providers.Items[i]
 		reason, msg, err := r.check(ctx, p)
@@ -84,7 +84,7 @@ func (r *ModelProviderReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 			gatewayed = append(gatewayed, p)
 		}
 	}
-	slices.SortFunc(gatewayed, func(a, b *crewkubev1alpha1.ModelProvider) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(gatewayed, func(a, b *crewkubev1beta1.ModelProvider) int { return strings.Compare(a.Name, b.Name) })
 	longestRun := defaultTimeout
 	for _, a := range agents.Items {
 		if l := a.Spec.Limits; l != nil && l.Budget != nil && l.Budget.MaxDuration != nil &&
@@ -132,7 +132,7 @@ func (r *ModelProviderReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 
 // check returns why a provider cannot be used ("" when it can): its credential must name a key of a
 // Secret that allows the provider in its usable-by annotation (0001 §7.2).
-func (r *ModelProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1.ModelProvider) (string, string, error) {
+func (r *ModelProviderReconciler) check(ctx context.Context, p *crewkubev1beta1.ModelProvider) (string, string, error) {
 	ref := p.Spec.CredentialRef
 	if ref == nil {
 		return "", "", nil
@@ -157,7 +157,7 @@ func (r *ModelProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1
 
 // syncGateway applies the namespace's model gateway for the providers that need it, or removes it
 // when none does, and says whether it has an available replica.
-func (r *ModelProviderReconciler) syncGateway(ctx context.Context, ns string, providers []*crewkubev1alpha1.ModelProvider,
+func (r *ModelProviderReconciler) syncGateway(ctx context.Context, ns string, providers []*crewkubev1beta1.ModelProvider,
 	longestRun time.Duration) (bool, error) {
 	if len(providers) == 0 {
 		for _, o := range gatewayObjects(ns) {
@@ -199,9 +199,9 @@ func (r *ModelProviderReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	isGateway := predicate.NewPredicateFuncs(func(o client.Object) bool { return o.GetName() == gatewayName })
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("modelprovider").
-		Watches(&crewkubev1alpha1.ModelProvider{}, toNamespace).
-		Watches(&crewkubev1alpha1.Agent{}, toNamespace).
-		Watches(&crewkubev1alpha1.AgentProfile{}, toNamespace).
+		Watches(&crewkubev1beta1.ModelProvider{}, toNamespace).
+		Watches(&crewkubev1beta1.Agent{}, toNamespace).
+		Watches(&crewkubev1beta1.AgentProfile{}, toNamespace).
 		Watches(&appsv1.Deployment{}, toNamespace, builder.WithPredicates(isGateway)).
 		Watches(&corev1.Secret{}, toNamespace, builder.OnlyMetadata).
 		Complete(r)

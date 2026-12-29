@@ -66,7 +66,7 @@ tools:
 An MCP server is used by many agents, so its connection is written once, in a `ToolProvider`, and agents name it:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ToolProvider
 metadata:
   name: incident-tools

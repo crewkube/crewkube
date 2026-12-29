@@ -29,7 +29,7 @@ import (
 
 	"github.com/google/cel-go/cel"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // Guardrails (0001 §3): checks of an interface's input and output that the gate enforces for every
@@ -133,7 +133,7 @@ type guard struct {
 type guards struct{ input, output, toolResults []guard }
 
 // GuardKey is how a guardrail names its guard agent in File.Guards: "agent/interface/version".
-func GuardKey(r crewkubev1alpha1.Guardrail) string {
+func GuardKey(r crewkubev1beta1.Guardrail) string {
 	name, version := r.Interface, r.Version
 	if name == "" {
 		name = "check"
@@ -150,11 +150,11 @@ type askGuard func(target string, value json.RawMessage) (allow bool, reason str
 var celEnv, _ = cel.NewEnv(cel.Variable("self", cel.DynType))
 
 // compileGuardrails checks and compiles guardrails; the operator uses it to refuse invalid ones.
-func compileGuardrails(g *crewkubev1alpha1.Guardrails) (*guards, error) {
+func compileGuardrails(g *crewkubev1beta1.Guardrails) (*guards, error) {
 	if g == nil {
 		return nil, nil
 	}
-	compile := func(point string, list []crewkubev1alpha1.Guardrail) ([]guard, error) {
+	compile := func(point string, list []crewkubev1beta1.Guardrail) ([]guard, error) {
 		out := make([]guard, 0, len(list))
 		for i, r := range list {
 			c := guard{name: r.Check, action: r.Action}
@@ -245,7 +245,7 @@ func compileGuardrails(g *crewkubev1alpha1.Guardrails) (*guards, error) {
 }
 
 // CheckGuardrails reports why an interface's guardrails are invalid, if they are.
-func CheckGuardrails(g *crewkubev1alpha1.Guardrails) error {
+func CheckGuardrails(g *crewkubev1beta1.Guardrails) error {
 	_, err := compileGuardrails(g)
 	return err
 }

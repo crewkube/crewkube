@@ -1,5 +1,5 @@
 # Skills and the agents that use them, next to the demo's fake model.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: incident-triage
@@ -12,7 +12,7 @@ spec:
     severity-scale.md: |
       critical: customer-facing outage or data loss
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: release-checklist
@@ -24,7 +24,7 @@ spec:
     scripts/check.sh: |
       echo ok
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: log-review
@@ -36,7 +36,7 @@ spec:
     tools:
       - summarizeLogs
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: broken
@@ -47,7 +47,7 @@ spec:
   files:
     ../outside.md: x
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: skilled
@@ -62,7 +62,7 @@ spec:
   callers:
     - serviceAccount: caller
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: scripted
@@ -77,7 +77,7 @@ spec:
   callers:
     - serviceAccount: caller
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: needs-tool
@@ -92,7 +92,7 @@ spec:
   callers:
     - serviceAccount: caller
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: uses-broken

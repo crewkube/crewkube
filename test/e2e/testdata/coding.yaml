@@ -43,7 +43,7 @@ spec:
     - port: 80
       targetPort: 8080
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: coding-model
@@ -97,7 +97,7 @@ spec:
       port: 80
       targetPort: 8080
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ToolProvider
 metadata:
   name: repo
@@ -108,7 +108,7 @@ spec:
     name: repo-mcp
     port: http
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: coder

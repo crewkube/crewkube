@@ -25,7 +25,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // TestKnowledgeAccess: a missing or ungranting knowledge, a name shared with a memory or a tool, and a
@@ -33,20 +33,20 @@ import (
 func TestKnowledgeAccess(t *testing.T) {
 	a := testAgent()
 	a.Labels = map[string]string{"app": "support"}
-	a.Spec.Knowledge = []crewkubev1alpha1.KnowledgeRef{{Name: "billing"}}
-	store := &crewkubev1alpha1.StateStore{Spec: crewkubev1alpha1.StateStoreSpec{Type: crewkubev1alpha1.StateStorePostgreSQL,
+	a.Spec.Knowledge = []crewkubev1beta1.KnowledgeRef{{Name: "billing"}}
+	store := &crewkubev1beta1.StateStore{Spec: crewkubev1beta1.StateStoreSpec{Type: crewkubev1beta1.StateStorePostgreSQL,
 		URL: "postgresql://pg.data.svc:5432/crewkube", Username: "crewkube_shop",
-		CredentialRef: crewkubev1alpha1.SecretKeyRef{Name: "pg", Key: "password"}}}
-	billing := &crewkubev1alpha1.AgentKnowledge{Name: "billing", Namespace: "shop", Spec: crewkubev1alpha1.AgentKnowledgeSpec{
+		CredentialRef: crewkubev1beta1.SecretKeyRef{Name: "pg", Key: "password"}}}
+	billing := &crewkubev1beta1.AgentKnowledge{Name: "billing", Namespace: "shop", Spec: crewkubev1beta1.AgentKnowledgeSpec{
 		Description: "Plans and prices.",
-		Retention:   &crewkubev1alpha1.KnowledgeRetention{TTL: metav1.Duration{Duration: time.Hour}},
-		Editors:     []crewkubev1alpha1.KnowledgeEditor{{ServiceAccount: "billing-sync"}},
-		Access:      []crewkubev1alpha1.KnowledgeAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": "support"}}}},
+		Retention:   &crewkubev1beta1.KnowledgeRetention{TTL: metav1.Duration{Duration: time.Hour}},
+		Editors:     []crewkubev1beta1.KnowledgeEditor{{ServiceAccount: "billing-sync"}},
+		Access:      []crewkubev1beta1.KnowledgeAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": "support"}}}},
 	}}
-	memories := map[string]*crewkubev1alpha1.AgentMemory{}
-	add := func(k *crewkubev1alpha1.AgentKnowledge, s *crewkubev1alpha1.StateStore) (*effective, string) {
+	memories := map[string]*crewkubev1beta1.AgentMemory{}
+	add := func(k *crewkubev1beta1.AgentKnowledge, s *crewkubev1beta1.StateStore) (*effective, string) {
 		e := &effective{toolSecrets: map[string]corev1.SecretKeySelector{}}
-		refs := &references{knowledge: map[string]*crewkubev1alpha1.AgentKnowledge{}, memories: memories, memoryStore: s}
+		refs := &references{knowledge: map[string]*crewkubev1beta1.AgentKnowledge{}, memories: memories, memoryStore: s}
 		if k != nil {
 			refs.knowledge[k.Name] = k
 		}
@@ -75,13 +75,13 @@ func TestKnowledgeAccess(t *testing.T) {
 		t.Errorf("granted: %q %+v", reason, e.gate.Knowledge)
 	}
 
-	a.Spec.Tools = []crewkubev1alpha1.Tool{{Name: "billing_lookup"}}
+	a.Spec.Tools = []crewkubev1beta1.Tool{{Name: "billing_lookup"}}
 	if _, reason := add(billing, store); reason != reasonInvalidTool {
 		t.Errorf("a tool with the knowledge's prefix: %q", reason)
 	}
 	a.Spec.Tools = nil
-	a.Spec.Memory = []crewkubev1alpha1.MemoryRef{{Name: "billing"}}
-	memories["billing"] = testMemory(crewkubev1alpha1.MemoryRead)
+	a.Spec.Memory = []crewkubev1beta1.MemoryRef{{Name: "billing"}}
+	memories["billing"] = testMemory(crewkubev1beta1.MemoryRead)
 	memories["billing"].Name = "billing"
 	if _, reason := add(billing, store); reason != reasonInvalidTool {
 		t.Errorf("a memory of the same name: %q", reason)

@@ -46,7 +46,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // Condition types and the field manager (0001 §8).
@@ -100,7 +100,7 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if err := r.tokenReview.sync(ctx, r.Client); err != nil {
 		logf.FromContext(ctx).Error(err, "Cannot update the TokenReview binding", "binding", tokenReviewBinding)
 	}
-	var a crewkubev1alpha1.Agent
+	var a crewkubev1beta1.Agent
 	if err := r.Get(ctx, req.NamespacedName, &a); err != nil {
 		if apierrors.IsNotFound(err) {
 			observeCompliance(req.NamespacedName, false, false)
@@ -215,15 +215,15 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	return ctrl.Result{RequeueAfter: recheck}, r.writeStatus(ctx, &a, status)
 }
 
-func (r *AgentReconciler) writeStatus(ctx context.Context, a *crewkubev1alpha1.Agent, status *crewkubev1alpha1.AgentStatus) error {
-	var evaluations crewkubev1alpha1.AgentEvaluationList
+func (r *AgentReconciler) writeStatus(ctx context.Context, a *crewkubev1beta1.Agent, status *crewkubev1beta1.AgentStatus) error {
+	var evaluations crewkubev1beta1.AgentEvaluationList
 	if err := r.List(ctx, &evaluations, client.InNamespace(a.Namespace)); err != nil {
 		return err
 	}
 	status.Evaluations = nil
 	for _, ev := range evaluations.Items {
 		if ev.Spec.Target.Agent == a.Name {
-			status.Evaluations = append(status.Evaluations, crewkubev1alpha1.AgentEvaluationResult{Name: ev.Name,
+			status.Evaluations = append(status.Evaluations, crewkubev1beta1.AgentEvaluationResult{Name: ev.Name,
 				Revision: ev.Status.Revision, Phase: ev.Status.Phase})
 		}
 	}
@@ -233,11 +233,11 @@ func (r *AgentReconciler) writeStatus(ctx context.Context, a *crewkubev1alpha1.A
 
 // resolve finds the agent's ModelProvider and builds the effective configuration.
 // It first fills in the Agent's profile, in memory.
-func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent) (*effective, error) {
+func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1beta1.Agent) (*effective, error) {
 	if err := applyProfile(ctx, r.Client, a); err != nil {
 		return nil, err
 	}
-	var p crewkubev1alpha1.ModelProvider
+	var p crewkubev1beta1.ModelProvider
 	err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Spec.Model.Provider}, &p)
 	if apierrors.IsNotFound(err) {
 		return nil, &invalidSpec{"ModelProviderNotFound", fmt.Sprintf("ModelProvider %s does not exist in namespace %s", a.Spec.Model.Provider, a.Namespace)}
@@ -254,9 +254,9 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 		}
 		return nil, &invalidSpec{"ModelProviderNotReady", msg}
 	}
-	skills := map[string]*crewkubev1alpha1.Skill{}
+	skills := map[string]*crewkubev1beta1.Skill{}
 	for _, ref := range a.Spec.Skills {
-		var sk crewkubev1alpha1.Skill
+		var sk crewkubev1beta1.Skill
 		err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: ref.Name}, &sk)
 		if apierrors.IsNotFound(err) {
 			continue // effectiveConfig reports it
@@ -271,7 +271,7 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 		return nil, err
 	}
 	if callsByLabel(&a.Spec) {
-		var list crewkubev1alpha1.AgentList
+		var list crewkubev1beta1.AgentList
 		if err := r.List(ctx, &list, client.InNamespace(a.Namespace)); err != nil {
 			return nil, err
 		}
@@ -285,10 +285,10 @@ func (r *AgentReconciler) resolve(ctx context.Context, a *crewkubev1alpha1.Agent
 			return nil, err
 		}
 	}
-	if refs.runStore, refs.runsClaimed, err = stateStore(ctx, r.Client, a.Namespace, crewkubev1alpha1.PurposeRuns); err != nil {
+	if refs.runStore, refs.runsClaimed, err = stateStore(ctx, r.Client, a.Namespace, crewkubev1beta1.PurposeRuns); err != nil {
 		return nil, err
 	}
-	refs.artifactStore, refs.artifactsClaimed, err = stateStore(ctx, r.Client, a.Namespace, crewkubev1alpha1.PurposeArtifacts)
+	refs.artifactStore, refs.artifactsClaimed, err = stateStore(ctx, r.Client, a.Namespace, crewkubev1beta1.PurposeArtifacts)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +368,7 @@ func (e *ownershipConflict) Error() string {
 }
 
 // apply server-side applies one generated object, owned by the Agent.
-func (r *AgentReconciler) apply(ctx context.Context, a *crewkubev1alpha1.Agent, o client.Object) error {
+func (r *AgentReconciler) apply(ctx context.Context, a *crewkubev1beta1.Agent, o client.Object) error {
 	return applyOwned(ctx, r.Client, a, "Agent", o)
 }
 
@@ -418,7 +418,7 @@ func toUnstructured(o client.Object) (*unstructured.Unstructured, error) {
 
 // removeOldConfigMaps deletes configuration ConfigMaps that neither the current configuration
 // nor any ReplicaSet with Pods still uses (0001 §8: retained while a workload revision references it).
-func (r *AgentReconciler) removeOldConfigMaps(ctx context.Context, a *crewkubev1alpha1.Agent, current string) error {
+func (r *AgentReconciler) removeOldConfigMaps(ctx context.Context, a *crewkubev1beta1.Agent, current string) error {
 	inUse := map[string]bool{current: true}
 	var rsList appsv1.ReplicaSetList
 	if err := r.List(ctx, &rsList, client.InNamespace(a.Namespace), client.MatchingLabels{labelAgent: a.Name}); err != nil {
@@ -448,7 +448,7 @@ func (r *AgentReconciler) removeOldConfigMaps(ctx context.Context, a *crewkubev1
 
 // removeDisruptionBudget deletes the agent's PodDisruptionBudget once it runs a single replica,
 // where a budget would block node drains (0001 §8: only when replicas > 1).
-func (r *AgentReconciler) removeDisruptionBudget(ctx context.Context, a *crewkubev1alpha1.Agent, e *effective) error {
+func (r *AgentReconciler) removeDisruptionBudget(ctx context.Context, a *crewkubev1beta1.Agent, e *effective) error {
 	if e.replicas > 1 {
 		return nil
 	}
@@ -467,7 +467,7 @@ func (r *AgentReconciler) removeDisruptionBudget(ctx context.Context, a *crewkub
 }
 
 // workloadReady reports whether the Deployment has rolled out and all replicas are available.
-func (r *AgentReconciler) workloadReady(ctx context.Context, a *crewkubev1alpha1.Agent) (bool, string, string) {
+func (r *AgentReconciler) workloadReady(ctx context.Context, a *crewkubev1beta1.Agent) (bool, string, string) {
 	var d appsv1.Deployment
 	if err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Name}, &d); err != nil {
 		return false, "NoWorkload", "the Deployment does not exist yet"
@@ -489,7 +489,7 @@ func (r *AgentReconciler) workloadReady(ctx context.Context, a *crewkubev1alpha1
 // SetupWithManager watches Agents, the objects they own, and the ModelProviders they name.
 func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.Agent{}).
+		For(&crewkubev1beta1.Agent{}).
 		Owns(&appsv1.Deployment{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.ServiceAccount{}).
@@ -499,27 +499,27 @@ func (r *AgentReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&rbacv1.Role{}).
 		Owns(&rbacv1.RoleBinding{}).
 		Watches(&eventsv1.Event{}, handler.EnqueueRequestsFromMapFunc(agentOfEvent)).
-		Watches(&crewkubev1alpha1.ModelProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsing)).
-		Watches(&crewkubev1alpha1.Skill{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingSkill)).
-		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
+		Watches(&crewkubev1beta1.ModelProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsing)).
+		Watches(&crewkubev1beta1.Skill{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingSkill)).
+		Watches(&crewkubev1beta1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
 		Watches(&corev1.Service{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
-		Watches(&crewkubev1alpha1.ToolProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
-		Watches(&crewkubev1alpha1.StateStore{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
-		Watches(&crewkubev1alpha1.AgentPolicy{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
-		Watches(&crewkubev1alpha1.AgentProfile{}, handler.EnqueueRequestsFromMapFunc(r.agentsNamingProfile)).
-		Watches(&crewkubev1alpha1.AgentMemory{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingMemory)).
-		Watches(&crewkubev1alpha1.AgentKnowledge{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingKnowledge)).
+		Watches(&crewkubev1beta1.ToolProvider{}, handler.EnqueueRequestsFromMapFunc(r.agentsCalling)).
+		Watches(&crewkubev1beta1.StateStore{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
+		Watches(&crewkubev1beta1.AgentPolicy{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
+		Watches(&crewkubev1beta1.AgentProfile{}, handler.EnqueueRequestsFromMapFunc(r.agentsNamingProfile)).
+		Watches(&crewkubev1beta1.AgentMemory{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingMemory)).
+		Watches(&crewkubev1beta1.AgentKnowledge{}, handler.EnqueueRequestsFromMapFunc(r.agentsUsingKnowledge)).
 		Watches(&discoveryv1.EndpointSlice{}, handler.EnqueueRequestsFromMapFunc(r.onDemandAgents)).
 		Watches(&nodev1.RuntimeClass{}, handler.EnqueueRequestsFromMapFunc(r.agentsWithRuntimeClass)).
-		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
-		Watches(&crewkubev1alpha1.AgentEvaluation{}, handler.EnqueueRequestsFromMapFunc(evaluatedAgent)).
+		Watches(&crewkubev1beta1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.agentsOfNamespace)).
+		Watches(&crewkubev1beta1.AgentEvaluation{}, handler.EnqueueRequestsFromMapFunc(evaluatedAgent)).
 		Named("agent").
 		Complete(r)
 }
 
 // evaluatedAgent maps an AgentEvaluation to its target, whose status lists it.
 func evaluatedAgent(_ context.Context, o client.Object) []reconcile.Request {
-	ev, ok := o.(*crewkubev1alpha1.AgentEvaluation)
+	ev, ok := o.(*crewkubev1beta1.AgentEvaluation)
 	if !ok {
 		return nil
 	}
@@ -528,14 +528,14 @@ func evaluatedAgent(_ context.Context, o client.Object) []reconcile.Request {
 
 // agentsUsingSkill maps a Skill to the Agents of its namespace that name it.
 func (r *AgentReconciler) agentsUsingSkill(ctx context.Context, o client.Object) []reconcile.Request {
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
 		logf.FromContext(ctx).Error(err, "listing agents for a Skill")
 		return nil
 	}
 	var reqs []reconcile.Request
 	for _, a := range agents.Items {
-		if slices.ContainsFunc(a.Spec.Skills, func(ref crewkubev1alpha1.SkillRef) bool { return ref.Name == o.GetName() }) {
+		if slices.ContainsFunc(a.Spec.Skills, func(ref crewkubev1beta1.SkillRef) bool { return ref.Name == o.GetName() }) {
 			reqs = append(reqs, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&a)})
 		}
 	}
@@ -544,7 +544,7 @@ func (r *AgentReconciler) agentsUsingSkill(ctx context.Context, o client.Object)
 
 // agentsUsing maps a ModelProvider to the Agents of its namespace that name it, so files apply in any order.
 func (r *AgentReconciler) agentsUsing(ctx context.Context, o client.Object) []reconcile.Request {
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
 		logf.FromContext(ctx).Error(err, "listing agents for a ModelProvider")
 		return nil

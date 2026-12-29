@@ -1,7 +1,7 @@
 # The legal team's playbook: which positions the company accepts, and which need a lawyer. The
 # model sees only the description until it loads the skill. Publish it as an OCI artifact once it
 # changes often (see README, "Adapt it").
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: contract-playbook

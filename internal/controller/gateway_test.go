@@ -26,7 +26,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
@@ -52,11 +52,11 @@ func TestViaGateway(t *testing.T) {
 	if viaGateway(p) {
 		t.Error("an in-cluster provider without a key is called directly")
 	}
-	p.Spec.CredentialRef = &crewkubev1alpha1.SecretKeyRef{Name: "k", Key: "k"}
+	p.Spec.CredentialRef = &crewkubev1beta1.SecretKeyRef{Name: "k", Key: "k"}
 	if !viaGateway(p) {
 		t.Error("a key needs the gateway")
 	}
-	if !viaGateway(&crewkubev1alpha1.ModelProvider{Spec: crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderGemini}}) {
+	if !viaGateway(&crewkubev1beta1.ModelProvider{Spec: crewkubev1beta1.ModelProviderSpec{Type: crewkubev1beta1.ProviderGemini}}) {
 		t.Error("a provider outside the cluster needs the gateway")
 	}
 }
@@ -79,7 +79,7 @@ func TestUsableBy(t *testing.T) {
 
 func TestEffectiveViaGateway(t *testing.T) {
 	p := testProvider()
-	p.Spec.CredentialRef = &crewkubev1alpha1.SecretKeyRef{Name: "k", Key: "k"}
+	p.Spec.CredentialRef = &crewkubev1beta1.SecretKeyRef{Name: "k", Key: "k"}
 	e, err := effectiveConfig(testAgent(), p, nil, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -98,19 +98,19 @@ func TestEffectiveViaGateway(t *testing.T) {
 // the protocol's route to the upstream through the gateway: chat/completions, or v1/messages for anthropic.
 func TestProviderTypes(t *testing.T) {
 	azure := "https://shop.openai.azure.com/openai/v1"
-	for typ, want := range map[crewkubev1alpha1.ModelProviderType]struct{ protocol, upstream, keyHeader, url string }{
-		crewkubev1alpha1.ProviderOpenAI:      {protocol.OpenAIChat, "https://api.openai.com/v1", keyAsBearer, ""},
-		crewkubev1alpha1.ProviderAzureOpenAI: {protocol.OpenAIChat, azure, "api-key", azure},
-		crewkubev1alpha1.ProviderGemini: {protocol.OpenAIChat,
+	for typ, want := range map[crewkubev1beta1.ModelProviderType]struct{ protocol, upstream, keyHeader, url string }{
+		crewkubev1beta1.ProviderOpenAI:      {protocol.OpenAIChat, "https://api.openai.com/v1", keyAsBearer, ""},
+		crewkubev1beta1.ProviderAzureOpenAI: {protocol.OpenAIChat, azure, "api-key", azure},
+		crewkubev1beta1.ProviderGemini: {protocol.OpenAIChat,
 			"https://generativelanguage.googleapis.com/v1beta/openai", keyAsBearer, ""},
-		crewkubev1alpha1.ProviderOpenAICompatible: {protocol.OpenAIChat, "https://llm.example.com/v1", keyAsBearer,
+		crewkubev1beta1.ProviderOpenAICompatible: {protocol.OpenAIChat, "https://llm.example.com/v1", keyAsBearer,
 			"https://llm.example.com/v1"},
-		crewkubev1alpha1.ProviderAnthropic: {protocol.AnthropicMessages, "https://api.anthropic.com", "x-api-key", ""},
+		crewkubev1beta1.ProviderAnthropic: {protocol.AnthropicMessages, "https://api.anthropic.com", "x-api-key", ""},
 	} {
 		t.Run(string(typ), func(t *testing.T) {
 			p := testProvider()
 			p.Spec.Type, p.Spec.URL = typ, want.url
-			p.Spec.CredentialRef = &crewkubev1alpha1.SecretKeyRef{Name: "k", Key: "k"}
+			p.Spec.CredentialRef = &crewkubev1beta1.SecretKeyRef{Name: "k", Key: "k"}
 			e, err := effectiveConfig(testAgent(), p, nil, "r")
 			if err != nil {
 				t.Fatal(err)
@@ -118,7 +118,7 @@ func TestProviderTypes(t *testing.T) {
 			if e.agent.Model.Protocol != want.protocol {
 				t.Errorf("protocol %q, want %q", e.agent.Model.Protocol, want.protocol)
 			}
-			objs, err := renderGateway("shop", []*crewkubev1alpha1.ModelProvider{p}, time.Minute, testCluster)
+			objs, err := renderGateway("shop", []*crewkubev1beta1.ModelProvider{p}, time.Minute, testCluster)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -137,16 +137,16 @@ func TestProviderTypes(t *testing.T) {
 }
 
 func TestRenderGateway(t *testing.T) {
-	openai := &crewkubev1alpha1.ModelProvider{Name: "openai", Namespace: "shop",
-		Spec: crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderOpenAI,
-			CredentialRef: &crewkubev1alpha1.SecretKeyRef{Name: "openai-key", Key: "api-key"}}}
-	litellm := &crewkubev1alpha1.ModelProvider{Name: "litellm", Namespace: "shop",
-		Spec: crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderOpenAICompatible,
-			URL: "http://litellm.gateways.svc:4000/v1", CredentialRef: &crewkubev1alpha1.SecretKeyRef{Name: "litellm", Key: "key"}}}
-	azure := &crewkubev1alpha1.ModelProvider{Name: "azure", Namespace: "shop",
-		Spec: crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderAzureOpenAI,
+	openai := &crewkubev1beta1.ModelProvider{Name: "openai", Namespace: "shop",
+		Spec: crewkubev1beta1.ModelProviderSpec{Type: crewkubev1beta1.ProviderOpenAI,
+			CredentialRef: &crewkubev1beta1.SecretKeyRef{Name: "openai-key", Key: "api-key"}}}
+	litellm := &crewkubev1beta1.ModelProvider{Name: "litellm", Namespace: "shop",
+		Spec: crewkubev1beta1.ModelProviderSpec{Type: crewkubev1beta1.ProviderOpenAICompatible,
+			URL: "http://litellm.gateways.svc:4000/v1", CredentialRef: &crewkubev1beta1.SecretKeyRef{Name: "litellm", Key: "key"}}}
+	azure := &crewkubev1beta1.ModelProvider{Name: "azure", Namespace: "shop",
+		Spec: crewkubev1beta1.ModelProviderSpec{Type: crewkubev1beta1.ProviderAzureOpenAI,
 			URL: "https://res.openai.azure.com:8443/openai/v1"}}
-	objs, err := renderGateway("shop", []*crewkubev1alpha1.ModelProvider{azure, litellm, openai}, 90*time.Second, testCluster)
+	objs, err := renderGateway("shop", []*crewkubev1beta1.ModelProvider{azure, litellm, openai}, 90*time.Second, testCluster)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestRenderGateway(t *testing.T) {
 		t.Errorf("only the ports of providers outside the cluster are open to any address: %v", outside)
 	}
 
-	again, _ := renderGateway("shop", []*crewkubev1alpha1.ModelProvider{azure, litellm}, time.Minute, testCluster)
+	again, _ := renderGateway("shop", []*crewkubev1beta1.ModelProvider{azure, litellm}, time.Minute, testCluster)
 	if again[4].(*appsv1.Deployment).Spec.Template.Annotations[annotationDigest] == d.Spec.Template.Annotations[annotationDigest] {
 		t.Error("a changed provider list must roll the gateway out")
 	}

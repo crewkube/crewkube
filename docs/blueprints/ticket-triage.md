@@ -19,7 +19,7 @@ A helpdesk receives tickets for billing, technical problems, accounts, and sales
 ## The resources
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: local
@@ -29,7 +29,7 @@ spec:
   url: http://vllm.ai.svc:8000/v1      # in the cluster; no key needed
   capabilities: [tokenProbabilities]   # vLLM returns them; needed for minConfidence
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: ticket-triage

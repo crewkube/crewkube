@@ -25,7 +25,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4/jwt"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
@@ -61,7 +61,7 @@ func TestResumeFromCheckpoint(t *testing.T) {
 	tok := token(t, e.key, nil)
 	_, id, _ := asyncCall(t, e, tok, nil)
 	work(t, e.gate)
-	waitPhase(t, e, tok, id, crewkubev1alpha1.RunSucceeded)
+	waitPhase(t, e, tok, id, crewkubev1beta1.RunSucceeded)
 	if cp, _ := store.(CheckpointStore).Checkpoint(t.Context(), id); !strings.Contains(string(cp), "input") {
 		t.Fatalf("checkpoint: %s", cp)
 	}
@@ -85,7 +85,7 @@ func TestResumeFromCheckpoint(t *testing.T) {
 	if status, code := resume(t, e, tok, id); status != http.StatusAccepted {
 		t.Fatalf("resume: %d %s", status, code)
 	}
-	v := waitPhase(t, e, tok, id, crewkubev1alpha1.RunSucceeded)
+	v := waitPhase(t, e, tok, id, crewkubev1beta1.RunSucceeded)
 	if !strings.Contains(string(v.Output), "resumed") || len(v.Timeline) <= len(before.Status.Timeline) ||
 		v.Error != nil {
 		t.Errorf("resumed run: %+v", v)
@@ -104,7 +104,7 @@ func TestResumeNeedsCheckpoints(t *testing.T) {
 	e := newEnv(t, options{runs: store, pod: "pod-a"}, fakemodel.Reply{Text: "done"})
 	tok := token(t, e.key, nil)
 	_, id, _ := asyncCall(t, e, tok, nil)
-	_ = store.SetPhase(t.Context(), id, "", crewkubev1alpha1.RunInterrupted, nil)
+	_ = store.SetPhase(t.Context(), id, "", crewkubev1beta1.RunInterrupted, nil)
 	if status, code := resume(t, e, tok, id); status != http.StatusConflict || code != protocol.ResumeUnsupported {
 		t.Errorf("resume without checkpoints: %d %s", status, code)
 	}

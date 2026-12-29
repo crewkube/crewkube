@@ -25,7 +25,7 @@ A guardrail runs on every request. A policy never runs itself: CrewKube merges i
 ## Define a policy
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentPolicy
 metadata:
   name: production

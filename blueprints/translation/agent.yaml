@@ -6,7 +6,7 @@ metadata:
 ---
 # Translates product texts and keeps the glossary. The locale list in the schema is the contract:
 # the gate refuses any other locale before a model is called.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: translator

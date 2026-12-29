@@ -230,7 +230,7 @@ var _ = Describe("Model gateway", Ordered, func() {
 	})
 
 	It("refuses a direct apply by a user who cannot read the referenced Secret", func() {
-		provider := fmt.Sprintf(`{"apiVersion":"crewkube.com/v1alpha1","kind":"ModelProvider",`+
+		provider := fmt.Sprintf(`{"apiVersion":"crewkube.com/v1beta1","kind":"ModelProvider",`+
 			`"metadata":{"name":"sneaky","namespace":"%s"},"spec":{"type":"openai",`+
 			`"credentialRef":{"name":"keyed-model-key","key":"api-key"}}}`, agentNS)
 		cmd := exec.Command("kubectl", "create", "--as=system:serviceaccount:"+agentNS+":stranger", "-f", "-")
@@ -240,7 +240,7 @@ var _ = Describe("Model gateway", Ordered, func() {
 	})
 
 	It("refuses a Skill whose pull secret its author cannot read", func() {
-		skill := fmt.Sprintf(`{"apiVersion":"crewkube.com/v1alpha1","kind":"Skill",`+
+		skill := fmt.Sprintf(`{"apiVersion":"crewkube.com/v1beta1","kind":"Skill",`+
 			`"metadata":{"name":"sneaky","namespace":"%s"},"spec":{"source":{"oci":{`+
 			`"reference":"registry.skills.svc:5000/team/skill@sha256:%s","pullSecretRef":{"name":"keyed-model-key"}}}}}`,
 			agentNS, strings.Repeat("0", 64))

@@ -1,14 +1,14 @@
 # AgentEvaluation
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentEvaluation
 ```
 
 Checks one interface of one Agent against a dataset of cases, the way tests check code. A schema guarantees the structure of an answer; an evaluation measures whether the answer is right. It runs as a Kubernetes Job, never as a permanent service, and runs again on its own whenever the Agent's revision changes, so a model change or a prompt edit shows its regressions.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentEvaluation
 metadata:
   name: triage-quality
@@ -151,7 +151,7 @@ A run that does not pass also creates a Warning Event on the Agent. The Agent's 
 An [AgentPolicy](agentpolicy.md) with `evaluations.required: true` lets a covered Agent roll out a new configuration, its first one included, only after every AgentEvaluation of it with `rerun: OnRevision` passed on that configuration:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentPolicy
 metadata:
   name: evaluated

@@ -27,7 +27,7 @@ import (
 	"net/url"
 	"time"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // RunLabelPhase mirrors an AgentRun's phase in a label, so replicas find queued runs with a
@@ -52,20 +52,20 @@ type RunMeta struct {
 
 // RunStore keeps an agent's async runs (0001 §6.2), shared by all its replicas.
 type RunStore interface {
-	Create(ctx context.Context, run *crewkubev1alpha1.AgentRun) error
-	Get(ctx context.Context, name string) (*crewkubev1alpha1.AgentRun, error)
+	Create(ctx context.Context, run *crewkubev1beta1.AgentRun) error
+	Get(ctx context.Context, name string) (*crewkubev1beta1.AgentRun, error)
 	// List lists the metadata of the namespace's runs that match the label selector.
 	List(ctx context.Context, selector string) ([]RunMeta, error)
 	// SetPhase sets the phase label, with labels and annotations; with a resource version it applies
 	// only if the run has not changed since, else errRunConflict: that is how a replica claims a run.
-	SetPhase(ctx context.Context, name, resourceVersion string, phase crewkubev1alpha1.RunPhase, annotations map[string]string) error
+	SetPhase(ctx context.Context, name, resourceVersion string, phase crewkubev1beta1.RunPhase, annotations map[string]string) error
 	// PatchStatus merges status into the run's status.
 	PatchStatus(ctx context.Context, name string, status map[string]any) error
 	// RequestCancel asks the replica that runs it to stop.
 	RequestCancel(ctx context.Context, name string) error
 	// Watch calls changed with every version of the run after resourceVersion until changed answers
 	// true (done), the run is deleted (done), or the watch ends, as watches do after a while.
-	Watch(ctx context.Context, name, resourceVersion string, changed func(*crewkubev1alpha1.AgentRun) bool) (bool, error)
+	Watch(ctx context.Context, name, resourceVersion string, changed func(*crewkubev1beta1.AgentRun) bool) (bool, error)
 }
 
 // CheckpointStore is a RunStore that also keeps a runner's checkpoints (0002 §3.6): the PostgreSQL one.
@@ -86,7 +86,7 @@ func NewKubernetesRunStore(apiURL, caFile, tokenFile, namespace string) (RunStor
 	if err != nil {
 		return nil, err
 	}
-	return &kubeRunStore{client: client, base: apiURL + "/apis/crewkube.com/v1alpha1/namespaces/" + namespace + "/agentruns"}, nil
+	return &kubeRunStore{client: client, base: apiURL + "/apis/crewkube.com/v1beta1/namespaces/" + namespace + "/agentruns"}, nil
 }
 
 func (s *kubeRunStore) do(ctx context.Context, method, path, contentType string, body any, accept string, out any) error {
@@ -129,13 +129,13 @@ func (s *kubeRunStore) do(ctx context.Context, method, path, contentType string,
 
 const mergePatch = "application/merge-patch+json"
 
-func (s *kubeRunStore) Create(ctx context.Context, run *crewkubev1alpha1.AgentRun) error {
-	run.APIVersion, run.Kind = crewkubev1alpha1.GroupVersion.String(), "AgentRun"
+func (s *kubeRunStore) Create(ctx context.Context, run *crewkubev1beta1.AgentRun) error {
+	run.APIVersion, run.Kind = crewkubev1beta1.GroupVersion.String(), "AgentRun"
 	return s.do(ctx, http.MethodPost, "", "application/json", run, "", nil)
 }
 
-func (s *kubeRunStore) Get(ctx context.Context, name string) (*crewkubev1alpha1.AgentRun, error) {
-	var run crewkubev1alpha1.AgentRun
+func (s *kubeRunStore) Get(ctx context.Context, name string) (*crewkubev1beta1.AgentRun, error) {
+	var run crewkubev1beta1.AgentRun
 	if err := s.do(ctx, http.MethodGet, "/"+url.PathEscape(name), "", nil, "", &run); err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func (s *kubeRunStore) List(ctx context.Context, selector string) ([]RunMeta, er
 	return out, nil
 }
 
-func (s *kubeRunStore) SetPhase(ctx context.Context, name, resourceVersion string, phase crewkubev1alpha1.RunPhase,
+func (s *kubeRunStore) SetPhase(ctx context.Context, name, resourceVersion string, phase crewkubev1beta1.RunPhase,
 	annotations map[string]string) error {
 	meta := map[string]any{keyLabels: map[string]string{RunLabelPhase: string(phase)}}
 	if resourceVersion != "" {
@@ -188,7 +188,7 @@ func (s *kubeRunStore) RequestCancel(ctx context.Context, name string) error {
 }
 
 func (s *kubeRunStore) Watch(ctx context.Context, name, resourceVersion string,
-	changed func(*crewkubev1alpha1.AgentRun) bool) (bool, error) {
+	changed func(*crewkubev1beta1.AgentRun) bool) (bool, error) {
 	q := url.Values{"watch": {"1"}, "fieldSelector": {"metadata.name=" + name}, "resourceVersion": {resourceVersion},
 		"timeoutSeconds": {"300"}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+"?"+q.Encode(), nil)
@@ -207,8 +207,8 @@ func (s *kubeRunStore) Watch(ctx context.Context, name, resourceVersion string,
 	events := json.NewDecoder(resp.Body)
 	for {
 		var e struct {
-			Type   string                    `json:"type"`
-			Object crewkubev1alpha1.AgentRun `json:"object"`
+			Type   string                   `json:"type"`
+			Object crewkubev1beta1.AgentRun `json:"object"`
 		}
 		switch err := events.Decode(&e); {
 		case errors.Is(err, io.EOF):

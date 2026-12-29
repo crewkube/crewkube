@@ -22,7 +22,7 @@ import (
 
 	"github.com/google/cel-go/cel"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // Variables of Flow expressions (0001 §3, Expressions). All are dynamic: their shapes are the steps'
@@ -44,7 +44,7 @@ var Env, _ = cel.NewEnv(
 
 // Check finds what makes a Flow invalid before any run: duplicate or unknown step names, a cycle, and
 // expressions that do not compile. Targets are the operator's to check.
-func Check(spec *crewkubev1alpha1.FlowSpec) error {
+func Check(spec *crewkubev1beta1.FlowSpec) error {
 	names := map[string]bool{}
 	for _, s := range spec.Steps {
 		if names[s.Name] {
@@ -74,7 +74,7 @@ func Check(spec *crewkubev1alpha1.FlowSpec) error {
 	return nil
 }
 
-func checkStep(s *crewkubev1alpha1.FlowStep) error {
+func checkStep(s *crewkubev1beta1.FlowStep) error {
 	exprs := []string{s.When, s.ForEach}
 	if s.Route != nil {
 		exprs = append(exprs, s.Route.On)
@@ -113,7 +113,7 @@ func compileInput(raw []byte) error {
 
 // Order lists the step indexes so that every step comes after the steps it depends on, keeping the
 // written order where it can. A cycle is an error.
-func Order(steps []crewkubev1alpha1.FlowStep) ([]int, error) {
+func Order(steps []crewkubev1beta1.FlowStep) ([]int, error) {
 	done := map[string]bool{}
 	order := make([]int, 0, len(steps))
 	for len(order) < len(steps) {

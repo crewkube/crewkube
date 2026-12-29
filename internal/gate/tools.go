@@ -33,7 +33,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/schema"
 )
@@ -407,7 +407,7 @@ func failingStatus(status int) string {
 }
 
 // toolEntry is a tool call's timeline entry: target, idempotency key, status, and duration, never payloads.
-func toolEntry(t *tool, current *run, n int64, started time.Time, status int32, peerRunID string) crewkubev1alpha1.TimelineEntry {
-	return crewkubev1alpha1.TimelineEntry{Tool: t.Name, IdempotencyKey: fmt.Sprintf("%s-%d", current.id, n),
+func toolEntry(t *tool, current *run, n int64, started time.Time, status int32, peerRunID string) crewkubev1beta1.TimelineEntry {
+	return crewkubev1beta1.TimelineEntry{Tool: t.Name, IdempotencyKey: fmt.Sprintf("%s-%d", current.id, n),
 		Status: status, DurationMs: time.Since(started).Milliseconds(), PeerRunID: peerRunID}
 }

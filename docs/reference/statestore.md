@@ -1,14 +1,14 @@
 # StateStore
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: StateStore
 ```
 
 One connection to a Redis or PostgreSQL server, or an S3-compatible object store, that holds the state of its namespace's agents: sessions, long-term memory, and knowledge on either server, asynchronous runs on PostgreSQL, and [artifacts](#artifacts) on S3. Agents need no field: an Agent with a session-enabled interface uses the store serving `sessions`. Unlike a ToolProvider, the operator connects to the store itself, to check it before any data lands.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: StateStore
 metadata:
   name: sessions

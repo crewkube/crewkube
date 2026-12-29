@@ -5,7 +5,7 @@ metadata:
   name: web-forms
 ---
 # Rates a lead after looking up the company in the CRM, so sales calls the best leads first.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: lead-qualifier

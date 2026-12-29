@@ -207,7 +207,7 @@ var _ = Describe("Egress", Ordered, func() {
 			return strings.TrimSpace(out)
 		}
 		in("patch", "toolprovider", "carrier", "--type=merge", "-p", `{"spec":{"url":"https://`+ip+`:8443/mcp"}}`)
-		applyStdin(`{"apiVersion":"crewkube.com/v1alpha1","kind":"ModelProvider","metadata":{"name":"model","namespace":"logistics"},` +
+		applyStdin(`{"apiVersion":"crewkube.com/v1beta1","kind":"ModelProvider","metadata":{"name":"model","namespace":"logistics"},` +
 			`"spec":{"type":"openai-compatible","url":"http://fakemodel.` + agentNS + `/v1"}}`)
 		waitAgentReadyIn("logistics", "shipment-exceptions")
 
@@ -247,7 +247,7 @@ metadata:
 stringData:
   key: outside-key
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ToolProvider
 metadata:
   name: outside
@@ -302,7 +302,7 @@ spec:
     - port: 80
       targetPort: 8080
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: egress-model
@@ -311,7 +311,7 @@ spec:
   type: openai-compatible
   url: http://fakemodel-egress/v1
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: researcher

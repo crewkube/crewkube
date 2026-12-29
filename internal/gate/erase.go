@@ -29,7 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // EraseFile is the configuration of the gate's -erase mode, which kubectl crewkube user writes: one
@@ -67,11 +67,11 @@ type EraseCounts struct {
 
 // Export is one user's data in a namespace's stores, as the store keeps it.
 type Export struct {
-	User          string                      `json:"user"`
-	Issuer        string                      `json:"issuer,omitempty"`
-	Sessions      []ExportedSession           `json:"sessions"`
-	Runs          []crewkubev1alpha1.AgentRun `json:"runs"`
-	MemoryRecords []ExportedMemoryRecord      `json:"memoryRecords"`
+	User          string                     `json:"user"`
+	Issuer        string                     `json:"issuer,omitempty"`
+	Sessions      []ExportedSession          `json:"sessions"`
+	Runs          []crewkubev1beta1.AgentRun `json:"runs"`
+	MemoryRecords []ExportedMemoryRecord     `json:"memoryRecords"`
 }
 
 // ExportedSession is one session the user owns or spoke in.
@@ -125,7 +125,7 @@ func Erase(ctx context.Context, f *EraseFile) (EraseCounts, *Export, error) {
 	var export *Export
 	if f.Export {
 		export = &Export{User: f.User, Issuer: f.Issuer, Sessions: []ExportedSession{},
-			Runs: []crewkubev1alpha1.AgentRun{}, MemoryRecords: []ExportedMemoryRecord{}}
+			Runs: []crewkubev1beta1.AgentRun{}, MemoryRecords: []ExportedMemoryRecord{}}
 	}
 	user := userKey(f.Issuer, f.User)
 	if f.Sessions != nil {
@@ -275,7 +275,7 @@ func eraseRuns(ctx context.Context, tx pgx.Tx, f *EraseFile, export *Export, cou
 		if err := rows.Scan(&raw); err != nil {
 			return err
 		}
-		var run crewkubev1alpha1.AgentRun
+		var run crewkubev1beta1.AgentRun
 		if err := json.Unmarshal(raw, &run); err != nil {
 			return err
 		}

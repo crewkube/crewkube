@@ -43,7 +43,7 @@ spec:
     - port: 80
       targetPort: 8080
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: logprobs-model
@@ -53,7 +53,7 @@ spec:
   url: http://fakemodel-logprobs/v1
   capabilities: [tokenProbabilities]
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: triage-sure
@@ -77,7 +77,7 @@ spec:
       allowedCallers:
         - serviceAccount: caller
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: triage-strict
@@ -101,7 +101,7 @@ spec:
       allowedCallers:
         - serviceAccount: caller
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: triage-plain

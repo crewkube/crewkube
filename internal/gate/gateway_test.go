@@ -40,7 +40,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -246,11 +246,11 @@ func TestReadGatewayFile(t *testing.T) {
 }
 
 func TestProviderAdmits(t *testing.T) {
-	p := &crewkubev1alpha1.ModelProvider{}
+	p := &crewkubev1beta1.ModelProvider{}
 	if ok, _ := ProviderAdmits(p, nil); !ok {
 		t.Error("no access list admits every Agent")
 	}
-	p.Spec.Access = []crewkubev1alpha1.ProviderAccess{
+	p.Spec.Access = []crewkubev1beta1.ProviderAccess{
 		{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}}},
 		{AgentSelector: metav1.LabelSelector{MatchExpressions: []metav1.LabelSelectorRequirement{
 			{Key: "tier", Operator: metav1.LabelSelectorOpIn, Values: []string{"gold"}}}}},
@@ -279,51 +279,51 @@ func TestKubernetesAdmitter(t *testing.T) {
 			return
 		}
 		objects := map[string]any{
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/agents/triage": crewkubev1alpha1.Agent{
+			"/apis/crewkube.com/v1beta1/namespaces/shop/agents/triage": crewkubev1beta1.Agent{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"team": "support"}},
-				Spec:       crewkubev1alpha1.AgentSpec{Model: crewkubev1alpha1.ModelRef{Provider: "openai"}},
+				Spec:       crewkubev1beta1.AgentSpec{Model: crewkubev1beta1.ModelRef{Provider: "openai"}},
 			},
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/agents/sales": crewkubev1alpha1.Agent{
+			"/apis/crewkube.com/v1beta1/namespaces/shop/agents/sales": crewkubev1beta1.Agent{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"team": "sales"}},
-				Spec:       crewkubev1alpha1.AgentSpec{Model: crewkubev1alpha1.ModelRef{Provider: "openai"}},
+				Spec:       crewkubev1beta1.AgentSpec{Model: crewkubev1beta1.ModelRef{Provider: "openai"}},
 			},
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/agents/profiled": crewkubev1alpha1.Agent{
+			"/apis/crewkube.com/v1beta1/namespaces/shop/agents/profiled": crewkubev1beta1.Agent{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"team": "support"}},
-				Spec:       crewkubev1alpha1.AgentSpec{Profile: "small"},
+				Spec:       crewkubev1beta1.AgentSpec{Profile: "small"},
 			},
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/agents/noter": crewkubev1alpha1.Agent{
+			"/apis/crewkube.com/v1beta1/namespaces/shop/agents/noter": crewkubev1beta1.Agent{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"team": "support"}},
-				Spec: crewkubev1alpha1.AgentSpec{Model: crewkubev1alpha1.ModelRef{Provider: "openai"},
-					Memory: []crewkubev1alpha1.MemoryRef{{Name: "closed"}, {Name: "notes"}}},
+				Spec: crewkubev1beta1.AgentSpec{Model: crewkubev1beta1.ModelRef{Provider: "openai"},
+					Memory: []crewkubev1beta1.MemoryRef{{Name: "closed"}, {Name: "notes"}}},
 			},
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/agents/reader": crewkubev1alpha1.Agent{
+			"/apis/crewkube.com/v1beta1/namespaces/shop/agents/reader": crewkubev1beta1.Agent{
 				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"team": "support"}},
-				Spec: crewkubev1alpha1.AgentSpec{Model: crewkubev1alpha1.ModelRef{Provider: "openai"},
-					Knowledge: []crewkubev1alpha1.KnowledgeRef{{Name: "missing"}, {Name: "faq"}}},
+				Spec: crewkubev1beta1.AgentSpec{Model: crewkubev1beta1.ModelRef{Provider: "openai"},
+					Knowledge: []crewkubev1beta1.KnowledgeRef{{Name: "missing"}, {Name: "faq"}}},
 			},
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/agentknowledges/faq": crewkubev1alpha1.AgentKnowledge{
-				Spec: crewkubev1alpha1.AgentKnowledgeSpec{Embedding: &crewkubev1alpha1.MemoryEmbedding{Provider: "embedder"},
-					Access: []crewkubev1alpha1.KnowledgeAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}}}}},
+			"/apis/crewkube.com/v1beta1/namespaces/shop/agentknowledges/faq": crewkubev1beta1.AgentKnowledge{
+				Spec: crewkubev1beta1.AgentKnowledgeSpec{Embedding: &crewkubev1beta1.MemoryEmbedding{Provider: "embedder"},
+					Access: []crewkubev1beta1.KnowledgeAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}}}}},
 			},
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/agentmemories/notes": crewkubev1alpha1.AgentMemory{
-				Spec: crewkubev1alpha1.AgentMemorySpec{Embedding: &crewkubev1alpha1.MemoryEmbedding{Provider: "embedder"},
-					Access: []crewkubev1alpha1.MemoryAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}}}}},
+			"/apis/crewkube.com/v1beta1/namespaces/shop/agentmemories/notes": crewkubev1beta1.AgentMemory{
+				Spec: crewkubev1beta1.AgentMemorySpec{Embedding: &crewkubev1beta1.MemoryEmbedding{Provider: "embedder"},
+					Access: []crewkubev1beta1.MemoryAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}}}}},
 			},
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/agentmemories/closed": crewkubev1alpha1.AgentMemory{
-				Spec: crewkubev1alpha1.AgentMemorySpec{Embedding: &crewkubev1alpha1.MemoryEmbedding{Provider: "other"},
-					Access: []crewkubev1alpha1.MemoryAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "sales"}}}}},
+			"/apis/crewkube.com/v1beta1/namespaces/shop/agentmemories/closed": crewkubev1beta1.AgentMemory{
+				Spec: crewkubev1beta1.AgentMemorySpec{Embedding: &crewkubev1beta1.MemoryEmbedding{Provider: "other"},
+					Access: []crewkubev1beta1.MemoryAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "sales"}}}}},
 			},
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/modelproviders/embedder": crewkubev1alpha1.ModelProvider{},
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/modelproviders/other":    crewkubev1alpha1.ModelProvider{},
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/agentprofiles/small": crewkubev1alpha1.AgentProfile{
-				Spec: crewkubev1alpha1.AgentProfileSpec{Model: &crewkubev1alpha1.ModelRef{Provider: "openai"}},
+			"/apis/crewkube.com/v1beta1/namespaces/shop/modelproviders/embedder": crewkubev1beta1.ModelProvider{},
+			"/apis/crewkube.com/v1beta1/namespaces/shop/modelproviders/other":    crewkubev1beta1.ModelProvider{},
+			"/apis/crewkube.com/v1beta1/namespaces/shop/agentprofiles/small": crewkubev1beta1.AgentProfile{
+				Spec: crewkubev1beta1.AgentProfileSpec{Model: &crewkubev1beta1.ModelRef{Provider: "openai"}},
 			},
-			"/apis/crewkube.com/v1alpha1/namespaces/shop/modelproviders/openai": crewkubev1alpha1.ModelProvider{
-				Spec: crewkubev1alpha1.ModelProviderSpec{Access: []crewkubev1alpha1.ProviderAccess{
+			"/apis/crewkube.com/v1beta1/namespaces/shop/modelproviders/openai": crewkubev1beta1.ModelProvider{
+				Spec: crewkubev1beta1.ModelProviderSpec{Access: []crewkubev1beta1.ProviderAccess{
 					{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}}}}},
 			},
 		}
-		if r.URL.Path == "/apis/crewkube.com/v1alpha1/namespaces/shop/agents/flaky" {
+		if r.URL.Path == "/apis/crewkube.com/v1beta1/namespaces/shop/agents/flaky" {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}

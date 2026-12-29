@@ -32,7 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -157,7 +157,7 @@ func runJob(t *corev1.PodTemplate, run string) *batchv1.Job {
 // queuedRuns are the names of the agent's Accepted runs, oldest first: AgentRuns, or rows of the
 // namespace's PostgreSQL run store.
 func queuedRuns(ctx context.Context, c, apiReader client.Reader, namespace, agent string) ([]string, error) {
-	store, claimed, err := stateStore(ctx, c, namespace, crewkubev1alpha1.PurposeRuns)
+	store, claimed, err := stateStore(ctx, c, namespace, crewkubev1beta1.PurposeRuns)
 	if err != nil {
 		return nil, err
 	}
@@ -167,12 +167,12 @@ func queuedRuns(ctx context.Context, c, apiReader client.Reader, namespace, agen
 		}
 		return postgresQueued(ctx, apiReader, store, agent)
 	}
-	var runs crewkubev1alpha1.AgentRunList
+	var runs crewkubev1beta1.AgentRunList
 	if err := c.List(ctx, &runs, client.InNamespace(namespace), client.MatchingLabels{
-		crewkubev1alpha1.RunLabelAgent: agent, gate.RunLabelPhase: string(crewkubev1alpha1.RunAccepted)}); err != nil {
+		crewkubev1beta1.RunLabelAgent: agent, gate.RunLabelPhase: string(crewkubev1beta1.RunAccepted)}); err != nil {
 		return nil, err
 	}
-	slices.SortFunc(runs.Items, func(a, b crewkubev1alpha1.AgentRun) int {
+	slices.SortFunc(runs.Items, func(a, b crewkubev1beta1.AgentRun) int {
 		if c := a.CreationTimestamp.Compare(b.CreationTimestamp.Time); c != 0 {
 			return c
 		}
@@ -185,7 +185,7 @@ func queuedRuns(ctx context.Context, c, apiReader client.Reader, namespace, agen
 	return names, nil
 }
 
-func postgresQueued(ctx context.Context, apiReader client.Reader, s *crewkubev1alpha1.StateStore, agent string) ([]string, error) {
+func postgresQueued(ctx context.Context, apiReader client.Reader, s *crewkubev1beta1.StateStore, agent string) ([]string, error) {
 	conn, err := connectRunStore(ctx, apiReader, s)
 	if err != nil {
 		return nil, err
@@ -211,7 +211,7 @@ func postgresQueued(ctx context.Context, apiReader client.Reader, s *crewkubev1a
 }
 
 // removeOtherModes deletes what the agent's former workload mode needed.
-func (r *AgentReconciler) removeOtherModes(ctx context.Context, a *crewkubev1alpha1.Agent, e *effective) error {
+func (r *AgentReconciler) removeOtherModes(ctx context.Context, a *crewkubev1beta1.Agent, e *effective) error {
 	if e.onDemand == nil {
 		if err := r.removeOnDemand(ctx, a); err != nil {
 			return err
@@ -224,7 +224,7 @@ func (r *AgentReconciler) removeOtherModes(ctx context.Context, a *crewkubev1alp
 }
 
 // removeRunTemplate deletes the run template of an agent that left Job mode; its Jobs go with it.
-func (r *AgentReconciler) removeRunTemplate(ctx context.Context, a *crewkubev1alpha1.Agent) error {
+func (r *AgentReconciler) removeRunTemplate(ctx context.Context, a *crewkubev1beta1.Agent) error {
 	var t corev1.PodTemplate
 	err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Name + runTemplateSuffix}, &t)
 	if apierrors.IsNotFound(err) {

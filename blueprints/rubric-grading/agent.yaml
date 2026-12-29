@@ -6,7 +6,7 @@ metadata:
 ---
 # Suggests a grade with feedback per criterion. The teacher sees the suggestion and decides: the
 # agent never publishes a grade.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: grader

@@ -1,7 +1,7 @@
 # Reads the logs behind an alert, decides how urgent it is, and posts a summary for the on-call
 # team. A decision interface answers with one option and a reason; every run's timeline shows the
 # log queries it made.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: log-monitor

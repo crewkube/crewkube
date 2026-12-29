@@ -7,7 +7,7 @@ metadata:
 ---
 # Answers employees' HR questions. The employee's identity goes to the leave service, never into
 # the prompt: the model cannot look up anyone else, whatever the question says.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: hr-assistant

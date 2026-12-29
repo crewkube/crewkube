@@ -29,11 +29,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // FlowRunPath is where the API server sends FlowRun admission reviews.
-const FlowRunPath = "/validate-crewkube-com-v1alpha1-flowrun"
+const FlowRunPath = "/validate-crewkube-com-v1beta1-flowrun"
 
 // Kubernetes is the issuer of a user context that names a Kubernetes user (proposal 0005 §2.3).
 const Kubernetes = "kubernetes"
@@ -52,7 +52,7 @@ type FlowRunValidator struct {
 
 // Handle checks a create or an update of a FlowRun's spec and annotations; status updates do not come here.
 func (v *FlowRunValidator) Handle(ctx context.Context, req admission.Request) admission.Response {
-	var run, old crewkubev1alpha1.FlowRun
+	var run, old crewkubev1beta1.FlowRun
 	if err := decode(req, &run, &old); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
@@ -81,7 +81,7 @@ func (v *FlowRunValidator) Handle(ctx context.Context, req admission.Request) ad
 	if len(added) == 0 {
 		return admission.Allowed("")
 	}
-	var f crewkubev1alpha1.Flow
+	var f crewkubev1beta1.Flow
 	if err := v.Client.Get(ctx, client.ObjectKey{Namespace: run.Namespace, Name: run.Spec.Flow}, &f); err != nil {
 		return admission.Errored(http.StatusInternalServerError, err)
 	}
@@ -97,23 +97,23 @@ func (v *FlowRunValidator) Handle(ctx context.Context, req admission.Request) ad
 			return admission.Denied("step " + a.Step + " is decided already")
 		}
 		given[a.Step] = true
-		i := slices.IndexFunc(f.Spec.Steps, func(s crewkubev1alpha1.FlowStep) bool { return s.Name == a.Step })
+		i := slices.IndexFunc(f.Spec.Steps, func(s crewkubev1beta1.FlowStep) bool { return s.Name == a.Step })
 		if i < 0 || f.Spec.Steps[i].Approval == nil {
 			return admission.Denied("step " + a.Step + " is no approval step of Flow " + f.Name)
 		}
 		if !approver(f.Spec.Steps[i].Approval.Approvers, req.UserInfo.Username, req.UserInfo.Groups) {
 			return admission.Denied(fmt.Sprintf("%s is no approver of step %s", req.UserInfo.Username, a.Step))
 		}
-		j := slices.IndexFunc(old.Status.Steps, func(s crewkubev1alpha1.FlowStepStatus) bool { return s.Name == a.Step })
-		if j < 0 || old.Status.Steps[j].Phase != crewkubev1alpha1.StepAwaitingApproval {
+		j := slices.IndexFunc(old.Status.Steps, func(s crewkubev1beta1.FlowStepStatus) bool { return s.Name == a.Step })
+		if j < 0 || old.Status.Steps[j].Phase != crewkubev1beta1.StepAwaitingApproval {
 			return admission.Denied("step " + a.Step + " is not waiting for approval")
 		}
 	}
 	return admission.Allowed("")
 }
 
-func approver(approvers []crewkubev1alpha1.Approver, user string, groups []string) bool {
-	return slices.ContainsFunc(approvers, func(a crewkubev1alpha1.Approver) bool {
+func approver(approvers []crewkubev1beta1.Approver, user string, groups []string) bool {
+	return slices.ContainsFunc(approvers, func(a crewkubev1beta1.Approver) bool {
 		return a.User != "" && a.User == user || a.Group != "" && slices.Contains(groups, a.Group)
 	})
 }
@@ -127,6 +127,6 @@ func sameJSON(a, b *apiextensionsv1.JSON) bool {
 	return bytes.Equal(cx.Bytes(), cy.Bytes())
 }
 
-func sameUser(a, b *crewkubev1alpha1.FlowRunUser) bool {
+func sameUser(a, b *crewkubev1beta1.FlowRunUser) bool {
 	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }

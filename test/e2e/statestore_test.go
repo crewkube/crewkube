@@ -35,7 +35,7 @@ import (
 
 // stateStore is a StateStore serving sessions from the test Redis as user.
 func stateStore(name, user, secret string) string {
-	return `apiVersion: crewkube.com/v1alpha1
+	return `apiVersion: crewkube.com/v1beta1
 kind: StateStore
 metadata:
   name: ` + name + `
@@ -243,7 +243,7 @@ var _ = Describe("StateStore", Ordered, func() {
 	})
 
 	It("Async and Run events on PostgreSQL: runs are rows in the namespace's schema, read through the gate", func() {
-		applyStdin(`apiVersion: crewkube.com/v1alpha1
+		applyStdin(`apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: pgasync
@@ -433,7 +433,9 @@ spec:
 			}, "1m", "3s").Should(Equal("200"))
 		}
 		const carol = "partition_key = 'user:' || chr(10) || 'carol'"
-		Eventually(func() string { return sql("SELECT count(*) > 0 FROM crewkube_crewkube_demo.memory_records WHERE " + carol) },
+		Eventually(func() string {
+			return sql("SELECT count(*) > 0 FROM crewkube_crewkube_demo.memory_records WHERE " + carol)
+		},
 			"1m", "2s").Should(Equal("t"))
 
 		_, err := utils.Run(exec.Command("make", "build-plugin"))
@@ -452,7 +454,7 @@ spec:
 		Expect(export).To(ContainSubstring("hello from carol"), "the session")
 		Expect(export).To(ContainSubstring(`"memory": "customer"`))
 		Expect(export).NotTo(ContainSubstring("dave"))
-		Expect(sql("SELECT count(*) FROM crewkube_crewkube_demo.runs WHERE name = '" + id + "'")).To(Equal("1"), "export changes nothing")
+		Expect(sql("SELECT count(*) FROM crewkube_crewkube_demo.runs WHERE name = '"+id+"'")).To(Equal("1"), "export changes nothing")
 
 		Expect(plugin("erase", "--username", "carol", "-n", agentNS)).
 			To(MatchRegexp(`erased in namespace crewkube-demo: 1 sessions, 1 runs, [1-9][0-9]* memory records`))
@@ -464,7 +466,9 @@ spec:
 		Expect(sql("SELECT count(*) FROM crewkube_crewkube_demo.runs WHERE doc->'spec'->>'user' = 'dave'")).To(Equal("1"))
 		Expect(sql("SELECT count(*) FROM crewkube_crewkube_demo.sessions WHERE record->>'owner' LIKE '%dave'")).To(Equal("1"))
 		// The Job named the user: it is gone with its Pod.
-		Eventually(func() string { return kubectl("get", "jobs,pods", "-l", "app.kubernetes.io/name=crewkube-user", "-o", "name") },
+		Eventually(func() string {
+			return kubectl("get", "jobs,pods", "-l", "app.kubernetes.io/name=crewkube-user", "-o", "name")
+		},
 			"1m", "2s").ShouldNot(ContainSubstring("crewkube-user-"))
 	})
 
@@ -584,7 +588,7 @@ func redisMemoryStore(name, user string) string {
 
 // postgresStore is a StateStore serving the purposes from the test PostgreSQL as the role.
 func postgresStore(name, role, secret string, serves ...string) string {
-	return `apiVersion: crewkube.com/v1alpha1
+	return `apiVersion: crewkube.com/v1beta1
 kind: StateStore
 metadata:
   name: ` + name + `

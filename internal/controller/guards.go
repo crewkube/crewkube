@@ -24,15 +24,15 @@ import (
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
 const reasonInvalidGuardrail = "InvalidGuardrail"
 
 // guardrailsOf lists every guardrail of the agent's interfaces, at every point.
-func guardrailsOf(spec *crewkubev1alpha1.AgentSpec) []crewkubev1alpha1.Guardrail {
-	var all []crewkubev1alpha1.Guardrail
+func guardrailsOf(spec *crewkubev1beta1.AgentSpec) []crewkubev1beta1.Guardrail {
+	var all []crewkubev1beta1.Guardrail
 	for _, in := range spec.Interfaces {
 		if g := in.Guardrails; g != nil {
 			all = slices.Concat(all, g.Input, g.Output, g.ToolResults)
@@ -42,7 +42,7 @@ func guardrailsOf(spec *crewkubev1alpha1.AgentSpec) []crewkubev1alpha1.Guardrail
 }
 
 // guardAgents names the guard agents the agent's guardrails call, sorted and once each.
-func guardAgents(spec *crewkubev1alpha1.AgentSpec) []string {
+func guardAgents(spec *crewkubev1beta1.AgentSpec) []string {
 	var names []string
 	for _, r := range guardrailsOf(spec) {
 		if r.Agent != "" && !slices.Contains(names, r.Agent) {
@@ -54,7 +54,7 @@ func guardAgents(spec *crewkubev1alpha1.AgentSpec) []string {
 }
 
 // addGuards resolves every guard agent the Agent's guardrails name (0001 §3).
-func (e *effective) addGuards(a *crewkubev1alpha1.Agent, refs *references) error {
+func (e *effective) addGuards(a *crewkubev1beta1.Agent, refs *references) error {
 	for _, r := range guardrailsOf(&a.Spec) {
 		if r.Agent == "" {
 			continue
@@ -73,7 +73,7 @@ func (e *effective) addGuards(a *crewkubev1alpha1.Agent, refs *references) error
 
 // resolveGuard checks a guard agent: it must exist, and its interface must answer {allow, reason}. The
 // gate calls it with the peer token, the namespace's audience, which every agent's gate has.
-func resolveGuard(a *crewkubev1alpha1.Agent, r crewkubev1alpha1.Guardrail, refs *references) (string, gate.Guard, error) {
+func resolveGuard(a *crewkubev1beta1.Agent, r crewkubev1beta1.Guardrail, refs *references) (string, gate.Guard, error) {
 	key := gate.GuardKey(r)
 	parts := strings.Split(key, "/")
 	name, version := parts[1], parts[2]
@@ -87,7 +87,7 @@ func resolveGuard(a *crewkubev1alpha1.Agent, r crewkubev1alpha1.Guardrail, refs 
 	if !ok {
 		return "", gate.Guard{}, &invalidSpec{"GuardNotFound", fmt.Sprintf("Agent %s does not exist in namespace %s", r.Agent, a.Namespace)}
 	}
-	i := slices.IndexFunc(interfacesOf(&guard.Spec), func(in crewkubev1alpha1.Interface) bool {
+	i := slices.IndexFunc(interfacesOf(&guard.Spec), func(in crewkubev1beta1.Interface) bool {
 		return in.Name == name && in.Version == version
 	})
 	if i < 0 {

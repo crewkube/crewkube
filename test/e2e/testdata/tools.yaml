@@ -1,7 +1,7 @@
 # Agents that call each other through tools, next to the demo's fake model, which calls the first
 # tool it is offered once.
 # ping and pong call each other: a call to ping comes back to ping through pong (CallCycle).
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: ping
@@ -30,7 +30,7 @@ spec:
         agent:
           name: pong
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: pong
@@ -59,7 +59,7 @@ spec:
           name: ping
 ---
 # front's only tool is down, an agent without replicas: the peer is unavailable.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: down
@@ -74,7 +74,7 @@ spec:
   workload:
     replicas: 0
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: front
@@ -107,7 +107,7 @@ spec:
 ---
 # The fake model with a price: 10 prompt and 5 completion tokens per answer at 1000 per million each
 # cost 0.015, for the cost budget spec.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: priced
@@ -123,7 +123,7 @@ spec:
 ---
 # chief asks worker once; both call the model. With maxModelCalls 4 the tree fits (chief 2, worker
 # at most its share of 1); with 2, worker's share is 0 and the whole call fails with BudgetExceeded.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: chief
@@ -154,7 +154,7 @@ spec:
         agent:
           name: worker
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: worker

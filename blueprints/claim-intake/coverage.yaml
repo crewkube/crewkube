@@ -1,6 +1,6 @@
 # Decides whether a policy covers a described loss. Only the intake agent may call it; its
 # decision interface makes the answer one of three options, never a free-text promise.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: coverage

@@ -120,7 +120,7 @@ spec:
   selector: {app: a2a-slow}
   ports: [{name: http, port: 80, targetPort: 8080}]
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ToolProvider
 metadata: {name: orders-a2a, namespace: crewkube-demo}
 spec:
@@ -128,7 +128,7 @@ spec:
   serviceRef: {name: a2a-orders, port: http}
   path: /a2a
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ToolProvider
 metadata: {name: slow-a2a, namespace: crewkube-demo}
 spec:
@@ -160,14 +160,14 @@ spec:
   selector: {app: fakemodel-a2a}
   ports: [{port: 80, targetPort: 8080}]
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata: {name: a2a-model, namespace: crewkube-demo}
 spec:
   type: openai-compatible
   url: http://fakemodel-a2a/v1
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata: {name: a2a-user, namespace: crewkube-demo}
 spec:
@@ -183,7 +183,7 @@ spec:
           tool: lookup
           inputSchema: {type: object, properties: {orderId: {type: string}}}
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata: {name: a2a-waiter, namespace: crewkube-demo}
 spec:

@@ -33,7 +33,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/flow"
 )
 
@@ -61,8 +61,8 @@ const (
 // argo runs a FlowRun on Argo Workflows (0005 §2.4): it creates the run's Workflow once, mirrors its
 // nodes into the run's status, and decides approval steps, which are suspend nodes, from the run's
 // approvals. Each other step is a Pod running the gate image in step mode.
-func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1alpha1.Flow, run *crewkubev1alpha1.FlowRun,
-	status *crewkubev1alpha1.FlowRunStatus, now time.Time) (ctrl.Result, error) {
+func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1beta1.Flow, run *crewkubev1beta1.FlowRun,
+	status *crewkubev1beta1.FlowRunStatus, now time.Time) (ctrl.Result, error) {
 	wf := &unstructured.Unstructured{}
 	wf.SetGroupVersionKind(argoWorkflow)
 	err := e.APIReader.Get(ctx, client.ObjectKey{Namespace: run.Namespace, Name: run.Name}, wf)
@@ -78,14 +78,14 @@ func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1alpha1.Flow, run *cr
 		if err := e.Create(ctx, wf); err != nil && !apierrors.IsAlreadyExists(err) {
 			return ctrl.Result{}, err
 		}
-		status.Phase, status.FlowGeneration = crewkubev1alpha1.FlowRunRunning, f.Generation
+		status.Phase, status.FlowGeneration = crewkubev1beta1.FlowRunRunning, f.Generation
 		return ctrl.Result{RequeueAfter: e.Poll}, e.writeStatus(ctx, run, status)
 	}
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	if raw, ok := wf.GetAnnotations()[annotationFlowSpec]; ok && f.Generation != status.FlowGeneration {
-		var spec crewkubev1alpha1.FlowSpec
+		var spec crewkubev1beta1.FlowSpec
 		if err := json.Unmarshal([]byte(raw), &spec); err != nil {
 			return ctrl.Result{}, fmt.Errorf("the Flow kept on Workflow %s is unreadable: %w", wf.GetName(), err)
 		}
@@ -107,7 +107,7 @@ func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1alpha1.Flow, run *cr
 	case argoSucceeded:
 		output, err := runOutput(f, flow.Vars(inputOf(run), outcomes), varsOf(outcomes))
 		if err != nil {
-			e.finish(status, crewkubev1alpha1.FlowRunFailed, "output: "+err.Error(), now)
+			e.finish(status, crewkubev1beta1.FlowRunFailed, "output: "+err.Error(), now)
 			break
 		}
 		m, err := e.loadMemo(ctx, run)
@@ -118,20 +118,20 @@ func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1alpha1.Flow, run *cr
 		if err := e.saveMemo(ctx, run, m); err != nil {
 			return ctrl.Result{}, err
 		}
-		e.finish(status, crewkubev1alpha1.FlowRunSucceeded, "", now)
+		e.finish(status, crewkubev1beta1.FlowRunSucceeded, "", now)
 	case argoFailed, "Error":
 		failure := "Argo Workflow " + strings.ToLower(phase) + ": " + msg
 		for _, ss := range steps {
-			if ss.Phase == crewkubev1alpha1.StepFailed {
+			if ss.Phase == crewkubev1beta1.StepFailed {
 				failure = fmt.Sprintf("step %s: %s: %s", ss.Name, ss.Reason, ss.Message)
 				break
 			}
 		}
-		e.finish(status, crewkubev1alpha1.FlowRunFailed, failure, now)
+		e.finish(status, crewkubev1beta1.FlowRunFailed, failure, now)
 	default:
-		status.Phase = crewkubev1alpha1.FlowRunRunning
-		if waiting && !anyPhase(steps, crewkubev1alpha1.StepRunning) {
-			status.Phase = crewkubev1alpha1.FlowRunAwaitingApproval
+		status.Phase = crewkubev1beta1.FlowRunRunning
+		if waiting && !anyPhase(steps, crewkubev1beta1.StepRunning) {
+			status.Phase = crewkubev1beta1.FlowRunAwaitingApproval
 		}
 	}
 	if err := e.writeStatus(ctx, run, status); err != nil {
@@ -140,7 +140,7 @@ func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1alpha1.Flow, run *cr
 	switch {
 	case status.Phase.Finished():
 		return ctrl.Result{RequeueAfter: time.Second}, nil // the retention check
-	case status.Phase == crewkubev1alpha1.FlowRunAwaitingApproval:
+	case status.Phase == crewkubev1beta1.FlowRunAwaitingApproval:
 		return ctrl.Result{RequeueAfter: max(wait, time.Second)}, nil
 	default:
 		return ctrl.Result{RequeueAfter: e.Poll}, nil // the engine does not watch Workflows: Argo is optional
@@ -149,16 +149,16 @@ func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1alpha1.Flow, run *cr
 
 // mirror reads the Workflow's nodes into the run's steps, and decides approval steps waiting at a
 // suspend node; changed says whether it decided one, which the caller writes back to the Workflow.
-func (e *FlowEngine) mirror(f *crewkubev1alpha1.Flow, run *crewkubev1alpha1.FlowRun, status *crewkubev1alpha1.FlowRunStatus,
-	wf *unstructured.Unstructured, now time.Time) (steps []crewkubev1alpha1.FlowStepStatus, outcomes map[string]flow.Outcome,
+func (e *FlowEngine) mirror(f *crewkubev1beta1.Flow, run *crewkubev1beta1.FlowRun, status *crewkubev1beta1.FlowRunStatus,
+	wf *unstructured.Unstructured, now time.Time) (steps []crewkubev1beta1.FlowStepStatus, outcomes map[string]flow.Outcome,
 	changed, waiting bool, wait time.Duration) {
 	nodes := argoNodes(wf)
-	prev := map[string]crewkubev1alpha1.FlowStepStatus{}
+	prev := map[string]crewkubev1beta1.FlowStepStatus{}
 	for _, s := range status.Steps {
 		prev[s.Name] = s
 	}
 	outcomes = map[string]flow.Outcome{}
-	steps = make([]crewkubev1alpha1.FlowStepStatus, len(f.Spec.Steps))
+	steps = make([]crewkubev1beta1.FlowStepStatus, len(f.Spec.Steps))
 	order, _ := flow.Order(f.Spec.Steps)
 	wait = retentionOf(f)
 	for _, i := range order {
@@ -166,7 +166,7 @@ func (e *FlowEngine) mirror(f *crewkubev1alpha1.Flow, run *crewkubev1alpha1.Flow
 		ss := prev[s.Name]
 		ss.Name = s.Name
 		if ss.Phase == "" {
-			ss.Phase = crewkubev1alpha1.StepPending
+			ss.Phase = crewkubev1beta1.StepPending
 		}
 		n, ok := nodes[s.Name]
 		if ok && ss.StartTime == nil && n.started != nil {
@@ -175,11 +175,11 @@ func (e *FlowEngine) mirror(f *crewkubev1alpha1.Flow, run *crewkubev1alpha1.Flow
 		var o flow.Outcome
 		switch {
 		case !ok || n.phase == "Omitted" || n.phase == "Skipped": // not reached, or after a failure
-			o.Phase = crewkubev1alpha1.StepPending
+			o.Phase = crewkubev1beta1.StepPending
 		case n.kind == "Suspend" && (n.phase == "Running" || n.phase == "Pending"):
 			o = e.approval(s, run, &ss, flow.Vars(inputOf(run), outcomes), now, f)
 			switch o.Phase {
-			case crewkubev1alpha1.StepAwaitingApproval:
+			case crewkubev1beta1.StepAwaitingApproval:
 				waiting = true
 				wait = min(wait, approvalTimeout(s, f)-now.Sub(startOf(&ss, now)))
 			default:
@@ -187,10 +187,10 @@ func (e *FlowEngine) mirror(f *crewkubev1alpha1.Flow, run *crewkubev1alpha1.Flow
 				changed = true
 			}
 		case n.phase == "Pending" || n.phase == "Running":
-			o.Phase = crewkubev1alpha1.StepRunning
+			o.Phase = crewkubev1beta1.StepRunning
 		default: // Succeeded, Failed, Error
 			if err := json.Unmarshal([]byte(n.result), &o); err != nil || o.Phase == "" {
-				o = flow.Outcome{Phase: crewkubev1alpha1.StepFailed, Reason: flow.ReasonCallFailed, Message: n.message}
+				o = flow.Outcome{Phase: crewkubev1beta1.StepFailed, Reason: flow.ReasonCallFailed, Message: n.message}
 			}
 		}
 		applyOutcome(&ss, o, now)
@@ -203,7 +203,7 @@ func (e *FlowEngine) mirror(f *crewkubev1alpha1.Flow, run *crewkubev1alpha1.Flow
 	return steps, outcomes, changed, waiting, wait
 }
 
-func inputOf(run *crewkubev1alpha1.FlowRun) json.RawMessage {
+func inputOf(run *crewkubev1beta1.FlowRun) json.RawMessage {
 	if run.Spec.Input == nil {
 		return nil
 	}
@@ -264,7 +264,7 @@ func argoTime(v any) *metav1.Time {
 func setArgoNode(wf *unstructured.Unstructured, id string, o flow.Outcome, now time.Time) {
 	b, _ := json.Marshal(o)
 	phase, msg := argoSucceeded, ""
-	if o.Phase == crewkubev1alpha1.StepFailed {
+	if o.Phase == crewkubev1beta1.StepFailed {
 		phase, msg = argoFailed, o.Reason+": "+o.Message
 	}
 	path := []string{"status", "nodes", id}
@@ -278,8 +278,8 @@ func setArgoNode(wf *unstructured.Unstructured, id string, o flow.Outcome, now t
 // argoWorkflow renders the run's Workflow: one DAG task per step, depending as the steps do. A call or
 // route step runs the gate image in step mode with the step's configuration, the outcomes of every
 // earlier step it may read, and the Flow's tokens for its targets' audiences, projected into the Pod.
-func (e *FlowEngine) argoWorkflow(ctx context.Context, f *crewkubev1alpha1.Flow,
-	run *crewkubev1alpha1.FlowRun) (*unstructured.Unstructured, error) {
+func (e *FlowEngine) argoWorkflow(ctx context.Context, f *crewkubev1beta1.Flow,
+	run *crewkubev1beta1.FlowRun) (*unstructured.Unstructured, error) {
 	audiences := map[string]string{} // audience -> token file
 	var sources []any
 	tokenFile := func(audience string) string {
@@ -292,7 +292,7 @@ func (e *FlowEngine) argoWorkflow(ctx context.Context, f *crewkubev1alpha1.Flow,
 			"audience": audience, keyPath: p, "expirationSeconds": int64(3600)}})
 		return audiences[audience]
 	}
-	byName := map[string]*crewkubev1alpha1.FlowStep{}
+	byName := map[string]*crewkubev1beta1.FlowStep{}
 	for i := range f.Spec.Steps {
 		byName[f.Spec.Steps[i].Name] = &f.Spec.Steps[i]
 	}
@@ -372,13 +372,13 @@ func (e *FlowEngine) argoWorkflow(ctx context.Context, f *crewkubev1alpha1.Flow,
 	wf.SetNamespace(run.Namespace)
 	wf.SetName(run.Name)
 	wf.SetLabels(map[string]string{labelManagedBy: managedBy, labelFlow: f.Name, "crewkube.com/flowrun": run.Name})
-	wf.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: crewkubev1alpha1.GroupVersion.String(), Kind: "FlowRun",
+	wf.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: crewkubev1beta1.GroupVersion.String(), Kind: "FlowRun",
 		Name: run.Name, UID: run.UID, Controller: new(true)}})
 	return wf, nil
 }
 
 // ancestors are the steps a step comes after, directly or not: the only ones its expressions may read.
-func ancestors(s *crewkubev1alpha1.FlowStep, byName map[string]*crewkubev1alpha1.FlowStep) []string {
+func ancestors(s *crewkubev1beta1.FlowStep, byName map[string]*crewkubev1beta1.FlowStep) []string {
 	seen := map[string]bool{}
 	var visit func(names []string)
 	visit = func(names []string) {

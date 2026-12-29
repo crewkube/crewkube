@@ -259,7 +259,7 @@ var _ = Describe("Async", Ordered, Label("tools"), func() {
 	})
 
 	It("Job mode: each async run gets a Job of its own, one at a time; a sync call is refused", func() {
-		applyStdin(`apiVersion: crewkube.com/v1alpha1
+		applyStdin(`apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: batch

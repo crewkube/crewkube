@@ -30,7 +30,7 @@ import (
 	"testing"
 	"time"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // fakeAgent answers async runs: a start returns a run ID per idempotency key, the run has ended on its
@@ -77,22 +77,22 @@ func TestRunStep(t *testing.T) {
 	if err := os.WriteFile(token, []byte("flow-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	user := &crewkubev1alpha1.FlowRunUser{Username: "alice", Issuer: "kubernetes"}
+	user := &crewkubev1beta1.FlowRunUser{Username: "alice", Issuer: "kubernetes"}
 	cfg := &StepConfig{
-		Step: crewkubev1alpha1.FlowStep{Name: "work", ForEach: "steps.plan.output.items", MaxParallel: new(int32(2)),
+		Step: crewkubev1beta1.FlowStep{Name: "work", ForEach: "steps.plan.output.items", MaxParallel: new(int32(2)),
 			Call: agent("worker"), Input: raw(`{"item":"${item}"}`)},
 		Run: "uid", MaxCalls: 10, Needs: []string{"plan"},
 		Targets: []TargetEndpoint{{Target: *agent("worker"), Endpoint: Endpoint{URL: srv.URL, User: user}, TokenFile: token}},
 	}
 	v := Vars(json.RawMessage(`{"id":"x"}`), map[string]Outcome{
-		"plan": {Phase: crewkubev1alpha1.StepSucceeded, Output: map[string]any{"items": []any{"a", "b", "c"}}}})
+		"plan": {Phase: crewkubev1beta1.StepSucceeded, Output: map[string]any{"items": []any{"a", "b", "c"}}}})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	o, err := RunStep(ctx, srv.Client(), cfg, v, 10*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.Phase != crewkubev1alpha1.StepSucceeded || len(o.Outputs) != 3 {
+	if o.Phase != crewkubev1beta1.StepSucceeded || len(o.Outputs) != 3 {
 		t.Fatalf("outcome %+v", o)
 	}
 	if got := o.Outputs[2].(map[string]any)["text"]; got != `{"item":"c"}` {
@@ -111,8 +111,8 @@ func TestRunStep(t *testing.T) {
 	}
 
 	// A service, called once, synchronously; a target without an endpoint is an error, not a call.
-	svc := crewkubev1alpha1.StepTarget{Service: "answers", Path: "/v1/services/answer"}
-	cfg = &StepConfig{Step: crewkubev1alpha1.FlowStep{Name: "ask", Call: &svc}, Run: "uid", MaxCalls: 1,
+	svc := crewkubev1beta1.StepTarget{Service: "answers", Path: "/v1/services/answer"}
+	cfg = &StepConfig{Step: crewkubev1beta1.FlowStep{Name: "ask", Call: &svc}, Run: "uid", MaxCalls: 1,
 		Targets: []TargetEndpoint{{Target: svc, Endpoint: Endpoint{URL: srv.URL}, TokenFile: token}}}
 	if o, err = RunStep(ctx, srv.Client(), cfg, Vars(nil, nil), 10*time.Millisecond); err != nil ||
 		o.Output.(map[string]any)["ok"] != true {
@@ -129,9 +129,9 @@ func TestRunStep(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":"Forbidden","detail":"not an allowed caller"}`))
 	}))
 	defer refuse.Close()
-	cfg = &StepConfig{Step: crewkubev1alpha1.FlowStep{Name: "x", Call: agent("worker")}, Run: "uid", MaxCalls: 1,
+	cfg = &StepConfig{Step: crewkubev1beta1.FlowStep{Name: "x", Call: agent("worker")}, Run: "uid", MaxCalls: 1,
 		Targets: []TargetEndpoint{{Target: *agent("worker"), Endpoint: Endpoint{URL: refuse.URL}, TokenFile: token}}}
-	if o, _ = RunStep(ctx, refuse.Client(), cfg, Vars(nil, nil), 10*time.Millisecond); o.Phase != crewkubev1alpha1.StepFailed ||
+	if o, _ = RunStep(ctx, refuse.Client(), cfg, Vars(nil, nil), 10*time.Millisecond); o.Phase != crewkubev1beta1.StepFailed ||
 		!strings.Contains(o.Message, "Forbidden") {
 		t.Errorf("refused call: %+v", o)
 	}

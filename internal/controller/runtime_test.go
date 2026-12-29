@@ -24,17 +24,17 @@ import (
 	nodev1 "k8s.io/api/node/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 func TestRuntimeRule(t *testing.T) {
-	p := &crewkubev1alpha1.AgentPolicy{Spec: crewkubev1alpha1.AgentPolicySpec{Runtime: &crewkubev1alpha1.RuntimeRule{
-		Enforcement: crewkubev1alpha1.EnforcementHard, RuntimeClassNames: []string{"gvisor"}}}}
+	p := &crewkubev1beta1.AgentPolicy{Spec: crewkubev1beta1.AgentPolicySpec{Runtime: &crewkubev1beta1.RuntimeRule{
+		Enforcement: crewkubev1beta1.EnforcementHard, RuntimeClassNames: []string{"gvisor"}}}}
 	a := testAgent()
 	if v := policyViolations(p, a, nil, nil); len(v) != 1 || v[0].Rule != ruleRuntime || v[0].Field != "spec.workload.runtimeClassName" {
 		t.Errorf("no RuntimeClass: %+v", v)
 	}
-	a.Spec.Workload = &crewkubev1alpha1.Workload{RuntimeClassName: "runc"}
+	a.Spec.Workload = &crewkubev1beta1.Workload{RuntimeClassName: "runc"}
 	if v := policyViolations(p, a, nil, nil); len(v) != 1 {
 		t.Errorf("another RuntimeClass: %+v", v)
 	}
@@ -62,7 +62,7 @@ var _ = Describe("Sandbox runtimes", func() {
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		a := agent(ns)
 		name := "sandbox-" + ns
-		a.Spec.Workload = &crewkubev1alpha1.Workload{RuntimeClassName: name}
+		a.Spec.Workload = &crewkubev1beta1.Workload{RuntimeClassName: name}
 		Expect(k8sClient.Create(ctx, a)).To(Succeed())
 		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, reasonRuntimeClassNotFound))
 		Expect(deploymentOf(ns)()).To(BeNil())

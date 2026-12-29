@@ -5,7 +5,7 @@ metadata:
   name: incident-api
 ---
 # Summarizes what the logs say about an incident.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: log-summary
@@ -20,7 +20,7 @@ spec:
     - flow: incident
 ---
 # Summarizes what the metrics say about an incident.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: metrics-check
@@ -34,7 +34,7 @@ spec:
     - flow: incident
 ---
 # Decides which team's runbook applies, from both summaries.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: incident-classifier
@@ -63,7 +63,7 @@ spec:
         - flow: incident
 ---
 # Proposes next steps for database incidents.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: dba
@@ -79,7 +79,7 @@ spec:
       assertsUser: true
 ---
 # Proposes next steps for every other incident.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: sre

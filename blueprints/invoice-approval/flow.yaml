@@ -1,6 +1,6 @@
 # Extract the invoice, look up its purchase order, and book it. An invoice without a matching
 # purchase order, or above its amount, waits for accounts payable first.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Flow
 metadata:
   name: invoice

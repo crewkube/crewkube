@@ -34,7 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/schema"
 )
@@ -68,7 +68,7 @@ type AgentTriggerReconciler struct {
 // Reconcile checks the trigger's target and input, applies its ServiceAccount and CronJob (suspended while
 // the trigger is not ready), and reports the last run.
 func (r *AgentTriggerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var t crewkubev1alpha1.AgentTrigger
+	var t crewkubev1beta1.AgentTrigger
 	if err := r.Get(ctx, req.NamespacedName, &t); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -109,7 +109,7 @@ func (r *AgentTriggerReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	return ctrl.Result{}, client.IgnoreNotFound(r.Status().Update(ctx, &t))
 }
 
-func targetOf(t *crewkubev1alpha1.AgentTrigger) (agent, name, version string) {
+func targetOf(t *crewkubev1beta1.AgentTrigger) (agent, name, version string) {
 	name, version = t.Spec.Target.Interface, t.Spec.Target.Version
 	if name == "" {
 		name = defaultInterface
@@ -120,15 +120,15 @@ func targetOf(t *crewkubev1alpha1.AgentTrigger) (agent, name, version string) {
 	return t.Spec.Target.Agent, name, version
 }
 
-func target(t *crewkubev1alpha1.AgentTrigger) string {
+func target(t *crewkubev1beta1.AgentTrigger) string {
 	agent, name, version := targetOf(t)
 	return "Agent " + agent + " interface " + name + "/" + version
 }
 
 // check answers why the trigger cannot call its target yet, or "".
-func (r *AgentTriggerReconciler) check(ctx context.Context, t *crewkubev1alpha1.AgentTrigger) (reason, msg string, err error) {
+func (r *AgentTriggerReconciler) check(ctx context.Context, t *crewkubev1beta1.AgentTrigger) (reason, msg string, err error) {
 	agentName, name, version := targetOf(t)
-	var a crewkubev1alpha1.Agent
+	var a crewkubev1beta1.Agent
 	if err := r.Get(ctx, client.ObjectKey{Namespace: t.Namespace, Name: agentName}, &a); err != nil {
 		if apierrors.IsNotFound(err) {
 			return reasonNoTarget, fmt.Sprintf("Agent %s does not exist in namespace %s", agentName, t.Namespace), nil
@@ -143,12 +143,12 @@ func (r *AgentTriggerReconciler) check(ctx context.Context, t *crewkubev1alpha1.
 		return "", "", err
 	}
 	interfaces := interfacesOf(&resolved.Spec)
-	i := slices.IndexFunc(interfaces, func(in crewkubev1alpha1.Interface) bool { return in.Name == name && in.Version == version })
+	i := slices.IndexFunc(interfaces, func(in crewkubev1beta1.Interface) bool { return in.Name == name && in.Version == version })
 	if i < 0 {
 		return reasonNoTarget, target(t) + " does not exist", nil
 	}
 	in := interfaces[i]
-	if !slices.ContainsFunc(in.AllowedCallers, func(c crewkubev1alpha1.Caller) bool { return c.Trigger == t.Name }) {
+	if !slices.ContainsFunc(in.AllowedCallers, func(c crewkubev1beta1.Caller) bool { return c.Trigger == t.Name }) {
 		return "CallerNotAllowed", target(t) + " has no allowedCallers entry trigger: " + t.Name, nil
 	}
 	if in.RequireUserContext || in.RequireVerifiedUser {
@@ -180,14 +180,14 @@ func (r *AgentTriggerReconciler) check(ctx context.Context, t *crewkubev1alpha1.
 
 // cronJob calls the target once per scheduled time with the gate image in call mode; it is suspended while
 // the trigger is not ready, so no Job fails for a reason the status already gives.
-func cronJob(t *crewkubev1alpha1.AgentTrigger, gateImage string, ready bool) *batchv1.CronJob {
+func cronJob(t *crewkubev1beta1.AgentTrigger, gateImage string, ready bool) *batchv1.CronJob {
 	agent, name, version := targetOf(t)
 	input := "{}"
 	if t.Spec.Input != nil {
 		input = string(compact(t.Spec.Input.Raw))
 	}
 	policy := batchv1.ForbidConcurrent
-	if t.Spec.Overlap == crewkubev1alpha1.OverlapAllow {
+	if t.Spec.Overlap == crewkubev1beta1.OverlapAllow {
 		policy = batchv1.AllowConcurrent
 	}
 	var tz *string
@@ -238,12 +238,12 @@ func cronJob(t *crewkubev1alpha1.AgentTrigger, gateImage string, ready bool) *ba
 }
 
 // lastRun reads the newest ended call from its Pod's termination message.
-func (r *AgentTriggerReconciler) lastRun(ctx context.Context, t *crewkubev1alpha1.AgentTrigger) (*crewkubev1alpha1.TriggerRun, error) {
+func (r *AgentTriggerReconciler) lastRun(ctx context.Context, t *crewkubev1beta1.AgentTrigger) (*crewkubev1beta1.TriggerRun, error) {
 	var pods corev1.PodList
 	if err := r.APIReader.List(ctx, &pods, client.InNamespace(t.Namespace), client.MatchingLabels{labelTrigger: t.Name}); err != nil {
 		return nil, err
 	}
-	var last *crewkubev1alpha1.TriggerRun
+	var last *crewkubev1beta1.TriggerRun
 	var lastEnd time.Time
 	for _, p := range pods.Items {
 		for _, cs := range p.Status.ContainerStatuses {
@@ -252,7 +252,7 @@ func (r *AgentTriggerReconciler) lastRun(ctx context.Context, t *crewkubev1alpha
 				continue
 			}
 			var res gate.CallResult
-			run := &crewkubev1alpha1.TriggerRun{Status: crewkubev1alpha1.RunFailed, Error: end.Message}
+			run := &crewkubev1beta1.TriggerRun{Status: crewkubev1beta1.RunFailed, Error: end.Message}
 			if json.Unmarshal([]byte(end.Message), &res) == nil {
 				run.ID, run.Error = res.RunID, ""
 				if res.Status != "" {
@@ -274,12 +274,12 @@ func (r *AgentTriggerReconciler) lastRun(ctx context.Context, t *crewkubev1alpha
 // SetupWithManager reconciles a trigger when it, its objects, its Jobs, or an Agent of its namespace change.
 func (r *AgentTriggerReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.AgentTrigger{}).
+		For(&crewkubev1beta1.AgentTrigger{}).
 		Owns(&batchv1.CronJob{}).
 		Owns(&corev1.ServiceAccount{}).
 		Watches(&batchv1.Job{}, handler.EnqueueRequestsFromMapFunc(triggerOf)).
-		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.triggersOf)).
-		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.triggersOf)).
+		Watches(&crewkubev1beta1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.triggersOf)).
+		Watches(&crewkubev1beta1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.triggersOf)).
 		Named("agenttrigger").
 		Complete(r)
 }
@@ -293,7 +293,7 @@ func triggerOf(_ context.Context, o client.Object) []reconcile.Request {
 
 // triggersOf maps an Agent or a contract to every trigger of its namespace.
 func (r *AgentTriggerReconciler) triggersOf(ctx context.Context, o client.Object) []reconcile.Request {
-	var list crewkubev1alpha1.AgentTriggerList
+	var list crewkubev1beta1.AgentTriggerList
 	if err := r.List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
 		return nil
 	}

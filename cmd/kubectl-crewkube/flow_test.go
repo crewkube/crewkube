@@ -22,7 +22,7 @@ import (
 	"strings"
 	"testing"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 func TestParseFlow(t *testing.T) {
@@ -45,11 +45,11 @@ func TestParseFlow(t *testing.T) {
 
 func TestPrintRun(t *testing.T) {
 	var b bytes.Buffer
-	printRun(&crewkubev1alpha1.FlowRun{Name: "incident-x7", Status: crewkubev1alpha1.FlowRunStatus{
-		Phase: crewkubev1alpha1.FlowRunFailed, Error: "step approve: Rejected: rejected by alice: late",
-		Steps: []crewkubev1alpha1.FlowStepStatus{
-			{Name: "answer", Phase: crewkubev1alpha1.StepSucceeded, Case: "billing"},
-			{Name: "approve", Phase: crewkubev1alpha1.StepFailed, ApprovedBy: "alice", Reason: "Rejected", Message: "late"},
+	printRun(&crewkubev1beta1.FlowRun{Name: "incident-x7", Status: crewkubev1beta1.FlowRunStatus{
+		Phase: crewkubev1beta1.FlowRunFailed, Error: "step approve: Rejected: rejected by alice: late",
+		Steps: []crewkubev1beta1.FlowStepStatus{
+			{Name: "answer", Phase: crewkubev1beta1.StepSucceeded, Case: "billing"},
+			{Name: "approve", Phase: crewkubev1beta1.StepFailed, ApprovedBy: "alice", Reason: "Rejected", Message: "late"},
 		}}}, &b)
 	want := "flowrun/incident-x7: Failed step approve: Rejected: rejected by alice: late\n" +
 		"  answer: Succeeded (case billing)\n  approve: Failed by alice Rejected: late\n"

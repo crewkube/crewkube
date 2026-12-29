@@ -25,21 +25,21 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 const ticketInput = `{"type":"object","required":["ticket"],"properties":{"ticket":{"type":"string"}}}`
 
 // contractVersion is a v1 with the given input schema.
-func contractVersion(input string) crewkubev1alpha1.ContractVersion {
-	return crewkubev1alpha1.ContractVersion{Version: "v1", InputSchema: apiextensionsv1.JSON{Raw: []byte(input)},
+func contractVersion(input string) crewkubev1beta1.ContractVersion {
+	return crewkubev1beta1.ContractVersion{Version: "v1", InputSchema: apiextensionsv1.JSON{Raw: []byte(input)},
 		OutputSchema: &apiextensionsv1.JSON{Raw: []byte(`{"type":"object","properties":{"answer":{"type":"string"}}}`)}}
 }
 
 var _ = Describe("InterfaceContracts", func() {
-	contractOf := func(ns string) func() *crewkubev1alpha1.InterfaceContract {
-		return func() *crewkubev1alpha1.InterfaceContract {
-			var c crewkubev1alpha1.InterfaceContract
+	contractOf := func(ns string) func() *crewkubev1beta1.InterfaceContract {
+		return func() *crewkubev1beta1.InterfaceContract {
+			var c crewkubev1beta1.InterfaceContract
 			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "answer-ticket"}, &c); err != nil ||
 				c.Status.ObservedGeneration != c.Generation {
 				return nil
@@ -47,8 +47,8 @@ var _ = Describe("InterfaceContracts", func() {
 			return &c
 		}
 	}
-	implementations := func(ns string) func() []crewkubev1alpha1.ContractImplementation {
-		return func() []crewkubev1alpha1.ContractImplementation {
+	implementations := func(ns string) func() []crewkubev1beta1.ContractImplementation {
+		return func() []crewkubev1beta1.ContractImplementation {
 			if c := contractOf(ns)(); c != nil {
 				return c.Status.Implementations
 			}
@@ -61,19 +61,19 @@ var _ = Describe("InterfaceContracts", func() {
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		a := agent(ns)
 		a.Spec.Callers = nil
-		a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "answer", Version: "v1", Contract: "answer-ticket",
-			AllowedCallers: []crewkubev1alpha1.Caller{{ServiceAccount: "frontend"}}}}
+		a.Spec.Interfaces = []crewkubev1beta1.Interface{{Name: "answer", Version: "v1", Contract: "answer-ticket",
+			AllowedCallers: []crewkubev1beta1.Caller{{ServiceAccount: "frontend"}}}}
 		Expect(k8sClient.Create(ctx, a)).To(Succeed())
 		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "ContractNotFound"))
 
-		c := &crewkubev1alpha1.InterfaceContract{Namespace: ns, Name: "answer-ticket",
-			Spec: crewkubev1alpha1.InterfaceContractSpec{Description: "Answer a support ticket.",
-				Versions: []crewkubev1alpha1.ContractVersion{contractVersion(ticketInput)}}}
+		c := &crewkubev1beta1.InterfaceContract{Namespace: ns, Name: "answer-ticket",
+			Spec: crewkubev1beta1.InterfaceContractSpec{Description: "Answer a support ticket.",
+				Versions: []crewkubev1beta1.ContractVersion{contractVersion(ticketInput)}}}
 		Expect(k8sClient.Create(ctx, c)).To(Succeed())
 		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionTrue, "Resolved"))
 		Eventually(deploymentOf(ns)).ShouldNot(BeNil())
 		markAvailable(ns)
-		Eventually(implementations(ns)).Should(Equal([]crewkubev1alpha1.ContractImplementation{
+		Eventually(implementations(ns)).Should(Equal([]crewkubev1beta1.ContractImplementation{
 			{Version: "v1", Agents: []string{"helper"}}}))
 		Expect(meta.IsStatusConditionTrue(contractOf(ns)().Status.Conditions, condReady)).To(BeTrue())
 		good := configMapRef(deploymentOf(ns)())
@@ -88,26 +88,26 @@ var _ = Describe("InterfaceContracts", func() {
 			return k8sClient.Update(ctx, c)
 		}).Should(Succeed())
 		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "IncompatibleInterfaceChange"))
-		Eventually(implementations(ns)).Should(Equal([]crewkubev1alpha1.ContractImplementation{
+		Eventually(implementations(ns)).Should(Equal([]crewkubev1beta1.ContractImplementation{
 			{Version: "v1", Agents: []string{"helper"}, Incompatible: []string{"helper"}}}))
 		Expect(configMapRef(deploymentOf(ns)())).To(Equal(good))
 
 		// A version the contract does not have.
-		updateAgent(a, func(a *crewkubev1alpha1.Agent) { a.Spec.Interfaces[0].Version = "v2" })
+		updateAgent(a, func(a *crewkubev1beta1.Agent) { a.Spec.Interfaces[0].Version = "v2" })
 		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "ContractVersionMissing"))
 	})
 
 	It("gives a service tool the contract's schemas; a decision contract is for agents only", func() {
 		ns := newNamespace()
-		decision := crewkubev1alpha1.ContractVersion{Version: "v2", InputSchema: apiextensionsv1.JSON{Raw: []byte(ticketInput)},
-			Decision: &crewkubev1alpha1.ContractDecision{Options: map[string]string{"yes": "Yes", "no": "No"}}}
-		Expect(k8sClient.Create(ctx, &crewkubev1alpha1.InterfaceContract{Namespace: ns, Name: "answer-ticket",
-			Spec: crewkubev1alpha1.InterfaceContractSpec{
-				Versions: []crewkubev1alpha1.ContractVersion{contractVersion(ticketInput), decision}}})).To(Succeed())
+		decision := crewkubev1beta1.ContractVersion{Version: "v2", InputSchema: apiextensionsv1.JSON{Raw: []byte(ticketInput)},
+			Decision: &crewkubev1beta1.ContractDecision{Options: map[string]string{"yes": "Yes", "no": "No"}}}
+		Expect(k8sClient.Create(ctx, &crewkubev1beta1.InterfaceContract{Namespace: ns, Name: "answer-ticket",
+			Spec: crewkubev1beta1.InterfaceContractSpec{
+				Versions: []crewkubev1beta1.ContractVersion{contractVersion(ticketInput), decision}}})).To(Succeed())
 		a := toolAgent()
 		a.Namespace = ns
 		svc := a.Spec.Tools[1].Target.Service
-		svc.InputSchema, svc.Contract = apiextensionsv1.JSON{}, &crewkubev1alpha1.ContractRef{Name: "answer-ticket", Version: "v1"}
+		svc.InputSchema, svc.Contract = apiextensionsv1.JSON{}, &crewkubev1beta1.ContractRef{Name: "answer-ticket", Version: "v1"}
 
 		resolved, err := withContracts(ctx, k8sClient, a)
 		Expect(err).NotTo(HaveOccurred())
@@ -125,9 +125,9 @@ var _ = Describe("InterfaceContracts", func() {
 
 	It("reports a contract whose schema does not compile", func() {
 		ns := newNamespace()
-		c := &crewkubev1alpha1.InterfaceContract{Namespace: ns, Name: "answer-ticket",
-			Spec: crewkubev1alpha1.InterfaceContractSpec{
-				Versions: []crewkubev1alpha1.ContractVersion{contractVersion(`{"type":"nope"}`)}}}
+		c := &crewkubev1beta1.InterfaceContract{Namespace: ns, Name: "answer-ticket",
+			Spec: crewkubev1beta1.InterfaceContractSpec{
+				Versions: []crewkubev1beta1.ContractVersion{contractVersion(`{"type":"nope"}`)}}}
 		Expect(k8sClient.Create(ctx, c)).To(Succeed())
 		Eventually(func() string {
 			if c := contractOf(ns)(); c != nil {
@@ -142,10 +142,10 @@ var _ = Describe("InterfaceContracts", func() {
 	It("refuses an interface with both a contract and inline schemas", func() {
 		a := agent(newNamespace())
 		a.Spec.Callers = nil
-		a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "answer", Version: "v1", Contract: "answer-ticket",
+		a.Spec.Interfaces = []crewkubev1beta1.Interface{{Name: "answer", Version: "v1", Contract: "answer-ticket",
 			InputSchema: apiextensionsv1.JSON{Raw: []byte(ticketInput)}}}
 		Expect(k8sClient.Create(ctx, a)).To(MatchError(ContainSubstring("exactly one of contract or inputSchema")))
-		a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "answer", Version: "v1"}}
+		a.Spec.Interfaces = []crewkubev1beta1.Interface{{Name: "answer", Version: "v1"}}
 		Expect(k8sClient.Create(ctx, a)).To(MatchError(ContainSubstring("exactly one of contract or inputSchema")))
 	})
 })

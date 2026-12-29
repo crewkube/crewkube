@@ -25,16 +25,16 @@ import (
 	"io"
 	"net/http"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
 // Endpoint is how one target is called: its base URL, the Flow's token for its audience, and the
 // run's user when the target trusts the Flow with it.
 type Endpoint struct {
-	URL   string                        `json:"url"`
-	Token string                        `json:"-"`
-	User  *crewkubev1alpha1.FlowRunUser `json:"user,omitempty"`
+	URL   string                       `json:"url"`
+	Token string                       `json:"-"`
+	User  *crewkubev1beta1.FlowRunUser `json:"user,omitempty"`
 }
 
 // Response is a target's answer.
@@ -102,10 +102,10 @@ func ReadAgentRun(ctx context.Context, hc *http.Client, ep Endpoint, id string) 
 		return nil, fmt.Errorf("reading run %s: %d", id, resp.Status)
 	}
 	var view struct {
-		Status   crewkubev1alpha1.RunPhase  `json:"status"`
-		Output   json.RawMessage            `json:"output"`
-		Error    *crewkubev1alpha1.RunError `json:"error"`
-		Revision string                     `json:"revision"`
+		Status   crewkubev1beta1.RunPhase  `json:"status"`
+		Output   json.RawMessage           `json:"output"`
+		Error    *crewkubev1beta1.RunError `json:"error"`
+		Revision string                    `json:"revision"`
 	}
 	if err := json.Unmarshal(resp.Body, &view); err != nil {
 		return nil, err
@@ -115,7 +115,7 @@ func ReadAgentRun(ctx context.Context, hc *http.Client, ep Endpoint, id string) 
 	}
 	res := &Result{Revision: view.Revision}
 	switch {
-	case view.Status == crewkubev1alpha1.RunSucceeded:
+	case view.Status == crewkubev1beta1.RunSucceeded:
 		res.Output = view.Output
 	case view.Error != nil:
 		res.Error = view.Error.Code + ": " + view.Error.Detail

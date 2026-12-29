@@ -19,7 +19,7 @@ A team wants a first review of every pull request before a person looks at it: o
 ## The resources
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: review-guidelines
@@ -40,7 +40,7 @@ spec:
       - minor: a bug in an edge case. Verdict comment.
       - nit: a small improvement. Verdict comment or approve.
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: pr-review

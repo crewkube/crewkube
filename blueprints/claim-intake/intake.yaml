@@ -6,7 +6,7 @@ metadata:
 ---
 # Reads a first notice of loss, asks the coverage agent, and routes the claim. The two agents share
 # one budget: the coverage check gets at most 60 percent of what is left.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: claim-intake

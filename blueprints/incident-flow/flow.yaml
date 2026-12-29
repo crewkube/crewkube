@@ -1,6 +1,6 @@
 # Logs and metrics in parallel, a classification, the matching specialist, and a person's approval
 # before the report reaches the status page.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Flow
 metadata:
   name: incident

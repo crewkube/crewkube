@@ -25,7 +25,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 func TestParseEval(t *testing.T) {
@@ -48,26 +48,26 @@ func TestParseEval(t *testing.T) {
 
 func TestEvalResult(t *testing.T) {
 	requested := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
-	ev := func(phase crewkubev1alpha1.EvaluationPhase, start time.Time, reason string) *crewkubev1alpha1.AgentEvaluation {
-		e := &crewkubev1alpha1.AgentEvaluation{Name: "quality"}
-		e.Status = crewkubev1alpha1.AgentEvaluationStatus{Phase: phase, Revision: 3, StartTime: &metav1.Time{Time: start},
+	ev := func(phase crewkubev1beta1.EvaluationPhase, start time.Time, reason string) *crewkubev1beta1.AgentEvaluation {
+		e := &crewkubev1beta1.AgentEvaluation{Name: "quality"}
+		e.Status = crewkubev1beta1.AgentEvaluationStatus{Phase: phase, Revision: 3, StartTime: &metav1.Time{Time: start},
 			Conditions: []metav1.Condition{{Type: "Passed", Reason: reason, Message: "m"}},
-			Failed: []crewkubev1alpha1.EvaluationFailure{
+			Failed: []crewkubev1beta1.EvaluationFailure{
 				{Case: "refund", Reason: "decision: expected billing, got incident"}}}
 		return e
 	}
 	before, after := requested.Add(-time.Minute), requested.Add(time.Second)
 	for _, tt := range []struct {
-		ev   *crewkubev1alpha1.AgentEvaluation
+		ev   *crewkubev1beta1.AgentEvaluation
 		code int
 		done bool
 	}{
-		{ev(crewkubev1alpha1.EvaluationPassed, before, "ThresholdsMet"), 0, false}, // an earlier run
-		{ev(crewkubev1alpha1.EvaluationRunning, after, "Running"), 0, false},
-		{ev(crewkubev1alpha1.EvaluationPassed, after, "ThresholdsMet"), exitPassed, true},
-		{ev(crewkubev1alpha1.EvaluationFailed, after, "ThresholdNotMet"), exitFailed, true},
-		{ev(crewkubev1alpha1.EvaluationError, after, "EvaluationError"), exitError, true},
-		{ev(crewkubev1alpha1.EvaluationError, before, "InvalidCase"), exitError, true}, // cannot start at all
+		{ev(crewkubev1beta1.EvaluationPassed, before, "ThresholdsMet"), 0, false}, // an earlier run
+		{ev(crewkubev1beta1.EvaluationRunning, after, "Running"), 0, false},
+		{ev(crewkubev1beta1.EvaluationPassed, after, "ThresholdsMet"), exitPassed, true},
+		{ev(crewkubev1beta1.EvaluationFailed, after, "ThresholdNotMet"), exitFailed, true},
+		{ev(crewkubev1beta1.EvaluationError, after, "EvaluationError"), exitError, true},
+		{ev(crewkubev1beta1.EvaluationError, before, "InvalidCase"), exitError, true}, // cannot start at all
 	} {
 		var out bytes.Buffer
 		code, done := evalResult(tt.ev, requested, &out)

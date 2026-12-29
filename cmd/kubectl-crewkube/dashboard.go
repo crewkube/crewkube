@@ -38,7 +38,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 const commandDashboard = "dashboard"
@@ -116,7 +116,7 @@ func (d *dash) handler(addr string) http.Handler {
 // list reads the namespace's objects of a resource. A list the viewer may not read is a note on the
 // page, not an error.
 func list[T any](ctx context.Context, d *dash, resource, selector string, notes *[]string) []T {
-	res := d.dyn.Resource(crewkubev1alpha1.GroupVersion.WithResource(resource)).Namespace(d.namespace)
+	res := d.dyn.Resource(crewkubev1beta1.GroupVersion.WithResource(resource)).Namespace(d.namespace)
 	l, err := res.List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
 		*notes = append(*notes, noteOf(resource, err))
@@ -133,7 +133,7 @@ func list[T any](ctx context.Context, d *dash, resource, selector string, notes 
 }
 
 func get[T any](ctx context.Context, d *dash, resource, name string) (*T, error) {
-	u, err := d.dyn.Resource(crewkubev1alpha1.GroupVersion.WithResource(resource)).Namespace(d.namespace).
+	u, err := d.dyn.Resource(crewkubev1beta1.GroupVersion.WithResource(resource)).Namespace(d.namespace).
 		Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return nil, err
@@ -158,7 +158,7 @@ type edge struct{ From, To, Via string }
 type overviewPage struct {
 	Namespace string
 	Notes     []string
-	Agents    []crewkubev1alpha1.Agent
+	Agents    []crewkubev1beta1.Agent
 	Edges     []edge
 	Skills    []skillRow
 	Flows     []flowRow
@@ -172,29 +172,29 @@ type skillRow struct {
 type flowRow struct {
 	Name  string
 	Steps []string
-	Runs  []crewkubev1alpha1.FlowRun
+	Runs  []crewkubev1beta1.FlowRun
 }
 
 func (d *dash) overview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p := overviewPage{Namespace: d.namespace}
-	p.Agents = list[crewkubev1alpha1.Agent](ctx, d, "agents", "", &p.Notes)
+	p.Agents = list[crewkubev1beta1.Agent](ctx, d, "agents", "", &p.Notes)
 	for _, a := range p.Agents {
 		p.Edges = append(p.Edges, edgesOf(&a)...)
 	}
-	skills := list[crewkubev1alpha1.Skill](ctx, d, "skills", "", &p.Notes)
+	skills := list[crewkubev1beta1.Skill](ctx, d, "skills", "", &p.Notes)
 	for _, s := range skills {
 		row := skillRow{Name: s.Name, Description: s.Status.Description, Source: s.Status.Source}
 		for _, a := range p.Agents {
-			if slices.ContainsFunc(a.Spec.Skills, func(ref crewkubev1alpha1.SkillRef) bool { return ref.Name == s.Name }) {
+			if slices.ContainsFunc(a.Spec.Skills, func(ref crewkubev1beta1.SkillRef) bool { return ref.Name == s.Name }) {
 				row.UsedBy = append(row.UsedBy, a.Name)
 			}
 		}
 		p.Skills = append(p.Skills, row)
 	}
-	flows := list[crewkubev1alpha1.Flow](ctx, d, "flows", "", &p.Notes)
-	runs := list[crewkubev1alpha1.FlowRun](ctx, d, "flowruns", "", &p.Notes)
-	newestFirst(runs, func(r crewkubev1alpha1.FlowRun) time.Time { return r.CreationTimestamp.Time })
+	flows := list[crewkubev1beta1.Flow](ctx, d, "flows", "", &p.Notes)
+	runs := list[crewkubev1beta1.FlowRun](ctx, d, "flowruns", "", &p.Notes)
+	newestFirst(runs, func(r crewkubev1beta1.FlowRun) time.Time { return r.CreationTimestamp.Time })
 	for _, f := range flows {
 		row := flowRow{Name: f.Name}
 		for _, s := range f.Spec.Steps {
@@ -215,7 +215,7 @@ func (d *dash) overview(w http.ResponseWriter, r *http.Request) {
 }
 
 // edgesOf are an Agent's callers and tool targets, from its spec.
-func edgesOf(a *crewkubev1alpha1.Agent) []edge {
+func edgesOf(a *crewkubev1beta1.Agent) []edge {
 	var out []edge
 	for _, in := range a.Spec.Interfaces {
 		for _, c := range in.AllowedCallers {
@@ -246,7 +246,7 @@ func edgesOf(a *crewkubev1alpha1.Agent) []edge {
 	return out
 }
 
-func callerName(c crewkubev1alpha1.Caller) string {
+func callerName(c crewkubev1beta1.Caller) string {
 	switch {
 	case c.ServiceAccount != "":
 		return "serviceaccount " + c.ServiceAccount
@@ -277,7 +277,7 @@ type runRow struct {
 type agentPage struct {
 	Namespace string
 	Notes     []string
-	Agent     *crewkubev1alpha1.Agent
+	Agent     *crewkubev1beta1.Agent
 	Edges     []edge
 	Runs      []runRow
 	ViaGate   bool
@@ -285,7 +285,7 @@ type agentPage struct {
 
 func (d *dash) agent(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	a, err := get[crewkubev1alpha1.Agent](ctx, d, "agents", r.PathValue("name"))
+	a, err := get[crewkubev1beta1.Agent](ctx, d, "agents", r.PathValue("name"))
 	if err != nil {
 		problem(w, err)
 		return
@@ -299,8 +299,8 @@ func (d *dash) agent(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Runs = rows
 	} else {
-		runs := list[crewkubev1alpha1.AgentRun](ctx, d, "agentruns", crewkubev1alpha1.RunLabelAgent+"="+a.Name, &p.Notes)
-		newestFirst(runs, func(r crewkubev1alpha1.AgentRun) time.Time { return r.CreationTimestamp.Time })
+		runs := list[crewkubev1beta1.AgentRun](ctx, d, "agentruns", crewkubev1beta1.RunLabelAgent+"="+a.Name, &p.Notes)
+		newestFirst(runs, func(r crewkubev1beta1.AgentRun) time.Time { return r.CreationTimestamp.Time })
 		for _, run := range runs[:min(len(runs), maxRows)] {
 			p.Runs = append(p.Runs, runRow{Name: run.Name, Phase: string(run.Status.Phase),
 				Link:      "/runs/" + url.PathEscape(run.Name),
@@ -317,7 +317,7 @@ type runPage struct {
 	Phase, Revision, ServedModel, ErrorCode   string
 	Created                                   time.Time
 	Started, Completed                        *time.Time
-	Timeline                                  []crewkubev1alpha1.TimelineEntry
+	Timeline                                  []crewkubev1beta1.TimelineEntry
 	Approvals                                 []approvalRow
 	Notes                                     []string
 }
@@ -329,7 +329,7 @@ type approvalRow struct {
 }
 
 func (d *dash) run(w http.ResponseWriter, r *http.Request) {
-	run, err := get[crewkubev1alpha1.AgentRun](r.Context(), d, "agentruns", r.PathValue("name"))
+	run, err := get[crewkubev1beta1.AgentRun](r.Context(), d, "agentruns", r.PathValue("name"))
 	if err != nil {
 		problem(w, err)
 		return
@@ -338,7 +338,7 @@ func (d *dash) run(w http.ResponseWriter, r *http.Request) {
 }
 
 // pageOf copies only what the page shows, so no template can reach the run's input or output.
-func pageOf(namespace string, run *crewkubev1alpha1.AgentRun) *runPage {
+func pageOf(namespace string, run *crewkubev1beta1.AgentRun) *runPage {
 	p := &runPage{Namespace: namespace, Name: run.Name, Agent: run.Spec.Agent,
 		Interface: run.Spec.Interface + "/" + run.Spec.Version, Caller: run.Spec.Caller, Phase: string(run.Status.Phase),
 		Revision: run.Status.Revision, ServedModel: run.Status.ServedModel, Created: run.CreationTimestamp.Time,
@@ -371,11 +371,11 @@ func (d *dash) storedRun(w http.ResponseWriter, r *http.Request) {
 type flowRunPage struct {
 	Namespace string
 	Notes     []string
-	Run       *crewkubev1alpha1.FlowRun
+	Run       *crewkubev1beta1.FlowRun
 }
 
 func (d *dash) flowRun(w http.ResponseWriter, r *http.Request) {
-	run, err := get[crewkubev1alpha1.FlowRun](r.Context(), d, "flowruns", r.PathValue("name"))
+	run, err := get[crewkubev1beta1.FlowRun](r.Context(), d, "flowruns", r.PathValue("name"))
 	if err != nil {
 		problem(w, err)
 		return
@@ -481,7 +481,7 @@ func viaGate(o *options) (
 		CreatedAt                         time.Time
 		CompletionTime                    *time.Time
 		Error                             *struct{ Code string }
-		Timeline                          []crewkubev1alpha1.TimelineEntry
+		Timeline                          []crewkubev1beta1.TimelineEntry
 	}
 	runs := func(ctx context.Context, agent string) ([]runRow, error) {
 		var l struct{ Runs []gateView }

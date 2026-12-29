@@ -29,13 +29,13 @@ import (
 	"sync"
 	"time"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // StepConfig is one step of a Flow run on another engine (0005 §2.4): the gate image in step mode runs
 // it as the built-in engine would, with the same expressions, keys, and checks.
 type StepConfig struct {
-	Step crewkubev1alpha1.FlowStep `json:"step"`
+	Step crewkubev1beta1.FlowStep `json:"step"`
 	// Run is the run's UID, the prefix of every idempotency key.
 	Run   string          `json:"run"`
 	Input json.RawMessage `json:"input"`
@@ -48,14 +48,14 @@ type StepConfig struct {
 
 // TargetEndpoint is a target and how to call it; the token is read from TokenFile for each call.
 type TargetEndpoint struct {
-	Target    crewkubev1alpha1.StepTarget `json:"target"`
-	Endpoint  Endpoint                    `json:"endpoint"`
-	TokenFile string                      `json:"tokenFile"`
+	Target    crewkubev1beta1.StepTarget `json:"target"`
+	Endpoint  Endpoint                   `json:"endpoint"`
+	TokenFile string                     `json:"tokenFile"`
 }
 
 // Targets lists every target a step may call.
-func Targets(s *crewkubev1alpha1.FlowStep) []crewkubev1alpha1.StepTarget {
-	var ts []crewkubev1alpha1.StepTarget
+func Targets(s *crewkubev1beta1.FlowStep) []crewkubev1beta1.StepTarget {
+	var ts []crewkubev1beta1.StepTarget
 	if s.Call != nil {
 		ts = append(ts, *s.Call)
 	}
@@ -92,7 +92,7 @@ func RunStep(ctx context.Context, hc *http.Client, cfg *StepConfig, vars map[str
 	c := &stepCaller{cfg: cfg, hc: hc, calls: map[string]*stepCall{}}
 	for {
 		o, err := Step(ctx, c, &cfg.Step, vars)
-		if err != nil || o.Phase != crewkubev1alpha1.StepRunning {
+		if err != nil || o.Phase != crewkubev1beta1.StepRunning {
 			return o, err
 		}
 		if c.tooMany() {
@@ -157,7 +157,7 @@ func (c *stepCaller) Do(ctx context.Context, call Call, start bool) (*Result, bo
 	return nil, true, nil
 }
 
-func (c *stepCaller) endpoint(t crewkubev1alpha1.StepTarget) (TargetEndpoint, error) {
+func (c *stepCaller) endpoint(t crewkubev1beta1.StepTarget) (TargetEndpoint, error) {
 	for _, te := range c.cfg.Targets {
 		if reflect.DeepEqual(te.Target, t) {
 			return te, nil

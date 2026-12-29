@@ -1,5 +1,5 @@
 # An Agent whose peer call needs an approval by the ServiceAccount stranger (standing in for a console).
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: guarded

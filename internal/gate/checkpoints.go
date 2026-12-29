@@ -23,7 +23,7 @@ import (
 	"io"
 	"net/http"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -79,7 +79,7 @@ func (g *Gate) resumeRun(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	store, ok := g.cfg.Runs.(CheckpointStore)
 	switch {
-	case phaseOf(run) != crewkubev1alpha1.RunInterrupted:
+	case phaseOf(run) != crewkubev1beta1.RunInterrupted:
 		unsupported("only an Interrupted run resumes; this one is " + string(phaseOf(run)))
 		return
 	case !ok:
@@ -98,14 +98,14 @@ func (g *Gate) resumeRun(w http.ResponseWriter, r *http.Request, id string) {
 		unsupported("the runner saved no checkpoint of this run")
 		return
 	}
-	err = g.cfg.Runs.SetPhase(ctx, id, run.ResourceVersion, crewkubev1alpha1.RunAccepted,
+	err = g.cfg.Runs.SetPhase(ctx, id, run.ResourceVersion, crewkubev1beta1.RunAccepted,
 		map[string]string{RunAnnotationResume: "true"})
 	if errors.Is(err, errRunConflict) {
 		protocol.WriteProblem(w, http.StatusConflict, protocol.ResumeUnsupported, "the run changed meanwhile")
 		return
 	}
 	if err == nil {
-		err = g.cfg.Runs.PatchStatus(ctx, id, map[string]any{fieldPhase: crewkubev1alpha1.RunAccepted,
+		err = g.cfg.Runs.PatchStatus(ctx, id, map[string]any{fieldPhase: crewkubev1beta1.RunAccepted,
 			fieldError: nil, fieldCompletion: nil})
 	}
 	if err != nil {
@@ -113,12 +113,12 @@ func (g *Gate) resumeRun(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	g.wake()
-	protocol.WriteJSON(w, http.StatusAccepted, runRef{RunID: id, Status: crewkubev1alpha1.RunAccepted})
+	protocol.WriteJSON(w, http.StatusAccepted, runRef{RunID: id, Status: crewkubev1beta1.RunAccepted})
 }
 
 // resumeFrom prepares a claimed run that resumes: its stored timeline continues, its tool calls are
 // numbered after the recorded ones, and the runner gets the last checkpoint.
-func (g *Gate) resumeFrom(ctx context.Context, current *run, stored *crewkubev1alpha1.AgentRun) error {
+func (g *Gate) resumeFrom(ctx context.Context, current *run, stored *crewkubev1beta1.AgentRun) error {
 	if stored.Annotations[RunAnnotationResume] != "true" {
 		return nil
 	}

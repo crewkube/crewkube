@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
@@ -59,10 +59,10 @@ func TestJobMode(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	job.gate.RunOne(ctx, id)
-	if r, _ := store.Get(ctx, id); phaseOf(r) != crewkubev1alpha1.RunSucceeded || r.Annotations[RunAnnotationPod] != "job-1" {
+	if r, _ := store.Get(ctx, id); phaseOf(r) != crewkubev1beta1.RunSucceeded || r.Annotations[RunAnnotationPod] != "job-1" {
 		t.Fatalf("the Job's run: %s %v", phaseOf(r), r.Annotations)
 	}
-	if r, _ := store.Get(ctx, other); phaseOf(r) != crewkubev1alpha1.RunAccepted {
+	if r, _ := store.Get(ctx, other); phaseOf(r) != crewkubev1beta1.RunAccepted {
 		t.Errorf("another run was taken: %s", phaseOf(r))
 	}
 

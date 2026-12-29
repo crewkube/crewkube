@@ -26,7 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -60,27 +60,27 @@ func object(t *testing.T, obj any) runtime.Object {
 
 func TestStoresAndRuns(t *testing.T) {
 	ready := []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue}}
-	store := func(name string, serves ...crewkubev1alpha1.StatePurpose) *crewkubev1alpha1.StateStore {
-		return &crewkubev1alpha1.StateStore{
-			APIVersion: crewkubev1alpha1.GroupVersion.String(), Kind: "StateStore",
+	store := func(name string, serves ...crewkubev1beta1.StatePurpose) *crewkubev1beta1.StateStore {
+		return &crewkubev1beta1.StateStore{
+			APIVersion: crewkubev1beta1.GroupVersion.String(), Kind: "StateStore",
 			Name: name, Namespace: "shop",
-			Spec: crewkubev1alpha1.StateStoreSpec{URL: "postgresql://db/x", Username: "shop", Serves: serves,
-				CredentialRef: crewkubev1alpha1.SecretKeyRef{Name: name + "-secret", Key: "password"}},
-			Status: crewkubev1alpha1.StateStoreStatus{Serves: serves, Conditions: ready}}
+			Spec: crewkubev1beta1.StateStoreSpec{URL: "postgresql://db/x", Username: "shop", Serves: serves,
+				CredentialRef: crewkubev1beta1.SecretKeyRef{Name: name + "-secret", Key: "password"}},
+			Status: crewkubev1beta1.StateStoreStatus{Serves: serves, Conditions: ready}}
 	}
-	run := func(name, user string, phase crewkubev1alpha1.RunPhase) *crewkubev1alpha1.AgentRun {
-		return &crewkubev1alpha1.AgentRun{
-			APIVersion: crewkubev1alpha1.GroupVersion.String(), Kind: "AgentRun",
+	run := func(name, user string, phase crewkubev1beta1.RunPhase) *crewkubev1beta1.AgentRun {
+		return &crewkubev1beta1.AgentRun{
+			APIVersion: crewkubev1beta1.GroupVersion.String(), Kind: "AgentRun",
 			Name: name, Namespace: "shop",
-			Spec: crewkubev1alpha1.AgentRunSpec{User: user}, Status: crewkubev1alpha1.AgentRunStatus{Phase: phase}}
+			Spec: crewkubev1beta1.AgentRunSpec{User: user}, Status: crewkubev1beta1.AgentRunStatus{Phase: phase}}
 	}
 	scheme := runtime.NewScheme()
 	lists := map[schema.GroupVersionResource]string{stateStores: "StateStoreList", agentRuns: "AgentRunList"}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, lists,
-		object(t, store("pg", crewkubev1alpha1.PurposeSessions, crewkubev1alpha1.PurposeMemory)),
-		object(t, run("done", "alice", crewkubev1alpha1.RunSucceeded)),
-		object(t, run("busy", "alice", crewkubev1alpha1.RunRunning)),
-		object(t, run("bobs", "bob", crewkubev1alpha1.RunSucceeded)))
+		object(t, store("pg", crewkubev1beta1.PurposeSessions, crewkubev1beta1.PurposeMemory)),
+		object(t, run("done", "alice", crewkubev1beta1.RunSucceeded)),
+		object(t, run("busy", "alice", crewkubev1beta1.RunRunning)),
+		object(t, run("bobs", "bob", crewkubev1beta1.RunSucceeded)))
 
 	f := &gate.EraseFile{Namespace: "shop", User: "alice"}
 	secrets, err := storesFor(t.Context(), dyn, f)
@@ -105,7 +105,7 @@ func TestStoresAndRuns(t *testing.T) {
 	}
 
 	// A store that is not ready may hold the user's data: no erase without it.
-	notReady := store("redis", crewkubev1alpha1.PurposeSessions)
+	notReady := store("redis", crewkubev1beta1.PurposeSessions)
 	notReady.Status.Conditions = nil
 	dyn = dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, lists, object(t, notReady))
 	if _, err := storesFor(t.Context(), dyn, &gate.EraseFile{Namespace: "shop", User: "alice"}); err == nil {

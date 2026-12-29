@@ -1,5 +1,5 @@
 # Each specialist accepts calls only from the supervisor, and has no tools: it cannot call back.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: billing
@@ -13,7 +13,7 @@ spec:
   callers:
     - agent: supervisor
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: shipping

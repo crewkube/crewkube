@@ -33,7 +33,7 @@ import (
 	"syscall"
 	"time"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/flow"
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/oci"
@@ -238,7 +238,7 @@ func runCall(log *slog.Logger, o gate.CallOptions) {
 		os.Exit(1)
 	}
 	log.Info("call finished", "trigger", o.Trigger, "scheduledTime", o.Scheduled, "run", res.RunID, "status", res.Status)
-	if res.Status != crewkubev1alpha1.RunSucceeded {
+	if res.Status != crewkubev1beta1.RunSucceeded {
 		os.Exit(1)
 	}
 	os.Exit(0)
@@ -335,7 +335,7 @@ func runFlowStep(log *slog.Logger, fail func(string, error), out string) {
 		fail("cannot write the outcome", err)
 	}
 	if len(b) > 256<<10 { // the run's output limit (0001 §3); the Workflow carries every outcome
-		o = flow.Outcome{Phase: crewkubev1alpha1.StepFailed, Reason: "OutputTooLarge",
+		o = flow.Outcome{Phase: crewkubev1beta1.StepFailed, Reason: "OutputTooLarge",
 			Message: "the step's outputs exceed 256 KiB"}
 		b, _ = json.Marshal(o)
 	}
@@ -343,7 +343,7 @@ func runFlowStep(log *slog.Logger, fail func(string, error), out string) {
 		fail("cannot write the outcome", err)
 	}
 	log.Info("step finished", "step", cfg.Step.Name, "phase", o.Phase, "reason", o.Reason, "message", o.Message)
-	if o.Phase == crewkubev1alpha1.StepFailed {
+	if o.Phase == crewkubev1beta1.StepFailed {
 		_ = os.WriteFile("/dev/termination-log", []byte(o.Reason+": "+o.Message), 0o600)
 		os.Exit(1)
 	}

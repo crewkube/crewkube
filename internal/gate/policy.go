@@ -28,7 +28,7 @@ import (
 	"os"
 	"time"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -44,7 +44,7 @@ type PolicyFile struct {
 	// Suspended, when set, says which Hard rule the agent violates; the gate refuses every call.
 	Suspended string `json:"suspended,omitempty"`
 	// Guardrails replace gate.json's for each "name/version": the Agent's merged with the required ones.
-	Guardrails map[string]*crewkubev1alpha1.Guardrails `json:"guardrails,omitempty"`
+	Guardrails map[string]*crewkubev1beta1.Guardrails `json:"guardrails,omitempty"`
 	// Guards are the guard agents of the Guardrails, by GuardKey.
 	Guards map[string]Guard `json:"guards,omitempty"`
 	// Ceilings cap the agent's own limits and every budget a caller sends.

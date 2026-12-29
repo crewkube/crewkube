@@ -50,7 +50,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/schema"
 )
@@ -71,7 +71,7 @@ type Config struct {
 	// RequireUser marks the interfaces that reject calls without a user context.
 	RequireUser map[protocol.Interface]bool
 	// Guardrails of each interface's input and output (0001 §3).
-	Guardrails map[protocol.Interface]*crewkubev1alpha1.Guardrails
+	Guardrails map[protocol.Interface]*crewkubev1beta1.Guardrails
 	// Guards are the guard agents the guardrails call, by GuardKey.
 	Guards map[string]Guard
 	// PolicyPath is the policy file the gate applies and re-reads (0001 §7.4); empty is none.

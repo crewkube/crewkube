@@ -76,7 +76,7 @@ metadata:
 stringData:
   secret: not-checked-by-the-fake
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: StateStore
 metadata:
   name: files
@@ -90,7 +90,7 @@ spec:
     key: secret
   serves: [artifacts]
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: reports

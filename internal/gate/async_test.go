@@ -34,7 +34,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
 
@@ -42,29 +42,29 @@ import (
 // resource version applies only to that version.
 type memStore struct {
 	mu      sync.Mutex
-	runs    map[string]*crewkubev1alpha1.AgentRun
+	runs    map[string]*crewkubev1beta1.AgentRun
 	version int
 	created int64
 	changed chan struct{} // closed and replaced on every write, for Watch
 }
 
 func newMemStore() *memStore {
-	return &memStore{runs: map[string]*crewkubev1alpha1.AgentRun{}, changed: make(chan struct{})}
+	return &memStore{runs: map[string]*crewkubev1beta1.AgentRun{}, changed: make(chan struct{})}
 }
 
-func (s *memStore) bump(r *crewkubev1alpha1.AgentRun) {
+func (s *memStore) bump(r *crewkubev1beta1.AgentRun) {
 	s.version++
 	r.ResourceVersion = fmt.Sprint(s.version)
 	close(s.changed)
 	s.changed = make(chan struct{})
 }
 
-func (s *memStore) Watch(ctx context.Context, name, rv string, changed func(*crewkubev1alpha1.AgentRun) bool) (bool, error) {
+func (s *memStore) Watch(ctx context.Context, name, rv string, changed func(*crewkubev1beta1.AgentRun) bool) (bool, error) {
 	for {
 		s.mu.Lock()
 		r, ok := s.runs[name]
 		wait := s.changed
-		var c *crewkubev1alpha1.AgentRun
+		var c *crewkubev1beta1.AgentRun
 		if ok && r.ResourceVersion != rv {
 			c, rv = r.DeepCopy(), r.ResourceVersion
 		}
@@ -83,7 +83,7 @@ func (s *memStore) Watch(ctx context.Context, name, rv string, changed func(*cre
 	}
 }
 
-func (s *memStore) Create(_ context.Context, run *crewkubev1alpha1.AgentRun) error {
+func (s *memStore) Create(_ context.Context, run *crewkubev1beta1.AgentRun) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.runs[run.Name]; ok {
@@ -92,13 +92,13 @@ func (s *memStore) Create(_ context.Context, run *crewkubev1alpha1.AgentRun) err
 	c := run.DeepCopy()
 	s.created++
 	c.CreationTimestamp = metav1.NewTime(time.Unix(0, s.created))
-	c.Status = crewkubev1alpha1.AgentRunStatus{}
+	c.Status = crewkubev1beta1.AgentRunStatus{}
 	s.bump(c)
 	s.runs[c.Name] = c
 	return nil
 }
 
-func (s *memStore) Get(_ context.Context, name string) (*crewkubev1alpha1.AgentRun, error) {
+func (s *memStore) Get(_ context.Context, name string) (*crewkubev1beta1.AgentRun, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.runs[name]
@@ -147,7 +147,7 @@ func matches(labels map[string]string, selector string) bool {
 	return true
 }
 
-func (s *memStore) SetPhase(_ context.Context, name, rv string, phase crewkubev1alpha1.RunPhase, ann map[string]string) error {
+func (s *memStore) SetPhase(_ context.Context, name, rv string, phase crewkubev1beta1.RunPhase, ann map[string]string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.runs[name]
@@ -185,7 +185,7 @@ func (s *memStore) PatchStatus(_ context.Context, name string, status map[string
 	_ = json.Unmarshal(patch, &p)
 	merged = applyMergePatch(merged, p)
 	b, _ := json.Marshal(merged)
-	r.Status = crewkubev1alpha1.AgentRunStatus{}
+	r.Status = crewkubev1beta1.AgentRunStatus{}
 	if err := json.Unmarshal(b, &r.Status); err != nil {
 		return err
 	}
@@ -240,7 +240,7 @@ func getRunView(t *testing.T, e *env, bearer, id string) (int, runView) {
 	return resp.StatusCode, v
 }
 
-func waitPhase(t *testing.T, e *env, bearer, id string, want crewkubev1alpha1.RunPhase) runView {
+func waitPhase(t *testing.T, e *env, bearer, id string, want crewkubev1beta1.RunPhase) runView {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -282,11 +282,11 @@ func testAsyncRun(t *testing.T, store RunStore) {
 		resp.Header.Get("Crewkube-Run-Id") != id {
 		t.Fatalf("accept: %d %q %v", status, id, resp.Header)
 	}
-	if got := waitPhase(t, e, tok, id, crewkubev1alpha1.RunAccepted); got.Interface != "ask" {
+	if got := waitPhase(t, e, tok, id, crewkubev1beta1.RunAccepted); got.Interface != "ask" {
 		t.Errorf("queued run: %+v", got)
 	}
 	work(t, e.gate)
-	v := waitPhase(t, e, tok, id, crewkubev1alpha1.RunSucceeded)
+	v := waitPhase(t, e, tok, id, crewkubev1beta1.RunSucceeded)
 	if !strings.Contains(string(v.Output), "done") || v.CompletionTime == nil || len(v.Timeline) != 2 {
 		t.Errorf("finished run: %+v", v)
 	}
@@ -340,7 +340,7 @@ func testAsyncRun(t *testing.T, store RunStore) {
 	}
 	mine := listRuns(tok)
 	if len(mine) != 3 || mine[len(mine)-1].RunID != id || mine[len(mine)-1].Output != nil ||
-		mine[len(mine)-1].Status != crewkubev1alpha1.RunSucceeded {
+		mine[len(mine)-1].Status != crewkubev1beta1.RunSucceeded {
 		t.Errorf("own runs: %+v", mine)
 	}
 	if theirs := listRuns(other); len(theirs) != 0 {
@@ -366,7 +366,7 @@ func TestAsyncClaimRace(t *testing.T) {
 	work(t, a.gate)
 	work(t, b.gate)
 	for _, id := range ids {
-		waitPhase(t, a, tok, id, crewkubev1alpha1.RunSucceeded)
+		waitPhase(t, a, tok, id, crewkubev1beta1.RunSucceeded)
 	}
 	if executions.Load() != 12 {
 		t.Errorf("12 runs executed %d times", executions.Load())
@@ -400,15 +400,15 @@ func TestAsyncCancel(t *testing.T) {
 	if cancelRun(queued) != http.StatusAccepted {
 		t.Error("cancel a queued run")
 	}
-	waitPhase(t, e, tok, queued, crewkubev1alpha1.RunCancelled)
+	waitPhase(t, e, tok, queued, crewkubev1beta1.RunCancelled)
 
 	// Running: the replica that runs it stops the runner.
 	_, running, _ := asyncCall(t, e, tok, nil)
 	work(t, e.gate)
-	waitPhase(t, e, tok, running, crewkubev1alpha1.RunRunning)
+	waitPhase(t, e, tok, running, crewkubev1beta1.RunRunning)
 	start := time.Now()
 	cancelRun(running)
-	if v := waitPhase(t, e, tok, running, crewkubev1alpha1.RunCancelled); v.Error == nil || time.Since(start) > 5*time.Second {
+	if v := waitPhase(t, e, tok, running, crewkubev1beta1.RunCancelled); v.Error == nil || time.Since(start) > 5*time.Second {
 		t.Errorf("cancelled run: %+v after %s", v, time.Since(start))
 	}
 }
@@ -417,9 +417,9 @@ func TestAsyncInterruptedAndBounded(t *testing.T) {
 	store := newMemStore()
 	ctx := context.Background()
 	// A run this Pod claimed before the gate restarted.
-	_ = store.Create(ctx, &crewkubev1alpha1.AgentRun{Name: "old", Labels: map[string]string{
-		crewkubev1alpha1.RunLabelAgent: "support", RunLabelPhase: "Accepted"}, Spec: crewkubev1alpha1.AgentRunSpec{Agent: "support"}})
-	_ = store.SetPhase(ctx, "old", "", crewkubev1alpha1.RunRunning, map[string]string{RunAnnotationPod: "pod-a"})
+	_ = store.Create(ctx, &crewkubev1beta1.AgentRun{Name: "old", Labels: map[string]string{
+		crewkubev1beta1.RunLabelAgent: "support", RunLabelPhase: "Accepted"}, Spec: crewkubev1beta1.AgentRunSpec{Agent: "support"}})
+	_ = store.SetPhase(ctx, "old", "", crewkubev1beta1.RunRunning, map[string]string{RunAnnotationPod: "pod-a"})
 	e := newEnv(t, options{runs: store, pod: "pod-a"})
 	e.gate.interruptOwn(ctx, "restarted")
 	if r, _ := store.Get(ctx, "old"); r.Labels[RunLabelPhase] != "Interrupted" || r.Status.Error.Code != "Interrupted" {
@@ -427,8 +427,8 @@ func TestAsyncInterruptedAndBounded(t *testing.T) {
 	}
 
 	for i := range maxQueuedRuns {
-		_ = store.Create(ctx, &crewkubev1alpha1.AgentRun{Name: fmt.Sprint("q", i),
-			Labels: map[string]string{crewkubev1alpha1.RunLabelAgent: "support", RunLabelPhase: "Accepted"}})
+		_ = store.Create(ctx, &crewkubev1beta1.AgentRun{Name: fmt.Sprint("q", i),
+			Labels: map[string]string{crewkubev1beta1.RunLabelAgent: "support", RunLabelPhase: "Accepted"}})
 	}
 	status, _, resp := asyncCall(t, e, token(t, e.key, nil), nil)
 	if status != http.StatusTooManyRequests || resp.Header.Get("Retry-After") == "" {
@@ -447,8 +447,8 @@ func TestAsyncToolCallsInTimeline(t *testing.T) {
 	tok := token(t, e.key, nil)
 	_, id, _ := asyncCall(t, e, tok, nil)
 	work(t, e.gate)
-	v := waitPhase(t, e, tok, id, crewkubev1alpha1.RunSucceeded)
-	var tools []crewkubev1alpha1.TimelineEntry
+	v := waitPhase(t, e, tok, id, crewkubev1beta1.RunSucceeded)
+	var tools []crewkubev1beta1.TimelineEntry
 	for _, entry := range v.Timeline {
 		if entry.Tool != "" {
 			tools = append(tools, entry)
@@ -466,17 +466,17 @@ func TestAsyncRunRequeuedWhenTheRunnerIsGone(t *testing.T) {
 	store := newMemStore()
 	e := newEnv(t, options{runs: store, pod: "pod-a"})
 	ctx := context.Background()
-	_ = store.Create(ctx, &crewkubev1alpha1.AgentRun{Name: "r1", Labels: map[string]string{
-		crewkubev1alpha1.RunLabelAgent: "support", RunLabelPhase: "Accepted"},
-		Spec: crewkubev1alpha1.AgentRunSpec{Agent: "support", Interface: "ask", Version: "v1", Caller: caller,
+	_ = store.Create(ctx, &crewkubev1beta1.AgentRun{Name: "r1", Labels: map[string]string{
+		crewkubev1beta1.RunLabelAgent: "support", RunLabelPhase: "Accepted"},
+		Spec: crewkubev1beta1.AgentRunSpec{Agent: "support", Interface: "ask", Version: "v1", Caller: caller,
 			Input: apiextensionsv1.JSON{Raw: []byte(`{"prompt":"x"}`)}}})
-	_ = store.SetPhase(ctx, "r1", "", crewkubev1alpha1.RunRunning, map[string]string{RunAnnotationPod: "pod-a"})
+	_ = store.SetPhase(ctx, "r1", "", crewkubev1beta1.RunRunning, map[string]string{RunAnnotationPod: "pod-a"})
 	e.gate.cfg.RunnerURL = "http://127.0.0.1:1" // nothing listens: the runner never sees the run
 	if !e.gate.slot() {
 		t.Fatal("no slot")
 	}
 	e.gate.runAsync(ctx, "r1")
-	if r, _ := store.Get(ctx, "r1"); r.Labels[RunLabelPhase] != "Accepted" || r.Status.Phase != crewkubev1alpha1.RunAccepted {
+	if r, _ := store.Get(ctx, "r1"); r.Labels[RunLabelPhase] != "Accepted" || r.Status.Phase != crewkubev1beta1.RunAccepted {
 		t.Errorf("a run the runner never saw goes back to the queue: %v %s", r.Labels, r.Status.Phase)
 	}
 	if e.gate.claim(ctx) {
@@ -552,15 +552,15 @@ func TestTimelineWritesAreBatched(t *testing.T) {
 	defer func(d time.Duration) { timelineInterval = d }(timelineInterval)
 	timelineInterval = 200 * time.Millisecond
 	store := &countingStore{memStore: newMemStore()}
-	if err := store.Create(t.Context(), &crewkubev1alpha1.AgentRun{Name: "r1", Labels: map[string]string{}}); err != nil {
+	if err := store.Create(t.Context(), &crewkubev1beta1.AgentRun{Name: "r1", Labels: map[string]string{}}); err != nil {
 		t.Fatal(err)
 	}
 	g := &Gate{cfg: Config{Runs: store}}
 	current := &run{id: "r1", stored: &asyncRun{name: "r1"}}
 	ctx := t.Context()
-	_ = current.stored.write(ctx, store, &crewkubev1alpha1.TimelineEntry{Phase: crewkubev1alpha1.RunRunning}, map[string]any{})
+	_ = current.stored.write(ctx, store, &crewkubev1beta1.TimelineEntry{Phase: crewkubev1beta1.RunRunning}, map[string]any{})
 	for i := range 5 {
-		g.recordToolCall(ctx, current, crewkubev1alpha1.TimelineEntry{Tool: fmt.Sprint("t", i)})
+		g.recordToolCall(ctx, current, crewkubev1beta1.TimelineEntry{Tool: fmt.Sprint("t", i)})
 	}
 	if n := store.writes.Load(); n != 1 {
 		t.Fatalf("tool calls right after a write must wait for the interval: %d writes", n)
@@ -575,11 +575,11 @@ func TestTimelineWritesAreBatched(t *testing.T) {
 	}
 
 	// A result is written at once and carries tool calls still waiting; the delayed write is dropped.
-	g.recordToolCall(ctx, current, crewkubev1alpha1.TimelineEntry{Tool: "late"})
-	_ = current.stored.write(ctx, store, &crewkubev1alpha1.TimelineEntry{Phase: crewkubev1alpha1.RunSucceeded}, map[string]any{})
+	g.recordToolCall(ctx, current, crewkubev1beta1.TimelineEntry{Tool: "late"})
+	_ = current.stored.write(ctx, store, &crewkubev1beta1.TimelineEntry{Phase: crewkubev1beta1.RunSucceeded}, map[string]any{})
 	time.Sleep(2 * timelineInterval)
 	r, _ = store.Get(ctx, "r1")
-	if n := store.writes.Load(); n != 3 || len(r.Status.Timeline) != 8 || r.Status.Timeline[7].Phase != crewkubev1alpha1.RunSucceeded {
+	if n := store.writes.Load(); n != 3 || len(r.Status.Timeline) != 8 || r.Status.Timeline[7].Phase != crewkubev1beta1.RunSucceeded {
 		t.Fatalf("result write: %d writes, timeline %+v", n, r.Status.Timeline)
 	}
 }

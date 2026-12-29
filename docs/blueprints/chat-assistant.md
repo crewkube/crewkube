@@ -21,7 +21,7 @@ Employees ask IT the same questions every day: how to reset a password, how to c
 ## The agent
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: it-helper

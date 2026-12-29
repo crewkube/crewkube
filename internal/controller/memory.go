@@ -31,7 +31,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -43,18 +43,18 @@ const (
 )
 
 // resolveMemories reads the AgentMemories an Agent names and the namespace's ready memory store.
-func resolveMemories(ctx context.Context, c client.Reader, a *crewkubev1alpha1.Agent, refs *references) error {
+func resolveMemories(ctx context.Context, c client.Reader, a *crewkubev1beta1.Agent, refs *references) error {
 	if len(a.Spec.Memory)+len(a.Spec.Knowledge) == 0 {
 		return nil
 	}
-	refs.memories = map[string]*crewkubev1alpha1.AgentMemory{}
-	refs.knowledge = map[string]*crewkubev1alpha1.AgentKnowledge{}
-	refs.embedders = map[string]*crewkubev1alpha1.ModelProvider{}
-	embedder := func(e *crewkubev1alpha1.MemoryEmbedding) error {
+	refs.memories = map[string]*crewkubev1beta1.AgentMemory{}
+	refs.knowledge = map[string]*crewkubev1beta1.AgentKnowledge{}
+	refs.embedders = map[string]*crewkubev1beta1.ModelProvider{}
+	embedder := func(e *crewkubev1beta1.MemoryEmbedding) error {
 		if e == nil {
 			return nil
 		}
-		var p crewkubev1alpha1.ModelProvider
+		var p crewkubev1beta1.ModelProvider
 		if err := c.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: e.Provider}, &p); err == nil {
 			refs.embedders[e.Provider] = &p
 		} else if client.IgnoreNotFound(err) != nil {
@@ -63,7 +63,7 @@ func resolveMemories(ctx context.Context, c client.Reader, a *crewkubev1alpha1.A
 		return nil
 	}
 	for _, ref := range a.Spec.Knowledge {
-		var k crewkubev1alpha1.AgentKnowledge
+		var k crewkubev1beta1.AgentKnowledge
 		if err := c.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: ref.Name}, &k); err != nil {
 			if client.IgnoreNotFound(err) != nil {
 				return err
@@ -76,7 +76,7 @@ func resolveMemories(ctx context.Context, c client.Reader, a *crewkubev1alpha1.A
 		}
 	}
 	for _, ref := range a.Spec.Memory {
-		var m crewkubev1alpha1.AgentMemory
+		var m crewkubev1beta1.AgentMemory
 		if err := c.Get(ctx, client.ObjectKey{Namespace: a.Namespace, Name: ref.Name}, &m); err != nil {
 			if client.IgnoreNotFound(err) != nil {
 				return err
@@ -89,15 +89,15 @@ func resolveMemories(ctx context.Context, c client.Reader, a *crewkubev1alpha1.A
 		}
 	}
 	var err error
-	refs.memoryStore, _, err = stateStore(ctx, c, a.Namespace, crewkubev1alpha1.PurposeMemory)
+	refs.memoryStore, _, err = stateStore(ctx, c, a.Namespace, crewkubev1beta1.PurposeMemory)
 	return err
 }
 
 // grantedMode is the highest mode the memory's access grants the Agent, or "" for none.
-func grantedMode(m *crewkubev1alpha1.AgentMemory, a *crewkubev1alpha1.Agent) crewkubev1alpha1.MemoryMode {
-	var mode crewkubev1alpha1.MemoryMode
+func grantedMode(m *crewkubev1beta1.AgentMemory, a *crewkubev1beta1.Agent) crewkubev1beta1.MemoryMode {
+	var mode crewkubev1beta1.MemoryMode
 	for _, acc := range m.Spec.Access {
-		if selects(&acc.AgentSelector, a.Labels) && mode != crewkubev1alpha1.MemoryReadWrite {
+		if selects(&acc.AgentSelector, a.Labels) && mode != crewkubev1beta1.MemoryReadWrite {
 			mode = acc.Mode
 		}
 	}
@@ -107,7 +107,7 @@ func grantedMode(m *crewkubev1alpha1.AgentMemory, a *crewkubev1alpha1.Agent) cre
 // addMemories gives the gate the Agent's memories with the lower of both modes. A memory that is missing
 // or grants the Agent nothing (MemoryAccessDenied), or no ready store (MemoryStoreUnavailable), holds
 // the Agent back.
-func (e *effective) addMemories(a *crewkubev1alpha1.Agent, refs *references) error {
+func (e *effective) addMemories(a *crewkubev1beta1.Agent, refs *references) error {
 	if len(a.Spec.Memory)+len(a.Spec.Knowledge) == 0 {
 		return nil
 	}
@@ -130,7 +130,7 @@ func (e *effective) addMemories(a *crewkubev1alpha1.Agent, refs *references) err
 		}
 		partition := m.Spec.Partition
 		if partition == "" {
-			partition = crewkubev1alpha1.PartitionUser
+			partition = crewkubev1beta1.PartitionUser
 		}
 		embedding, err := embeddingOf(m.Spec.Embedding, "AgentMemory "+m.Name, a, refs)
 		if err != nil {
@@ -143,7 +143,7 @@ func (e *effective) addMemories(a *crewkubev1alpha1.Agent, refs *references) err
 		e.gate.Memories = append(e.gate.Memories, gate.Memory{Name: m.Name, Description: m.Spec.Description,
 			Partition: string(partition), TTLSeconds: int(ttl / time.Second), MaxRecords: maxRecords, Guardrails: m.Spec.Guardrails,
 			Capacity: capacity, MinScore: minScore(m.Spec.MinScore),
-			Write:     ref.Mode == crewkubev1alpha1.MemoryReadWrite && grantedMode(m, a) == crewkubev1alpha1.MemoryReadWrite,
+			Write:     ref.Mode == crewkubev1beta1.MemoryReadWrite && grantedMode(m, a) == crewkubev1beta1.MemoryReadWrite,
 			Embedding: embedding})
 	}
 	if err := e.addKnowledge(a, refs); err != nil {
@@ -174,7 +174,7 @@ func (e *effective) addMemories(a *crewkubev1alpha1.Agent, refs *references) err
 // toolClash refuses a declared tool whose name starts with a memory's or knowledge's name and an
 // underscore, the prefix of the tools the gate serves for it. Checked here, not in CEL: a rule over
 // tools × memories exceeds the API server's cost budget.
-func toolClash(a *crewkubev1alpha1.Agent, name, kind string) error {
+func toolClash(a *crewkubev1beta1.Agent, name, kind string) error {
 	for _, t := range a.Spec.Tools {
 		if strings.HasPrefix(t.Name, name+"_") {
 			return &invalidSpec{reasonInvalidTool, "tool " + t.Name + " starts with " + name + "_, which " + kind + " " +
@@ -203,7 +203,7 @@ func (e *effective) embeddings() []*gate.Embedding {
 // embeddingOf is how the gate reaches a vector memory's or knowledge's embedding model (of owner, such
 // as "AgentMemory notes"): like the agent's own model, directly or through the namespace's model
 // gateway. The provider must admit the Agent and speak the OpenAI embeddings API.
-func embeddingOf(spec *crewkubev1alpha1.MemoryEmbedding, owner string, a *crewkubev1alpha1.Agent, refs *references) (*gate.Embedding, error) {
+func embeddingOf(spec *crewkubev1beta1.MemoryEmbedding, owner string, a *crewkubev1beta1.Agent, refs *references) (*gate.Embedding, error) {
 	if spec == nil {
 		return nil, nil
 	}
@@ -212,7 +212,7 @@ func embeddingOf(spec *crewkubev1alpha1.MemoryEmbedding, owner string, a *crewku
 		return nil, &invalidSpec{"ModelProviderNotFound", fmt.Sprintf("ModelProvider %s of %s does not exist in namespace %s",
 			spec.Provider, owner, a.Namespace)}
 	}
-	if p.Spec.Type != crewkubev1alpha1.ProviderOpenAI && p.Spec.Type != crewkubev1alpha1.ProviderOpenAICompatible {
+	if p.Spec.Type != crewkubev1beta1.ProviderOpenAI && p.Spec.Type != crewkubev1beta1.ProviderOpenAICompatible {
 		return nil, &invalidSpec{"EmbeddingUnsupported", fmt.Sprintf("ModelProvider %s of %s has type %s; "+
 			"embeddings need openai or openai-compatible", p.Name, owner, p.Spec.Type)}
 	}
@@ -239,11 +239,11 @@ type AgentMemoryReconciler struct {
 // +kubebuilder:rbac:groups=crewkube.com,resources=agentmemories/status,verbs=get;update;patch
 
 func (r *AgentMemoryReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var m crewkubev1alpha1.AgentMemory
+	var m crewkubev1beta1.AgentMemory
 	if err := r.Get(ctx, req.NamespacedName, &m); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(m.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -275,7 +275,7 @@ func countRecords(ctx context.Context, c, secrets client.Reader, namespace, kind
 	if last == 0 && used > 0 {
 		again = time.Minute
 	}
-	store, _, err := stateStore(ctx, c, namespace, crewkubev1alpha1.PurposeMemory)
+	store, _, err := stateStore(ctx, c, namespace, crewkubev1beta1.PurposeMemory)
 	if err != nil || store == nil {
 		return last, again
 	}
@@ -305,15 +305,15 @@ func cmpOr(a, b client.Reader) client.Reader {
 
 func (r *AgentMemoryReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.AgentMemory{}).
-		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(memoriesOfAgent)).
+		For(&crewkubev1beta1.AgentMemory{}).
+		Watches(&crewkubev1beta1.Agent{}, handler.EnqueueRequestsFromMapFunc(memoriesOfAgent)).
 		Named("agentmemory").
 		Complete(r)
 }
 
 // memoriesOfAgent maps an Agent to the memories it names.
 func memoriesOfAgent(_ context.Context, o client.Object) []reconcile.Request {
-	a, ok := o.(*crewkubev1alpha1.Agent)
+	a, ok := o.(*crewkubev1beta1.Agent)
 	if !ok {
 		return nil
 	}
@@ -326,7 +326,7 @@ func memoriesOfAgent(_ context.Context, o client.Object) []reconcile.Request {
 
 // agentsUsingMemory maps an AgentMemory to the Agents of its namespace that name it.
 func (r *AgentReconciler) agentsUsingMemory(ctx context.Context, o client.Object) []reconcile.Request {
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
 		return nil
 	}

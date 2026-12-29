@@ -41,12 +41,12 @@ webhooks:
       service:
         name: crewkube-webhook-service
         namespace: {{ .Release.Namespace }}
-        path: /validate-crewkube-com-v1alpha1-modelprovider
+        path: /validate-crewkube-com-v1beta1-modelprovider
     rules:
       - apiGroups:
           - crewkube.com
         apiVersions:
-          - v1alpha1
+          - v1beta1
         operations:
           - CREATE
           - UPDATE
@@ -62,12 +62,12 @@ webhooks:
       service:
         name: crewkube-webhook-service
         namespace: {{ .Release.Namespace }}
-        path: /validate-crewkube-com-v1alpha1-toolprovider
+        path: /validate-crewkube-com-v1beta1-toolprovider
     rules:
       - apiGroups:
           - crewkube.com
         apiVersions:
-          - v1alpha1
+          - v1beta1
         operations:
           - CREATE
           - UPDATE
@@ -83,12 +83,12 @@ webhooks:
       service:
         name: crewkube-webhook-service
         namespace: {{ .Release.Namespace }}
-        path: /validate-crewkube-com-v1alpha1-statestore
+        path: /validate-crewkube-com-v1beta1-statestore
     rules:
       - apiGroups:
           - crewkube.com
         apiVersions:
-          - v1alpha1
+          - v1beta1
         operations:
           - CREATE
           - UPDATE
@@ -104,12 +104,12 @@ webhooks:
       service:
         name: crewkube-webhook-service
         namespace: {{ .Release.Namespace }}
-        path: /validate-crewkube-com-v1alpha1-skill
+        path: /validate-crewkube-com-v1beta1-skill
     rules:
       - apiGroups:
           - crewkube.com
         apiVersions:
-          - v1alpha1
+          - v1beta1
         operations:
           - CREATE
           - UPDATE
@@ -126,12 +126,12 @@ webhooks:
       service:
         name: crewkube-webhook-service
         namespace: {{ .Release.Namespace }}
-        path: /validate-crewkube-com-v1alpha1-flowrun
+        path: /validate-crewkube-com-v1beta1-flowrun
     rules:
       - apiGroups:
           - crewkube.com
         apiVersions:
-          - v1alpha1
+          - v1beta1
         operations:
           - CREATE
           - UPDATE

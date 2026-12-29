@@ -57,7 +57,7 @@ kubectl -n models exec deployment/ollama -- ollama pull qwen3:0.6b
 Now connect it to the `demo` namespace with a ModelProvider. Ollama speaks the OpenAI-compatible API; the agent's gate calls an in-cluster model without a key directly.
 
 ```yaml title="local.yaml"
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: local
@@ -84,7 +84,7 @@ kubectl create serviceaccount demo-caller
 The smallest agent needs instructions, a model, and its allowed callers:
 
 ```yaml title="hello.yaml"
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: hello

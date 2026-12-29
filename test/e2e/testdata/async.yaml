@@ -43,7 +43,7 @@ spec:
     - port: 80
       targetPort: 8080
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: slow-model
@@ -52,7 +52,7 @@ spec:
   type: openai-compatible
   url: http://fakemodel-slow/v1
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: slow
@@ -77,7 +77,7 @@ spec:
         agent:
           name: quick
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: quick

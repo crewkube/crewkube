@@ -238,7 +238,7 @@ func (e *EventReporter) Report(ctx context.Context, dependency string, failing b
 		"eventTime":           at.UTC().Format("2006-01-02T15:04:05.000000Z07:00"),
 		"reportingController": eventReportingSource, "reportingInstance": e.pod,
 		"action": "Call", "reason": reason, "type": typ, "note": truncate(note, 1024),
-		"regarding": map[string]string{fieldAPIVersion: "crewkube.com/v1alpha1", fieldKind: "Agent",
+		"regarding": map[string]string{fieldAPIVersion: "crewkube.com/v1beta1", fieldKind: "Agent",
 			"namespace": e.namespace, "name": e.agent},
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,

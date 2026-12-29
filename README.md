@@ -7,7 +7,7 @@
 
 CrewKube is an open-source, Kubernetes-native platform for defining, deploying, connecting, and governing task-focused AI agents as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface, next to the deterministic microservices you already run. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. A built-in runner works with any major model provider, and teams that need a different agent library can bring their own runner image without changing their application-facing interfaces. CrewKube is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
 
-> **Status: alpha (v0.5).** The `v1alpha1` API can still change between minor versions. See the [roadmap](#roadmap) for what each version contains and what comes next.
+> **Status: alpha (v0.5).** The API, `crewkube.com/v1beta1` on `main`, can still change until the v1beta1 release. See the [roadmap](#roadmap) for what each version contains and what comes next.
 
 ## Why CrewKube
 
@@ -31,7 +31,7 @@ helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.5.0   -
 Connect a model and deploy an agent. This example uses an OpenAI-compatible model already running in the cluster, such as Ollama or vLLM; for a hosted provider, see [model providers](docs/concepts/models.md).
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: local
@@ -39,7 +39,7 @@ spec:
   type: openai-compatible
   url: http://ollama.models:11434/v1
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: hello
@@ -65,10 +65,10 @@ To try CrewKube from a clone instead, `make demo` creates a kind cluster with th
 
 ## A quick look
 
-> Runs on v0.2 once `log-summary` and the ToolProvider `incident-tools` exist. The API is `v1alpha1` and can still change.
+> Runs on v0.2 once `log-summary` and the ToolProvider `incident-tools` exist. The API is `v1beta1` and can still change.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: triage
@@ -188,7 +188,7 @@ Later candidates: event sources for `AgentTrigger`, a shared skill catalog, and 
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for building, testing, and proposing changes, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. Feedback on the API and your use cases is especially welcome while the API is `v1alpha1`.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building, testing, and proposing changes, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. Feedback on the API and your use cases is especially welcome while the API is `v1beta1`.
 
 ## License
 

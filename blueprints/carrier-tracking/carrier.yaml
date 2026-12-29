@@ -11,7 +11,7 @@ stringData:
 ---
 # The carrier's tracking API as an MCP server on the internet. An https URL outside the cluster makes
 # CrewKube route the agent's calls through the namespace's egress gateway, which adds the key.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ToolProvider
 metadata:
   name: carrier

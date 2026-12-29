@@ -5,7 +5,7 @@ kind: ServiceAccount
 metadata:
   name: storefront
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: support

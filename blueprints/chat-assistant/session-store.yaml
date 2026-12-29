@@ -73,7 +73,7 @@ spec:
     - port: 6379
 ---
 # Every Agent in the namespace with a session interface keeps its conversations here.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: StateStore
 metadata:
   name: sessions

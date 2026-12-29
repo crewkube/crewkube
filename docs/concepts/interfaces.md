@@ -219,7 +219,7 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
     An `AgentTrigger` calls an interface on a schedule, as its own caller:
 
     ```yaml
-    apiVersion: crewkube.com/v1alpha1
+    apiVersion: crewkube.com/v1beta1
     kind: AgentTrigger
     metadata:
       name: nightly-report

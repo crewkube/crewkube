@@ -29,7 +29,7 @@ helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.5.0 --untar --untar
 kubectl apply --server-side --force-conflicts -f /tmp/crewkube-0.5.0/crewkube/crds/
 ```
 
-CRDs of `v1alpha1` only gain fields and kinds within a version line, so your existing resources stay valid. v0.4 adds the kinds `AgentProfile`, `AgentMemory`, and `AgentKnowledge`; v0.3 added `StateStore`, `InterfaceContract`, `AgentTrigger`, `AgentPolicy`, `AgentEvaluation`, `Flow`, and `FlowRun`; v0.2 added `ToolProvider`, `Application`, and `AgentRun`.
+CRDs of `v1alpha1` only gained fields and kinds within a version line, so your existing resources stay valid. v0.4 adds the kinds `AgentProfile`, `AgentMemory`, and `AgentKnowledge`; v0.3 added `StateStore`, `InterfaceContract`, `AgentTrigger`, `AgentPolicy`, `AgentEvaluation`, `Flow`, and `FlowRun`; v0.2 added `ToolProvider`, `Application`, and `AgentRun`.
 
 ## 3. Upgrade the operator
 

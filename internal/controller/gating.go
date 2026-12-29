@@ -22,7 +22,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 const (
@@ -32,8 +32,8 @@ const (
 
 // holdRollout applies the policies, then the evaluation gate: true when the current spec is not rolled
 // out, and Ready says why.
-func (r *AgentReconciler) holdRollout(ctx context.Context, a *crewkubev1alpha1.Agent, e *effective,
-	status *crewkubev1alpha1.AgentStatus, set func(t string, ok bool, reason, msg string)) (bool, error) {
+func (r *AgentReconciler) holdRollout(ctx context.Context, a *crewkubev1beta1.Agent, e *effective,
+	status *crewkubev1beta1.AgentStatus, set func(t string, ok bool, reason, msg string)) (bool, error) {
 	suspend, done := r.applyPolicies(ctx, a, e, status, set)
 	if done {
 		return true, nil
@@ -43,7 +43,7 @@ func (r *AgentReconciler) holdRollout(ctx context.Context, a *crewkubev1alpha1.A
 }
 
 // gatingPolicies names the policies that require evaluations before a rollout.
-func gatingPolicies(policies []crewkubev1alpha1.AgentPolicy) []string {
+func gatingPolicies(policies []crewkubev1beta1.AgentPolicy) []string {
 	var out []string
 	for _, p := range policies {
 		if p.Spec.Evaluations != nil && p.Spec.Evaluations.Required {
@@ -57,14 +57,14 @@ func gatingPolicies(policies []crewkubev1alpha1.AgentPolicy) []string {
 // it with rerun OnRevision passed on that configuration (0004 §4, D11). Meanwhile the previous
 // configuration keeps serving and status.pendingDigest tells the evaluations what to run on. It answers
 // whether the rollout is held; then Ready says why.
-func (r *AgentReconciler) gateRollout(ctx context.Context, a *crewkubev1alpha1.Agent, e *effective,
-	status *crewkubev1alpha1.AgentStatus, set func(t string, ok bool, reason, msg string)) (bool, error) {
+func (r *AgentReconciler) gateRollout(ctx context.Context, a *crewkubev1beta1.Agent, e *effective,
+	status *crewkubev1beta1.AgentStatus, set func(t string, ok bool, reason, msg string)) (bool, error) {
 	status.PendingDigest = ""
 	// A candidate has its target's labels: gating it would wait for its own evaluation.
 	if len(e.policy.gatedBy) == 0 || a.Labels[labelEvaluation] != "" || e.digest == a.Status.ConfigDigest {
 		return false, nil
 	}
-	var list crewkubev1alpha1.AgentEvaluationList
+	var list crewkubev1beta1.AgentEvaluationList
 	if err := r.List(ctx, &list, client.InNamespace(a.Namespace)); err != nil {
 		return false, err
 	}
@@ -86,16 +86,16 @@ func (r *AgentReconciler) gateRollout(ctx context.Context, a *crewkubev1alpha1.A
 
 // evaluationGate checks the agent's evaluations on a configuration: no reason when all passed,
 // EvaluationFailed when one did not, else EvaluationPending.
-func evaluationGate(evaluations []crewkubev1alpha1.AgentEvaluation, agent, digest string) (reason, why string) {
+func evaluationGate(evaluations []crewkubev1beta1.AgentEvaluation, agent, digest string) (reason, why string) {
 	var pending, failed []string
 	for _, ev := range evaluations {
-		if ev.Spec.Target.Agent != agent || ev.Spec.Rerun == crewkubev1alpha1.RerunManual {
+		if ev.Spec.Target.Agent != agent || ev.Spec.Rerun == crewkubev1beta1.RerunManual {
 			continue
 		}
 		switch {
-		case ev.Status.ConfigDigest != digest || ev.Status.Phase == crewkubev1alpha1.EvaluationRunning || ev.Status.Phase == "":
+		case ev.Status.ConfigDigest != digest || ev.Status.Phase == crewkubev1beta1.EvaluationRunning || ev.Status.Phase == "":
 			pending = append(pending, ev.Name)
-		case ev.Status.Phase != crewkubev1alpha1.EvaluationPassed:
+		case ev.Status.Phase != crewkubev1beta1.EvaluationPassed:
 			failed = append(failed, ev.Name)
 		}
 	}
@@ -106,7 +106,7 @@ func evaluationGate(evaluations []crewkubev1alpha1.AgentEvaluation, agent, diges
 		return reasonEvaluationPending, "AgentEvaluation " + strings.Join(pending, ", ") + " has not finished"
 	}
 	for _, ev := range evaluations {
-		if ev.Spec.Target.Agent == agent && ev.Spec.Rerun != crewkubev1alpha1.RerunManual {
+		if ev.Spec.Target.Agent == agent && ev.Spec.Rerun != crewkubev1beta1.RerunManual {
 			return "", ""
 		}
 	}

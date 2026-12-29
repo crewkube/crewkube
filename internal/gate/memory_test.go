@@ -33,7 +33,7 @@ import (
 	"testing"
 	"time"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -195,7 +195,7 @@ func (s *recordStore) Erase(_ context.Context, memory, partition string) (int64,
 }
 
 var customer = Memory{Name: "customer", Description: "What we know about a customer.", Partition: "user", Write: true,
-	TTLSeconds: 3600, MaxRecords: 2, Guardrails: []crewkubev1alpha1.Guardrail{
+	TTLSeconds: 3600, MaxRecords: 2, Guardrails: []crewkubev1beta1.Guardrail{
 		{Check: "secrets", Action: "block"}, {Check: "pii", Types: []string{"email"}, Action: "redact"}}}
 
 func memoryGate(t *testing.T, store MemoryStore, memories ...Memory) *Gate {

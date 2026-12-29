@@ -24,23 +24,23 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // TestMergeProfile: the Agent's own values win field by field, nested objects merge, lists replace, and
 // sections a profile may not set stay the Agent's.
 func TestMergeProfile(t *testing.T) {
-	spec := crewkubev1alpha1.AgentSpec{
+	spec := crewkubev1beta1.AgentSpec{
 		Instructions: "Route tickets.",
-		Limits:       &crewkubev1alpha1.Limits{Budget: &crewkubev1alpha1.Budget{MaxModelCalls: new(int32(5))}},
-		Workload: &crewkubev1alpha1.Workload{Resources: &crewkubev1alpha1.WorkloadResources{
+		Limits:       &crewkubev1beta1.Limits{Budget: &crewkubev1beta1.Budget{MaxModelCalls: new(int32(5))}},
+		Workload: &crewkubev1beta1.Workload{Resources: &crewkubev1beta1.WorkloadResources{
 			Runner: &corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("256Mi")}}}},
 	}
-	profile := crewkubev1alpha1.AgentProfileSpec{
-		Model: &crewkubev1alpha1.ModelRef{Provider: "local", Name: "qwen3:4b"},
-		Limits: &crewkubev1alpha1.Limits{Concurrency: new(int32(8)), Budget: &crewkubev1alpha1.Budget{
+	profile := crewkubev1beta1.AgentProfileSpec{
+		Model: &crewkubev1beta1.ModelRef{Provider: "local", Name: "qwen3:4b"},
+		Limits: &crewkubev1beta1.Limits{Concurrency: new(int32(8)), Budget: &crewkubev1beta1.Budget{
 			MaxModelCalls: new(int32(20)), MaxDuration: &metav1.Duration{Duration: 30 * time.Second}}},
-		Workload: &crewkubev1alpha1.Workload{Resources: &crewkubev1alpha1.WorkloadResources{
+		Workload: &crewkubev1beta1.Workload{Resources: &crewkubev1beta1.WorkloadResources{
 			Runner: &corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("96Mi")}}}},
 	}
 	if err := mergeProfile(&spec, &profile); err != nil {

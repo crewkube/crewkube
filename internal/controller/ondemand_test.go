@@ -34,14 +34,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
 func TestOnDemandObjects(t *testing.T) {
 	a := testAgent()
-	a.Spec.Workload = &crewkubev1alpha1.Workload{Mode: crewkubev1alpha1.ModeOnDemand,
-		OnDemand: &crewkubev1alpha1.OnDemand{MaxReplicas: new(int32(3)), IdleTimeout: &metav1.Duration{Duration: time.Minute}}}
+	a.Spec.Workload = &crewkubev1beta1.Workload{Mode: crewkubev1beta1.ModeOnDemand,
+		OnDemand: &crewkubev1beta1.OnDemand{MaxReplicas: new(int32(3)), IdleTimeout: &metav1.Duration{Duration: time.Minute}}}
 	e, err := effectiveConfig(a, testProvider(), nil, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestOnDemandObjects(t *testing.T) {
 func testScheme() *runtime.Scheme {
 	s := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(s)
-	_ = crewkubev1alpha1.AddToScheme(s)
+	_ = crewkubev1beta1.AddToScheme(s)
 	return s
 }
 
@@ -102,7 +102,7 @@ func TestEgressToOnDemandPeer(t *testing.T) {
 	s := testScheme()
 	peer := testAgent()
 	peer.Name = "lazy"
-	peer.Spec.Workload = &crewkubev1alpha1.Workload{Mode: crewkubev1alpha1.ModeOnDemand}
+	peer.Spec.Workload = &crewkubev1beta1.Workload{Mode: crewkubev1beta1.ModeOnDemand}
 	interceptor := &corev1.Service{}
 	interceptor.Namespace, interceptor.Name = "keda", interceptorService
 	interceptor.Spec.Selector = map[string]string{"app": "interceptor"}
@@ -120,9 +120,9 @@ func TestEgressToOnDemandPeer(t *testing.T) {
 func TestRunCounts(t *testing.T) {
 	s := testScheme()
 	run := func(name, agent, phase string) client.Object {
-		r := &crewkubev1alpha1.AgentRun{}
+		r := &crewkubev1beta1.AgentRun{}
 		r.Name, r.Namespace = name, "shop"
-		r.Labels = map[string]string{crewkubev1alpha1.RunLabelAgent: agent, gate.RunLabelPhase: phase}
+		r.Labels = map[string]string{crewkubev1beta1.RunLabelAgent: agent, gate.RunLabelPhase: phase}
 		return r
 	}
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(run("a", "helper", "Accepted"), run("b", "helper", "Running"),
@@ -139,7 +139,7 @@ var _ = Describe("OnDemand", func() {
 		ns := newNamespace()
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		a := agent(ns)
-		a.Spec.Workload = &crewkubev1alpha1.Workload{Mode: crewkubev1alpha1.ModeOnDemand}
+		a.Spec.Workload = &crewkubev1beta1.Workload{Mode: crewkubev1beta1.ModeOnDemand}
 		Expect(k8sClient.Create(ctx, a)).To(Succeed())
 		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, reasonOnDemandMissing))
 		Expect(deploymentOf(ns)()).To(BeNil())
@@ -147,7 +147,7 @@ var _ = Describe("OnDemand", func() {
 
 	It("refuses replicas with mode OnDemand", func() {
 		a := agent(newNamespace())
-		a.Spec.Workload = &crewkubev1alpha1.Workload{Mode: crewkubev1alpha1.ModeOnDemand, Replicas: new(int32(2))}
+		a.Spec.Workload = &crewkubev1beta1.Workload{Mode: crewkubev1beta1.ModeOnDemand, Replicas: new(int32(2))}
 		Expect(k8sClient.Create(ctx, a)).To(MatchError(ContainSubstring("onDemand.maxReplicas")))
 	})
 })

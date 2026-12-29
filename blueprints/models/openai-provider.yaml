@@ -5,7 +5,7 @@
 #   kubectl -n <namespace> annotate secret openai-key crewkube.com/usable-by=modelprovider/model
 # Then: kubectl apply -n <namespace> -f blueprints/models/openai-provider.yaml
 # and set the Agent's model.name to an OpenAI model, such as gpt-4.1-mini.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: model

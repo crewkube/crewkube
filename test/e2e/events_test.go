@@ -48,7 +48,7 @@ spec:
 `
 
 func alertsAgent(sender string) string {
-	return fmt.Sprintf(`apiVersion: crewkube.com/v1alpha1
+	return fmt.Sprintf(`apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: alerts

@@ -199,7 +199,7 @@ var _ = Describe("ToolProvider", Ordered, Label("tools"), func() {
 var userHeaders = []string{"-H", "Crewkube-User: J%C3%BCrgen", "-H", "Crewkube-User-Issuer: https://login.example.com"}
 
 // searcherYAML is an Agent of the support team with three tools and tool search from two on, lookupOrder pinned.
-const searcherYAML = `apiVersion: crewkube.com/v1alpha1
+const searcherYAML = `apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: searcher
@@ -241,7 +241,7 @@ spec:
 const pydanticRunner = "localhost/pydantic-ai-runner:dev"
 
 // pydanticYAML is an Agent of the support team on the Pydantic AI runner, with one MCP tool.
-const pydanticYAML = `apiVersion: crewkube.com/v1alpha1
+const pydanticYAML = `apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: pydantic

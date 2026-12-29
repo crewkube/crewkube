@@ -62,7 +62,7 @@ var _ = Describe("External engine", Ordered, Label("blueprints"), func() {
 			return err
 		}, "1m", "3s").Should(Succeed())
 		provider := exec.Command("kubectl", "apply", "-n", "engines", "-f", "-")
-		provider.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1alpha1","kind":"ModelProvider",` +
+		provider.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1beta1","kind":"ModelProvider",` +
 			`"metadata":{"name":"model"},"spec":{"type":"openai-compatible","url":"http://fakemodel.` + agentNS + `/v1"}}`)
 		_, err := utils.Run(provider)
 		Expect(err).NotTo(HaveOccurred())

@@ -28,7 +28,7 @@ import (
 	"github.com/crewkube/crewkube/test/utils"
 )
 
-const triggered = `apiVersion: crewkube.com/v1alpha1
+const triggered = `apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: scheduled
@@ -41,7 +41,7 @@ spec:
   callers:
     - trigger: every-minute
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentTrigger
 metadata:
   name: every-minute
@@ -53,7 +53,7 @@ spec:
   input:
     prompt: "${'Report for ' + trigger.scheduledTime}"
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentTrigger
 metadata:
   name: stranger

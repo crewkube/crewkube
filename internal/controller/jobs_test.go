@@ -33,14 +33,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
-func jobAgent() *crewkubev1alpha1.Agent {
+func jobAgent() *crewkubev1beta1.Agent {
 	a := testAgent()
-	a.Spec.Workload = &crewkubev1alpha1.Workload{Mode: crewkubev1alpha1.ModeJob}
-	a.Spec.Limits = &crewkubev1alpha1.Limits{Concurrency: new(int32(2))}
+	a.Spec.Workload = &crewkubev1beta1.Workload{Mode: crewkubev1beta1.ModeJob}
+	a.Spec.Limits = &crewkubev1beta1.Limits{Concurrency: new(int32(2))}
 	return a
 }
 
@@ -102,9 +102,9 @@ func TestJobDispatcher(t *testing.T) {
 	tmpl.UID = "template-uid"
 	now := time.Now()
 	run := func(name, phase string, age time.Duration) client.Object {
-		r := &crewkubev1alpha1.AgentRun{}
+		r := &crewkubev1beta1.AgentRun{}
 		r.Name, r.Namespace, r.CreationTimestamp = name, "shop", metav1.NewTime(now.Add(-age))
-		r.Labels = map[string]string{crewkubev1alpha1.RunLabelAgent: "helper", gate.RunLabelPhase: phase}
+		r.Labels = map[string]string{crewkubev1beta1.RunLabelAgent: "helper", gate.RunLabelPhase: phase}
 		return r
 	}
 	c := fake.NewClientBuilder().WithScheme(testScheme()).WithObjects(tmpl,
@@ -154,7 +154,7 @@ var _ = Describe("Job mode", func() {
 	It("refuses an interface with a session", func() {
 		a := sessionAgent()
 		a.Namespace = newNamespace()
-		a.Spec.Workload = &crewkubev1alpha1.Workload{Mode: crewkubev1alpha1.ModeJob}
+		a.Spec.Workload = &crewkubev1beta1.Workload{Mode: crewkubev1beta1.ModeJob}
 		Expect(k8sClient.Create(ctx, a)).To(MatchError(ContainSubstring("a Job agent answers asynchronous runs only")))
 	})
 
@@ -162,7 +162,7 @@ var _ = Describe("Job mode", func() {
 		ns := newNamespace()
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		a := agent(ns)
-		a.Spec.Workload = &crewkubev1alpha1.Workload{Mode: crewkubev1alpha1.ModeJob}
+		a.Spec.Workload = &crewkubev1beta1.Workload{Mode: crewkubev1beta1.ModeJob}
 		Expect(k8sClient.Create(ctx, a)).To(Succeed())
 		template := func() error {
 			return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper-run"}, &corev1.PodTemplate{})

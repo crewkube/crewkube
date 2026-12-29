@@ -1,5 +1,5 @@
 # The document-extraction blueprint's extractor, with the purchase order number added to its output.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: extractor

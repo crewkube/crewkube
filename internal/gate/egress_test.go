@@ -41,7 +41,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -303,26 +303,26 @@ func TestEgressHostAllowed(t *testing.T) {
 }
 
 func TestAdmitsToolChecksHardEgressRules(t *testing.T) {
-	const base = "/apis/crewkube.com/v1alpha1/namespaces/shop/"
+	const base = "/apis/crewkube.com/v1beta1/namespaces/shop/"
 	team := func(v string) metav1.LabelSelector {
 		return metav1.LabelSelector{MatchLabels: map[string]string{"team": v}}
 	}
-	tool := []crewkubev1alpha1.Tool{{Name: "find", Target: crewkubev1alpha1.ToolTarget{
-		ToolProvider: &crewkubev1alpha1.ToolProviderTarget{Name: "search"}}}}
+	tool := []crewkubev1beta1.Tool{{Name: "find", Target: crewkubev1beta1.ToolTarget{
+		ToolProvider: &crewkubev1beta1.ToolProviderTarget{Name: "search"}}}}
 	objects := map[string]any{
-		base + "agents/triage": crewkubev1alpha1.Agent{Labels: map[string]string{"team": "support"},
-			Spec: crewkubev1alpha1.AgentSpec{Tools: tool}},
-		base + "agents/sales": crewkubev1alpha1.Agent{Labels: map[string]string{"team": "sales"},
-			Spec: crewkubev1alpha1.AgentSpec{Tools: tool}},
-		base + "agents/idle":          crewkubev1alpha1.Agent{},
-		base + "toolproviders/search": crewkubev1alpha1.ToolProvider{Spec: crewkubev1alpha1.ToolProviderSpec{URL: "https://mcp.search.example/mcp"}},
-		base + "agentpolicies": crewkubev1alpha1.AgentPolicyList{Items: []crewkubev1alpha1.AgentPolicy{
-			{Name: "soft", Spec: crewkubev1alpha1.AgentPolicySpec{
-				Egress: &crewkubev1alpha1.EgressRule{Enforcement: crewkubev1alpha1.EnforcementSoft, AllowedHosts: []string{"none.example"}}}},
-			{Name: "support-hosts", Spec: crewkubev1alpha1.AgentPolicySpec{AgentSelector: team("support"),
-				Egress: &crewkubev1alpha1.EgressRule{Enforcement: crewkubev1alpha1.EnforcementHard, AllowedHosts: []string{"*.search.example"}}}},
-			{Name: "sales-hosts", Spec: crewkubev1alpha1.AgentPolicySpec{AgentSelector: team("sales"),
-				Egress: &crewkubev1alpha1.EgressRule{Enforcement: crewkubev1alpha1.EnforcementHard, AllowedHosts: []string{"crm.example"}}}},
+		base + "agents/triage": crewkubev1beta1.Agent{Labels: map[string]string{"team": "support"},
+			Spec: crewkubev1beta1.AgentSpec{Tools: tool}},
+		base + "agents/sales": crewkubev1beta1.Agent{Labels: map[string]string{"team": "sales"},
+			Spec: crewkubev1beta1.AgentSpec{Tools: tool}},
+		base + "agents/idle":          crewkubev1beta1.Agent{},
+		base + "toolproviders/search": crewkubev1beta1.ToolProvider{Spec: crewkubev1beta1.ToolProviderSpec{URL: "https://mcp.search.example/mcp"}},
+		base + "agentpolicies": crewkubev1beta1.AgentPolicyList{Items: []crewkubev1beta1.AgentPolicy{
+			{Name: "soft", Spec: crewkubev1beta1.AgentPolicySpec{
+				Egress: &crewkubev1beta1.EgressRule{Enforcement: crewkubev1beta1.EnforcementSoft, AllowedHosts: []string{"none.example"}}}},
+			{Name: "support-hosts", Spec: crewkubev1beta1.AgentPolicySpec{AgentSelector: team("support"),
+				Egress: &crewkubev1beta1.EgressRule{Enforcement: crewkubev1beta1.EnforcementHard, AllowedHosts: []string{"*.search.example"}}}},
+			{Name: "sales-hosts", Spec: crewkubev1beta1.AgentPolicySpec{AgentSelector: team("sales"),
+				Egress: &crewkubev1beta1.EgressRule{Enforcement: crewkubev1beta1.EnforcementHard, AllowedHosts: []string{"crm.example"}}}},
 		}},
 	}
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

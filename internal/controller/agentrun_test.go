@@ -28,21 +28,21 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
 var _ = Describe("AgentRuns", func() {
-	run := func(ns, name, agentName, phase, pod string) *crewkubev1alpha1.AgentRun {
-		return &crewkubev1alpha1.AgentRun{Name: name, Namespace: ns,
-			Labels:      map[string]string{crewkubev1alpha1.RunLabelAgent: agentName, gate.RunLabelPhase: phase},
+	run := func(ns, name, agentName, phase, pod string) *crewkubev1beta1.AgentRun {
+		return &crewkubev1beta1.AgentRun{Name: name, Namespace: ns,
+			Labels:      map[string]string{crewkubev1beta1.RunLabelAgent: agentName, gate.RunLabelPhase: phase},
 			Annotations: map[string]string{gate.RunAnnotationPod: pod},
-			Spec: crewkubev1alpha1.AgentRunSpec{Agent: agentName, Interface: "ask", Version: "v1", Caller: "c",
+			Spec: crewkubev1beta1.AgentRunSpec{Agent: agentName, Interface: "ask", Version: "v1", Caller: "c",
 				Input: jsonOf([]byte(`{"prompt":"x"}`))}}
 	}
-	get := func(ns, name string) func() (*crewkubev1alpha1.AgentRun, error) {
-		return func() (*crewkubev1alpha1.AgentRun, error) {
-			var r crewkubev1alpha1.AgentRun
+	get := func(ns, name string) func() (*crewkubev1beta1.AgentRun, error) {
+		return func() (*crewkubev1beta1.AgentRun, error) {
+			var r crewkubev1beta1.AgentRun
 			err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &r)
 			return &r, err
 		}
@@ -57,14 +57,14 @@ var _ = Describe("AgentRuns", func() {
 		r := run(ns, "orphaned", a.Name, "Running", "gone-pod")
 		Expect(k8sClient.Create(ctx, r)).To(Succeed())
 		base := r.DeepCopy()
-		r.Status.Timeline = []crewkubev1alpha1.TimelineEntry{{Time: metav1.Now(), Tool: "lookupOrder", Status: 200}}
+		r.Status.Timeline = []crewkubev1beta1.TimelineEntry{{Time: metav1.Now(), Tool: "lookupOrder", Status: 200}}
 		Expect(k8sClient.Status().Patch(ctx, r, client.MergeFrom(base))).To(Succeed())
 		Eventually(func() string {
 			got, _ := get(ns, "orphaned")()
 			return got.Labels[gate.RunLabelPhase]
 		}).Should(Equal("Interrupted"))
 		got, _ := get(ns, "orphaned")()
-		Expect(got.Status.Phase).To(Equal(crewkubev1alpha1.RunInterrupted))
+		Expect(got.Status.Phase).To(Equal(crewkubev1beta1.RunInterrupted))
 		Expect(got.Status.Error.Detail).To(ContainSubstring("gone-pod"))
 		Expect(got.Status.Timeline).To(HaveLen(1))
 
@@ -89,7 +89,7 @@ var _ = Describe("AgentRuns", func() {
 		rec := &AgentRunReconciler{Client: cache, APIReader: k8sClient}
 		_, err := rec.Reconcile(ctx, ctrl.Request{Namespace: ns, Name: "early"})
 		Expect(err).NotTo(HaveOccurred())
-		Expect(cache.Get(ctx, types.NamespacedName{Namespace: ns, Name: "early"}, &crewkubev1alpha1.AgentRun{})).To(Succeed())
+		Expect(cache.Get(ctx, types.NamespacedName{Namespace: ns, Name: "early"}, &crewkubev1beta1.AgentRun{})).To(Succeed())
 	})
 
 	It("deletes a run after the retention time", func() {

@@ -23,14 +23,14 @@ import (
 	"strings"
 	"testing"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
 
-func mustGuards(t *testing.T, input ...crewkubev1alpha1.Guardrail) []guard {
+func mustGuards(t *testing.T, input ...crewkubev1beta1.Guardrail) []guard {
 	t.Helper()
-	g, err := compileGuardrails(&crewkubev1alpha1.Guardrails{Input: input})
+	g, err := compileGuardrails(&crewkubev1beta1.Guardrails{Input: input})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,8 +55,8 @@ func TestBuiltInChecksFindTheirTypes(t *testing.T) {
 		"card 4111 1111 1111 1112":         "card 4111 1111 1111 1112",
 		"IBAN DE00 3704 0044 0532 0130 00": "IBAN DE00 3704 0044 0532 0130 00",
 	} {
-		list := mustGuards(t, crewkubev1alpha1.Guardrail{Check: "secrets", Action: actionRedact},
-			crewkubev1alpha1.Guardrail{Check: "pii", Action: actionRedact})
+		list := mustGuards(t, crewkubev1beta1.Guardrail{Check: "secrets", Action: actionRedact},
+			crewkubev1beta1.Guardrail{Check: "pii", Action: actionRedact})
 		in, _ := json.Marshal(map[string]string{"text": text})
 		out, blocked, _ := apply(list, in, nil)
 		var got map[string]string
@@ -70,23 +70,23 @@ func TestBuiltInChecksFindTheirTypes(t *testing.T) {
 func TestGuardrailActionsAndOrder(t *testing.T) {
 	in := json.RawMessage(`{"note":"write to ada@example.com","refund":{"amount":600},"items":["drop table"]}`)
 	for name, tc := range map[string]struct {
-		guards    []crewkubev1alpha1.Guardrail
+		guards    []crewkubev1beta1.Guardrail
 		blocked   string
 		decisions []string
 		contains  string
 	}{
-		"flag passes and records":   {[]crewkubev1alpha1.Guardrail{{Check: "pii", Action: actionFlag}}, "", []string{"pii:flag"}, "ada@example.com"},
-		"block stops at the first":  {[]crewkubev1alpha1.Guardrail{{Check: "pii"}, {CEL: "false"}}, "pii", []string{"pii:block"}, ""},
-		"pii types limit the check": {[]crewkubev1alpha1.Guardrail{{Check: "pii", Types: []string{"iban"}}}, "", nil, ""},
-		"size bytes":                {[]crewkubev1alpha1.Guardrail{{Check: checkSize, MaxBytes: new(int32(20))}}, checkSize, []string{"size:block"}, ""},
-		"size length":               {[]crewkubev1alpha1.Guardrail{{Check: checkSize, MaxLength: new(int32(10))}}, checkSize, []string{"size:block"}, ""},
-		"denylist word, any case": {[]crewkubev1alpha1.Guardrail{{Check: "denylist", Words: []string{"DROP"}, Action: actionRedact}},
+		"flag passes and records":   {[]crewkubev1beta1.Guardrail{{Check: "pii", Action: actionFlag}}, "", []string{"pii:flag"}, "ada@example.com"},
+		"block stops at the first":  {[]crewkubev1beta1.Guardrail{{Check: "pii"}, {CEL: "false"}}, "pii", []string{"pii:block"}, ""},
+		"pii types limit the check": {[]crewkubev1beta1.Guardrail{{Check: "pii", Types: []string{"iban"}}}, "", nil, ""},
+		"size bytes":                {[]crewkubev1beta1.Guardrail{{Check: checkSize, MaxBytes: new(int32(20))}}, checkSize, []string{"size:block"}, ""},
+		"size length":               {[]crewkubev1beta1.Guardrail{{Check: checkSize, MaxLength: new(int32(10))}}, checkSize, []string{"size:block"}, ""},
+		"denylist word, any case": {[]crewkubev1beta1.Guardrail{{Check: "denylist", Words: []string{"DROP"}, Action: actionRedact}},
 			"", []string{"denylist:redact"}, "[REDACTED:denylist] table"},
-		"denylist word is whole": {[]crewkubev1alpha1.Guardrail{{Check: "denylist", Words: []string{"tab"}}}, "", nil, ""},
-		"denylist pattern":       {[]crewkubev1alpha1.Guardrail{{Check: "denylist", Patterns: []string{`ad[a-z]@`}}}, "denylist", []string{"denylist:block"}, ""},
-		"cel rule holds":         {[]crewkubev1alpha1.Guardrail{{CEL: "self.refund.amount <= 1000"}}, "", nil, ""},
-		"cel rule fails":         {[]crewkubev1alpha1.Guardrail{{CEL: "self.refund.amount <= 500"}}, checkCEL, []string{"cel:block"}, ""},
-		"cel on a missing field": {[]crewkubev1alpha1.Guardrail{{CEL: "self.discount < 10"}}, checkCEL, []string{"cel:block"}, ""},
+		"denylist word is whole": {[]crewkubev1beta1.Guardrail{{Check: "denylist", Words: []string{"tab"}}}, "", nil, ""},
+		"denylist pattern":       {[]crewkubev1beta1.Guardrail{{Check: "denylist", Patterns: []string{`ad[a-z]@`}}}, "denylist", []string{"denylist:block"}, ""},
+		"cel rule holds":         {[]crewkubev1beta1.Guardrail{{CEL: "self.refund.amount <= 1000"}}, "", nil, ""},
+		"cel rule fails":         {[]crewkubev1beta1.Guardrail{{CEL: "self.refund.amount <= 500"}}, checkCEL, []string{"cel:block"}, ""},
+		"cel on a missing field": {[]crewkubev1beta1.Guardrail{{CEL: "self.discount < 10"}}, checkCEL, []string{"cel:block"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, blocked, decisions := apply(mustGuards(t, tc.guards...), in, nil)
@@ -98,10 +98,10 @@ func TestGuardrailActionsAndOrder(t *testing.T) {
 }
 
 func TestInvalidGuardrails(t *testing.T) {
-	for _, g := range []crewkubev1alpha1.Guardrail{
+	for _, g := range []crewkubev1beta1.Guardrail{
 		{CEL: "self.("}, {Check: "denylist", Patterns: []string{"("}}, {Check: checkSize, MaxBytes: new(int32(1)), Action: actionRedact},
 	} {
-		if CheckGuardrails(&crewkubev1alpha1.Guardrails{Output: []crewkubev1alpha1.Guardrail{g}}) == nil {
+		if CheckGuardrails(&crewkubev1beta1.Guardrails{Output: []crewkubev1beta1.Guardrail{g}}) == nil {
 			t.Errorf("%+v is accepted", g)
 		}
 	}
@@ -109,9 +109,9 @@ func TestInvalidGuardrails(t *testing.T) {
 
 func TestGuardrailsInTheGate(t *testing.T) {
 	var audit lockedBuffer
-	e := newEnv(t, options{audit: &audit, guardrails: &crewkubev1alpha1.Guardrails{
-		Input:  []crewkubev1alpha1.Guardrail{{Check: "pii", Action: actionRedact}},
-		Output: []crewkubev1alpha1.Guardrail{{Check: "secrets"}},
+	e := newEnv(t, options{audit: &audit, guardrails: &crewkubev1beta1.Guardrails{
+		Input:  []crewkubev1beta1.Guardrail{{Check: "pii", Action: actionRedact}},
+		Output: []crewkubev1beta1.Guardrail{{Check: "secrets"}},
 	}}, fakemodel.Reply{Text: "fine"}, fakemodel.Reply{Text: "the key is sk-proj-" + strings.Repeat("x", 30)})
 	resp, body := call(t, e.public.URL+"/v1/interfaces/ask/v1", token(t, e.key, nil), `{"prompt":"I am ada@ex.io"}`)
 	if resp.StatusCode != 200 {

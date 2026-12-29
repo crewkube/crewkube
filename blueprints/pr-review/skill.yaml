@@ -1,5 +1,5 @@
 # Your team's review rules. The model sees only the description until it loads the skill.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: review-guidelines

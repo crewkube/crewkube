@@ -41,7 +41,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/flow"
 )
 
@@ -136,7 +136,7 @@ func (fakeVerifier) Verify(_ context.Context, raw string) (*oidc.IDToken, error)
 var _ = Describe("Flows", func() {
 	readyOf := func(ns string) func() string {
 		return func() string {
-			var f crewkubev1alpha1.Flow
+			var f crewkubev1beta1.Flow
 			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "incident"}, &f); err != nil {
 				return err.Error()
 			}
@@ -147,38 +147,38 @@ var _ = Describe("Flows", func() {
 			return string(c.Status) + "/" + c.Reason
 		}
 	}
-	flowAgent := func(ns, name string, callers ...crewkubev1alpha1.Caller) *crewkubev1alpha1.Agent {
+	flowAgent := func(ns, name string, callers ...crewkubev1beta1.Caller) *crewkubev1beta1.Agent {
 		a := agent(ns)
 		a.Name, a.Spec.Callers = name, callers
 		return a
 	}
-	fromFlow := crewkubev1alpha1.Caller{Flow: "incident"}
+	fromFlow := crewkubev1beta1.Caller{Flow: "incident"}
 	in := func(s string) *apiextensionsv1.JSON { return &apiextensionsv1.JSON{Raw: []byte(s)} }
-	incident := func(ns string) *crewkubev1alpha1.Flow {
-		return &crewkubev1alpha1.Flow{Namespace: ns, Name: "incident", Spec: crewkubev1alpha1.FlowSpec{
-			AllowedCallers: []crewkubev1alpha1.Caller{{ServiceAccount: "incident-api", AssertsUser: true}, {ServiceAccount: "reader"}},
-			Steps: []crewkubev1alpha1.FlowStep{
-				{Name: "logs", Call: &crewkubev1alpha1.StepTarget{Agent: "logs"}, Input: in(`{"prompt":"${flow.input.id}"}`)},
-				{Name: "metrics", Call: &crewkubev1alpha1.StepTarget{Agent: "metrics"}, Input: in(`{"prompt":"${flow.input.id}"}`)},
-				{Name: "classify", DependsOn: []string{"logs", "metrics"}, Call: &crewkubev1alpha1.StepTarget{Agent: "classify"},
+	incident := func(ns string) *crewkubev1beta1.Flow {
+		return &crewkubev1beta1.Flow{Namespace: ns, Name: "incident", Spec: crewkubev1beta1.FlowSpec{
+			AllowedCallers: []crewkubev1beta1.Caller{{ServiceAccount: "incident-api", AssertsUser: true}, {ServiceAccount: "reader"}},
+			Steps: []crewkubev1beta1.FlowStep{
+				{Name: "logs", Call: &crewkubev1beta1.StepTarget{Agent: "logs"}, Input: in(`{"prompt":"${flow.input.id}"}`)},
+				{Name: "metrics", Call: &crewkubev1beta1.StepTarget{Agent: "metrics"}, Input: in(`{"prompt":"${flow.input.id}"}`)},
+				{Name: "classify", DependsOn: []string{"logs", "metrics"}, Call: &crewkubev1beta1.StepTarget{Agent: "classify"},
 					Input: in(`{"prompt":"${steps.logs.output.text + ' / ' + steps.metrics.output.text}"}`)},
-				{Name: "approve", DependsOn: []string{"classify"}, Approval: &crewkubev1alpha1.StepApproval{
-					Approvers: []crewkubev1alpha1.Approver{{User: "alice"}}}},
-				{Name: "publish", DependsOn: []string{"approve"}, Call: &crewkubev1alpha1.StepTarget{Service: "status-page",
+				{Name: "approve", DependsOn: []string{"classify"}, Approval: &crewkubev1beta1.StepApproval{
+					Approvers: []crewkubev1beta1.Approver{{User: "alice"}}}},
+				{Name: "publish", DependsOn: []string{"approve"}, Call: &crewkubev1beta1.StepTarget{Service: "status-page",
 					Port: new(intstr.FromString("http")), Path: "/v1/incidents"}, Input: in(`{"report":"${steps.classify.output}"}`)},
 			}}}
 	}
-	runOf := func(ns, name string) func() *crewkubev1alpha1.FlowRun {
-		return func() *crewkubev1alpha1.FlowRun {
-			var r crewkubev1alpha1.FlowRun
+	runOf := func(ns, name string) func() *crewkubev1beta1.FlowRun {
+		return func() *crewkubev1beta1.FlowRun {
+			var r crewkubev1beta1.FlowRun
 			if k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &r) != nil {
 				return nil
 			}
 			return &r
 		}
 	}
-	phaseOf := func(ns, name string) func() crewkubev1alpha1.FlowRunPhase {
-		return func() crewkubev1alpha1.FlowRunPhase {
+	phaseOf := func(ns, name string) func() crewkubev1beta1.FlowRunPhase {
+		return func() crewkubev1beta1.FlowRunPhase {
 			if r := runOf(ns, name)(); r != nil {
 				return r.Status.Phase
 			}
@@ -192,17 +192,17 @@ var _ = Describe("Flows", func() {
 		Eventually(readyOf(ns)).Should(Equal("False/TargetNotFound"))
 
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
-		Expect(k8sClient.Create(ctx, flowAgent(ns, "logs", crewkubev1alpha1.Caller{ServiceAccount: "frontend"}))).To(Succeed())
+		Expect(k8sClient.Create(ctx, flowAgent(ns, "logs", crewkubev1beta1.Caller{ServiceAccount: "frontend"}))).To(Succeed())
 		Expect(k8sClient.Create(ctx, flowAgent(ns, "metrics", fromFlow))).To(Succeed())
-		Expect(k8sClient.Create(ctx, flowAgent(ns, "classify", crewkubev1alpha1.Caller{Flow: "incident", AssertsUser: true}))).To(Succeed())
+		Expect(k8sClient.Create(ctx, flowAgent(ns, "classify", crewkubev1beta1.Caller{Flow: "incident", AssertsUser: true}))).To(Succeed())
 		Expect(k8sClient.Create(ctx, &corev1.Service{Namespace: ns, Name: "status-page", Spec: corev1.ServiceSpec{
 			Ports: []corev1.ServicePort{{Name: "http", Port: 8080}}}})).To(Succeed())
 		Eventually(readyOf(ns)).Should(Equal("False/CallerNotAllowed"))
-		logs := &crewkubev1alpha1.Agent{Namespace: ns, Name: "logs"}
-		updateAgent(logs, func(a *crewkubev1alpha1.Agent) { a.Spec.Callers = []crewkubev1alpha1.Caller{fromFlow} })
+		logs := &crewkubev1beta1.Agent{Namespace: ns, Name: "logs"}
+		updateAgent(logs, func(a *crewkubev1beta1.Agent) { a.Spec.Callers = []crewkubev1beta1.Caller{fromFlow} })
 		Eventually(readyOf(ns)).Should(Equal("True/Ready"))
 
-		var f crewkubev1alpha1.Flow
+		var f crewkubev1beta1.Flow
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "incident"}, &f)).To(Succeed())
 		Expect(f.Status.URL).To(Equal("http://crewkube-flows.crewkube-system.svc/v1/namespaces/" + ns + "/flows/incident"))
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "flow-incident"}, &corev1.ServiceAccount{})).To(Succeed())
@@ -213,16 +213,16 @@ var _ = Describe("Flows", func() {
 		Expect(role.Rules[0].ResourceNames).To(Equal([]string{"flow-incident"}), "tokens only for the Flow ServiceAccounts")
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: flowOutputsRole}, &rbacv1.RoleBinding{})).To(Succeed())
 
-		run := &crewkubev1alpha1.FlowRun{Namespace: ns, Name: "incident-1", Spec: crewkubev1alpha1.FlowRunSpec{
-			Flow: "incident", Input: in(`{"id":"INC-7"}`), User: &crewkubev1alpha1.FlowRunUser{Username: "bob", Issuer: "kubernetes"}}}
+		run := &crewkubev1beta1.FlowRun{Namespace: ns, Name: "incident-1", Spec: crewkubev1beta1.FlowRunSpec{
+			Flow: "incident", Input: in(`{"id":"INC-7"}`), User: &crewkubev1beta1.FlowRunUser{Username: "bob", Issuer: "kubernetes"}}}
 		Expect(k8sClient.Create(ctx, run)).To(Succeed())
-		Eventually(phaseOf(ns, "incident-1")).Should(Equal(crewkubev1alpha1.FlowRunAwaitingApproval))
+		Eventually(phaseOf(ns, "incident-1")).Should(Equal(crewkubev1beta1.FlowRunAwaitingApproval))
 		got := runOf(ns, "incident-1")()
 		Expect(got.Status.Calls).To(Equal(int32(3)))
-		Expect(got.Status.Steps[2].Phase).To(Equal(crewkubev1alpha1.StepSucceeded))
+		Expect(got.Status.Steps[2].Phase).To(Equal(crewkubev1beta1.StepSucceeded))
 		Expect(got.Status.Steps[2].Revisions).To(Equal([]string{"classify-7"}), "each step records the revision that served it")
-		Expect(got.Status.Steps[3].Phase).To(Equal(crewkubev1alpha1.StepAwaitingApproval))
-		Expect(got.Status.Steps[4].Phase).To(Equal(crewkubev1alpha1.StepPending))
+		Expect(got.Status.Steps[3].Phase).To(Equal(crewkubev1beta1.StepAwaitingApproval))
+		Expect(got.Status.Steps[4].Phase).To(Equal(crewkubev1beta1.StepPending))
 		user, body := flowTargetsServer.seen("classify")
 		Expect(body).To(ContainSubstring(`logs: INC-7 / metrics: INC-7`), "classify gets both outputs")
 		Expect(user).To(Equal("bob"), "the run's user goes to a target that trusts the Flow with users")
@@ -233,7 +233,7 @@ var _ = Describe("Flows", func() {
 		started := got.Status.FlowGeneration
 		Expect(started).NotTo(BeZero())
 		Eventually(func() error {
-			var f crewkubev1alpha1.Flow
+			var f crewkubev1beta1.Flow
 			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "incident"}, &f); err != nil {
 				return err
 			}
@@ -243,10 +243,10 @@ var _ = Describe("Flows", func() {
 
 		Eventually(func() error {
 			r := runOf(ns, "incident-1")()
-			r.Spec.Approvals = []crewkubev1alpha1.FlowApproval{{Step: "approve", Decision: crewkubev1alpha1.Approve, User: "alice"}}
+			r.Spec.Approvals = []crewkubev1beta1.FlowApproval{{Step: "approve", Decision: crewkubev1beta1.Approve, User: "alice"}}
 			return k8sClient.Update(ctx, r)
 		}).Should(Succeed())
-		Eventually(phaseOf(ns, "incident-1")).Should(Equal(crewkubev1alpha1.FlowRunSucceeded))
+		Eventually(phaseOf(ns, "incident-1")).Should(Equal(crewkubev1beta1.FlowRunSucceeded))
 		got = runOf(ns, "incident-1")()
 		Expect(got.Status.Steps[3].ApprovedBy).To(Equal("alice"))
 		_, body = flowTargetsServer.seen("status-page")
@@ -298,7 +298,7 @@ var _ = Describe("Flows", func() {
 		Expect(again["runId"]).To(Equal(first["runId"]), "the same key returns the same run")
 		id := first["runId"].(string)
 		Expect(runOf(ns, id)().Spec.User.Username).To(Equal("carol"))
-		Eventually(phaseOf(ns, id)).Should(Equal(crewkubev1alpha1.FlowRunAwaitingApproval))
+		Eventually(phaseOf(ns, id)).Should(Equal(crewkubev1beta1.FlowRunAwaitingApproval))
 		status, view := call("GET", start+"/runs/"+id, api, "", "")
 		Expect(status).To(Equal(http.StatusOK))
 		Expect(view["status"]).To(Equal("AwaitingApproval"))
@@ -306,7 +306,7 @@ var _ = Describe("Flows", func() {
 			To(Equal(http.StatusNotFound), "only the caller that started a run reads it")
 
 		By("removing the engine's token Role with the last Flow")
-		Expect(k8sClient.Delete(ctx, &crewkubev1alpha1.Flow{Namespace: ns, Name: "incident"})).To(Succeed())
+		Expect(k8sClient.Delete(ctx, &crewkubev1beta1.Flow{Namespace: ns, Name: "incident"})).To(Succeed())
 		Eventually(func() bool {
 			return apierrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: flowEngineName}, &rbacv1.Role{}))
 		}).Should(BeTrue(), "a Role without resourceNames would allow every ServiceAccount")
@@ -327,28 +327,28 @@ var _ = Describe("Flows", func() {
 		Expect(k8sClient.Create(ctx, f)).To(Succeed())
 		Eventually(readyOf(ns)).Should(Equal("True/Ready"))
 
-		Expect(k8sClient.Create(ctx, &crewkubev1alpha1.FlowRun{Namespace: ns, Name: "many", Spec: crewkubev1alpha1.FlowRunSpec{
+		Expect(k8sClient.Create(ctx, &crewkubev1beta1.FlowRun{Namespace: ns, Name: "many", Spec: crewkubev1beta1.FlowRunSpec{
 			Flow: "incident", Input: in(`{"id":"INC-9","ids":["a","b","c"]}`)}})).To(Succeed())
-		Eventually(phaseOf(ns, "many")).Should(Equal(crewkubev1alpha1.FlowRunFailed))
+		Eventually(phaseOf(ns, "many")).Should(Equal(crewkubev1beta1.FlowRunFailed))
 		Expect(runOf(ns, "many")().Status.Error).To(HavePrefix("step logs: TooManyItems"))
 
-		Expect(k8sClient.Create(ctx, &crewkubev1alpha1.FlowRun{Namespace: ns, Name: "rejected", Spec: crewkubev1alpha1.FlowRunSpec{
+		Expect(k8sClient.Create(ctx, &crewkubev1beta1.FlowRun{Namespace: ns, Name: "rejected", Spec: crewkubev1beta1.FlowRunSpec{
 			Flow: "incident", Input: in(`{"id":"INC-9","ids":["a"]}`)}})).To(Succeed())
-		Eventually(phaseOf(ns, "rejected")).Should(Equal(crewkubev1alpha1.FlowRunAwaitingApproval))
+		Eventually(phaseOf(ns, "rejected")).Should(Equal(crewkubev1beta1.FlowRunAwaitingApproval))
 		Eventually(func() error {
 			r := runOf(ns, "rejected")()
-			r.Spec.Approvals = []crewkubev1alpha1.FlowApproval{{Step: "approve", Decision: crewkubev1alpha1.Reject,
+			r.Spec.Approvals = []crewkubev1beta1.FlowApproval{{Step: "approve", Decision: crewkubev1beta1.Reject,
 				User: "alice", Reason: "not now"}}
 			return k8sClient.Update(ctx, r)
 		}).Should(Succeed())
-		Eventually(phaseOf(ns, "rejected")).Should(Equal(crewkubev1alpha1.FlowRunFailed))
+		Eventually(phaseOf(ns, "rejected")).Should(Equal(crewkubev1beta1.FlowRunFailed))
 		r := runOf(ns, "rejected")()
 		Expect(r.Status.Error).To(Equal("step approve: Rejected: rejected by alice: not now"))
-		Expect(r.Status.Steps[4].Phase).To(Equal(crewkubev1alpha1.StepPending), "nothing runs after a failure")
+		Expect(r.Status.Steps[4].Phase).To(Equal(crewkubev1beta1.StepPending), "nothing runs after a failure")
 
-		Expect(k8sClient.Create(ctx, &crewkubev1alpha1.FlowRun{Namespace: ns, Name: "orphan", Spec: crewkubev1alpha1.FlowRunSpec{
+		Expect(k8sClient.Create(ctx, &crewkubev1beta1.FlowRun{Namespace: ns, Name: "orphan", Spec: crewkubev1beta1.FlowRunSpec{
 			Flow: "missing"}})).To(Succeed())
-		Eventually(phaseOf(ns, "orphan")).Should(Equal(crewkubev1alpha1.FlowRunFailed))
+		Eventually(phaseOf(ns, "orphan")).Should(Equal(crewkubev1beta1.FlowRunFailed))
 		Expect(runOf(ns, "orphan")().Status.Error).To(HavePrefix(reasonFlowMissing))
 	})
 
@@ -357,11 +357,11 @@ var _ = Describe("Flows", func() {
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		Expect(k8sClient.Create(ctx, flowAgent(ns, "logs", fromFlow))).To(Succeed())
 		Expect(k8sClient.Create(ctx, flowAgent(ns, "metrics", fromFlow))).To(Succeed())
-		Expect(k8sClient.Create(ctx, flowAgent(ns, "classify", crewkubev1alpha1.Caller{Flow: "incident", AssertsUser: true}))).To(Succeed())
+		Expect(k8sClient.Create(ctx, flowAgent(ns, "classify", crewkubev1beta1.Caller{Flow: "incident", AssertsUser: true}))).To(Succeed())
 		Expect(k8sClient.Create(ctx, &corev1.Service{Namespace: ns, Name: "status-page", Spec: corev1.ServiceSpec{
 			Ports: []corev1.ServicePort{{Name: "http", Port: 8080}}}})).To(Succeed())
 		f := incident(ns)
-		f.Spec.Engine = crewkubev1alpha1.EngineArgo
+		f.Spec.Engine = crewkubev1beta1.EngineArgo
 		Expect(k8sClient.Create(ctx, f)).To(Succeed())
 		Eventually(readyOf(ns)).Should(Equal("True/Ready"))
 		var executor rbacv1.RoleBinding
@@ -371,8 +371,8 @@ var _ = Describe("Flows", func() {
 		Expect(executor.Subjects[0].Name).To(Equal("flow-incident"))
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: flowEngineArgoRole}, &rbacv1.RoleBinding{})).To(Succeed())
 
-		Expect(k8sClient.Create(ctx, &crewkubev1alpha1.FlowRun{Namespace: ns, Name: "on-argo", Spec: crewkubev1alpha1.FlowRunSpec{
-			Flow: "incident", Input: in(`{"id":"INC-7"}`), User: &crewkubev1alpha1.FlowRunUser{Username: "bob", Issuer: "kubernetes"}}})).
+		Expect(k8sClient.Create(ctx, &crewkubev1beta1.FlowRun{Namespace: ns, Name: "on-argo", Spec: crewkubev1beta1.FlowRunSpec{
+			Flow: "incident", Input: in(`{"id":"INC-7"}`), User: &crewkubev1beta1.FlowRunUser{Username: "bob", Issuer: "kubernetes"}}})).
 			To(Succeed())
 		wf := &unstructured.Unstructured{}
 		wf.SetGroupVersionKind(argoWorkflow)
@@ -428,12 +428,12 @@ var _ = Describe("Flows", func() {
 			"n0": map[string]any{"displayName": "on-argo", "type": "DAG", "phase": "Running"},
 			"n1": node("logs", "Pod", "Succeeded", done("logs")), "n2": node("metrics", "Pod", "Succeeded", done("metrics")),
 			"n3": node("classify", "Pod", "Succeeded", done("classify")), "n4": node("approve", "Suspend", "Running", "")})
-		Eventually(phaseOf(ns, "on-argo")).Should(Equal(crewkubev1alpha1.FlowRunAwaitingApproval))
+		Eventually(phaseOf(ns, "on-argo")).Should(Equal(crewkubev1beta1.FlowRunAwaitingApproval))
 		Expect(runOf(ns, "on-argo")().Status.Steps[2].Revisions).To(Equal([]string{"r1"}))
 
 		Eventually(func() error {
 			r := runOf(ns, "on-argo")()
-			r.Spec.Approvals = []crewkubev1alpha1.FlowApproval{{Step: "approve", Decision: crewkubev1alpha1.Approve, User: "alice"}}
+			r.Spec.Approvals = []crewkubev1beta1.FlowApproval{{Step: "approve", Decision: crewkubev1beta1.Approve, User: "alice"}}
 			return k8sClient.Update(ctx, r)
 		}).Should(Succeed())
 		Eventually(func() string {
@@ -443,14 +443,14 @@ var _ = Describe("Flows", func() {
 		}).Should(And(HavePrefix("Succeeded"), ContainSubstring(`"user":"alice"`)), "the engine resumes the suspend node")
 
 		setNodes("Succeeded", map[string]any{"n5": node("publish", "Pod", "Succeeded", `{"phase":"Succeeded","output":{"published":true}}`)})
-		Eventually(phaseOf(ns, "on-argo")).Should(Equal(crewkubev1alpha1.FlowRunSucceeded))
+		Eventually(phaseOf(ns, "on-argo")).Should(Equal(crewkubev1beta1.FlowRunSucceeded))
 		var outputs corev1.Secret
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "on-argo-outputs"}, &outputs)).To(Succeed())
 		Expect(string(outputs.Data[outputKey])).To(Equal(`{"published":true}`))
 		Expect(runOf(ns, "on-argo")().Status.Steps[3].ApprovedBy).To(Equal("alice"))
 
 		By("failing the run with the failed step's reason")
-		Expect(k8sClient.Create(ctx, &crewkubev1alpha1.FlowRun{Namespace: ns, Name: "argo-fails", Spec: crewkubev1alpha1.FlowRunSpec{
+		Expect(k8sClient.Create(ctx, &crewkubev1beta1.FlowRun{Namespace: ns, Name: "argo-fails", Spec: crewkubev1beta1.FlowRunSpec{
 			Flow: "incident", Input: in(`{"id":"INC-8"}`)}})).To(Succeed())
 		Eventually(func() error { return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "argo-fails"}, wf) }).Should(Succeed())
 		Eventually(func() error {
@@ -460,10 +460,10 @@ var _ = Describe("Flows", func() {
 			_ = unstructured.SetNestedField(wf.Object, "Failed", "status", "phase")
 			return k8sClient.Update(ctx, wf)
 		}).Should(Succeed())
-		Eventually(phaseOf(ns, "argo-fails")).Should(Equal(crewkubev1alpha1.FlowRunFailed))
+		Eventually(phaseOf(ns, "argo-fails")).Should(Equal(crewkubev1beta1.FlowRunFailed))
 		Expect(runOf(ns, "argo-fails")().Status.Error).To(Equal("step logs: CallFailed: Forbidden: not allowed"))
 
-		Expect(k8sClient.Delete(ctx, &crewkubev1alpha1.Flow{Namespace: ns, Name: "incident"})).To(Succeed())
+		Expect(k8sClient.Delete(ctx, &crewkubev1beta1.Flow{Namespace: ns, Name: "incident"})).To(Succeed())
 		Eventually(func() bool {
 			return apierrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: flowEngineArgoRole}, &rbacv1.RoleBinding{}))
 		}).Should(BeTrue(), "the engine may create Workflows only where Argo Flows are")

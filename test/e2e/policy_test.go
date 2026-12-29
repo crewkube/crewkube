@@ -27,7 +27,7 @@ import (
 
 // policy is an AgentPolicy covering hello; rules is its spec without agentSelector.
 func policy(name, rules string) string {
-	return fmt.Sprintf(`apiVersion: crewkube.com/v1alpha1
+	return fmt.Sprintf(`apiVersion: crewkube.com/v1beta1
 kind: AgentPolicy
 metadata:
   name: %s

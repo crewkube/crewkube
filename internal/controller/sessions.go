@@ -26,7 +26,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -42,21 +42,21 @@ const (
 )
 
 // needsSessions reports whether any interface of the Agent has a session.
-func needsSessions(a *crewkubev1alpha1.Agent) bool {
-	return slices.ContainsFunc(a.Spec.Interfaces, func(in crewkubev1alpha1.Interface) bool { return in.Session != nil })
+func needsSessions(a *crewkubev1beta1.Agent) bool {
+	return slices.ContainsFunc(a.Spec.Interfaces, func(in crewkubev1beta1.Interface) bool { return in.Session != nil })
 }
 
 // sessionStore returns the namespace's ready StateStore serving sessions, or nil.
-func sessionStore(ctx context.Context, c client.Reader, namespace string) (*crewkubev1alpha1.StateStore, error) {
-	s, _, err := stateStore(ctx, c, namespace, crewkubev1alpha1.PurposeSessions)
+func sessionStore(ctx context.Context, c client.Reader, namespace string) (*crewkubev1beta1.StateStore, error) {
+	s, _, err := stateStore(ctx, c, namespace, crewkubev1beta1.PurposeSessions)
 	return s, err
 }
 
 // stateStore returns the namespace's ready StateStore serving the purpose, or nil, and whether a store
 // claims the purpose at all (ready or not).
 func stateStore(ctx context.Context, c client.Reader, namespace string,
-	purpose crewkubev1alpha1.StatePurpose) (*crewkubev1alpha1.StateStore, bool, error) {
-	var stores crewkubev1alpha1.StateStoreList
+	purpose crewkubev1beta1.StatePurpose) (*crewkubev1beta1.StateStore, bool, error) {
+	var stores crewkubev1beta1.StateStoreList
 	if err := c.List(ctx, &stores, client.InNamespace(namespace)); err != nil {
 		return nil, false, err
 	}
@@ -79,7 +79,7 @@ func stateStore(ctx context.Context, c client.Reader, namespace string,
 // addRunStore points the gate at the namespace's PostgreSQL run store, if a StateStore serves runs; then
 // async runs are rows there, not AgentRun objects. A claimed store that is not ready holds the Agent back
 // (RunStoreUnavailable): its runs never go silently to another store.
-func (e *effective) addRunStore(a *crewkubev1alpha1.Agent, store *crewkubev1alpha1.StateStore, claimed bool) error {
+func (e *effective) addRunStore(a *crewkubev1beta1.Agent, store *crewkubev1beta1.StateStore, claimed bool) error {
 	if !claimed {
 		return nil
 	}
@@ -99,7 +99,7 @@ func (e *effective) addRunStore(a *crewkubev1alpha1.Agent, store *crewkubev1alph
 }
 
 // addStores configures the gate's session, run, and artifact stores.
-func (e *effective) addStores(a *crewkubev1alpha1.Agent, refs *references) error {
+func (e *effective) addStores(a *crewkubev1beta1.Agent, refs *references) error {
 	if err := e.addSessions(a, refs.sessionStore); err != nil {
 		return err
 	}
@@ -111,7 +111,7 @@ func (e *effective) addStores(a *crewkubev1alpha1.Agent, refs *references) error
 
 // addArtifactStore gives the gate the namespace's artifact store; without one runs cannot write
 // artifacts, and a store that claims them but is not ready holds the rollout (ArtifactStoreUnavailable).
-func (e *effective) addArtifactStore(a *crewkubev1alpha1.Agent, store *crewkubev1alpha1.StateStore, claimed bool) error {
+func (e *effective) addArtifactStore(a *crewkubev1beta1.Agent, store *crewkubev1beta1.StateStore, claimed bool) error {
 	if !claimed {
 		return nil
 	}
@@ -129,7 +129,7 @@ func (e *effective) addArtifactStore(a *crewkubev1alpha1.Agent, store *crewkubev
 
 // addSessions configures the gate's sessions and their store; without a ready store, the Agent is not
 // rolled out (SessionStoreUnavailable), never silently stateless.
-func (e *effective) addSessions(a *crewkubev1alpha1.Agent, store *crewkubev1alpha1.StateStore) error {
+func (e *effective) addSessions(a *crewkubev1beta1.Agent, store *crewkubev1beta1.StateStore) error {
 	if !needsSessions(a) {
 		return nil
 	}
@@ -144,7 +144,7 @@ func (e *effective) addSessions(a *crewkubev1alpha1.Agent, store *crewkubev1alph
 			continue
 		}
 		c := &gate.SessionConfig{TTLSeconds: int(defaultSessionTTL / time.Second), MaxTurns: defaultSessionMaxTurns,
-			Owner: string(crewkubev1alpha1.SessionOwnerUser)}
+			Owner: string(crewkubev1beta1.SessionOwnerUser)}
 		if s.TTL != nil {
 			c.TTLSeconds = int(s.TTL.Round(time.Second) / time.Second)
 		}

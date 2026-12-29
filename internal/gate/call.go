@@ -30,7 +30,7 @@ import (
 
 	"github.com/google/cel-go/cel"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/flow"
 )
 
@@ -92,9 +92,9 @@ type CallOptions struct {
 
 // CallResult is what a call writes as the Job's termination message.
 type CallResult struct {
-	RunID  string                     `json:"runId"`
-	Status crewkubev1alpha1.RunPhase  `json:"status"`
-	Error  *crewkubev1alpha1.RunError `json:"error,omitempty"`
+	RunID  string                    `json:"runId"`
+	Status crewkubev1beta1.RunPhase  `json:"status"`
+	Error  *crewkubev1beta1.RunError `json:"error,omitempty"`
 }
 
 // Call starts the run and follows it until it ends. A retried Job sends the same key and follows the same run.

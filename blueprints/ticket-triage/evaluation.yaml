@@ -1,7 +1,7 @@
 # A quality check for the triage agent: labelled tickets with the team they belong to. It runs
 # when the Agent changes (a new revision: instructions, model, options) and on request, such as
 # from CI with `kubectl crewkube eval run triage-quality --wait`. Apply it after the Agent.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentEvaluation
 metadata:
   name: triage-quality

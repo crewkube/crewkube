@@ -141,7 +141,7 @@ var _ = Describe("Evaluation", Ordered, func() {
 			return err
 		}, "1m", "2s").Should(Succeed())
 
-		applyStdin(`apiVersion: crewkube.com/v1alpha1
+		applyStdin(`apiVersion: crewkube.com/v1beta1
 kind: AgentEvaluation
 metadata:
   name: classify-dataset
@@ -159,7 +159,7 @@ spec:
       reference: registry.skills.svc:5000/team/triage-cases@` + digest + `
       plainHTTP: true
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentPolicy
 metadata:
   name: evaluated

@@ -8,7 +8,7 @@ metadata:
 # so the model never removes a post it is unsure about. Confidence comes from token probabilities:
 # the ModelProvider must offer them (type openai, azure-openai, or openai-compatible with the
 # tokenProbabilities capability, such as vLLM).
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: moderator

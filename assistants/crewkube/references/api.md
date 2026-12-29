@@ -5,7 +5,7 @@ Generated from docs/reference/ by hack/assistant-reference.sh; do not edit.
 ## Agent
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 ```
 
@@ -16,8 +16,7 @@ kind: Agent
 | `spec.model.provider` | string, required unless the profile sets a model | Name of a [ModelProvider](#modelprovider) in the agent's namespace. |
 | `spec.model.name` | string, required with `model` | The model's name at the provider, for example `qwen3:0.6b` or `gpt-5`. |
 | `spec.model.serverTools[]` | strings, at most 16, from v0.5 | Tools the provider runs itself that the agent's model requests may carry: the tool type without its version date (`web_search`, `web_fetch`, `code_execution`, Gemini's `google_search`), `mcp` for an MCP connector in the request, `web_search` for OpenAI's `web_search_options`. The gate refuses every other one, and every tool type it does not know, with `ServerToolNotAllowed` (`502` to the caller). Off by default: these tools reach the internet for the agent, past the egress boundary and the gate's tool checks. |
-| `spec.runner.harness` | string | The built-in runner, `nano` (default). A custom runner leaves it unset. |
-| `spec.runner.image` | string | A runner image: a [custom runner](#custom-runners) that implements the runtime contract, or another build of nano. |
+| `spec.runner.image` | string, required in `runner` | A runner image in place of the built-in runner nano: a [custom runner](#custom-runners) that implements the runtime contract, or another build of nano. |
 | `spec.skills[].name` | string | A [Skill](#skill) in the agent's namespace. |
 | `spec.skills[].ignoreScripts` | bool | Load only the instructions and files of a skill with scripts. Required for such skills on nano, which cannot run code. |
 | `spec.interfaces[]` | list | The agent's operations; see [Interface](#interface). Without interfaces, the agent has the default interface `ask/v1`: input `{"prompt": string}`, output `{"text": string}`. |
@@ -136,7 +135,7 @@ The gate makes every tool call with the agent's own token (audience `crewkube.co
 ## ModelProvider
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 ```
 
@@ -160,7 +159,7 @@ A provider with a key, or with a URL outside the cluster, is reached through a m
 ## ToolProvider
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ToolProvider
 ```
 
@@ -208,14 +207,14 @@ Metrics on port 9090: `crewkube_egress_gateway_requests_total{agent, toolprovide
 ## StateStore
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: StateStore
 ```
 
 One connection to a Redis or PostgreSQL server, or an S3-compatible object store, that holds the state of its namespace's agents: sessions, long-term memory, and knowledge on either server, asynchronous runs on PostgreSQL, and [artifacts](#artifacts) on S3. Agents need no field: an Agent with a session-enabled interface uses the store serving `sessions`. Unlike a ToolProvider, the operator connects to the store itself, to check it before any data lands.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: StateStore
 metadata:
   name: sessions
@@ -303,7 +302,7 @@ The operator deletes the namespace's artifacts 7 days after they were written, a
 ## Skill
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 ```
 
@@ -328,7 +327,7 @@ The skill name has lowercase letters, digits, and single hyphens, at most 64 cha
 ## Application
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Application
 ```
 
@@ -345,7 +344,7 @@ An optional group of Agents with aggregate status. Agents join with `spec.applic
 ## AgentRun
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentRun
 ```
 
@@ -404,7 +403,6 @@ Agent:
 | `ToolProviderNotFound`, `ToolProviderNotReady`, `ToolProviderAccessDenied` | `ResolvedRefs` | The ToolProvider is missing, not ready, or does not admit this Agent. |
 | `InputSchemaRequired` | `ResolvedRefs` | A tool on an A2A ToolProvider has no `inputSchema` (v0.5). |
 | `IssuerNotFound` | `ResolvedRefs` | An `allowedCallers[].issuer` names no issuer of the chart's `userIssuers` (v0.5). |
-| `UnsupportedRunner` | `ResolvedRefs` | A runner other than `nano`. |
 | `InvalidSchema`, `InvalidLimits`, `InvalidGuardrail` | `ResolvedRefs` | An interface, a limit, or a guardrail (CEL rule, pattern, a guard whose interface does not answer `allow`) is invalid. |
 | `GuardNotFound` | `ResolvedRefs` | A guardrail's guard agent, or its interface, does not exist. |
 | `IncompatibleInterfaceChange` | `ResolvedRefs` | A change, of the Agent or of an InterfaceContract it implements, would break callers of a deployed version; add a new version instead. |

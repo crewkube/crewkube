@@ -5,7 +5,7 @@
 Defaults: 60 seconds per call, 4 calls at once per replica, one replica. A call beyond the concurrency limit gets a fast `503 Overloaded` with `Retry-After`, never a timeout. Set your own:
 
 ```yaml title="hello.yaml"
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: hello

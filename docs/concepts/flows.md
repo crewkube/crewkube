@@ -23,7 +23,7 @@ Tools let an agent decide what to call. A **flow** decides for it: steps that mu
 This standalone example assumes separate `log-summary`, `metrics-check`, and `incident-classifier` Agents that allow the Flow identity. Its classifier accepts `logs` and `metrics` and returns `severity`.
 
 ```yaml title="incident-report.yaml"
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Flow
 metadata:
   name: incident-report
@@ -188,7 +188,7 @@ When the model itself should decide which agents to call and how often, use an a
 Create a run with `kubectl`:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: FlowRun
 metadata:
   generateName: incident-report-

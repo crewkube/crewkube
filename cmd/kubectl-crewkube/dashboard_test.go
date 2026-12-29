@@ -32,55 +32,55 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	clienttesting "k8s.io/client-go/testing"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // secret is in every payload of the test objects; no page may show it.
 const secret = "TOP-SECRET-PAYLOAD"
 
 func dashboardObjects(t *testing.T) []runtime.Object {
-	gv := crewkubev1alpha1.GroupVersion.String()
+	gv := crewkubev1beta1.GroupVersion.String()
 	now := metav1.NewTime(time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC))
 	later := metav1.NewTime(now.Add(2 * time.Second))
 	payload := apiextensionsv1.JSON{Raw: []byte(`{"text":"` + secret + `"}`)}
-	agent := &crewkubev1alpha1.Agent{APIVersion: gv, Kind: "Agent",
+	agent := &crewkubev1beta1.Agent{APIVersion: gv, Kind: "Agent",
 		Name: "support", Namespace: "shop",
-		Spec: crewkubev1alpha1.AgentSpec{Instructions: secret,
-			Model:  crewkubev1alpha1.ModelRef{Provider: "local", Name: "qwen3"},
-			Skills: []crewkubev1alpha1.SkillRef{{Name: "triage"}},
-			Interfaces: []crewkubev1alpha1.Interface{{Name: "ask", Version: "v1", Instructions: secret,
-				AllowedCallers: []crewkubev1alpha1.Caller{{ServiceAccount: "web"}, {Flow: "onboarding"}}}},
-			Tools: []crewkubev1alpha1.Tool{{Name: "lookup", Target: crewkubev1alpha1.ToolTarget{
-				Agent: &crewkubev1alpha1.AgentTarget{Name: "billing"}}}}},
-		Status: crewkubev1alpha1.AgentStatus{Revision: 3, Conditions: []metav1.Condition{{Type: "Ready",
+		Spec: crewkubev1beta1.AgentSpec{Instructions: secret,
+			Model:  crewkubev1beta1.ModelRef{Provider: "local", Name: "qwen3"},
+			Skills: []crewkubev1beta1.SkillRef{{Name: "triage"}},
+			Interfaces: []crewkubev1beta1.Interface{{Name: "ask", Version: "v1", Instructions: secret,
+				AllowedCallers: []crewkubev1beta1.Caller{{ServiceAccount: "web"}, {Flow: "onboarding"}}}},
+			Tools: []crewkubev1beta1.Tool{{Name: "lookup", Target: crewkubev1beta1.ToolTarget{
+				Agent: &crewkubev1beta1.AgentTarget{Name: "billing"}}}}},
+		Status: crewkubev1beta1.AgentStatus{Revision: 3, Conditions: []metav1.Condition{{Type: "Ready",
 			Status: metav1.ConditionTrue,
 			Reason: "Available", LastTransitionTime: now}}}}
-	run := &crewkubev1alpha1.AgentRun{APIVersion: gv, Kind: "AgentRun",
+	run := &crewkubev1beta1.AgentRun{APIVersion: gv, Kind: "AgentRun",
 		Name: "run-1", Namespace: "shop", CreationTimestamp: now,
-		Labels: map[string]string{crewkubev1alpha1.RunLabelAgent: "support"},
-		Spec: crewkubev1alpha1.AgentRunSpec{Agent: "support", Interface: "ask", Version: "v1", Caller: "web",
+		Labels: map[string]string{crewkubev1beta1.RunLabelAgent: "support"},
+		Spec: crewkubev1beta1.AgentRunSpec{Agent: "support", Interface: "ask", Version: "v1", Caller: "web",
 			Input: payload},
-		Status: crewkubev1alpha1.AgentRunStatus{Phase: crewkubev1alpha1.RunFailed, StartTime: &now, CompletionTime: &later,
-			Output: &payload, Error: &crewkubev1alpha1.RunError{Code: "ToolFailed", Detail: secret},
-			Timeline: []crewkubev1alpha1.TimelineEntry{{Time: now, Phase: crewkubev1alpha1.RunRunning},
+		Status: crewkubev1beta1.AgentRunStatus{Phase: crewkubev1beta1.RunFailed, StartTime: &now, CompletionTime: &later,
+			Output: &payload, Error: &crewkubev1beta1.RunError{Code: "ToolFailed", Detail: secret},
+			Timeline: []crewkubev1beta1.TimelineEntry{{Time: now, Phase: crewkubev1beta1.RunRunning},
 				{Time: later, Tool: "lookup", Status: 200, DurationMs: 412, PeerRunID: "peer-7"}},
-			Approvals: map[string]crewkubev1alpha1.ToolCallApproval{"k": {Tool: "refund", Arguments: payload, Expires: later}}}}
+			Approvals: map[string]crewkubev1beta1.ToolCallApproval{"k": {Tool: "refund", Arguments: payload, Expires: later}}}}
 	other := run.DeepCopy()
-	other.Name, other.Labels = "run-of-billing", map[string]string{crewkubev1alpha1.RunLabelAgent: "billing"}
-	skill := &crewkubev1alpha1.Skill{APIVersion: gv, Kind: "Skill",
+	other.Name, other.Labels = "run-of-billing", map[string]string{crewkubev1beta1.RunLabelAgent: "billing"}
+	skill := &crewkubev1beta1.Skill{APIVersion: gv, Kind: "Skill",
 		Name: "triage", Namespace: "shop",
-		Spec:   crewkubev1alpha1.SkillSpec{Instructions: secret},
-		Status: crewkubev1alpha1.SkillStatus{Description: "Sorts tickets.", Source: "inline"}}
-	flow := &crewkubev1alpha1.Flow{APIVersion: gv, Kind: "Flow",
+		Spec:   crewkubev1beta1.SkillSpec{Instructions: secret},
+		Status: crewkubev1beta1.SkillStatus{Description: "Sorts tickets.", Source: "inline"}}
+	flow := &crewkubev1beta1.Flow{APIVersion: gv, Kind: "Flow",
 		Name: "onboarding", Namespace: "shop",
-		Spec: crewkubev1alpha1.FlowSpec{Steps: []crewkubev1alpha1.FlowStep{{Name: "check"},
+		Spec: crewkubev1beta1.FlowSpec{Steps: []crewkubev1beta1.FlowStep{{Name: "check"},
 			{Name: "approve", DependsOn: []string{"check"}}}}}
-	flowRun := &crewkubev1alpha1.FlowRun{APIVersion: gv, Kind: "FlowRun",
+	flowRun := &crewkubev1beta1.FlowRun{APIVersion: gv, Kind: "FlowRun",
 		Name: "onboarding-1", Namespace: "shop",
-		Spec: crewkubev1alpha1.FlowRunSpec{Flow: "onboarding", Input: &payload},
-		Status: crewkubev1alpha1.FlowRunStatus{Phase: crewkubev1alpha1.FlowRunAwaitingApproval, Outputs: secret,
-			Steps: []crewkubev1alpha1.FlowStepStatus{{Name: "check", Phase: crewkubev1alpha1.StepSucceeded, Message: secret},
-				{Name: "approve", Phase: crewkubev1alpha1.StepAwaitingApproval}}}}
+		Spec: crewkubev1beta1.FlowRunSpec{Flow: "onboarding", Input: &payload},
+		Status: crewkubev1beta1.FlowRunStatus{Phase: crewkubev1beta1.FlowRunAwaitingApproval, Outputs: secret,
+			Steps: []crewkubev1beta1.FlowStepStatus{{Name: "check", Phase: crewkubev1beta1.StepSucceeded, Message: secret},
+				{Name: "approve", Phase: crewkubev1beta1.StepAwaitingApproval}}}}
 	out := make([]runtime.Object, 0, 6)
 	for _, o := range []any{agent, run, other, skill, flow, flowRun} {
 		out = append(out, object(t, o))
@@ -98,7 +98,7 @@ var dashboardLists = map[schema.GroupVersionResource]string{}
 func init() {
 	for _, kind := range []string{"Agent", "AgentRun", "Skill", "Flow", "FlowRun"} {
 		resource := strings.ToLower(kind) + "s"
-		dashboardLists[crewkubev1alpha1.GroupVersion.WithResource(resource)] = kind + "List"
+		dashboardLists[crewkubev1beta1.GroupVersion.WithResource(resource)] = kind + "List"
 	}
 }
 

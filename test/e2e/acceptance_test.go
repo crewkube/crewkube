@@ -32,7 +32,7 @@ import (
 	"github.com/crewkube/crewkube/test/utils"
 )
 
-const orderedYAML = `apiVersion: crewkube.com/v1alpha1
+const orderedYAML = `apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: greeting
@@ -41,7 +41,7 @@ spec:
   description: Greet the user. Use for every answer.
   instructions: Start every answer with a greeting.
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: ordered
@@ -58,7 +58,7 @@ spec:
   applicationRef:
     name: ordered
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Application
 metadata:
   name: ordered
@@ -66,7 +66,7 @@ metadata:
 `
 
 // catalogYAML is a third Agent for the catalog, with two interfaces; it never needs to be Ready.
-const catalogYAML = `apiVersion: crewkube.com/v1alpha1
+const catalogYAML = `apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: cataloged

@@ -1,14 +1,14 @@
 # Flow and FlowRun
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Flow       # and FlowRun
 ```
 
 A `Flow` runs agents and services in a fixed order: steps in parallel, one route of several, once per item, until a reviewer accepts, or after a person approves. A `FlowRun` is one execution. The [Flows](../concepts/flows.md) concept page explains the patterns; this page lists the fields and the behavior of the built-in engine.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Flow
 metadata:
   name: incident
@@ -101,7 +101,7 @@ kubectl crewkube flow run incident --input '{"id":"INC-4711"}' --wait
 or with a `FlowRun`:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: FlowRun
 metadata:
   generateName: incident-

@@ -24,7 +24,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // TestProbeRedis runs against the Redis 8 of make test-redis as its default user: it creates the users an
@@ -60,14 +60,14 @@ func TestProbeRedis(t *testing.T) {
 
 	u, _ := url.Parse(raw)
 	u.User = nil // the probe takes user and password from the StateStore, as the operator does
-	probe := func(name string, serves ...crewkubev1alpha1.StatePurpose) (string, bool) {
-		store := &crewkubev1alpha1.StateStore{Namespace: "probe", Spec: crewkubev1alpha1.StateStoreSpec{
-			Type: crewkubev1alpha1.StateStoreRedis, URL: u.String(), Username: name, Serves: serves}}
+	probe := func(name string, serves ...crewkubev1beta1.StatePurpose) (string, bool) {
+		store := &crewkubev1beta1.StateStore{Namespace: "probe", Spec: crewkubev1beta1.StateStoreSpec{
+			Type: crewkubev1beta1.StateStoreRedis, URL: u.String(), Username: name, Serves: serves}}
 		reason, msg, vector := ProbeRedis(ctx, store, name+"-test")
 		t.Log(name, reason, msg)
 		return reason, vector
 	}
-	memory, sessions := crewkubev1alpha1.PurposeMemory, crewkubev1alpha1.PurposeSessions
+	memory, sessions := crewkubev1beta1.PurposeMemory, crewkubev1beta1.PurposeSessions
 	if reason, vector := probe("documented", sessions, memory); reason != "" || !vector {
 		t.Errorf("the documented ACL: %q %v", reason, vector)
 	}

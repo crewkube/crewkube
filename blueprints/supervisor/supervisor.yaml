@@ -6,7 +6,7 @@ metadata:
 ---
 # The front agent. Its model picks which specialists to ask; each call gets half of what is left of
 # the budget, so the whole answer stays within 60 seconds and 8 model calls.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: supervisor

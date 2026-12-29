@@ -7,7 +7,7 @@ metadata:
 # Turns raw supplier data into a product listing. Built for batches: callers submit asynchronous
 # runs, each replica works on 4 at a time, and the gate answers 429 with Retry-After when its queue
 # is full, so a large import slows down instead of failing.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: enricher

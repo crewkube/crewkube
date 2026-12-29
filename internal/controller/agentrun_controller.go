@@ -31,7 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -55,7 +55,7 @@ type AgentRunReconciler struct {
 
 func (r *AgentRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	run := &metav1.PartialObjectMetadata{}
-	run.SetGroupVersionKind(crewkubev1alpha1.GroupVersion.WithKind("AgentRun"))
+	run.SetGroupVersionKind(crewkubev1beta1.GroupVersion.WithKind("AgentRun"))
 	if err := r.Get(ctx, req.NamespacedName, run); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -64,15 +64,15 @@ func (r *AgentRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		now = r.Now()
 	}
 	expires := run.CreationTimestamp.Add(runRetention)
-	agentKey := types.NamespacedName{Namespace: run.Namespace, Name: run.Labels[crewkubev1alpha1.RunLabelAgent]}
-	agentGone := apierrors.IsNotFound(r.Get(ctx, agentKey, &crewkubev1alpha1.Agent{}))
+	agentKey := types.NamespacedName{Namespace: run.Namespace, Name: run.Labels[crewkubev1beta1.RunLabelAgent]}
+	agentGone := apierrors.IsNotFound(r.Get(ctx, agentKey, &crewkubev1beta1.Agent{}))
 	if agentGone && r.APIReader != nil {
-		agentGone = apierrors.IsNotFound(r.APIReader.Get(ctx, agentKey, &crewkubev1alpha1.Agent{}))
+		agentGone = apierrors.IsNotFound(r.APIReader.Get(ctx, agentKey, &crewkubev1beta1.Agent{}))
 	}
 	if agentGone || !now.Before(expires) {
 		return ctrl.Result{}, client.IgnoreNotFound(r.Delete(ctx, run))
 	}
-	if run.Labels[gate.RunLabelPhase] == string(crewkubev1alpha1.RunRunning) {
+	if run.Labels[gate.RunLabelPhase] == string(crewkubev1beta1.RunRunning) {
 		pod := run.Annotations[gate.RunAnnotationPod]
 		err := r.Get(ctx, types.NamespacedName{Namespace: run.Namespace, Name: pod}, &corev1.Pod{})
 		if apierrors.IsNotFound(err) || pod == "" {
@@ -88,10 +88,10 @@ func (r *AgentRunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 
 // interrupt ends a run Interrupted, keeping the timeline the gate wrote so far.
 func (r *AgentRunReconciler) interrupt(ctx context.Context, run *metav1.PartialObjectMetadata, detail string) error {
-	phase := crewkubev1alpha1.RunInterrupted
+	phase := crewkubev1beta1.RunInterrupted
 	status, _ := json.Marshal(map[string]any{"status": map[string]any{"phase": phase, "completionTime": metav1.Now(),
-		"error": crewkubev1alpha1.RunError{Code: string(phase), Detail: detail}}})
-	obj := &crewkubev1alpha1.AgentRun{Namespace: run.Namespace, Name: run.Name}
+		"error": crewkubev1beta1.RunError{Code: string(phase), Detail: detail}}})
+	obj := &crewkubev1beta1.AgentRun{Namespace: run.Namespace, Name: run.Name}
 	if err := r.Status().Patch(ctx, obj, client.RawPatch(types.MergePatchType, status)); err != nil {
 		return client.IgnoreNotFound(err)
 	}
@@ -107,9 +107,9 @@ func (r *AgentRunReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			agent = o.GetLabels()[labelAgent]
 		}
 		list := &metav1.PartialObjectMetadataList{}
-		list.SetGroupVersionKind(crewkubev1alpha1.GroupVersion.WithKind("AgentRunList"))
+		list.SetGroupVersionKind(crewkubev1beta1.GroupVersion.WithKind("AgentRunList"))
 		if agent == "" || r.List(ctx, list, client.InNamespace(o.GetNamespace()),
-			client.MatchingLabels{crewkubev1alpha1.RunLabelAgent: agent}) != nil {
+			client.MatchingLabels{crewkubev1beta1.RunLabelAgent: agent}) != nil {
 			return nil
 		}
 		reqs := make([]reconcile.Request, 0, len(list.Items))
@@ -119,9 +119,9 @@ func (r *AgentRunReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return reqs
 	})
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.AgentRun{}, builder.OnlyMetadata).
+		For(&crewkubev1beta1.AgentRun{}, builder.OnlyMetadata).
 		Named("agentrun").
 		Watches(&corev1.Pod{}, runsOf).
-		Watches(&crewkubev1alpha1.Agent{}, runsOf).
+		Watches(&crewkubev1beta1.Agent{}, runsOf).
 		Complete(r)
 }

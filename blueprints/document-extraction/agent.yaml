@@ -6,7 +6,7 @@ metadata:
 ---
 # Turns an invoice into structured data. The gate validates every answer against outputSchema, so
 # callers get these fields or an error, never free text.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: extractor

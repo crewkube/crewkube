@@ -27,7 +27,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/test/fakes3"
 )
@@ -36,9 +36,9 @@ func TestProbeS3(t *testing.T) {
 	s3 := fakes3.New("agents", map[string]string{"shop": "shop/", "wide": "", "prefix": "shop"})
 	srv := httptest.NewServer(s3)
 	defer srv.Close()
-	store := func(key string) *crewkubev1alpha1.StateStore {
-		return &crewkubev1alpha1.StateStore{Namespace: "shop", Spec: crewkubev1alpha1.StateStoreSpec{
-			Type: crewkubev1alpha1.StateStoreS3, URL: srv.URL + "/agents", Username: key}}
+	store := func(key string) *crewkubev1beta1.StateStore {
+		return &crewkubev1beta1.StateStore{Namespace: "shop", Spec: crewkubev1beta1.StateStoreSpec{
+			Type: crewkubev1beta1.StateStoreS3, URL: srv.URL + "/agents", Username: key}}
 	}
 	for key, want := range map[string]string{"shop": "", "wide": reasonStoreNotIsolated,
 		"prefix": reasonStoreNotIsolated, "unknown": reasonStoreAccessDenied} {
@@ -46,8 +46,8 @@ func TestProbeS3(t *testing.T) {
 			t.Errorf("access key %s: %q %s, want %q", key, reason, msg, want)
 		}
 	}
-	if reason, _, _ := ProbeS3(t.Context(), &crewkubev1alpha1.StateStore{Namespace: "shop", Spec: crewkubev1alpha1.StateStoreSpec{
-		Type: crewkubev1alpha1.StateStoreS3, URL: "http://127.0.0.1:1/agents", Username: "shop"}}, "secret"); reason != reasonStoreUnreachable {
+	if reason, _, _ := ProbeS3(t.Context(), &crewkubev1beta1.StateStore{Namespace: "shop", Spec: crewkubev1beta1.StateStoreSpec{
+		Type: crewkubev1beta1.StateStoreS3, URL: "http://127.0.0.1:1/agents", Username: "shop"}}, "secret"); reason != reasonStoreUnreachable {
 		t.Errorf("unreachable: %q", reason)
 	}
 
@@ -74,18 +74,18 @@ func TestProbeS3(t *testing.T) {
 
 func TestArtifactLimits(t *testing.T) {
 	a := testAgent()
-	a.Spec.Limits = &crewkubev1alpha1.Limits{MaxArtifactBytes: new(resource.MustParse("10Mi"))}
+	a.Spec.Limits = &crewkubev1beta1.Limits{MaxArtifactBytes: new(resource.MustParse("10Mi"))}
 	e, err := effectiveConfig(a, testProvider(), &references{}, "r")
 	if err != nil || e.gate.MaxArtifactBytes != 10<<20 {
 		t.Fatalf("own limit: %v %d", err, e.gate.MaxArtifactBytes)
 	}
-	low := testPolicy("low", func(s *crewkubev1alpha1.AgentPolicySpec) {
-		s.Limits = &crewkubev1alpha1.LimitsRule{Enforcement: crewkubev1alpha1.EnforcementSoft, MaxArtifactBytes: new(resource.MustParse("1Mi"))}
+	low := testPolicy("low", func(s *crewkubev1beta1.AgentPolicySpec) {
+		s.Limits = &crewkubev1beta1.LimitsRule{Enforcement: crewkubev1beta1.EnforcementSoft, MaxArtifactBytes: new(resource.MustParse("1Mi"))}
 	})
-	high := testPolicy("high", func(s *crewkubev1alpha1.AgentPolicySpec) {
-		s.Limits = &crewkubev1alpha1.LimitsRule{Enforcement: crewkubev1alpha1.EnforcementHard, MaxArtifactBytes: new(resource.MustParse("1Gi"))}
+	high := testPolicy("high", func(s *crewkubev1beta1.AgentPolicySpec) {
+		s.Limits = &crewkubev1beta1.LimitsRule{Enforcement: crewkubev1beta1.EnforcementHard, MaxArtifactBytes: new(resource.MustParse("1Gi"))}
 	})
-	res := e.evaluatePolicies(a, []crewkubev1alpha1.AgentPolicy{high, low}, &references{})
+	res := e.evaluatePolicies(a, []crewkubev1beta1.AgentPolicy{high, low}, &references{})
 	if res.file.MaxArtifactBytes != 1<<20 || !slices.Equal(res.violations, []string{"AgentPolicy low: limits rule, spec.limits.maxArtifactBytes"}) {
 		t.Errorf("ceiling %d, violations %q", res.file.MaxArtifactBytes, res.violations)
 	}
@@ -100,9 +100,9 @@ func TestArtifactLimits(t *testing.T) {
 		invalid.reason != gate.ArtifactStoreUnavailable {
 		t.Errorf("a claimed store that is not ready: %v", err)
 	}
-	ready := &crewkubev1alpha1.StateStore{Spec: crewkubev1alpha1.StateStoreSpec{Type: crewkubev1alpha1.StateStoreS3,
+	ready := &crewkubev1beta1.StateStore{Spec: crewkubev1beta1.StateStoreSpec{Type: crewkubev1beta1.StateStoreS3,
 		URL: "https://s3.example.com/agents", Username: "AK", PresignedURLs: true,
-		CredentialRef: crewkubev1alpha1.SecretKeyRef{Name: "s3", Key: "secret"}}}
+		CredentialRef: crewkubev1beta1.SecretKeyRef{Name: "s3", Key: "secret"}}}
 	e, err = effectiveConfig(a, testProvider(), &references{artifactsClaimed: true, artifactStore: ready}, "r")
 	if err != nil || e.gate.ArtifactStore == nil || e.gate.ArtifactStore.URL != ready.Spec.URL || !e.gate.PresignArtifacts ||
 		e.toolSecrets[artifactsFile].Name != "s3" {

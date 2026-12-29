@@ -13,7 +13,7 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 |---|---|
 | `instructions` | What the agent does and how: the system prompt handed to the runner. |
 | `model` | The [ModelProvider](models.md#model-providers) to use and the model name. The agent holds no endpoint or key. |
-| `runner` | Optional. Harness name (default `nano`, the built-in runner), runner image for other harnesses, contract version, and configuration. |
+| `runner` | Optional. `image` of a custom runner; default: the built-in runner nano. |
 | `skills` | [Skills](skills.md) the agent may load, by name. |
 | `interfaces` | [Interfaces](interfaces.md): operations callers can invoke: name, version, input and output schemas, and allowed callers. |
 | `tools` | [Tools](tools.md): operations the agent may call. Each has a description and exactly one target. |
@@ -52,7 +52,7 @@ Prefer the Flow layer when you know the steps in advance: each repetition has a 
 Instructions and a model configure the agent; `provider` names a [ModelProvider](models.md#model-providers) in the namespace. To invoke it, allow at least one caller:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: classifier
@@ -155,7 +155,7 @@ For a failed rollout, start with the Agent's `ResolvedRefs`, `WorkloadReady`, an
 When a team's agents share a model, limits, and resources, put them in an **AgentProfile** and name it in each agent:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentProfile
 metadata:
   name: small-local
@@ -166,7 +166,7 @@ spec:
   limits:
     concurrency: 8
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: router
@@ -184,7 +184,7 @@ The agent's own values win, field by field, and an [AgentPolicy](policies.md) st
 An optional `Application` groups agents and reports aggregate readiness, organizational ownership labels, and dependencies. Metrics and cost summaries depend on the available source data. It never creates or templates workloads. An agent joins by naming the Application in `spec.applicationRef`, the same way a Service selects Pods. Deleting an Application does not affect its agents.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Application
 metadata:
   name: incident-response

@@ -31,7 +31,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -71,26 +71,26 @@ func (g *Gate) awaitApproval(ctx context.Context, current *run, t *tool, n int64
 	a.mu.Lock()
 	a.awaiting++
 	a.mu.Unlock()
-	pending := crewkubev1alpha1.ToolCallApproval{Tool: t.Name, Arguments: apiextensionsv1.JSON{Raw: args},
+	pending := crewkubev1beta1.ToolCallApproval{Tool: t.Name, Arguments: apiextensionsv1.JSON{Raw: args},
 		Expires: metav1.NewTime(expires)}
-	err := a.write(ctx, g.cfg.Runs, &crewkubev1alpha1.TimelineEntry{Phase: crewkubev1alpha1.RunAwaitingApproval},
-		map[string]any{fieldPhase: crewkubev1alpha1.RunAwaitingApproval, fieldApprovals: map[string]any{key: pending}})
-	got := crewkubev1alpha1.ToolCallApproval{}
+	err := a.write(ctx, g.cfg.Runs, &crewkubev1beta1.TimelineEntry{Phase: crewkubev1beta1.RunAwaitingApproval},
+		map[string]any{fieldPhase: crewkubev1beta1.RunAwaitingApproval, fieldApprovals: map[string]any{key: pending}})
+	got := crewkubev1beta1.ToolCallApproval{}
 	if err == nil {
 		got = g.waitDecision(ctx, current.id, key, expires)
 	}
 	if got.Decision == "" {
-		got = crewkubev1alpha1.ToolCallApproval{Decision: decisionTimedOut, Time: new(metav1.Now())}
+		got = crewkubev1beta1.ToolCallApproval{Decision: decisionTimedOut, Time: new(metav1.Now())}
 	}
 	a.mu.Lock()
 	a.awaiting--
 	status := map[string]any{fieldApprovals: map[string]any{key: approvalAnswer{got.Decision, got.By, got.Reason, got.Time}}}
 	if a.awaiting == 0 {
-		status[fieldPhase] = crewkubev1alpha1.RunRunning
+		status[fieldPhase] = crewkubev1beta1.RunRunning
 	}
 	a.mu.Unlock()
 	g.metrics.approvals.WithLabelValues(t.Name, got.Decision).Inc()
-	entry := crewkubev1alpha1.TimelineEntry{Tool: t.Name, IdempotencyKey: key, Approval: got.Decision, By: got.By}
+	entry := crewkubev1beta1.TimelineEntry{Tool: t.Name, IdempotencyKey: key, Approval: got.Decision, By: got.By}
 	if err := a.write(context.WithoutCancel(ctx), g.cfg.Runs, &entry, status); err != nil {
 		slog.Warn("approval not stored", "runId", current.id, "error", err)
 	}
@@ -119,11 +119,11 @@ func userHash(issuer, user string) string {
 }
 
 // waitDecision follows the stored run until the call has an answer, its time ran out, or the run ended.
-func (g *Gate) waitDecision(ctx context.Context, id, key string, expires time.Time) crewkubev1alpha1.ToolCallApproval {
+func (g *Gate) waitDecision(ctx context.Context, id, key string, expires time.Time) crewkubev1beta1.ToolCallApproval {
 	ctx, cancel := context.WithDeadline(ctx, expires)
 	defer cancel()
-	var got crewkubev1alpha1.ToolCallApproval
-	decided := func(r *crewkubev1alpha1.AgentRun) bool {
+	var got crewkubev1beta1.ToolCallApproval
+	decided := func(r *crewkubev1beta1.AgentRun) bool {
 		got = r.Status.Approvals[key]
 		return got.Decision != ""
 	}
@@ -189,7 +189,7 @@ func (g *Gate) answerApproval(w http.ResponseWriter, r *http.Request, id, decisi
 }
 
 // waitingCalls lists the run's unanswered, unexpired calls the subject may approve.
-func (g *Gate) waitingCalls(run *crewkubev1alpha1.AgentRun, subject string) []string {
+func (g *Gate) waitingCalls(run *crewkubev1beta1.AgentRun, subject string) []string {
 	var keys []string
 	if phaseOf(run).Finished() {
 		return nil

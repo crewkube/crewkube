@@ -33,7 +33,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -44,8 +44,8 @@ type Knowledge struct {
 	MaxRecords  int     `json:"maxRecords"`
 	MinScore    float64 `json:"minScore,omitempty"`
 	// TTLSeconds expires records after their last write; 0 keeps them until deleted.
-	TTLSeconds int                          `json:"ttlSeconds,omitempty"`
-	Guardrails []crewkubev1alpha1.Guardrail `json:"guardrails,omitempty"`
+	TTLSeconds int                         `json:"ttlSeconds,omitempty"`
+	Guardrails []crewkubev1beta1.Guardrail `json:"guardrails,omitempty"`
 	// Editors are the subjects that may write records.
 	Editors   []string   `json:"editors"`
 	Embedding *Embedding `json:"embedding,omitempty"`
@@ -86,7 +86,7 @@ type knowledge struct {
 func newKnowledge(list []Knowledge) (map[string]*knowledge, error) {
 	out := map[string]*knowledge{}
 	for _, k := range list {
-		g, err := compileGuardrails(&crewkubev1alpha1.Guardrails{Input: k.Guardrails})
+		g, err := compileGuardrails(&crewkubev1beta1.Guardrails{Input: k.Guardrails})
 		if err != nil {
 			return nil, fmt.Errorf("knowledge %s: %w", k.Name, err)
 		}
@@ -127,7 +127,7 @@ func (g *Gate) knowledgeCall(w http.ResponseWriter, r *http.Request, current *ru
 	}
 	started := time.Now()
 	defer func() {
-		g.recordToolCall(r.Context(), current, crewkubev1alpha1.TimelineEntry{Tool: k.Name + "_" + memorySearch,
+		g.recordToolCall(r.Context(), current, crewkubev1beta1.TimelineEntry{Tool: k.Name + "_" + memorySearch,
 			DurationMs: time.Since(started).Milliseconds()})
 	}()
 	var args struct {

@@ -31,7 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/schema"
 )
 
@@ -43,9 +43,9 @@ const (
 // withContracts returns the Agent with the description and schemas of every contract interface and every
 // contract service tool filled in from its InterfaceContract, so everything after it (schemas, compatibility,
 // revision, peer tools) treats them as inline. The Agent itself is not changed.
-func withContracts(ctx context.Context, r client.Reader, a *crewkubev1alpha1.Agent) (*crewkubev1alpha1.Agent, error) {
-	if !slices.ContainsFunc(a.Spec.Interfaces, func(in crewkubev1alpha1.Interface) bool { return in.Contract != "" }) &&
-		!slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool {
+func withContracts(ctx context.Context, r client.Reader, a *crewkubev1beta1.Agent) (*crewkubev1beta1.Agent, error) {
+	if !slices.ContainsFunc(a.Spec.Interfaces, func(in crewkubev1beta1.Interface) bool { return in.Contract != "" }) &&
+		!slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1beta1.Tool) bool {
 			return t.Target.Service != nil && t.Target.Service.Contract != nil
 		}) {
 		return a, nil
@@ -62,7 +62,7 @@ func withContracts(ctx context.Context, r client.Reader, a *crewkubev1alpha1.Age
 		}
 		in.Description, in.InputSchema, in.OutputSchema = c.Spec.Description, cv.InputSchema, cv.OutputSchema
 		if cv.Decision != nil {
-			in.Decision = &crewkubev1alpha1.Decision{Options: cv.Decision.Options, Reason: cv.Decision.Reason}
+			in.Decision = &crewkubev1beta1.Decision{Options: cv.Decision.Options, Reason: cv.Decision.Reason}
 		}
 	}
 	for _, t := range a.Spec.Tools {
@@ -85,8 +85,8 @@ func withContracts(ctx context.Context, r client.Reader, a *crewkubev1alpha1.Age
 
 // contractVersionOf reads one version of a contract; who names what it is for in errors.
 func contractVersionOf(ctx context.Context, r client.Reader, namespace, name, version, who string) (
-	*crewkubev1alpha1.InterfaceContract, *crewkubev1alpha1.ContractVersion, error) {
-	var c crewkubev1alpha1.InterfaceContract
+	*crewkubev1beta1.InterfaceContract, *crewkubev1beta1.ContractVersion, error) {
+	var c crewkubev1beta1.InterfaceContract
 	err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &c)
 	if apierrors.IsNotFound(err) {
 		return nil, nil, &invalidSpec{"ContractNotFound",
@@ -95,7 +95,7 @@ func contractVersionOf(ctx context.Context, r client.Reader, namespace, name, ve
 	if err != nil {
 		return nil, nil, err
 	}
-	v := slices.IndexFunc(c.Spec.Versions, func(v crewkubev1alpha1.ContractVersion) bool { return v.Version == version })
+	v := slices.IndexFunc(c.Spec.Versions, func(v crewkubev1beta1.ContractVersion) bool { return v.Version == version })
 	if v < 0 {
 		return nil, nil, &invalidSpec{"ContractVersionMissing", fmt.Sprintf("%s: InterfaceContract %s has no version %s", who, name, version)}
 	}
@@ -112,11 +112,11 @@ type InterfaceContractReconciler struct {
 
 // Reconcile writes the contract's implementations and whether its schemas compile.
 func (r *InterfaceContractReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var c crewkubev1alpha1.InterfaceContract
+	var c crewkubev1beta1.InterfaceContract
 	if err := r.Get(ctx, req.NamespacedName, &c); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(c.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -134,10 +134,10 @@ func (r *InterfaceContractReconciler) Reconcile(ctx context.Context, req ctrl.Re
 
 // implementations lists, per version of the contract, the Agents implementing it and those refusing an
 // incompatible edit of it.
-func implementations(c *crewkubev1alpha1.InterfaceContract, agents []crewkubev1alpha1.Agent) []crewkubev1alpha1.ContractImplementation {
-	out := make([]crewkubev1alpha1.ContractImplementation, 0, len(c.Spec.Versions))
+func implementations(c *crewkubev1beta1.InterfaceContract, agents []crewkubev1beta1.Agent) []crewkubev1beta1.ContractImplementation {
+	out := make([]crewkubev1beta1.ContractImplementation, 0, len(c.Spec.Versions))
 	for _, v := range c.Spec.Versions {
-		impl := crewkubev1alpha1.ContractImplementation{Version: v.Version}
+		impl := crewkubev1beta1.ContractImplementation{Version: v.Version}
 		for _, a := range agents {
 			for _, in := range a.Spec.Interfaces {
 				if in.Contract != c.Name || in.Version != v.Version {
@@ -156,7 +156,7 @@ func implementations(c *crewkubev1alpha1.InterfaceContract, agents []crewkubev1a
 	return out
 }
 
-func compileContract(c *crewkubev1alpha1.InterfaceContract) error {
+func compileContract(c *crewkubev1beta1.InterfaceContract) error {
 	compiler := schema.NewCompiler()
 	for _, v := range c.Spec.Versions {
 		id := c.Name + "/" + v.Version
@@ -175,15 +175,15 @@ func compileContract(c *crewkubev1alpha1.InterfaceContract) error {
 // SetupWithManager reconciles a contract when it or an Agent of its namespace changes.
 func (r *InterfaceContractReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.InterfaceContract{}).
-		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.contractsOf)).
+		For(&crewkubev1beta1.InterfaceContract{}).
+		Watches(&crewkubev1beta1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.contractsOf)).
 		Named("interfacecontract").
 		Complete(r)
 }
 
 // contractsOf maps an Agent to every contract of its namespace: one it stopped implementing must drop it too.
 func (r *InterfaceContractReconciler) contractsOf(ctx context.Context, o client.Object) []reconcile.Request {
-	var contracts crewkubev1alpha1.InterfaceContractList
+	var contracts crewkubev1beta1.InterfaceContractList
 	if err := r.List(ctx, &contracts, client.InNamespace(o.GetNamespace())); err != nil {
 		return nil
 	}
@@ -197,7 +197,7 @@ func (r *InterfaceContractReconciler) contractsOf(ctx context.Context, o client.
 // agentsOfNamespace maps an InterfaceContract or an AgentPolicy to every Agent of its namespace: for a contract, those implementing it, and
 // those calling an implementation, whose tool takes the implementation's input schema.
 func (r *AgentReconciler) agentsOfNamespace(ctx context.Context, o client.Object) []reconcile.Request {
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
 		return nil
 	}

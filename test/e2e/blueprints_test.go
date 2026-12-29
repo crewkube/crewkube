@@ -143,7 +143,7 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 				return err
 			}, "1m", "3s").Should(Succeed())
 			provider := exec.Command("kubectl", "apply", "-n", b.namespace, "-f", "-")
-			provider.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1alpha1","kind":"ModelProvider",` +
+			provider.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1beta1","kind":"ModelProvider",` +
 				`"metadata":{"name":"model"},"spec":{"type":"openai-compatible","url":"http://fakemodel.` + agentNS + `/v1"` +
 				b.capabilities + `}}`)
 			_, err := utils.Run(provider)
@@ -350,7 +350,7 @@ var _ = Describe("Flow blueprints", Ordered, Label("blueprints"), func() {
 				return err
 			}, "1m", "3s").Should(Succeed())
 			provider := exec.Command("kubectl", "apply", "-n", b.namespace, "-f", "-")
-			provider.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1alpha1","kind":"ModelProvider",` +
+			provider.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1beta1","kind":"ModelProvider",` +
 				`"metadata":{"name":"model"},"spec":{"type":"openai-compatible","url":"http://fakemodel.` + agentNS + `/v1"}}`)
 			_, err := utils.Run(provider)
 			Expect(err).NotTo(HaveOccurred())
@@ -366,7 +366,7 @@ var _ = Describe("Flow blueprints", Ordered, Label("blueprints"), func() {
 			Eventually(get("flow/"+b.flow, `.status.conditions[?(@.type=="Ready")].reason`), "2m", "2s").Should(Equal("Ready"))
 
 			create := exec.Command("kubectl", "-n", b.namespace, "create", "-o", "name", "-f", "-")
-			create.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1alpha1","kind":"FlowRun",` +
+			create.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1beta1","kind":"FlowRun",` +
 				`"metadata":{"generateName":"` + b.flow + `-"},"spec":{"flow":"` + b.flow + `","input":` + b.input + `}}`)
 			run, err := utils.Run(create)
 			Expect(err).NotTo(HaveOccurred())

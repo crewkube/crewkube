@@ -25,7 +25,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // tokenReviewBinding grants every agent's gate the one permission of the TokenReview fallback,
@@ -45,7 +45,7 @@ type tokenReviewSubjects struct {
 // sync applies the binding's subjects: one per Agent, the ServiceAccount named like the Agent.
 // shortcut: it lists every Agent on each reconcile, fine for hundreds of Agents; batch it when clusters hold thousands.
 func (s *tokenReviewSubjects) sync(ctx context.Context, c client.Client) error {
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := c.List(ctx, &agents); err != nil {
 		return err
 	}

@@ -141,7 +141,7 @@ spec:
   selector: {app: issuer}
   ports: [{port: 80, targetPort: 8080}]
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata: {name: outside, namespace: crewkube-demo}
 spec:

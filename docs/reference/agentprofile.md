@@ -1,14 +1,14 @@
 # AgentProfile
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentProfile
 ```
 
 Defaults that a team's Agents share: model, runner, limits, and workload. An Agent names at most one profile with `spec.profile` and uses it only then: there is no implicit default profile. See [Profiles](../concepts/agent.md#profiles).
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentProfile
 metadata:
   name: small-local

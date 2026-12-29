@@ -1,6 +1,6 @@
 # What a customer told the support agent, kept per signed-in customer: the gate sets the partition
 # from Crewkube-User, so no tool ever names a customer, and a customer never sees another's records.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentMemory
 metadata:
   name: customer
@@ -24,7 +24,7 @@ kind: ServiceAccount
 metadata:
   name: policy-sync
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentKnowledge
 metadata:
   name: policies

@@ -16,7 +16,7 @@ Store the key in a Secret. `read -rs` keeps it out of your shell history and scr
     ```
 
     ```yaml title="hosted.yaml"
-    apiVersion: crewkube.com/v1alpha1
+    apiVersion: crewkube.com/v1beta1
     kind: ModelProvider
     metadata:
       name: hosted
@@ -37,7 +37,7 @@ Store the key in a Secret. `read -rs` keeps it out of your shell history and scr
     ```
 
     ```yaml title="hosted.yaml"
-    apiVersion: crewkube.com/v1alpha1
+    apiVersion: crewkube.com/v1beta1
     kind: ModelProvider
     metadata:
       name: hosted
@@ -65,7 +65,7 @@ kubectl get modelproviders
 Switch the agent to the hosted model. Only `model` changes; callers, interfaces, and the contract stay the same:
 
 ```yaml title="hello.yaml"
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: hello

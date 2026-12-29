@@ -37,7 +37,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/flow"
 )
 
@@ -87,7 +87,7 @@ func (r *FlowReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	if err := r.syncEngineAccess(ctx, req.Namespace); err != nil {
 		return ctrl.Result{}, err
 	}
-	var f crewkubev1alpha1.Flow
+	var f crewkubev1beta1.Flow
 	if err := r.Get(ctx, req.NamespacedName, &f); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -117,7 +117,7 @@ func (r *FlowReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	}
 	meta.SetStatusCondition(&f.Status.Conditions, ready)
 	var again time.Duration
-	if reason == reasonEngineNotInstalled && engineOf(&f) == crewkubev1alpha1.EngineArgo {
+	if reason == reasonEngineNotInstalled && engineOf(&f) == crewkubev1beta1.EngineArgo {
 		again = 30 * time.Second // Argo may be installed later; nothing else wakes the Flow
 	}
 	return ctrl.Result{RequeueAfter: again}, client.IgnoreNotFound(r.Status().Update(ctx, &f))
@@ -129,9 +129,9 @@ func (r *FlowReconciler) argoInstalled() bool {
 	return err == nil
 }
 
-func engineOf(f *crewkubev1alpha1.Flow) crewkubev1alpha1.FlowEngine {
+func engineOf(f *crewkubev1beta1.Flow) crewkubev1beta1.FlowEngine {
 	if f.Spec.Engine == "" {
-		return crewkubev1alpha1.EngineCrewKube
+		return crewkubev1beta1.EngineCrewKube
 	}
 	return f.Spec.Engine
 }
@@ -140,17 +140,17 @@ func engineOf(f *crewkubev1alpha1.Flow) crewkubev1alpha1.FlowEngine {
 var decisionRoute = regexp.MustCompile(`^\s*steps\.([a-zA-Z0-9]+)\.output\.decision\s*$`)
 
 // check answers why the Flow cannot run, or "".
-func (r *FlowReconciler) check(ctx context.Context, f *crewkubev1alpha1.Flow) (reason, msg string, err error) {
+func (r *FlowReconciler) check(ctx context.Context, f *crewkubev1beta1.Flow) (reason, msg string, err error) {
 	if err := flow.Check(&f.Spec); err != nil {
 		return reasonInvalidStep, err.Error(), nil
 	}
 	switch {
 	case r.EngineURL == "":
 		return reasonEngineNotInstalled, "the flow engine is not installed (Helm value flowEngine.enabled)", nil
-	case engineOf(f) == crewkubev1alpha1.EngineArgo && !r.argoInstalled():
+	case engineOf(f) == crewkubev1beta1.EngineArgo && !r.argoInstalled():
 		return reasonEngineNotInstalled, "Argo Workflows is not installed: its Workflow kind is unknown", nil
 	}
-	assertsUser := slices.ContainsFunc(f.Spec.AllowedCallers, func(c crewkubev1alpha1.Caller) bool { return c.AssertsUser })
+	assertsUser := slices.ContainsFunc(f.Spec.AllowedCallers, func(c crewkubev1beta1.Caller) bool { return c.AssertsUser })
 	decisions := map[string]map[string]string{} // step -> options of the decision interface it calls
 	for i := range f.Spec.Steps {
 		s := &f.Spec.Steps[i]
@@ -202,8 +202,8 @@ func sortedKeys[V any](m map[string]V) []string {
 
 // checkTarget finds an agent target's interface and checks that it admits the Flow; a service target
 // only has to exist.
-func (r *FlowReconciler) checkTarget(ctx context.Context, f *crewkubev1alpha1.Flow, step string,
-	t crewkubev1alpha1.StepTarget) (*crewkubev1alpha1.Interface, string, string, error) {
+func (r *FlowReconciler) checkTarget(ctx context.Context, f *crewkubev1beta1.Flow, step string,
+	t crewkubev1beta1.StepTarget) (*crewkubev1beta1.Interface, string, string, error) {
 	if t.Service != "" {
 		var svc corev1.Service
 		if err := r.Get(ctx, client.ObjectKey{Namespace: f.Namespace, Name: t.Service}, &svc); err != nil {
@@ -222,7 +222,7 @@ func (r *FlowReconciler) checkTarget(ctx context.Context, f *crewkubev1alpha1.Fl
 		version = "v1"
 	}
 	where := fmt.Sprintf("step %s: Agent %s interface %s/%s", step, t.Agent, name, version)
-	var a crewkubev1alpha1.Agent
+	var a crewkubev1beta1.Agent
 	if err := r.Get(ctx, client.ObjectKey{Namespace: f.Namespace, Name: t.Agent}, &a); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, reasonNoTarget, fmt.Sprintf("step %s: Agent %s does not exist", step, t.Agent), nil
@@ -237,11 +237,11 @@ func (r *FlowReconciler) checkTarget(ctx context.Context, f *crewkubev1alpha1.Fl
 		return nil, "", "", err
 	}
 	interfaces := interfacesOf(&resolved.Spec)
-	i := slices.IndexFunc(interfaces, func(in crewkubev1alpha1.Interface) bool { return in.Name == name && in.Version == version })
+	i := slices.IndexFunc(interfaces, func(in crewkubev1beta1.Interface) bool { return in.Name == name && in.Version == version })
 	if i < 0 {
 		return nil, reasonNoTarget, where + " does not exist", nil
 	}
-	if !slices.ContainsFunc(interfaces[i].AllowedCallers, func(c crewkubev1alpha1.Caller) bool { return c.Flow == f.Name }) {
+	if !slices.ContainsFunc(interfaces[i].AllowedCallers, func(c crewkubev1beta1.Caller) bool { return c.Flow == f.Name }) {
 		return nil, reasonCallerNotAllowed, where + " has no allowedCallers entry flow: " + f.Name, nil
 	}
 	return &interfaces[i], "", "", nil
@@ -254,7 +254,7 @@ func (r *FlowReconciler) syncEngineAccess(ctx context.Context, namespace string)
 	if r.Engine.Name == "" {
 		return nil
 	}
-	var list crewkubev1alpha1.FlowList
+	var list crewkubev1beta1.FlowList
 	if err := r.List(ctx, &list, client.InNamespace(namespace)); err != nil {
 		return err
 	}
@@ -263,7 +263,7 @@ func (r *FlowReconciler) syncEngineAccess(ctx context.Context, namespace string)
 	for _, f := range list.Items {
 		if f.DeletionTimestamp == nil {
 			accounts = append(accounts, flowServiceAccount(f.Name))
-			if engineOf(&f) == crewkubev1alpha1.EngineArgo {
+			if engineOf(&f) == crewkubev1beta1.EngineArgo {
 				argo = append(argo, rbacv1.Subject{Kind: kindServiceAccount, Name: flowServiceAccount(f.Name), Namespace: namespace})
 			}
 		}
@@ -316,17 +316,17 @@ func (r *FlowReconciler) syncEngineAccess(ctx context.Context, namespace string)
 // its namespace change.
 func (r *FlowReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.Flow{}).
+		For(&crewkubev1beta1.Flow{}).
 		Owns(&corev1.ServiceAccount{}).
-		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.flowsOf)).
-		Watches(&crewkubev1alpha1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.flowsOf)).
+		Watches(&crewkubev1beta1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.flowsOf)).
+		Watches(&crewkubev1beta1.InterfaceContract{}, handler.EnqueueRequestsFromMapFunc(r.flowsOf)).
 		Named("flow").
 		Complete(r)
 }
 
 // flowsOf maps an object to every Flow of its namespace.
 func (r *FlowReconciler) flowsOf(ctx context.Context, o client.Object) []reconcile.Request {
-	var list crewkubev1alpha1.FlowList
+	var list crewkubev1beta1.FlowList
 	if err := r.List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
 		return nil
 	}

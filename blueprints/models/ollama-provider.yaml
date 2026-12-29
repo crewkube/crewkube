@@ -1,6 +1,6 @@
 # The ModelProvider every blueprint names: Ollama in the cluster, no key.
 # Apply it into a blueprint's namespace: kubectl apply -n <namespace> -f blueprints/models/ollama-provider.yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: model

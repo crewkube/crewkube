@@ -46,7 +46,7 @@ spec:
     - port: 80
       targetPort: 8080
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: incident-model
@@ -68,7 +68,7 @@ spec:
     - port: 80
       targetPort: 8080
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: classify
@@ -119,7 +119,7 @@ spec:
         requests:
           cpu: 10m
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentEvaluation
 metadata:
   name: classify-quality
@@ -149,7 +149,7 @@ spec:
     accuracy: 1
 ---
 # No mock for lookup: the case fails with ToolNotMocked. Manual: a new revision does not run it again.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentEvaluation
 metadata:
   name: classify-unmocked

@@ -21,7 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 const labelNamespace = "namespace"
@@ -64,12 +64,12 @@ func observeCompliance(key types.NamespacedName, covered, compliant bool) {
 }
 
 // observeEvaluation records a finished run's result; a running evaluation keeps its last one.
-func observeEvaluation(ev *crewkubev1alpha1.AgentEvaluation) {
+func observeEvaluation(ev *crewkubev1beta1.AgentEvaluation) {
 	passed := 0.0
 	switch ev.Status.Phase {
-	case crewkubev1alpha1.EvaluationPassed:
+	case crewkubev1beta1.EvaluationPassed:
 		passed = 1
-	case crewkubev1alpha1.EvaluationFailed, crewkubev1alpha1.EvaluationError:
+	case crewkubev1beta1.EvaluationFailed, crewkubev1beta1.EvaluationError:
 	default:
 		return
 	}

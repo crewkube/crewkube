@@ -26,7 +26,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 var yamlBlock = regexp.MustCompile("(?s)```yaml\n(.*?)```")
@@ -56,17 +56,17 @@ func TestCrewKubeSkill(t *testing.T) {
 	for _, m := range yamlBlock.FindAllStringSubmatch(body, -1) {
 		block := []byte(m[1])
 		var head struct{ APIVersion, Kind string }
-		if yaml.Unmarshal(block, &head) != nil || head.APIVersion != crewkubev1alpha1.GroupVersion.String() {
+		if yaml.Unmarshal(block, &head) != nil || head.APIVersion != crewkubev1beta1.GroupVersion.String() {
 			continue // a fragment or another API, such as a Pod's volumes
 		}
 		var obj any
 		switch head.Kind {
 		case "Agent":
-			obj = &crewkubev1alpha1.Agent{}
+			obj = &crewkubev1beta1.Agent{}
 		case "ModelProvider":
-			obj = &crewkubev1alpha1.ModelProvider{}
+			obj = &crewkubev1beta1.ModelProvider{}
 		case "Skill":
-			obj = &crewkubev1alpha1.Skill{}
+			obj = &crewkubev1beta1.Skill{}
 		default:
 			t.Errorf("unknown kind %q", head.Kind)
 			continue

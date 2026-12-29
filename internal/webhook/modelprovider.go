@@ -28,11 +28,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // ModelProviderPath is where the API server sends ModelProvider admission reviews.
-const ModelProviderPath = "/validate-crewkube-com-v1alpha1-modelprovider"
+const ModelProviderPath = "/validate-crewkube-com-v1beta1-modelprovider"
 
 // +kubebuilder:rbac:groups=authorization.k8s.io,resources=subjectaccessreviews,verbs=create
 
@@ -44,7 +44,7 @@ type ModelProviderValidator struct {
 
 // Handle checks a create, and an update that changes the credential reference.
 func (v *ModelProviderValidator) Handle(ctx context.Context, req admission.Request) admission.Response {
-	var p, old crewkubev1alpha1.ModelProvider
+	var p, old crewkubev1beta1.ModelProvider
 	if err := decode(req, &p, &old); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
@@ -59,7 +59,7 @@ func (v *ModelProviderValidator) Handle(ctx context.Context, req admission.Reque
 }
 
 // ToolProviderPath is where the API server sends ToolProvider admission reviews.
-const ToolProviderPath = "/validate-crewkube-com-v1alpha1-toolprovider"
+const ToolProviderPath = "/validate-crewkube-com-v1beta1-toolprovider"
 
 // ToolProviderValidator refuses a ToolProvider whose credential the requesting user cannot read, as
 // for ModelProviders (0003 §3).
@@ -69,7 +69,7 @@ type ToolProviderValidator struct {
 
 // Handle checks a create, and an update that changes the credential reference.
 func (v *ToolProviderValidator) Handle(ctx context.Context, req admission.Request) admission.Response {
-	var p, old crewkubev1alpha1.ToolProvider
+	var p, old crewkubev1beta1.ToolProvider
 	if err := decode(req, &p, &old); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
@@ -84,7 +84,7 @@ func (v *ToolProviderValidator) Handle(ctx context.Context, req admission.Reques
 }
 
 // StateStorePath is where the API server sends StateStore admission reviews.
-const StateStorePath = "/validate-crewkube-com-v1alpha1-statestore"
+const StateStorePath = "/validate-crewkube-com-v1beta1-statestore"
 
 // StateStoreValidator refuses a StateStore whose credential the requesting user cannot read, as for
 // ModelProviders: pointing a namespace's state at a database is as sensitive as its Secrets (0003 §4).
@@ -94,7 +94,7 @@ type StateStoreValidator struct {
 
 // Handle checks a create, and an update that changes the credential reference.
 func (v *StateStoreValidator) Handle(ctx context.Context, req admission.Request) admission.Response {
-	var s, old crewkubev1alpha1.StateStore
+	var s, old crewkubev1beta1.StateStore
 	if err := decode(req, &s, &old); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
@@ -102,7 +102,7 @@ func (v *StateStoreValidator) Handle(ctx context.Context, req admission.Request)
 }
 
 // SkillPath is where the API server sends Skill admission reviews.
-const SkillPath = "/validate-crewkube-com-v1alpha1-skill"
+const SkillPath = "/validate-crewkube-com-v1beta1-skill"
 
 // SkillValidator refuses a Skill whose registry pull secret the requesting user cannot read, as for
 // ModelProviders: the pull secret is a credential too (0001 §5, Skills).
@@ -112,7 +112,7 @@ type SkillValidator struct {
 
 // Handle checks a create, and an update that changes the pull secret reference.
 func (v *SkillValidator) Handle(ctx context.Context, req admission.Request) admission.Response {
-	var s, old crewkubev1alpha1.Skill
+	var s, old crewkubev1beta1.Skill
 	if err := decode(req, &s, &old); err != nil {
 		return admission.Errored(http.StatusBadRequest, err)
 	}
@@ -120,7 +120,7 @@ func (v *SkillValidator) Handle(ctx context.Context, req admission.Request) admi
 }
 
 // pullSecret is the name of a Skill's registry pull secret, or empty.
-func pullSecret(s *crewkubev1alpha1.Skill) string {
+func pullSecret(s *crewkubev1beta1.Skill) string {
 	if s.Spec.Source == nil || s.Spec.Source.OCI.PullSecretRef == nil {
 		return ""
 	}

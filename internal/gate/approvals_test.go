@@ -28,7 +28,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4/jwt"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
@@ -85,7 +85,7 @@ func TestToolApproval(t *testing.T) {
 	tok := token(t, e.key, nil)
 	_, id, _ := asyncCall(t, e, tok, nil)
 	work(t, e.gate)
-	v := waitPhase(t, e, tok, id, crewkubev1alpha1.RunAwaitingApproval)
+	v := waitPhase(t, e, tok, id, crewkubev1beta1.RunAwaitingApproval)
 	key := id + "-1"
 	if a := v.Approvals[key]; a.Tool != "lookupOrder" || !strings.Contains(string(a.Arguments.Raw), "4711") || a.Decision != "" {
 		t.Fatalf("waiting call: %+v", v.Approvals)
@@ -114,7 +114,7 @@ func TestToolApproval(t *testing.T) {
 	if s, code := approve(t, e, console, id, "approve", `{"reason":"looks fine"}`); s != http.StatusNoContent {
 		t.Fatalf("approve: %d %s", s, code)
 	}
-	v = waitPhase(t, e, tok, id, crewkubev1alpha1.RunSucceeded)
+	v = waitPhase(t, e, tok, id, crewkubev1beta1.RunSucceeded)
 	if len(p.bodies) != 1 || v.Approvals[key].Decision != decisionApproved || v.Approvals[key].By != approver {
 		t.Errorf("approved call: %d calls, %+v", len(p.bodies), v.Approvals)
 	}
@@ -145,11 +145,11 @@ func TestToolApprovalRejectedOrTimedOut(t *testing.T) {
 	tok := token(t, e.key, nil)
 	_, id, _ := asyncCall(t, e, tok, nil)
 	work(t, e.gate)
-	waitPhase(t, e, tok, id, crewkubev1alpha1.RunAwaitingApproval)
+	waitPhase(t, e, tok, id, crewkubev1beta1.RunAwaitingApproval)
 	if s, _ := approve(t, e, as(t, e, approver), id, "reject", `{"reason":"refunds are frozen"}`); s != http.StatusNoContent {
 		t.Fatalf("reject: %d", s)
 	}
-	v := waitPhase(t, e, tok, id, crewkubev1alpha1.RunSucceeded) // the second call times out after 1 s
+	v := waitPhase(t, e, tok, id, crewkubev1beta1.RunSucceeded) // the second call times out after 1 s
 	if len(p.bodies) != 0 {
 		t.Error("a rejected or timed-out call was made")
 	}

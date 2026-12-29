@@ -29,12 +29,12 @@ import (
 
 	"github.com/go-jose/go-jose/v4/jwt"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
 var faq = Knowledge{Name: "faq", Description: "Support hours and plans.", MaxRecords: 2, Editors: []string{caller},
-	Guardrails: []crewkubev1alpha1.Guardrail{{Check: "secrets", Action: "block"}}}
+	Guardrails: []crewkubev1beta1.Guardrail{{Check: "secrets", Action: "block"}}}
 
 func TestKnowledgeTools(t *testing.T) {
 	store := newRecordStore()

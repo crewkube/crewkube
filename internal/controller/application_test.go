@@ -27,7 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -35,9 +35,9 @@ var _ = Describe("Application and catalog", func() {
 	It("reports its members and lists every Agent's interfaces in the catalog", func() {
 		ns := newNamespace()
 		// The Application first: the order does not matter.
-		Expect(k8sClient.Create(ctx, &crewkubev1alpha1.Application{Namespace: ns, Name: "shop"})).To(Succeed())
+		Expect(k8sClient.Create(ctx, &crewkubev1beta1.Application{Namespace: ns, Name: "shop"})).To(Succeed())
 		ready := func() string {
-			var app crewkubev1alpha1.Application
+			var app crewkubev1beta1.Application
 			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "shop"}, &app); err != nil {
 				return err.Error()
 			}
@@ -51,7 +51,7 @@ var _ = Describe("Application and catalog", func() {
 
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		member := agent(ns)
-		member.Spec.ApplicationRef = &crewkubev1alpha1.ApplicationRef{Name: "shop"}
+		member.Spec.ApplicationRef = &crewkubev1beta1.ApplicationRef{Name: "shop"}
 		Expect(k8sClient.Create(ctx, member)).To(Succeed())
 		other := agent(ns)
 		other.Name = "other"

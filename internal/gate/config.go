@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/telemetry"
 )
@@ -44,7 +44,7 @@ type File struct {
 	// RequireVerifiedUser lists the "name/version" of interfaces that need a verified user token.
 	RequireVerifiedUser []string `json:"requireVerifiedUser,omitempty"`
 	// Guardrails by "name/version" of the interface (0001 §3).
-	Guardrails map[string]*crewkubev1alpha1.Guardrails `json:"guardrails,omitempty"`
+	Guardrails map[string]*crewkubev1beta1.Guardrails `json:"guardrails,omitempty"`
 	// Guards are the guard agents the guardrails name, by GuardKey.
 	Guards   map[string]Guard `json:"guards,omitempty"`
 	ModelURL string           `json:"modelURL"`
@@ -223,7 +223,7 @@ func (f *File) Config(agent *protocol.AgentConfig, runnerURL string) Config {
 	for key, s := range f.Sessions {
 		sessions[interfaceOf(key)] = s
 	}
-	guardrails := map[protocol.Interface]*crewkubev1alpha1.Guardrails{}
+	guardrails := map[protocol.Interface]*crewkubev1beta1.Guardrails{}
 	for key, g := range f.Guardrails {
 		guardrails[interfaceOf(key)] = g
 	}

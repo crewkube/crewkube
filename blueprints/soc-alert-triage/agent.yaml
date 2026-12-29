@@ -8,7 +8,7 @@ metadata:
 # ModelProvider must offer them (type openai, azure-openai, or openai-compatible with the
 # tokenProbabilities capability, such as vLLM). Below 0.85 the answer is suspicious, marked unsure:
 # the model never talks an incident away.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: alert-triage

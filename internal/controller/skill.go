@@ -43,7 +43,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/oci"
 )
 
@@ -57,7 +57,7 @@ const (
 var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // checkSkill returns why a skill is invalid, or "".
-func checkSkill(name string, spec *crewkubev1alpha1.SkillSpec) string {
+func checkSkill(name string, spec *crewkubev1beta1.SkillSpec) string {
 	if len(name) > 64 || !skillName.MatchString(name) {
 		return fmt.Sprintf("the name %q is not a valid skill name: lowercase letters, digits, and single hyphens, at most 64 characters", name)
 	}
@@ -78,7 +78,7 @@ func checkSkill(name string, spec *crewkubev1alpha1.SkillSpec) string {
 	return ""
 }
 
-func hasScripts(spec *crewkubev1alpha1.SkillSpec) bool {
+func hasScripts(spec *crewkubev1beta1.SkillSpec) bool {
 	for p := range spec.Files {
 		if strings.HasPrefix(p, scriptsDir) {
 			return true
@@ -88,13 +88,13 @@ func hasScripts(spec *crewkubev1alpha1.SkillSpec) bool {
 }
 
 // skillMarkdown is the skill's SKILL.md: frontmatter (the description quoted as JSON, which is valid YAML) and instructions.
-func skillMarkdown(name string, spec *crewkubev1alpha1.SkillSpec) string {
+func skillMarkdown(name string, spec *crewkubev1beta1.SkillSpec) string {
 	desc, _ := json.Marshal(spec.Description)
 	return fmt.Sprintf("---\nname: %s\ndescription: %s\n---\n\n%s", name, desc, spec.Instructions)
 }
 
 // skillFiles returns the skill's files by relative path, SKILL.md first, without scripts when ignoreScripts.
-func skillFiles(name string, spec *crewkubev1alpha1.SkillSpec, ignoreScripts bool) ([]string, map[string]string) {
+func skillFiles(name string, spec *crewkubev1beta1.SkillSpec, ignoreScripts bool) ([]string, map[string]string) {
 	files := map[string]string{skillFile: skillMarkdown(name, spec)}
 	paths := []string{skillFile}
 	for _, p := range slices.Sorted(maps.Keys(spec.Files)) {
@@ -108,7 +108,7 @@ func skillFiles(name string, spec *crewkubev1alpha1.SkillSpec, ignoreScripts boo
 }
 
 // skillDigest identifies a skill's content.
-func skillDigest(name string, spec *crewkubev1alpha1.SkillSpec) string {
+func skillDigest(name string, spec *crewkubev1beta1.SkillSpec) string {
 	paths, files := skillFiles(name, spec, false)
 	sum := sha256.New()
 	for _, p := range paths {
@@ -142,17 +142,17 @@ type ociSkill struct {
 
 // Reconcile publishes the skill's readiness, digest, files, scripts flag, and users.
 func (r *SkillReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var s crewkubev1alpha1.Skill
+	var s crewkubev1beta1.Skill
 	if err := r.Get(ctx, req.NamespacedName, &s); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(s.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
 	var users int32
 	for _, a := range agents.Items {
-		if slices.ContainsFunc(a.Spec.Skills, func(ref crewkubev1alpha1.SkillRef) bool { return ref.Name == s.Name }) {
+		if slices.ContainsFunc(a.Spec.Skills, func(ref crewkubev1beta1.SkillRef) bool { return ref.Name == s.Name }) {
 			users++
 		}
 	}
@@ -206,7 +206,7 @@ const reasonInvalidArtifact = "InvalidArtifact"
 // ociClient checks an OCI artifact before it is fetched: its registry is inside the cluster and its pull
 // secret, if any, allows user (such as skill/<name>). It answers a client for the registry and the
 // parsed reference, else a condition reason and message for a problem, or an error to retry.
-func ociClient(ctx context.Context, reader client.Reader, hc *http.Client, namespace string, src *crewkubev1alpha1.OCIArtifact,
+func ociClient(ctx context.Context, reader client.Reader, hc *http.Client, namespace string, src *crewkubev1beta1.OCIArtifact,
 	user string) (*oci.Client, oci.Reference, string, string, error) {
 	ref, err := oci.ParseReference(src.Reference)
 	if err != nil {
@@ -244,7 +244,7 @@ func ociClient(ctx context.Context, reader client.Reader, hc *http.Client, names
 // checkOCI resolves an OCI skill: its registry is inside the cluster, its pull secret allows the
 // Skill, and the artifact is a valid skill with the pinned digest. It answers a condition reason
 // and message for a problem, or an error to retry.
-func (r *SkillReconciler) checkOCI(ctx context.Context, s *crewkubev1alpha1.Skill) (*ociSkill, string, string, error) {
+func (r *SkillReconciler) checkOCI(ctx context.Context, s *crewkubev1beta1.Skill) (*ociSkill, string, string, error) {
 	src := s.Spec.Source.OCI
 	if len(s.Name) > 64 || !skillName.MatchString(s.Name) {
 		return nil, reasonInvalidSkill, fmt.Sprintf("the name %q is not a valid skill name", s.Name), nil
@@ -284,8 +284,8 @@ func (r *SkillReconciler) checkOCI(ctx context.Context, s *crewkubev1alpha1.Skil
 // SetupWithManager watches Skills, Agents for the user count, and Secrets for pull secrets.
 func (r *SkillReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.Skill{}).
-		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.skillsOfNamespace)).
+		For(&crewkubev1beta1.Skill{}).
+		Watches(&crewkubev1beta1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.skillsOfNamespace)).
 		Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(r.skillsOfNamespace), builder.OnlyMetadata).
 		Named("skill").
 		Complete(r)
@@ -294,7 +294,7 @@ func (r *SkillReconciler) SetupWithManager(mgr ctrl.Manager) error {
 // skillsOfNamespace enqueues every Skill of an Agent's namespace: an Agent that stopped using a
 // skill no longer names it, so its references alone cannot say which counts changed.
 func (r *SkillReconciler) skillsOfNamespace(ctx context.Context, o client.Object) []reconcile.Request {
-	var skills crewkubev1alpha1.SkillList
+	var skills crewkubev1beta1.SkillList
 	if err := r.List(ctx, &skills, client.InNamespace(o.GetNamespace())); err != nil {
 		logf.FromContext(ctx).Error(err, "listing skills for an Agent")
 		return nil

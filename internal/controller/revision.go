@@ -36,7 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -70,7 +70,7 @@ func revisionName(agent, digest string) string { return agent + "-" + digest }
 // recordRevision stores the effective configuration as a ControllerRevision owned by the Agent, named
 // after its digest, and keeps the newest keptRevisions besides it. An unchanged configuration writes
 // nothing. It returns the revision's number.
-func (r *AgentReconciler) recordRevision(ctx context.Context, a *crewkubev1alpha1.Agent, e *effective) (int64, error) {
+func (r *AgentReconciler) recordRevision(ctx context.Context, a *crewkubev1beta1.Agent, e *effective) (int64, error) {
 	var list appsv1.ControllerRevisionList
 	if err := r.List(ctx, &list, client.InNamespace(a.Namespace), client.MatchingLabels{labelAgent: a.Name}); err != nil {
 		return 0, err
@@ -123,7 +123,7 @@ func (r *AgentReconciler) recordRevision(ctx context.Context, a *crewkubev1alpha
 }
 
 // appliedConfig reads the agent configuration the agent runs now from its revision, or nil before the first rollout.
-func (r *AgentReconciler) appliedConfig(ctx context.Context, a *crewkubev1alpha1.Agent) (*protocol.AgentConfig, error) {
+func (r *AgentReconciler) appliedConfig(ctx context.Context, a *crewkubev1beta1.Agent) (*protocol.AgentConfig, error) {
 	if a.Status.ConfigDigest == "" {
 		return nil, nil
 	}
@@ -145,14 +145,14 @@ func (r *AgentReconciler) appliedConfig(ctx context.Context, a *crewkubev1alpha1
 
 // observedImages returns the image digests the agent's running Pods of the current configuration
 // report, per container, so a moved tag is visible (0001 §8, Revisions).
-func (r *AgentReconciler) observedImages(ctx context.Context, a *crewkubev1alpha1.Agent, digest string) (
-	[]crewkubev1alpha1.ContainerImage, error) {
+func (r *AgentReconciler) observedImages(ctx context.Context, a *crewkubev1beta1.Agent, digest string) (
+	[]crewkubev1beta1.ContainerImage, error) {
 	var pods corev1.PodList
 	if err := r.List(ctx, &pods, client.InNamespace(a.Namespace), client.MatchingLabels{labelAgent: a.Name}); err != nil {
 		return nil, err
 	}
-	seen := map[crewkubev1alpha1.ContainerImage]bool{}
-	var images []crewkubev1alpha1.ContainerImage
+	seen := map[crewkubev1beta1.ContainerImage]bool{}
+	var images []crewkubev1beta1.ContainerImage
 	for _, p := range pods.Items {
 		if p.Annotations[annotationDigest] != digest || p.DeletionTimestamp != nil {
 			continue
@@ -161,14 +161,14 @@ func (r *AgentReconciler) observedImages(ctx context.Context, a *crewkubev1alpha
 			if s.ImageID == "" {
 				continue
 			}
-			img := crewkubev1alpha1.ContainerImage{Container: s.Name, ImageID: s.ImageID}
+			img := crewkubev1beta1.ContainerImage{Container: s.Name, ImageID: s.ImageID}
 			if !seen[img] {
 				seen[img] = true
 				images = append(images, img)
 			}
 		}
 	}
-	slices.SortFunc(images, func(x, y crewkubev1alpha1.ContainerImage) int {
+	slices.SortFunc(images, func(x, y crewkubev1beta1.ContainerImage) int {
 		return cmp.Or(cmp.Compare(x.Container, y.Container), cmp.Compare(x.ImageID, y.ImageID))
 	})
 	return images, nil

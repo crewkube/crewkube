@@ -37,7 +37,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -281,12 +281,12 @@ func (a *KubernetesAdmitter) Admits(ctx context.Context, namespace, serviceAccou
 }
 
 func (a *KubernetesAdmitter) lookup(ctx context.Context, namespace, agentName, provider string) (bool, error) {
-	var agent crewkubev1alpha1.Agent
+	var agent crewkubev1beta1.Agent
 	if found, err := a.get(ctx, namespace, "agents", agentName, &agent); err != nil || !found {
 		return false, err
 	}
 	if agent.Spec.Model.Provider == "" && agent.Spec.Profile != "" { // the model comes from the Agent's profile
-		var profile crewkubev1alpha1.AgentProfile
+		var profile crewkubev1beta1.AgentProfile
 		if found, err := a.get(ctx, namespace, "agentprofiles", agent.Spec.Profile, &profile); err != nil || !found {
 			return false, err
 		}
@@ -299,7 +299,7 @@ func (a *KubernetesAdmitter) lookup(ctx context.Context, namespace, agentName, p
 			return false, err
 		}
 	}
-	var p crewkubev1alpha1.ModelProvider
+	var p crewkubev1beta1.ModelProvider
 	if found, err := a.get(ctx, namespace, "modelproviders", provider, &p); err != nil || !found {
 		return false, err
 	}
@@ -307,9 +307,9 @@ func (a *KubernetesAdmitter) lookup(ctx context.Context, namespace, agentName, p
 }
 
 // embedsWith says whether one of the Agent's memories or knowledge grants it access and embeds with the provider.
-func (a *KubernetesAdmitter) embedsWith(ctx context.Context, namespace string, agent *crewkubev1alpha1.Agent,
+func (a *KubernetesAdmitter) embedsWith(ctx context.Context, namespace string, agent *crewkubev1beta1.Agent,
 	provider string) (bool, error) {
-	grants := func(e *crewkubev1alpha1.MemoryEmbedding, selectors []*metav1.LabelSelector) (bool, error) {
+	grants := func(e *crewkubev1beta1.MemoryEmbedding, selectors []*metav1.LabelSelector) (bool, error) {
 		if e == nil || e.Provider != provider {
 			return false, nil
 		}
@@ -322,7 +322,7 @@ func (a *KubernetesAdmitter) embedsWith(ctx context.Context, namespace string, a
 		return false, nil
 	}
 	for _, ref := range agent.Spec.Memory {
-		var m crewkubev1alpha1.AgentMemory
+		var m crewkubev1beta1.AgentMemory
 		if found, err := a.get(ctx, namespace, "agentmemories", ref.Name, &m); err != nil || !found {
 			if err != nil {
 				return false, err
@@ -338,7 +338,7 @@ func (a *KubernetesAdmitter) embedsWith(ctx context.Context, namespace string, a
 		}
 	}
 	for _, ref := range agent.Spec.Knowledge {
-		var k crewkubev1alpha1.AgentKnowledge
+		var k crewkubev1beta1.AgentKnowledge
 		if found, err := a.get(ctx, namespace, "agentknowledges", ref.Name, &k); err != nil || !found {
 			if err != nil {
 				return false, err
@@ -357,12 +357,12 @@ func (a *KubernetesAdmitter) embedsWith(ctx context.Context, namespace string, a
 }
 
 // ProviderAdmits says whether a provider's access admits an Agent with these labels; no access list admits every Agent.
-func ProviderAdmits(p *crewkubev1alpha1.ModelProvider, agentLabels map[string]string) (bool, error) {
+func ProviderAdmits(p *crewkubev1beta1.ModelProvider, agentLabels map[string]string) (bool, error) {
 	return AccessAdmits(p.Spec.Access, agentLabels)
 }
 
 // AccessAdmits says whether an access list admits an Agent with these labels; an empty list admits every Agent.
-func AccessAdmits(access []crewkubev1alpha1.ProviderAccess, agentLabels map[string]string) (bool, error) {
+func AccessAdmits(access []crewkubev1beta1.ProviderAccess, agentLabels map[string]string) (bool, error) {
 	if len(access) == 0 {
 		return true, nil
 	}
@@ -379,8 +379,8 @@ func AccessAdmits(access []crewkubev1alpha1.ProviderAccess, agentLabels map[stri
 }
 
 func (a *KubernetesAdmitter) get(ctx context.Context, namespace, resource, name string, into any) (bool, error) {
-	u := fmt.Sprintf("%s/apis/%s/%s/namespaces/%s/%s", a.apiURL, crewkubev1alpha1.GroupVersion.Group,
-		crewkubev1alpha1.GroupVersion.Version, url.PathEscape(namespace), resource)
+	u := fmt.Sprintf("%s/apis/%s/%s/namespaces/%s/%s", a.apiURL, crewkubev1beta1.GroupVersion.Group,
+		crewkubev1beta1.GroupVersion.Version, url.PathEscape(namespace), resource)
 	if name != "" { // an empty name lists them
 		u += "/" + url.PathEscape(name)
 	}

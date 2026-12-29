@@ -68,7 +68,7 @@ var _ = Describe("OCI skills", Ordered, Label("tools"), func() {
 
 	It("OCI skills: an agent loads a pinned skill from a registry in the cluster; the revision has its digest", func() {
 		apply := exec.Command("kubectl", "apply", "-f", "-")
-		apply.Stdin = strings.NewReader(fmt.Sprintf(`apiVersion: crewkube.com/v1alpha1
+		apply.Stdin = strings.NewReader(fmt.Sprintf(`apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: runbook
@@ -79,7 +79,7 @@ spec:
       reference: registry.skills.svc:5000/team/runbook@%[2]s
       plainHTTP: true
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: oci-agent

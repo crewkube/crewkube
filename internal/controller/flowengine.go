@@ -37,7 +37,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/flow"
 )
 
@@ -76,12 +76,12 @@ type FlowEngine struct {
 
 // Reconcile runs one pass of a FlowRun.
 func (e *FlowEngine) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var run crewkubev1alpha1.FlowRun
+	var run crewkubev1beta1.FlowRun
 	if err := e.Get(ctx, req.NamespacedName, &run); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	now := e.Now()
-	var f crewkubev1alpha1.Flow
+	var f crewkubev1beta1.Flow
 	err := e.Get(ctx, client.ObjectKey{Namespace: run.Namespace, Name: run.Spec.Flow}, &f)
 	if err != nil && !apierrors.IsNotFound(err) {
 		return ctrl.Result{}, err
@@ -101,18 +101,18 @@ func (e *FlowEngine) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	status := run.Status.DeepCopy()
 	if apierrors.IsNotFound(err) {
-		e.finish(status, crewkubev1alpha1.FlowRunFailed, reasonFlowMissing+": Flow "+run.Spec.Flow+" does not exist", now)
+		e.finish(status, crewkubev1beta1.FlowRunFailed, reasonFlowMissing+": Flow "+run.Spec.Flow+" does not exist", now)
 		return ctrl.Result{}, e.writeStatus(ctx, &run, status)
 	}
 	if status.StartTime == nil {
 		if ready := findCondition(f.Status.Conditions, condReady); ready == nil || ready.Status != metav1.ConditionTrue ||
 			ready.ObservedGeneration != f.Generation {
-			status.Phase = crewkubev1alpha1.FlowRunPending
+			status.Phase = crewkubev1beta1.FlowRunPending
 			return ctrl.Result{RequeueAfter: 10 * time.Second}, e.writeStatus(ctx, &run, status)
 		}
 		status.StartTime = &metav1.Time{Time: now}
 	}
-	if engineOf(&f) == crewkubev1alpha1.EngineArgo {
+	if engineOf(&f) == crewkubev1beta1.EngineArgo {
 		return e.argo(ctx, &f, &run, status, now)
 	}
 
@@ -129,10 +129,10 @@ func (e *FlowEngine) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, c.err
 	}
 	if c.tooMany && !status.Phase.Finished() {
-		e.finish(status, crewkubev1alpha1.FlowRunFailed, fmt.Sprintf("TooManyCalls: a run makes at most %d calls", maxFlowCalls), now)
+		e.finish(status, crewkubev1beta1.FlowRunFailed, fmt.Sprintf("TooManyCalls: a run makes at most %d calls", maxFlowCalls), now)
 	}
 	if memo.size() > maxFlowOutputs && !status.Phase.Finished() {
-		e.finish(status, crewkubev1alpha1.FlowRunFailed, fmt.Sprintf("OutputTooLarge: step outputs exceed %d KiB", maxFlowOutputs>>10), now)
+		e.finish(status, crewkubev1beta1.FlowRunFailed, fmt.Sprintf("OutputTooLarge: step outputs exceed %d KiB", maxFlowOutputs>>10), now)
 		delete(memo.data, outputKey)
 	}
 	status.Calls = int32(memo.calls())
@@ -144,9 +144,9 @@ func (e *FlowEngine) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, err
 	}
 	switch status.Phase {
-	case crewkubev1alpha1.FlowRunRunning:
+	case crewkubev1beta1.FlowRunRunning:
 		return ctrl.Result{RequeueAfter: e.Poll}, nil
-	case crewkubev1alpha1.FlowRunAwaitingApproval:
+	case crewkubev1beta1.FlowRunAwaitingApproval:
 		return ctrl.Result{RequeueAfter: wait}, nil // an approval wakes the run earlier: it changes the FlowRun
 	default:
 		return ctrl.Result{RequeueAfter: time.Second}, nil // the retention check
@@ -155,20 +155,20 @@ func (e *FlowEngine) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 // pass replays every step whose dependencies have ended and sets the run's phase. It answers how long
 // until the nearest approval times out.
-func (e *FlowEngine) pass(ctx context.Context, c *engineCaller, f *crewkubev1alpha1.Flow, run *crewkubev1alpha1.FlowRun,
-	status *crewkubev1alpha1.FlowRunStatus, now time.Time) time.Duration {
+func (e *FlowEngine) pass(ctx context.Context, c *engineCaller, f *crewkubev1beta1.Flow, run *crewkubev1beta1.FlowRun,
+	status *crewkubev1beta1.FlowRunStatus, now time.Time) time.Duration {
 	var input any = map[string]any{}
 	if run.Spec.Input != nil {
 		_ = json.Unmarshal(run.Spec.Input.Raw, &input)
 	}
 	stepVars := map[string]any{}
 	vars := map[string]any{flow.VarFlow: map[string]any{"input": input}, flow.VarSteps: stepVars}
-	prev := map[string]crewkubev1alpha1.FlowStepStatus{}
+	prev := map[string]crewkubev1beta1.FlowStepStatus{}
 	for _, s := range status.Steps {
 		prev[s.Name] = s
 	}
-	byName := map[string]*crewkubev1alpha1.FlowStepStatus{}
-	steps := make([]crewkubev1alpha1.FlowStepStatus, len(f.Spec.Steps))
+	byName := map[string]*crewkubev1beta1.FlowStepStatus{}
+	steps := make([]crewkubev1beta1.FlowStepStatus, len(f.Spec.Steps))
 	order, _ := flow.Order(f.Spec.Steps) // checked by the Flow's Ready condition
 	wait, failure := retentionOf(f), ""
 	for _, i := range order {
@@ -176,14 +176,14 @@ func (e *FlowEngine) pass(ctx context.Context, c *engineCaller, f *crewkubev1alp
 		ss := prev[s.Name]
 		ss.Name = s.Name
 		if ss.Phase == "" {
-			ss.Phase = crewkubev1alpha1.StepPending
+			ss.Phase = crewkubev1beta1.StepPending
 		}
 		steps[i] = ss
 		byName[s.Name] = &steps[i]
 		stepVars[s.Name] = map[string]any{"output": nil, "outputs": nil, "errors": nil}
 		ready := true
 		for _, d := range s.DependsOn {
-			if p := byName[d].Phase; !p.Ended() || p == crewkubev1alpha1.StepFailed {
+			if p := byName[d].Phase; !p.Ended() || p == crewkubev1beta1.StepFailed {
 				ready = false
 			}
 		}
@@ -193,7 +193,7 @@ func (e *FlowEngine) pass(ctx context.Context, c *engineCaller, f *crewkubev1alp
 		var o flow.Outcome
 		if s.Approval != nil {
 			o = e.approval(s, run, &steps[i], vars, now, f)
-			if o.Phase == crewkubev1alpha1.StepAwaitingApproval {
+			if o.Phase == crewkubev1beta1.StepAwaitingApproval {
 				wait = min(wait, approvalTimeout(s, f)-now.Sub(startOf(&steps[i], now)))
 			}
 		} else {
@@ -205,40 +205,40 @@ func (e *FlowEngine) pass(ctx context.Context, c *engineCaller, f *crewkubev1alp
 		}
 		applyOutcome(&steps[i], o, now)
 		stepVars[s.Name] = o.Vars()
-		if o.Phase == crewkubev1alpha1.StepFailed && failure == "" {
+		if o.Phase == crewkubev1beta1.StepFailed && failure == "" {
 			failure = fmt.Sprintf("step %s: %s: %s", s.Name, o.Reason, o.Message)
 		}
 	}
 	status.Steps = steps
 	switch {
 	case failure != "":
-		e.finish(status, crewkubev1alpha1.FlowRunFailed, failure, now)
+		e.finish(status, crewkubev1beta1.FlowRunFailed, failure, now)
 	case allEnded(steps):
 		output, err := runOutput(f, vars, stepVars)
 		if err != nil {
-			e.finish(status, crewkubev1alpha1.FlowRunFailed, "output: "+err.Error(), now)
+			e.finish(status, crewkubev1beta1.FlowRunFailed, "output: "+err.Error(), now)
 			break
 		}
 		c.memo.data[outputKey] = output
 		c.memo.dirty = true
-		e.finish(status, crewkubev1alpha1.FlowRunSucceeded, "", now)
-	case anyPhase(steps, crewkubev1alpha1.StepRunning) || !anyPhase(steps, crewkubev1alpha1.StepAwaitingApproval):
-		status.Phase = crewkubev1alpha1.FlowRunRunning
+		e.finish(status, crewkubev1beta1.FlowRunSucceeded, "", now)
+	case anyPhase(steps, crewkubev1beta1.StepRunning) || !anyPhase(steps, crewkubev1beta1.StepAwaitingApproval):
+		status.Phase = crewkubev1beta1.FlowRunRunning
 	default:
-		status.Phase = crewkubev1alpha1.FlowRunAwaitingApproval
+		status.Phase = crewkubev1beta1.FlowRunAwaitingApproval
 	}
 	return max(wait, time.Second)
 }
 
 // approval decides an approval step from the run's approvals; the webhook checked who gave them.
-func (e *FlowEngine) approval(s *crewkubev1alpha1.FlowStep, run *crewkubev1alpha1.FlowRun,
-	ss *crewkubev1alpha1.FlowStepStatus, vars map[string]any, now time.Time, f *crewkubev1alpha1.Flow) flow.Outcome {
+func (e *FlowEngine) approval(s *crewkubev1beta1.FlowStep, run *crewkubev1beta1.FlowRun,
+	ss *crewkubev1beta1.FlowStepStatus, vars map[string]any, now time.Time, f *crewkubev1beta1.Flow) flow.Outcome {
 	ok, err := flow.When(s, vars)
 	switch {
 	case err != nil:
-		return flow.Outcome{Phase: crewkubev1alpha1.StepFailed, Reason: flow.ReasonInvalidExpression, Message: "when: " + err.Error()}
+		return flow.Outcome{Phase: crewkubev1beta1.StepFailed, Reason: flow.ReasonInvalidExpression, Message: "when: " + err.Error()}
 	case !ok:
-		return flow.Outcome{Phase: crewkubev1alpha1.StepSkipped}
+		return flow.Outcome{Phase: crewkubev1beta1.StepSkipped}
 	}
 	for _, a := range run.Spec.Approvals {
 		if a.Step != s.Name {
@@ -246,33 +246,33 @@ func (e *FlowEngine) approval(s *crewkubev1alpha1.FlowStep, run *crewkubev1alpha
 		}
 		ss.ApprovedBy = a.User
 		output := map[string]any{fieldDecision: string(a.Decision), "user": a.User, "reason": a.Reason}
-		if a.Decision == crewkubev1alpha1.Reject {
-			return flow.Outcome{Phase: crewkubev1alpha1.StepFailed, Output: output, Reason: "Rejected",
+		if a.Decision == crewkubev1beta1.Reject {
+			return flow.Outcome{Phase: crewkubev1beta1.StepFailed, Output: output, Reason: "Rejected",
 				Message: "rejected by " + a.User + ": " + a.Reason}
 		}
-		return flow.Outcome{Phase: crewkubev1alpha1.StepSucceeded, Output: output}
+		return flow.Outcome{Phase: crewkubev1beta1.StepSucceeded, Output: output}
 	}
 	if now.Sub(startOf(ss, now)) >= approvalTimeout(s, f) {
-		return flow.Outcome{Phase: crewkubev1alpha1.StepFailed, Reason: "ApprovalTimeout", Message: "nobody decided in time"}
+		return flow.Outcome{Phase: crewkubev1beta1.StepFailed, Reason: "ApprovalTimeout", Message: "nobody decided in time"}
 	}
-	return flow.Outcome{Phase: crewkubev1alpha1.StepAwaitingApproval}
+	return flow.Outcome{Phase: crewkubev1beta1.StepAwaitingApproval}
 }
 
-func approvalTimeout(s *crewkubev1alpha1.FlowStep, f *crewkubev1alpha1.Flow) time.Duration {
+func approvalTimeout(s *crewkubev1beta1.FlowStep, f *crewkubev1beta1.Flow) time.Duration {
 	if s.Approval.Timeout != nil {
 		return s.Approval.Timeout.Duration
 	}
 	return retentionOf(f)
 }
 
-func retentionOf(f *crewkubev1alpha1.Flow) time.Duration {
+func retentionOf(f *crewkubev1beta1.Flow) time.Duration {
 	if f.Spec.Retention != nil && f.Spec.Retention.Duration < defaultRetention {
 		return f.Spec.Retention.Duration
 	}
 	return defaultRetention
 }
 
-func startOf(ss *crewkubev1alpha1.FlowStepStatus, now time.Time) time.Time {
+func startOf(ss *crewkubev1beta1.FlowStepStatus, now time.Time) time.Time {
 	if ss.StartTime != nil {
 		return ss.StartTime.Time
 	}
@@ -280,7 +280,7 @@ func startOf(ss *crewkubev1alpha1.FlowStepStatus, now time.Time) time.Time {
 }
 
 // runOutput is the run's output: the Flow's output template, or the last step's output.
-func runOutput(f *crewkubev1alpha1.Flow, vars, stepVars map[string]any) ([]byte, error) {
+func runOutput(f *crewkubev1beta1.Flow, vars, stepVars map[string]any) ([]byte, error) {
 	if f.Spec.Output != nil {
 		return flow.Input(f.Spec.Output.Raw, vars)
 	}
@@ -291,10 +291,10 @@ func runOutput(f *crewkubev1alpha1.Flow, vars, stepVars map[string]any) ([]byte,
 	return json.Marshal(last["output"])
 }
 
-func applyOutcome(ss *crewkubev1alpha1.FlowStepStatus, o flow.Outcome, now time.Time) {
+func applyOutcome(ss *crewkubev1beta1.FlowStepStatus, o flow.Outcome, now time.Time) {
 	ss.Phase, ss.Case, ss.Items, ss.Attempts, ss.Accepted = o.Phase, o.Case, o.Items, o.Attempts, o.Accepted
 	ss.Revisions, ss.Reason, ss.Message = o.Revisions, o.Reason, o.Message
-	if ss.StartTime == nil && o.Phase != crewkubev1alpha1.StepSkipped && o.Phase != crewkubev1alpha1.StepPending {
+	if ss.StartTime == nil && o.Phase != crewkubev1beta1.StepSkipped && o.Phase != crewkubev1beta1.StepPending {
 		ss.StartTime = &metav1.Time{Time: now}
 	}
 	if ss.CompletionTime == nil && o.Phase.Ended() {
@@ -302,7 +302,7 @@ func applyOutcome(ss *crewkubev1alpha1.FlowStepStatus, o flow.Outcome, now time.
 	}
 }
 
-func allEnded(steps []crewkubev1alpha1.FlowStepStatus) bool {
+func allEnded(steps []crewkubev1beta1.FlowStepStatus) bool {
 	for _, s := range steps {
 		if !s.Phase.Ended() {
 			return false
@@ -311,7 +311,7 @@ func allEnded(steps []crewkubev1alpha1.FlowStepStatus) bool {
 	return true
 }
 
-func anyPhase(steps []crewkubev1alpha1.FlowStepStatus, p crewkubev1alpha1.StepPhase) bool {
+func anyPhase(steps []crewkubev1beta1.FlowStepStatus, p crewkubev1beta1.StepPhase) bool {
 	for _, s := range steps {
 		if s.Phase == p {
 			return true
@@ -320,14 +320,14 @@ func anyPhase(steps []crewkubev1alpha1.FlowStepStatus, p crewkubev1alpha1.StepPh
 	return false
 }
 
-func (e *FlowEngine) finish(status *crewkubev1alpha1.FlowRunStatus, phase crewkubev1alpha1.FlowRunPhase, msg string, now time.Time) {
+func (e *FlowEngine) finish(status *crewkubev1beta1.FlowRunStatus, phase crewkubev1beta1.FlowRunPhase, msg string, now time.Time) {
 	status.Phase, status.Error = phase, msg
 	if status.CompletionTime == nil {
 		status.CompletionTime = &metav1.Time{Time: now}
 	}
 }
 
-func (e *FlowEngine) writeStatus(ctx context.Context, run *crewkubev1alpha1.FlowRun, status *crewkubev1alpha1.FlowRunStatus) error {
+func (e *FlowEngine) writeStatus(ctx context.Context, run *crewkubev1beta1.FlowRun, status *crewkubev1beta1.FlowRunStatus) error {
 	if equality.Semantic.DeepEqual(&run.Status, status) {
 		return nil
 	}
@@ -396,7 +396,7 @@ func (m *memo) size() int {
 
 // pinFlow keeps a run on the Flow it started with: the first pass stores the spec with the run's
 // outputs; later passes use it once the Flow has changed.
-func pinFlow(f *crewkubev1alpha1.Flow, m *memo, status *crewkubev1alpha1.FlowRunStatus) error {
+func pinFlow(f *crewkubev1beta1.Flow, m *memo, status *crewkubev1beta1.FlowRunStatus) error {
 	raw, ok := m.data[flowKey]
 	if !ok {
 		b, err := json.Marshal(f.Spec)
@@ -409,7 +409,7 @@ func pinFlow(f *crewkubev1alpha1.Flow, m *memo, status *crewkubev1alpha1.FlowRun
 	if f.Generation == status.FlowGeneration {
 		return nil
 	}
-	var spec crewkubev1alpha1.FlowSpec
+	var spec crewkubev1beta1.FlowSpec
 	if err := json.Unmarshal(raw, &spec); err != nil {
 		return fmt.Errorf("the Flow kept with run outputs is unreadable: %w", err)
 	}
@@ -417,9 +417,9 @@ func pinFlow(f *crewkubev1alpha1.Flow, m *memo, status *crewkubev1alpha1.FlowRun
 	return nil
 }
 
-func memoName(run *crewkubev1alpha1.FlowRun) string { return run.Name + "-outputs" }
+func memoName(run *crewkubev1beta1.FlowRun) string { return run.Name + "-outputs" }
 
-func (e *FlowEngine) loadMemo(ctx context.Context, run *crewkubev1alpha1.FlowRun) (*memo, error) {
+func (e *FlowEngine) loadMemo(ctx context.Context, run *crewkubev1beta1.FlowRun) (*memo, error) {
 	var s corev1.Secret
 	err := e.APIReader.Get(ctx, client.ObjectKey{Namespace: run.Namespace, Name: memoName(run)}, &s)
 	switch {
@@ -435,7 +435,7 @@ func (e *FlowEngine) loadMemo(ctx context.Context, run *crewkubev1alpha1.FlowRun
 }
 
 // saveMemo writes the memo before the status, so a recorded step always has its outputs.
-func (e *FlowEngine) saveMemo(ctx context.Context, run *crewkubev1alpha1.FlowRun, m *memo) error {
+func (e *FlowEngine) saveMemo(ctx context.Context, run *crewkubev1beta1.FlowRun, m *memo) error {
 	if !m.dirty {
 		return nil
 	}
@@ -454,8 +454,8 @@ func (e *FlowEngine) saveMemo(ctx context.Context, run *crewkubev1alpha1.FlowRun
 // engineCaller makes a run's calls through its memo.
 type engineCaller struct {
 	engine  *FlowEngine
-	run     *crewkubev1alpha1.FlowRun
-	flow    *crewkubev1alpha1.Flow
+	run     *crewkubev1beta1.FlowRun
+	flow    *crewkubev1beta1.Flow
 	memo    *memo
 	now     time.Time
 	tooMany bool
@@ -517,7 +517,7 @@ func (c *engineCaller) agent(ctx context.Context, ep flow.Endpoint, call flow.Ca
 
 // endpoint is where and how the engine calls a target: the Flow's token for its audience, and the run's
 // user if the target trusts the Flow with it.
-func (c *engineCaller) endpoint(ctx context.Context, t crewkubev1alpha1.StepTarget) (flow.Endpoint, error) {
+func (c *engineCaller) endpoint(ctx context.Context, t crewkubev1beta1.StepTarget) (flow.Endpoint, error) {
 	ns := c.run.Namespace
 	ep, audience, err := c.engine.target(ctx, c.flow, c.run, t)
 	if err != nil {
@@ -528,8 +528,8 @@ func (c *engineCaller) endpoint(ctx context.Context, t crewkubev1alpha1.StepTarg
 }
 
 // target resolves a step target: its URL, audience, and whether the run's user goes with the calls.
-func (e *FlowEngine) target(ctx context.Context, f *crewkubev1alpha1.Flow, run *crewkubev1alpha1.FlowRun,
-	t crewkubev1alpha1.StepTarget) (flow.Endpoint, string, error) {
+func (e *FlowEngine) target(ctx context.Context, f *crewkubev1beta1.Flow, run *crewkubev1beta1.FlowRun,
+	t crewkubev1beta1.StepTarget) (flow.Endpoint, string, error) {
 	ns := run.Namespace
 	host, port, audience := t.Agent, int32(80), "crewkube.com/"+ns
 	if t.Service != "" {
@@ -550,17 +550,17 @@ func (e *FlowEngine) target(ctx context.Context, f *crewkubev1alpha1.Flow, run *
 // trustsUser says whether an agent target accepts the run's user from the Flow: its allowedCallers
 // entry for the Flow has assertsUser. A gate refuses a user context from any other caller, so the run's
 // user goes only where it is trusted; services always get it, as from a gate (0001 §7.3).
-func (e *FlowEngine) trustsUser(ctx context.Context, f *crewkubev1alpha1.Flow, ns string, t crewkubev1alpha1.StepTarget) bool {
+func (e *FlowEngine) trustsUser(ctx context.Context, f *crewkubev1beta1.Flow, ns string, t crewkubev1beta1.StepTarget) bool {
 	if t.Agent == "" {
 		return true
 	}
-	var a crewkubev1alpha1.Agent
+	var a crewkubev1beta1.Agent
 	if e.Get(ctx, client.ObjectKey{Namespace: ns, Name: t.Agent}, &a) != nil {
 		return false
 	}
 	for _, in := range interfacesOf(&a.Spec) {
 		if in.Name == cmp.Or(t.Interface, defaultInterface) && in.Version == cmp.Or(t.Version, "v1") {
-			return slices.ContainsFunc(in.AllowedCallers, func(cl crewkubev1alpha1.Caller) bool {
+			return slices.ContainsFunc(in.AllowedCallers, func(cl crewkubev1beta1.Caller) bool {
 				return cl.Flow == f.Name && cl.AssertsUser
 			})
 		}
@@ -569,7 +569,7 @@ func (e *FlowEngine) trustsUser(ctx context.Context, f *crewkubev1alpha1.Flow, n
 }
 
 // port resolves a named Service port.
-func (e *FlowEngine) port(ctx context.Context, ns string, t crewkubev1alpha1.StepTarget) (int32, error) {
+func (e *FlowEngine) port(ctx context.Context, ns string, t crewkubev1beta1.StepTarget) (int32, error) {
 	if t.Port == nil {
 		return 80, nil
 	}
@@ -635,7 +635,7 @@ func (e *FlowEngine) SetupWithManager(mgr ctrl.Manager) error {
 		e.Poll = 2 * time.Second
 	}
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.FlowRun{}).
+		For(&crewkubev1beta1.FlowRun{}).
 		WithOptions(controller.Options{MaxConcurrentReconciles: 8}).
 		Named("flowengine").
 		Complete(e)

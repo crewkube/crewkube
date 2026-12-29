@@ -56,7 +56,7 @@ spec:
     - port: 80
       targetPort: 8080
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: keyed
@@ -68,7 +68,7 @@ spec:
     name: keyed-model-key
     key: api-key
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: gated
@@ -82,7 +82,7 @@ spec:
     - serviceAccount: caller
 ---
 # The same model over the Anthropic Messages API: the gateway sends the key as x-api-key.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: messages
@@ -94,7 +94,7 @@ spec:
     name: keyed-model-key
     key: api-key
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: messages
@@ -116,7 +116,7 @@ metadata:
 stringData:
   api-key: sk-never-used
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: unusable

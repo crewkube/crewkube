@@ -39,7 +39,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -67,7 +67,7 @@ func (r *ToolProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	var p crewkubev1alpha1.ToolProvider
+	var p crewkubev1beta1.ToolProvider
 	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -87,7 +87,7 @@ func (r *ToolProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		ready.Message = "agents call this server through the namespace's egress gateway"
 	}
 
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(p.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -123,7 +123,7 @@ func (r *ToolProviderReconciler) Reconcile(ctx context.Context, req ctrl.Request
 }
 
 // check returns the server's address, or why it cannot be used.
-func (r *ToolProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1.ToolProvider) (address, reason, msg string, err error) {
+func (r *ToolProviderReconciler) check(ctx context.Context, p *crewkubev1beta1.ToolProvider) (address, reason, msg string, err error) {
 	switch ref := p.Spec.ServiceRef; {
 	case ref != nil:
 		var svc corev1.Service
@@ -179,18 +179,18 @@ func (r *ToolProviderReconciler) check(ctx context.Context, p *crewkubev1alpha1.
 }
 
 // outside says whether agents reach a ToolProvider through the egress gateway.
-func outside(p *crewkubev1alpha1.ToolProvider) bool {
+func outside(p *crewkubev1beta1.ToolProvider) bool {
 	return p.Spec.URL != "" && !inCluster(p.Spec.URL)
 }
 
 // syncEgress applies the namespace's egress gateway for its usable ToolProviders outside the cluster,
 // or removes it when there is none, and says whether it has an available replica.
 func (r *ToolProviderReconciler) syncEgress(ctx context.Context, ns string) (bool, error) {
-	var list crewkubev1alpha1.ToolProviderList
+	var list crewkubev1beta1.ToolProviderList
 	if err := r.List(ctx, &list, client.InNamespace(ns)); err != nil {
 		return false, err
 	}
-	var providers []*crewkubev1alpha1.ToolProvider
+	var providers []*crewkubev1beta1.ToolProvider
 	for i := range list.Items {
 		p := &list.Items[i]
 		if !outside(p) || !p.DeletionTimestamp.IsZero() {
@@ -211,7 +211,7 @@ func (r *ToolProviderReconciler) syncEgress(ctx context.Context, ns string) (boo
 		}
 		return false, nil
 	}
-	slices.SortFunc(providers, func(a, b *crewkubev1alpha1.ToolProvider) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(providers, func(a, b *crewkubev1beta1.ToolProvider) int { return strings.Compare(a.Name, b.Name) })
 	c, err := discoverCluster(ctx, r.Client, r.GateImage, r.MetricsNamespaces)
 	if err != nil {
 		return false, err
@@ -234,8 +234,8 @@ func (r *ToolProviderReconciler) syncEgress(ctx context.Context, ns string) (boo
 	return s.ObservedGeneration >= d.Generation && s.Replicas == s.UpdatedReplicas && s.AvailableReplicas > 0, nil
 }
 
-func usesToolProvider(a *crewkubev1alpha1.Agent, name string) bool {
-	return slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1alpha1.Tool) bool {
+func usesToolProvider(a *crewkubev1beta1.Agent, name string) bool {
+	return slices.ContainsFunc(a.Spec.Tools, func(t crewkubev1beta1.Tool) bool {
 		return t.Target.ToolProvider != nil && t.Target.ToolProvider.Name == name
 	})
 }
@@ -243,7 +243,7 @@ func usesToolProvider(a *crewkubev1alpha1.Agent, name string) bool {
 // SetupWithManager reconciles a ToolProvider when it, an Agent, a Service, or a Secret of its namespace changes.
 func (r *ToolProviderReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	inNamespace := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
-		var list crewkubev1alpha1.ToolProviderList
+		var list crewkubev1beta1.ToolProviderList
 		if err := r.List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
 			return nil
 		}
@@ -254,9 +254,9 @@ func (r *ToolProviderReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return reqs
 	})
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.ToolProvider{}).
+		For(&crewkubev1beta1.ToolProvider{}).
 		Named("toolprovider").
-		Watches(&crewkubev1alpha1.Agent{}, inNamespace).
+		Watches(&crewkubev1beta1.Agent{}, inNamespace).
 		Watches(&corev1.Service{}, inNamespace).
 		Watches(&corev1.Secret{}, inNamespace, builder.OnlyMetadata).
 		Watches(&appsv1.Deployment{}, inNamespace, builder.WithPredicates(predicate.NewPredicateFuncs(func(o client.Object) bool {

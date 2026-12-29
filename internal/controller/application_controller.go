@@ -29,7 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // ApplicationReconciler reports on an Application's members, the Agents whose applicationRef names it.
@@ -43,11 +43,11 @@ type ApplicationReconciler struct {
 
 // Reconcile sets the members, how many are Ready, the unresolved ones, and the Ready condition.
 func (r *ApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var app crewkubev1alpha1.Application
+	var app crewkubev1beta1.Application
 	if err := r.Get(ctx, req.NamespacedName, &app); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(app.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -88,15 +88,15 @@ func (r *ApplicationReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 // named it before the change, changes: the map function sees both the old and the new Agent.
 func (r *ApplicationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	member := handler.EnqueueRequestsFromMapFunc(func(_ context.Context, o client.Object) []reconcile.Request {
-		a, ok := o.(*crewkubev1alpha1.Agent)
+		a, ok := o.(*crewkubev1beta1.Agent)
 		if !ok || a.Spec.ApplicationRef == nil {
 			return nil
 		}
 		return []reconcile.Request{{Namespace: a.Namespace, Name: a.Spec.ApplicationRef.Name}}
 	})
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.Application{}).
+		For(&crewkubev1beta1.Application{}).
 		Named("application").
-		Watches(&crewkubev1alpha1.Agent{}, member).
+		Watches(&crewkubev1beta1.Agent{}, member).
 		Complete(r)
 }

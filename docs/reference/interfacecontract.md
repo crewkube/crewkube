@@ -1,14 +1,14 @@
 # InterfaceContract
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: InterfaceContract
 ```
 
 One operation's description and schemas per version, implemented by several Agent interfaces: the agents that can each answer a ticket, or a new agent replacing an old one. An interface names the contract instead of declaring its schemas, so the copies cannot drift.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: InterfaceContract
 metadata:
   name: answer-ticket

@@ -20,7 +20,7 @@ An alert tells you *that* something is wrong, rarely *why*. The on-call engineer
 ## The agent
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: log-monitor

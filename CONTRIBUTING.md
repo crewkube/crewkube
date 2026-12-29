@@ -34,7 +34,7 @@ You need Go (the version in `go.mod`), Docker, [kind](https://kind.sigs.k8s.io/)
 
 | Path | Contents |
 |---|---|
-| `api/v1alpha1/` | CRD types, the public API |
+| `api/v1beta1/` | CRD types, the public API |
 | `cmd/` | Operator, gate, built-in runner (nano), kubectl plugin |
 | `internal/` | Implementation, not importable |
 | `charts/crewkube/` | Helm chart |

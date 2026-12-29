@@ -41,7 +41,7 @@ spec:
     - port: 80
       targetPort: 8080
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: echo-model
@@ -52,7 +52,7 @@ spec:
 ---
 # Three session interfaces: chat (owned by the user), group (owned by the trusted front end), and
 # state (with session state). Two replicas: the turns of one session reach both.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: chat

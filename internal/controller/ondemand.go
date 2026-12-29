@@ -39,7 +39,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
@@ -75,8 +75,8 @@ type onDemand struct {
 	kedaNamespace, queueURL string
 }
 
-func (e *effective) applyOnDemand(w *crewkubev1alpha1.Workload) {
-	if w == nil || w.Mode != crewkubev1alpha1.ModeOnDemand {
+func (e *effective) applyOnDemand(w *crewkubev1beta1.Workload) {
+	if w == nil || w.Mode != crewkubev1beta1.ModeOnDemand {
 		return
 	}
 	e.onDemand = &onDemand{maxReplicas: defaultOnDemandMax, idle: defaultIdleTimeout}
@@ -90,8 +90,8 @@ func (e *effective) applyOnDemand(w *crewkubev1alpha1.Workload) {
 	}
 }
 
-func isOnDemand(a *crewkubev1alpha1.Agent) bool {
-	return a.Spec.Workload != nil && a.Spec.Workload.Mode == crewkubev1alpha1.ModeOnDemand
+func isOnDemand(a *crewkubev1beta1.Agent) bool {
+	return a.Spec.Workload != nil && a.Spec.Workload.Mode == crewkubev1beta1.ModeOnDemand
 }
 
 func podsServiceName(name string) string { return name + "-pods" }
@@ -154,7 +154,7 @@ func onDemandObjects(e *effective) []client.Object {
 		Endpoints:   endpoints,
 	}
 	slice.Labels[discoveryv1.LabelServiceName] = e.name
-	slice.Labels[labelEndpointManagedBy] = crewkubev1alpha1.GroupVersion.Group
+	slice.Labels[labelEndpointManagedBy] = crewkubev1beta1.GroupVersion.Group
 	pods := &corev1.Service{
 		APIVersion: "v1", Kind: kindService,
 		ObjectMeta: objectMeta(e, podsServiceName(e.name)),
@@ -215,7 +215,7 @@ func trigger(kind string, metadata map[string]any) map[string]any {
 
 // interceptorOf is the interceptor Pods' selector when the named agent runs in mode OnDemand, else nil.
 func interceptorOf(ctx context.Context, r client.Reader, namespace, agent, kedaNamespace string) (map[string]string, error) {
-	var a crewkubev1alpha1.Agent
+	var a crewkubev1beta1.Agent
 	if agent == "" {
 		return nil, nil
 	}
@@ -233,7 +233,7 @@ func interceptorOf(ctx context.Context, r client.Reader, namespace, agent, kedaN
 }
 
 // removeOnDemand deletes what OnDemand mode added, once an agent runs as a Deployment again.
-func (r *AgentReconciler) removeOnDemand(ctx context.Context, a *crewkubev1alpha1.Agent) error {
+func (r *AgentReconciler) removeOnDemand(ctx context.Context, a *crewkubev1beta1.Agent) error {
 	pods, slice := &corev1.Service{}, &discoveryv1.EndpointSlice{}
 	pods.Namespace, pods.Name = a.Namespace, podsServiceName(a.Name)
 	slice.Namespace, slice.Name = a.Namespace, a.Name+"-interceptor"
@@ -269,7 +269,7 @@ func (r *AgentReconciler) onDemandAgents(ctx context.Context, o client.Object) [
 	if o.GetNamespace() != r.KEDANamespace || o.GetLabels()[discoveryv1.LabelServiceName] != interceptorService {
 		return nil
 	}
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents); err != nil {
 		return nil
 	}
@@ -317,7 +317,7 @@ const runCountKey = "runs"
 func RunCounts(c, apiReader client.Reader) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/runs/{namespace}/{agent}", func(w http.ResponseWriter, req *http.Request) {
-		store, claimed, err := stateStore(req.Context(), c, req.PathValue("namespace"), crewkubev1alpha1.PurposeRuns)
+		store, claimed, err := stateStore(req.Context(), c, req.PathValue("namespace"), crewkubev1beta1.PurposeRuns)
 		if err == nil && claimed {
 			n := 0
 			if store == nil {
@@ -332,15 +332,15 @@ func RunCounts(c, apiReader client.Reader) http.Handler {
 			protocol.WriteJSON(w, http.StatusOK, map[string]int{runCountKey: n})
 			return
 		}
-		var runs crewkubev1alpha1.AgentRunList
+		var runs crewkubev1beta1.AgentRunList
 		if err := c.List(req.Context(), &runs, client.InNamespace(req.PathValue("namespace")),
-			client.MatchingLabels{crewkubev1alpha1.RunLabelAgent: req.PathValue("agent")}); err != nil {
+			client.MatchingLabels{crewkubev1beta1.RunLabelAgent: req.PathValue("agent")}); err != nil {
 			protocol.WriteProblem(w, http.StatusInternalServerError, protocol.Internal, "the runs could not be listed")
 			return
 		}
 		n := 0
 		for _, run := range runs.Items {
-			if !crewkubev1alpha1.RunPhase(run.Labels[gate.RunLabelPhase]).Finished() {
+			if !crewkubev1beta1.RunPhase(run.Labels[gate.RunLabelPhase]).Finished() {
 				n++
 			}
 		}
@@ -352,7 +352,7 @@ func RunCounts(c, apiReader client.Reader) http.Handler {
 // postgresRunCount counts the agent's queued and running runs in the store; no table yet means no run.
 // shortcut: connects per request (KEDA asks every polling interval per agent); keep a pool per store when
 // many OnDemand agents share one.
-func postgresRunCount(ctx context.Context, apiReader client.Reader, s *crewkubev1alpha1.StateStore, agent string) (int, error) {
+func postgresRunCount(ctx context.Context, apiReader client.Reader, s *crewkubev1beta1.StateStore, agent string) (int, error) {
 	conn, err := connectRunStore(ctx, apiReader, s)
 	if err != nil {
 		return 0, err
@@ -368,7 +368,7 @@ func postgresRunCount(ctx context.Context, apiReader client.Reader, s *crewkubev
 
 // connectRunStore connects to the namespace's schema in a PostgreSQL store with the store's credential,
 // read uncached.
-func connectRunStore(ctx context.Context, apiReader client.Reader, s *crewkubev1alpha1.StateStore) (*pgx.Conn, error) {
+func connectRunStore(ctx context.Context, apiReader client.Reader, s *crewkubev1beta1.StateStore) (*pgx.Conn, error) {
 	var secret corev1.Secret
 	ref := s.Spec.CredentialRef
 	if err := apiReader.Get(ctx, types.NamespacedName{Namespace: s.Namespace, Name: ref.Name}, &secret); err != nil {

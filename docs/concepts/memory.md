@@ -55,7 +55,7 @@ Nothing is extracted from a session automatically. What should outlast the conve
 An **AgentMemory** is long-term memory that one or more agents share:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentMemory
 metadata:
   name: customer
@@ -117,7 +117,7 @@ To answer a data protection request, `kubectl crewkube user export` prints every
 An **AgentKnowledge** holds facts that are the same for every user, such as plans and prices, escalation rules, or a product glossary. People or a sync job write it; agents only read it, so no conversation can change what other users are told.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentKnowledge
 metadata:
   name: billing
@@ -159,7 +159,7 @@ Editors write records at `/v1/knowledge/billing/records/{key}` on any agent that
 Sessions, long-term memory, and knowledge live in a database you already run: Redis or PostgreSQL for sessions, memory, and knowledge. A `StateStore` tells CrewKube where it is for one namespace, and what it holds:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: StateStore
 metadata:
   name: postgres

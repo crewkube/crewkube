@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package v1alpha1
+package v1beta1
 
 import (
 	corev1 "k8s.io/api/core/v1"
@@ -46,7 +46,7 @@ type AgentSpec struct {
 	// +optional
 	Model ModelRef `json:"model,omitzero"`
 
-	// Runner selects the harness. Default: the built-in runner nano.
+	// Runner sets a custom runner image. Default: the built-in runner nano.
 	// +optional
 	Runner *Runner `json:"runner,omitempty"`
 
@@ -158,17 +158,12 @@ type SkillRef struct {
 	IgnoreScripts bool `json:"ignoreScripts,omitempty"`
 }
 
-// Runner selects the harness that runs the agent.
+// Runner is a custom runner: an image that implements the runtime contract (0002).
 type Runner struct {
-	// Harness is the runner's name: nano, the built-in runner. A custom runner keeps it and sets Image.
-	// +optional
-	// +kubebuilder:validation:MaxLength=63
-	Harness string `json:"harness,omitempty"`
-
-	// Image overrides the runner image.
-	// +optional
+	// Image of the runner, in place of the built-in runner nano.
+	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=512
-	Image string `json:"image,omitempty"`
+	Image string `json:"image"`
 }
 
 // Interface is one version of an inbound operation.

@@ -42,7 +42,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -385,29 +385,29 @@ func (a *KubernetesAdmitter) AdmitsTool(ctx context.Context, namespace, serviceA
 
 func (a *KubernetesAdmitter) lookupTool(ctx context.Context, namespace, agentName, toolProvider string) (string, error) {
 	notAdmitted := fmt.Sprintf("Agent %s has no tool of ToolProvider %s that admits it", agentName, toolProvider)
-	var agent crewkubev1alpha1.Agent
+	var agent crewkubev1beta1.Agent
 	if found, err := a.get(ctx, namespace, "agents", agentName, &agent); err != nil || !found {
 		return notAdmitted, err
 	}
-	if !slices.ContainsFunc(agent.Spec.Tools, func(t crewkubev1alpha1.Tool) bool {
+	if !slices.ContainsFunc(agent.Spec.Tools, func(t crewkubev1beta1.Tool) bool {
 		return t.Target.ToolProvider != nil && t.Target.ToolProvider.Name == toolProvider
 	}) {
 		return notAdmitted, nil
 	}
-	var p crewkubev1alpha1.ToolProvider
+	var p crewkubev1beta1.ToolProvider
 	if found, err := a.get(ctx, namespace, "toolproviders", toolProvider, &p); err != nil || !found {
 		return notAdmitted, err
 	}
 	if ok, err := AccessAdmits(p.Spec.Access, agent.Labels); err != nil || !ok {
 		return notAdmitted, err
 	}
-	var policies crewkubev1alpha1.AgentPolicyList
+	var policies crewkubev1beta1.AgentPolicyList
 	if _, err := a.get(ctx, namespace, "agentpolicies", "", &policies); err != nil {
 		return "", err
 	}
 	for _, pol := range policies.Items {
 		r := pol.Spec.Egress
-		if r == nil || r.Enforcement != crewkubev1alpha1.EnforcementHard {
+		if r == nil || r.Enforcement != crewkubev1beta1.EnforcementHard {
 			continue
 		}
 		sel, err := metav1.LabelSelectorAsSelector(&pol.Spec.AgentSelector)

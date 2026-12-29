@@ -1,6 +1,6 @@
 # make smoke: a skill on a real small model. Rule 4 is one the model cannot guess, so loading the
 # skill changes the answer. The ModelProvider local points at Ollama by the time this is applied.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: urgency-rules
@@ -17,7 +17,7 @@ spec:
       3. Data is lost or exposed.
       4. The customer is on the Gold plan (the ticket mentions "Gold").
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: checker

@@ -23,7 +23,7 @@ import (
 	"strings"
 	"testing"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
@@ -67,8 +67,8 @@ func TestStreamDeltasThenOutput(t *testing.T) {
 
 func TestStreamWithoutDeltas(t *testing.T) {
 	for name, o := range map[string]options{
-		"blocking output guardrail": {guardrails: &crewkubev1alpha1.Guardrails{
-			Output: []crewkubev1alpha1.Guardrail{{Check: "secrets", Action: "block"}}}},
+		"blocking output guardrail": {guardrails: &crewkubev1beta1.Guardrails{
+			Output: []crewkubev1beta1.Guardrail{{Check: "secrets", Action: "block"}}}},
 		"runner without streaming": {runnerURL: "nostream"},
 	} {
 		t.Run(name, func(t *testing.T) {

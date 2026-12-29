@@ -1,5 +1,5 @@
 # The course's rubric. Teachers change it here; every Agent revision records the version it used.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: essay-rubric

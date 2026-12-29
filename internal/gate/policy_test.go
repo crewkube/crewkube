@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/test/fakemodel"
 )
@@ -51,8 +51,8 @@ func TestPolicyReload(t *testing.T) {
 	}
 
 	// A required guardrail arrives without a restart.
-	writePolicy(t, path, PolicyFile{Guardrails: map[string]*crewkubev1alpha1.Guardrails{"ask/v1": {
-		Input: []crewkubev1alpha1.Guardrail{{Check: checkDenylist, Words: []string{"forbidden"}}}}}})
+	writePolicy(t, path, PolicyFile{Guardrails: map[string]*crewkubev1beta1.Guardrails{"ask/v1": {
+		Input: []crewkubev1beta1.Guardrail{{Check: checkDenylist, Words: []string{"forbidden"}}}}}})
 	e.gate.reloadPolicy()
 	if status, body := ask(); status != http.StatusUnprocessableEntity || !strings.Contains(body, protocol.GuardrailViolation) {
 		t.Errorf("the required guardrail applies: %d %s", status, body)

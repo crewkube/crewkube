@@ -5,7 +5,7 @@
 A **Skill** is knowledge an agent loads when it needs it: a description, instructions, and optional text files. The model sees only the description until it decides to load the skill.
 
 ```yaml title="skill.yaml"
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: urgency-rules
@@ -25,7 +25,7 @@ spec:
 Rule 4 is one the model cannot guess, so the answer shows whether the skill was used. The agent references the skill by name:
 
 ```yaml title="hello.yaml"
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: hello

@@ -35,7 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -50,21 +50,21 @@ const (
 
 // Default URLs and key headers per provider type (0002 §5).
 var (
-	defaultProviderURLs = map[crewkubev1alpha1.ModelProviderType]string{
-		crewkubev1alpha1.ProviderOpenAI:    "https://api.openai.com/v1",
-		crewkubev1alpha1.ProviderGemini:    "https://generativelanguage.googleapis.com/v1beta/openai",
-		crewkubev1alpha1.ProviderAnthropic: "https://api.anthropic.com",
+	defaultProviderURLs = map[crewkubev1beta1.ModelProviderType]string{
+		crewkubev1beta1.ProviderOpenAI:    "https://api.openai.com/v1",
+		crewkubev1beta1.ProviderGemini:    "https://generativelanguage.googleapis.com/v1beta/openai",
+		crewkubev1beta1.ProviderAnthropic: "https://api.anthropic.com",
 	}
-	keyHeaders = map[crewkubev1alpha1.ModelProviderType]string{
-		crewkubev1alpha1.ProviderOpenAI:           keyAsBearer,
-		crewkubev1alpha1.ProviderGemini:           keyAsBearer,
-		crewkubev1alpha1.ProviderOpenAICompatible: keyAsBearer,
-		crewkubev1alpha1.ProviderAzureOpenAI:      "api-key",
-		crewkubev1alpha1.ProviderAnthropic:        "x-api-key",
+	keyHeaders = map[crewkubev1beta1.ModelProviderType]string{
+		crewkubev1beta1.ProviderOpenAI:           keyAsBearer,
+		crewkubev1beta1.ProviderGemini:           keyAsBearer,
+		crewkubev1beta1.ProviderOpenAICompatible: keyAsBearer,
+		crewkubev1beta1.ProviderAzureOpenAI:      "api-key",
+		crewkubev1beta1.ProviderAnthropic:        "x-api-key",
 	}
 )
 
-func providerURL(p *crewkubev1alpha1.ModelProvider) string {
+func providerURL(p *crewkubev1beta1.ModelProvider) string {
 	if p.Spec.URL != "" {
 		return p.Spec.URL
 	}
@@ -88,7 +88,7 @@ func inCluster(raw string) bool {
 
 // viaGateway says whether Agents reach the provider through the namespace's model gateway:
 // it has a key, or it is outside the cluster (0001 §5).
-func viaGateway(p *crewkubev1alpha1.ModelProvider) bool {
+func viaGateway(p *crewkubev1beta1.ModelProvider) bool {
 	return p.Spec.CredentialRef != nil || !inCluster(providerURL(p))
 }
 
@@ -121,7 +121,7 @@ func gatewayMeta(namespace string) metav1.ObjectMeta {
 
 // renderGateway returns the namespace's model gateway for the providers that need it (sorted by name).
 // longestRun is the longest run deadline of the Agents it serves: in-flight model calls never outlast it.
-func renderGateway(namespace string, providers []*crewkubev1alpha1.ModelProvider, longestRun time.Duration,
+func renderGateway(namespace string, providers []*crewkubev1beta1.ModelProvider, longestRun time.Duration,
 	c cluster) ([]client.Object, error) {
 	file := gate.GatewayFile{Namespace: namespace, Providers: map[string]gate.GatewayProvider{}}
 	var keys []corev1.VolumeProjection
@@ -149,7 +149,7 @@ func renderGateway(namespace string, providers []*crewkubev1alpha1.ModelProvider
 	role := &rbacv1.Role{
 		APIVersion: rbacAPI, Kind: kindRole, ObjectMeta: gatewayMeta(namespace),
 		// The gateway reads the Agent and the ModelProvider to check access; never Secrets, which are mounted.
-		Rules: []rbacv1.PolicyRule{{APIGroups: []string{crewkubev1alpha1.GroupVersion.Group},
+		Rules: []rbacv1.PolicyRule{{APIGroups: []string{crewkubev1beta1.GroupVersion.Group},
 			Resources: []string{"agents", "agentprofiles", "agentmemories", "agentknowledges", "modelproviders"}, Verbs: []string{verbGet}}},
 	}
 	binding := &rbacv1.RoleBinding{

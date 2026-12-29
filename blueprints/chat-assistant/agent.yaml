@@ -8,7 +8,7 @@ metadata:
 # An IT help chat. The gate keeps each conversation in the session store and sends the earlier
 # turns with every new one; the runner stays stateless. A session belongs to the signed-in user:
 # another user, or the backend without that user, gets SessionNotFound.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: it-helper

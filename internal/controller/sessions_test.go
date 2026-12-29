@@ -24,18 +24,18 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
-func sessionAgent() *crewkubev1alpha1.Agent {
+func sessionAgent() *crewkubev1beta1.Agent {
 	a := testAgent()
 	a.Spec.Callers = nil
-	a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "chat", Version: "v1",
+	a.Spec.Interfaces = []crewkubev1beta1.Interface{{Name: "chat", Version: "v1",
 		InputSchema:    apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)},
 		OutputSchema:   &apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)},
-		AllowedCallers: []crewkubev1alpha1.Caller{{ServiceAccount: "frontend"}},
-		Session: &crewkubev1alpha1.Session{MaxTurns: new(int32(10)), Owner: crewkubev1alpha1.SessionOwnerCaller,
+		AllowedCallers: []crewkubev1beta1.Caller{{ServiceAccount: "frontend"}},
+		Session: &crewkubev1beta1.Session{MaxTurns: new(int32(10)), Owner: crewkubev1beta1.SessionOwnerCaller,
 			StateSchema: &apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)}}}}
 	return a
 }
@@ -47,9 +47,9 @@ func TestSessionsNeedAStore(t *testing.T) {
 		t.Fatalf("without a store: %v", err)
 	}
 
-	store := &crewkubev1alpha1.StateStore{Name: "sessions", Namespace: "shop", Spec: crewkubev1alpha1.StateStoreSpec{
+	store := &crewkubev1beta1.StateStore{Name: "sessions", Namespace: "shop", Spec: crewkubev1beta1.StateStoreSpec{
 		URL: "redis://redis.data.svc:6379", Username: "crewkube-shop",
-		CredentialRef: crewkubev1alpha1.SecretKeyRef{Name: "redis", Key: "password"}}}
+		CredentialRef: crewkubev1beta1.SecretKeyRef{Name: "redis", Key: "password"}}}
 	e, err := effectiveConfig(sessionAgent(), testProvider(), &references{sessionStore: store}, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -78,9 +78,9 @@ func TestSessionsNeedAStore(t *testing.T) {
 // mounted password when it is the same store and role.
 func TestRunStoreChoice(t *testing.T) {
 	a := testAgent()
-	store := &crewkubev1alpha1.StateStore{Spec: crewkubev1alpha1.StateStoreSpec{Type: crewkubev1alpha1.StateStorePostgreSQL,
+	store := &crewkubev1beta1.StateStore{Spec: crewkubev1beta1.StateStoreSpec{Type: crewkubev1beta1.StateStorePostgreSQL,
 		URL: "postgresql://pg.data.svc:5432/crewkube", Username: "crewkube_shop",
-		CredentialRef: crewkubev1alpha1.SecretKeyRef{Name: "pg", Key: "password"}}}
+		CredentialRef: crewkubev1beta1.SecretKeyRef{Name: "pg", Key: "password"}}}
 	newEffective := func() *effective {
 		return &effective{toolSecrets: map[string]corev1.SecretKeySelector{}}
 	}

@@ -5,7 +5,7 @@ metadata:
   name: ci
 ---
 # Reviews a diff and answers with typed findings, which the pipeline posts or uses to fail the build.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: pr-review

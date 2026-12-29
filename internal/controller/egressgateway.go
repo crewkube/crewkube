@@ -32,7 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -67,7 +67,7 @@ func egressMeta(namespace, suffix string) metav1.ObjectMeta {
 
 // renderEgress returns the namespace's egress gateway for its ToolProviders outside the cluster (sorted
 // by name). Their credentials are mounted into the gateway only, never into an agent Pod.
-func renderEgress(namespace string, providers []*crewkubev1alpha1.ToolProvider, s egressSettings, c cluster) ([]client.Object, error) {
+func renderEgress(namespace string, providers []*crewkubev1beta1.ToolProvider, s egressSettings, c cluster) ([]client.Object, error) {
 	file := gate.EgressFile{Namespace: namespace, ToolProviders: map[string]gate.EgressTarget{}, PrivateNetworks: s.privateNetworks}
 	data := map[string]string{}
 	if s.ca != "" {
@@ -78,7 +78,7 @@ func renderEgress(namespace string, providers []*crewkubev1alpha1.ToolProvider, 
 	ports := make([]int32, 0, len(providers))
 	for _, p := range providers {
 		t := gate.EgressTarget{URL: p.Spec.URL}
-		if p.Spec.Protocol == crewkubev1alpha1.ProtocolA2A {
+		if p.Spec.Protocol == crewkubev1beta1.ProtocolA2A {
 			t.CardURL = agentCardURL(p.Spec.URL)
 		}
 		if ref := p.Spec.CredentialRef; ref != nil {
@@ -109,8 +109,8 @@ func renderEgress(namespace string, providers []*crewkubev1alpha1.ToolProvider, 
 		APIVersion: rbacAPI, Kind: kindRole, ObjectMeta: egressMeta(namespace, ""),
 		// The gateway reads the Agent and the ToolProvider to check access; never Secrets, which are mounted.
 		Rules: []rbacv1.PolicyRule{
-			{APIGroups: []string{crewkubev1alpha1.GroupVersion.Group}, Resources: []string{"agents", "toolproviders"}, Verbs: []string{verbGet}},
-			{APIGroups: []string{crewkubev1alpha1.GroupVersion.Group}, Resources: []string{"agentpolicies"}, Verbs: []string{"list"}},
+			{APIGroups: []string{crewkubev1beta1.GroupVersion.Group}, Resources: []string{"agents", "toolproviders"}, Verbs: []string{verbGet}},
+			{APIGroups: []string{crewkubev1beta1.GroupVersion.Group}, Resources: []string{"agentpolicies"}, Verbs: []string{"list"}},
 		},
 	}
 	binding := &rbacv1.RoleBinding{

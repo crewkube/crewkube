@@ -33,7 +33,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -48,10 +48,10 @@ type Memory struct {
 	TTLSeconds int  `json:"ttlSeconds"`
 	// MaxRecords is the most records one partition keeps (the oldest are dropped); Capacity the most
 	// in all partitions together (a save over it is refused), 0 without a limit.
-	MaxRecords int                          `json:"maxRecords"`
-	Capacity   int                          `json:"capacity,omitempty"`
-	MinScore   float64                      `json:"minScore,omitempty"`
-	Guardrails []crewkubev1alpha1.Guardrail `json:"guardrails,omitempty"`
+	MaxRecords int                         `json:"maxRecords"`
+	Capacity   int                         `json:"capacity,omitempty"`
+	MinScore   float64                     `json:"minScore,omitempty"`
+	Guardrails []crewkubev1beta1.Guardrail `json:"guardrails,omitempty"`
 	// Embedding is set for search: vector.
 	Embedding *Embedding `json:"embedding,omitempty"`
 }
@@ -141,7 +141,7 @@ type memory struct {
 func newMemories(list []Memory) (map[string]*memory, error) {
 	out := map[string]*memory{}
 	for _, m := range list {
-		g, err := compileGuardrails(&crewkubev1alpha1.Guardrails{Input: m.Guardrails})
+		g, err := compileGuardrails(&crewkubev1beta1.Guardrails{Input: m.Guardrails})
 		if err != nil {
 			return nil, fmt.Errorf("memory %s: %w", m.Name, err)
 		}
@@ -192,9 +192,9 @@ func (g *Gate) memoryToolDefinitions() []protocol.ToolDefinition {
 // tool takes a user: the partition comes from the trusted user context or the caller's identity.
 func partitionOf(m *memory, user, issuer, caller string) (string, string) {
 	switch {
-	case m.Partition == string(crewkubev1alpha1.PartitionCaller) && user != "":
+	case m.Partition == string(crewkubev1beta1.PartitionCaller) && user != "":
 		return "", "a caller memory cannot be used in a run for a user"
-	case m.Partition == string(crewkubev1alpha1.PartitionCaller):
+	case m.Partition == string(crewkubev1beta1.PartitionCaller):
 		return "caller:" + caller, ""
 	case user == "":
 		return "", "a user memory needs a run for a user"
@@ -214,7 +214,7 @@ func (g *Gate) memoryCall(w http.ResponseWriter, r *http.Request, current *run, 
 	started := time.Now()
 	defer func() {
 		g.metrics.memory.WithLabelValues(m.Name, op).Inc()
-		g.recordToolCall(r.Context(), current, crewkubev1alpha1.TimelineEntry{Tool: m.Name + "_" + op,
+		g.recordToolCall(r.Context(), current, crewkubev1beta1.TimelineEntry{Tool: m.Name + "_" + op,
 			DurationMs: time.Since(started).Milliseconds()})
 	}()
 	partition, denied := partitionOf(m, current.user, current.userIssuer, current.caller)

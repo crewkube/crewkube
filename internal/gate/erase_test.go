@@ -24,7 +24,7 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 const (
@@ -112,7 +112,7 @@ func TestEraseRunsAndMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := func(name, user string, phase crewkubev1alpha1.RunPhase) {
+	run := func(name, user string, phase crewkubev1beta1.RunPhase) {
 		t.Helper()
 		r := testRun(name, "support")
 		r.Labels[RunLabelPhase] = string(phase)
@@ -123,9 +123,9 @@ func TestEraseRunsAndMemory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run("done", "alice", crewkubev1alpha1.RunSucceeded)
-	run("busy", "alice", crewkubev1alpha1.RunRunning)
-	run("bobs", "bob", crewkubev1alpha1.RunFailed)
+	run("done", "alice", crewkubev1beta1.RunSucceeded)
+	run("busy", "alice", crewkubev1beta1.RunRunning)
+	run("bobs", "bob", crewkubev1beta1.RunFailed)
 	memory, err := NewMemoryStore(ctx, cfg, ns, false)
 	if err != nil {
 		t.Fatal(err)

@@ -24,7 +24,7 @@ import (
 	"slices"
 	"time"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // Step failure reasons (0001 §3): reasons in the FlowRun, not HTTP error codes.
@@ -47,7 +47,7 @@ const (
 // Call is one call of a step. Its key is stable across restarts: the same key is the same call.
 type Call struct {
 	Key     string
-	Target  crewkubev1alpha1.StepTarget
+	Target  crewkubev1beta1.StepTarget
 	Input   json.RawMessage
 	Timeout time.Duration
 }
@@ -67,17 +67,17 @@ type Caller interface {
 
 // Outcome is where a step stands after one pass. Output, Outputs, and Errors are plain JSON values.
 type Outcome struct {
-	Phase     crewkubev1alpha1.StepPhase `json:"phase"`
-	Output    any                        `json:"output,omitempty"`
-	Outputs   []any                      `json:"outputs,omitempty"`
-	Errors    []any                      `json:"errors,omitempty"`
-	Case      string                     `json:"case,omitempty"`
-	Items     int32                      `json:"items,omitempty"`
-	Attempts  int32                      `json:"attempts,omitempty"`
-	Accepted  *bool                      `json:"accepted,omitempty"`
-	Revisions []string                   `json:"revisions,omitempty"`
-	Reason    string                     `json:"reason,omitempty"`
-	Message   string                     `json:"message,omitempty"`
+	Phase     crewkubev1beta1.StepPhase `json:"phase"`
+	Output    any                       `json:"output,omitempty"`
+	Outputs   []any                     `json:"outputs,omitempty"`
+	Errors    []any                     `json:"errors,omitempty"`
+	Case      string                    `json:"case,omitempty"`
+	Items     int32                     `json:"items,omitempty"`
+	Attempts  int32                     `json:"attempts,omitempty"`
+	Accepted  *bool                     `json:"accepted,omitempty"`
+	Revisions []string                  `json:"revisions,omitempty"`
+	Reason    string                    `json:"reason,omitempty"`
+	Message   string                    `json:"message,omitempty"`
 }
 
 // Vars returns the step's variables as CEL reads them: steps.<name>.output, .outputs, .errors.
@@ -86,11 +86,11 @@ func (o *Outcome) Vars() map[string]any {
 }
 
 func failed(reason, format string, args ...any) Outcome {
-	return Outcome{Phase: crewkubev1alpha1.StepFailed, Reason: reason, Message: fmt.Sprintf(format, args...)}
+	return Outcome{Phase: crewkubev1beta1.StepFailed, Reason: reason, Message: fmt.Sprintf(format, args...)}
 }
 
 // When evaluates the step's condition; a step without one runs.
-func When(s *crewkubev1alpha1.FlowStep, vars map[string]any) (bool, error) {
+func When(s *crewkubev1beta1.FlowStep, vars map[string]any) (bool, error) {
 	if s.When == "" {
 		return true, nil
 	}
@@ -131,13 +131,13 @@ func Input(raw []byte, vars map[string]any) (json.RawMessage, error) {
 // Step runs one pass of a call or route step, with forEach and evaluate (not approval: the engine
 // decides that). It starts what may start and answers Running until every call has ended. vars holds
 // flow and steps. Call keys are <step>.<item>.<attempt>, with .eval for the judge and .r<n> for retries.
-func Step(ctx context.Context, c Caller, s *crewkubev1alpha1.FlowStep, vars map[string]any) (Outcome, error) {
+func Step(ctx context.Context, c Caller, s *crewkubev1beta1.FlowStep, vars map[string]any) (Outcome, error) {
 	ok, err := When(s, vars)
 	if err != nil {
 		return failed(ReasonInvalidExpression, "when: %v", err), nil
 	}
 	if !ok {
-		return Outcome{Phase: crewkubev1alpha1.StepSkipped}, nil
+		return Outcome{Phase: crewkubev1beta1.StepSkipped}, nil
 	}
 	items := []any{nil}
 	if s.ForEach != "" {
@@ -155,7 +155,7 @@ func Step(ctx context.Context, c Caller, s *crewkubev1alpha1.FlowStep, vars map[
 		items = list
 	}
 	parallel := deref(s.MaxParallel, DefaultMaxParallel)
-	out := Outcome{Phase: crewkubev1alpha1.StepSucceeded, Items: int32(len(items)), Outputs: make([]any, len(items)),
+	out := Outcome{Phase: crewkubev1beta1.StepSucceeded, Items: int32(len(items)), Outputs: make([]any, len(items)),
 		Errors: make([]any, len(items))}
 	if s.ForEach == "" {
 		out.Items, out.Outputs, out.Errors = 0, nil, nil
@@ -173,14 +173,14 @@ func Step(ctx context.Context, c Caller, s *crewkubev1alpha1.FlowStep, vars map[
 		out.Revisions = append(out.Revisions, u.Revisions...)
 		out.Case, out.Attempts, out.Accepted = u.Case, u.Attempts, u.Accepted
 		switch u.Phase {
-		case crewkubev1alpha1.StepRunning:
+		case crewkubev1beta1.StepRunning:
 			running++
 			waiting = true
 			continue
-		case crewkubev1alpha1.StepPending:
+		case crewkubev1beta1.StepPending:
 			waiting = true
 			continue
-		case crewkubev1alpha1.StepFailed:
+		case crewkubev1beta1.StepFailed:
 			if s.ForEach == "" || !s.ContinueOnError {
 				u.Revisions = out.Revisions
 				return u, nil
@@ -198,14 +198,14 @@ func Step(ctx context.Context, c Caller, s *crewkubev1alpha1.FlowStep, vars map[
 	slices.Sort(out.Revisions)
 	out.Revisions = slices.Compact(out.Revisions)
 	if waiting {
-		out.Phase = crewkubev1alpha1.StepRunning
+		out.Phase = crewkubev1beta1.StepRunning
 	}
 	return out, nil
 }
 
 // unit runs one item: a call (or the routed case), then, with evaluate, the judge, again with feedback
 // until accepted. Its phase is Pending when its next call may not start yet.
-func unit(ctx context.Context, c Caller, s *crewkubev1alpha1.FlowStep, vars map[string]any, key string,
+func unit(ctx context.Context, c Caller, s *crewkubev1beta1.FlowStep, vars map[string]any, key string,
 	start bool) (Outcome, error) {
 	var out Outcome
 	attempts := 1
@@ -264,7 +264,7 @@ func unit(ctx context.Context, c Caller, s *crewkubev1alpha1.FlowStep, vars map[
 		}
 		out.Output = output
 		if s.Evaluate == nil {
-			out.Phase = crewkubev1alpha1.StepSucceeded
+			out.Phase = crewkubev1beta1.StepSucceeded
 			return out, nil
 		}
 		attempt["output"] = output
@@ -298,7 +298,7 @@ func unit(ctx context.Context, c Caller, s *crewkubev1alpha1.FlowStep, vars map[
 			return failed(ReasonInvalidExpression, "accept: %v", err), nil
 		}
 		if accepted {
-			out.Phase, out.Accepted = crewkubev1alpha1.StepSucceeded, new(true)
+			out.Phase, out.Accepted = crewkubev1beta1.StepSucceeded, new(true)
 			return out, nil
 		}
 		if s.Evaluate.Feedback != "" {
@@ -309,8 +309,8 @@ func unit(ctx context.Context, c Caller, s *crewkubev1alpha1.FlowStep, vars map[
 			attempt["feedback"] = fb
 		}
 	}
-	if s.Evaluate.OnExhausted == crewkubev1alpha1.ExhaustedUseLast {
-		out.Phase, out.Accepted = crewkubev1alpha1.StepSucceeded, new(false)
+	if s.Evaluate.OnExhausted == crewkubev1beta1.ExhaustedUseLast {
+		out.Phase, out.Accepted = crewkubev1beta1.StepSucceeded, new(false)
 		return out, nil
 	}
 	f := failed(ReasonNotAccepted, "not accepted after %d attempts", attempts)
@@ -320,7 +320,7 @@ func unit(ctx context.Context, c Caller, s *crewkubev1alpha1.FlowStep, vars map[
 
 // call makes one call with its retries, each under its own key. A nil result comes with Running, or
 // Pending when it was not allowed to start.
-func call(ctx context.Context, c Caller, cl Call, retries int, start bool) (*Result, crewkubev1alpha1.StepPhase, error) {
+func call(ctx context.Context, c Caller, cl Call, retries int, start bool) (*Result, crewkubev1beta1.StepPhase, error) {
 	key := cl.Key
 	var res *Result
 	for r := 0; r <= retries; r++ {
@@ -335,9 +335,9 @@ func call(ctx context.Context, c Caller, cl Call, retries int, start bool) (*Res
 		case err != nil:
 			return nil, "", err
 		case res == nil && started:
-			return nil, crewkubev1alpha1.StepRunning, nil
+			return nil, crewkubev1beta1.StepRunning, nil
 		case res == nil:
-			return nil, crewkubev1alpha1.StepPending, nil
+			return nil, crewkubev1beta1.StepPending, nil
 		case res.Error == "":
 			return res, "", nil
 		}

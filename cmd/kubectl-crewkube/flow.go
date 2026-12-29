@@ -30,12 +30,12 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 const commandFlow = "flow"
 
-var flowRuns = crewkubev1alpha1.GroupVersion.WithResource("flowruns")
+var flowRuns = crewkubev1beta1.GroupVersion.WithResource("flowruns")
 
 // whoami is the requesting Kubernetes user, the only user a FlowRun created or approved by it may name
 // (proposal 0005 §2.1, §2.3).
@@ -71,11 +71,11 @@ func flowRun(ctx context.Context, o *options, stdout io.Writer) (int, error) {
 	if json.Unmarshal([]byte(input), &obj) != nil {
 		return exitError, fmt.Errorf("--input is not a JSON object: %s", input)
 	}
-	run := &crewkubev1alpha1.FlowRun{
-		APIVersion: crewkubev1alpha1.GroupVersion.String(), Kind: "FlowRun",
+	run := &crewkubev1beta1.FlowRun{
+		APIVersion: crewkubev1beta1.GroupVersion.String(), Kind: "FlowRun",
 		GenerateName: o.flow + "-", Namespace: o.namespace,
-		Spec: crewkubev1alpha1.FlowRunSpec{Flow: o.flow, Input: &apiextensionsv1.JSON{Raw: []byte(input)},
-			User: &crewkubev1alpha1.FlowRunUser{Username: user, Issuer: "kubernetes"}},
+		Spec: crewkubev1beta1.FlowRunSpec{Flow: o.flow, Input: &apiextensionsv1.JSON{Raw: []byte(input)},
+			User: &crewkubev1beta1.FlowRunUser{Username: user, Issuer: "kubernetes"}},
 	}
 	u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(run)
 	if err != nil {
@@ -97,7 +97,7 @@ func flowRun(ctx context.Context, o *options, stdout io.Writer) (int, error) {
 		}
 		if got.Status.Phase.Finished() {
 			printRun(got, stdout)
-			if got.Status.Phase == crewkubev1alpha1.FlowRunSucceeded {
+			if got.Status.Phase == crewkubev1beta1.FlowRunSucceeded {
 				return exitPassed, nil
 			}
 			return exitFailed, nil
@@ -122,12 +122,12 @@ func flowApprove(ctx context.Context, o *options, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	decision := crewkubev1alpha1.Approve
+	decision := crewkubev1beta1.Approve
 	if o.reject {
-		decision = crewkubev1alpha1.Reject
+		decision = crewkubev1beta1.Reject
 	}
 	run.Spec.Approvals = append(run.Spec.Approvals,
-		crewkubev1alpha1.FlowApproval{Step: o.step, Decision: decision, Reason: o.reason, User: user})
+		crewkubev1beta1.FlowApproval{Step: o.step, Decision: decision, Reason: o.reason, User: user})
 	u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(run)
 	if err != nil {
 		return err
@@ -141,17 +141,17 @@ func flowApprove(ctx context.Context, o *options, stdout io.Writer) error {
 }
 
 func getRun(ctx context.Context, res dynamic.NamespaceableResourceInterface, ns, name string) (
-	*crewkubev1alpha1.FlowRun, error) {
+	*crewkubev1beta1.FlowRun, error) {
 	u, err := res.Namespace(ns).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return nil, err
 	}
-	var run crewkubev1alpha1.FlowRun
+	var run crewkubev1beta1.FlowRun
 	return &run, runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &run)
 }
 
 // printRun prints a run's phase and its steps; outputs stay in the engine's Secret.
-func printRun(run *crewkubev1alpha1.FlowRun, stdout io.Writer) {
+func printRun(run *crewkubev1beta1.FlowRun, stdout io.Writer) {
 	_, _ = fmt.Fprintf(stdout, "flowrun/%s: %s %s\n", run.Name, run.Status.Phase, run.Status.Error)
 	for _, s := range run.Status.Steps {
 		line := "  " + s.Name + ": " + string(s.Phase)

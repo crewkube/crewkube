@@ -35,7 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -49,13 +49,13 @@ func newNamespace() string {
 	return name
 }
 
-func provider(ns string) *crewkubev1alpha1.ModelProvider {
+func provider(ns string) *crewkubev1beta1.ModelProvider {
 	p := testProvider()
 	p.Namespace = ns
 	return p
 }
 
-func agent(ns string) *crewkubev1alpha1.Agent {
+func agent(ns string) *crewkubev1beta1.Agent {
 	a := testAgent()
 	a.Namespace = ns
 	return a
@@ -63,7 +63,7 @@ func agent(ns string) *crewkubev1alpha1.Agent {
 
 func condition(ns, t string) func() *metav1.Condition {
 	return func() *metav1.Condition {
-		var a crewkubev1alpha1.Agent
+		var a crewkubev1beta1.Agent
 		if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper"}, &a); err != nil {
 			return nil
 		}
@@ -98,7 +98,7 @@ func configMapRef(d *appsv1.Deployment) string {
 }
 
 // updateAgent changes the Agent's spec, retrying on conflicts with the controller's status writes.
-func updateAgent(a *crewkubev1alpha1.Agent, change func(*crewkubev1alpha1.Agent)) {
+func updateAgent(a *crewkubev1beta1.Agent, change func(*crewkubev1beta1.Agent)) {
 	Eventually(func() error {
 		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(a), a); err != nil {
 			return err
@@ -122,7 +122,7 @@ var _ = Describe("Agent reconciler", func() {
 		Expect(k8sClient.Create(ctx, agent(ns))).To(Succeed())
 
 		Eventually(func() string { // set once every object is applied
-			var a crewkubev1alpha1.Agent
+			var a crewkubev1beta1.Agent
 			_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper"}, &a)
 			return a.Status.ConfigDigest
 		}).ShouldNot(BeEmpty())
@@ -143,7 +143,7 @@ var _ = Describe("Agent reconciler", func() {
 		markAvailable(ns)
 		Eventually(condition(ns, condReady)).Should(hasReason(metav1.ConditionTrue, "Ready"))
 
-		var a crewkubev1alpha1.Agent
+		var a crewkubev1beta1.Agent
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper"}, &a)).To(Succeed())
 		Expect(a.Status.Endpoint).To(Equal("http://helper." + ns + ".svc"))
 		Expect(configMapRef(d)).To(Equal("helper-" + a.Status.ConfigDigest))
@@ -168,7 +168,7 @@ var _ = Describe("Agent reconciler", func() {
 		Eventually(func() string { return configMapRef(deploymentOf(ns)()) }).ShouldNot(BeEmpty())
 		first := configMapRef(deploymentOf(ns)())
 
-		updateAgent(a, func(a *crewkubev1alpha1.Agent) { a.Spec.Instructions = "Answer in one word." })
+		updateAgent(a, func(a *crewkubev1beta1.Agent) { a.Spec.Instructions = "Answer in one word." })
 		Eventually(func() string { return configMapRef(deploymentOf(ns)()) }).ShouldNot(Equal(first))
 		Eventually(func() error {
 			return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: first}, &corev1.ConfigMap{})
@@ -184,9 +184,9 @@ var _ = Describe("Agent reconciler", func() {
 		markAvailable(ns)
 		good := configMapRef(deploymentOf(ns)())
 
-		updateAgent(a, func(a *crewkubev1alpha1.Agent) {
+		updateAgent(a, func(a *crewkubev1beta1.Agent) {
 			a.Spec.Callers = nil
-			a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "ask", Version: "v1",
+			a.Spec.Interfaces = []crewkubev1beta1.Interface{{Name: "ask", Version: "v1",
 				InputSchema:  apiextensionsv1.JSON{Raw: []byte(`{"type":"nope"}`)},
 				OutputSchema: &apiextensionsv1.JSON{Raw: []byte(`{}`)}}}
 		})
@@ -207,12 +207,12 @@ var _ = Describe("Agent reconciler", func() {
 		Eventually(condition(ns, condReady)).Should(hasReason(metav1.ConditionTrue, "Ready"))
 		good := configMapRef(deploymentOf(ns)())
 
-		updateAgent(a, func(a *crewkubev1alpha1.Agent) { a.Spec.Interfaces[0].Decision.Options["retry"] = "Try again" })
+		updateAgent(a, func(a *crewkubev1beta1.Agent) { a.Spec.Interfaces[0].Decision.Options["retry"] = "Try again" })
 		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "IncompatibleInterfaceChange"))
 		Eventually(condition(ns, condReady)).Should(hasReason(metav1.ConditionTrue, "LastConfiguration"))
 		Expect(configMapRef(deploymentOf(ns)())).To(Equal(good))
 
-		updateAgent(a, func(a *crewkubev1alpha1.Agent) {
+		updateAgent(a, func(a *crewkubev1beta1.Agent) {
 			v2 := *a.Spec.Interfaces[0].DeepCopy()
 			v2.Version = "v2"
 			delete(a.Spec.Interfaces[0].Decision.Options, "retry")
@@ -250,12 +250,12 @@ var _ = Describe("Agent reconciler", func() {
 	It("refuses callers together with interfaces, and a caller naming two identities", func() {
 		ns := newNamespace()
 		a := agent(ns)
-		a.Spec.Interfaces = []crewkubev1alpha1.Interface{{Name: "ask", Version: "v1",
+		a.Spec.Interfaces = []crewkubev1beta1.Interface{{Name: "ask", Version: "v1",
 			InputSchema: apiextensionsv1.JSON{Raw: []byte(`{}`)}, OutputSchema: &apiextensionsv1.JSON{Raw: []byte(`{}`)}}}
 		Expect(k8sClient.Create(ctx, a)).To(MatchError(ContainSubstring("callers is the shorthand")))
 
 		b := agent(ns)
-		b.Spec.Callers = []crewkubev1alpha1.Caller{{ServiceAccount: "a", Agent: "b"}}
+		b.Spec.Callers = []crewkubev1beta1.Caller{{ServiceAccount: "a", Agent: "b"}}
 		Expect(k8sClient.Create(ctx, b)).To(MatchError(ContainSubstring("exactly one of")))
 	})
 
@@ -279,7 +279,7 @@ var _ = Describe("Agent reconciler", func() {
 var _ = Describe("Skills", func() {
 	skillState := func(ns, name string) func() string {
 		return func() string {
-			var s crewkubev1alpha1.Skill
+			var s crewkubev1beta1.Skill
 			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &s); err != nil {
 				return ""
 			}
@@ -298,7 +298,7 @@ var _ = Describe("Skills", func() {
 		Expect(k8sClient.Create(ctx, s)).To(Succeed())
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		a := agent(ns)
-		a.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: s.Name}}
+		a.Spec.Skills = []crewkubev1beta1.SkillRef{{Name: s.Name}}
 		Expect(k8sClient.Create(ctx, a)).To(Succeed())
 
 		Eventually(skillState(ns, s.Name)).Should(Equal("False/InvalidSkill/used:1"))
@@ -323,7 +323,7 @@ var _ = Describe("Skills", func() {
 		Expect(k8sClient.Create(ctx, s)).To(Succeed())
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		user := agent(ns)
-		user.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: s.Name}}
+		user.Spec.Skills = []crewkubev1beta1.SkillRef{{Name: s.Name}}
 		Expect(k8sClient.Create(ctx, user)).To(Succeed())
 		other := agent(ns)
 		other.Name = "other"
@@ -331,7 +331,7 @@ var _ = Describe("Skills", func() {
 
 		digest := func(name string) func() string {
 			return func() string {
-				var a crewkubev1alpha1.Agent
+				var a crewkubev1beta1.Agent
 				_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &a)
 				return a.Status.ConfigDigest
 			}
@@ -355,10 +355,10 @@ var _ = Describe("Skills", func() {
 		ns := newNamespace()
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		m := testAgent().Spec.Model
-		p := &crewkubev1alpha1.AgentProfile{Name: "small", Namespace: ns,
-			Spec: crewkubev1alpha1.AgentProfileSpec{Model: &m}}
+		p := &crewkubev1beta1.AgentProfile{Name: "small", Namespace: ns,
+			Spec: crewkubev1beta1.AgentProfileSpec{Model: &m}}
 		a := agent(ns)
-		a.Spec.Model, a.Spec.Profile = crewkubev1alpha1.ModelRef{}, "small"
+		a.Spec.Model, a.Spec.Profile = crewkubev1beta1.ModelRef{}, "small"
 		Expect(k8sClient.Create(ctx, a)).To(Succeed())
 		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "ProfileNotFound"))
 
@@ -386,11 +386,11 @@ var _ = Describe("Skills", func() {
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
 		a := agent(ns)
 		a.Labels = map[string]string{"app": "support"}
-		a.Spec.Memory = []crewkubev1alpha1.MemoryRef{{Name: "customer", Mode: crewkubev1alpha1.MemoryReadWrite}}
+		a.Spec.Memory = []crewkubev1beta1.MemoryRef{{Name: "customer", Mode: crewkubev1beta1.MemoryReadWrite}}
 		Expect(k8sClient.Create(ctx, a)).To(Succeed())
 		Eventually(condition(ns, condResolvedRefs)).Should(hasReason(metav1.ConditionFalse, "MemoryAccessDenied"))
 
-		m := testMemory(crewkubev1alpha1.MemoryRead)
+		m := testMemory(crewkubev1beta1.MemoryRead)
 		m.Namespace = ns
 		Expect(k8sClient.Create(ctx, m)).To(Succeed())
 		// Granted now, but no StateStore serves memory: still not rolled out.
@@ -405,7 +405,7 @@ var _ = Describe("Skills", func() {
 var _ = Describe("ModelProvider reconciler", func() {
 	ready := func(ns, name string) func() string {
 		return func() string {
-			var got crewkubev1alpha1.ModelProvider
+			var got crewkubev1beta1.ModelProvider
 			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &got); err != nil {
 				return ""
 			}
@@ -434,7 +434,7 @@ var _ = Describe("ModelProvider reconciler", func() {
 		q := provider(ns)
 		q.Name, q.Spec.URL = "nourl", ""
 		Expect(k8sClient.Create(ctx, q)).To(MatchError(ContainSubstring("needs a url")))
-		q.Spec.Type = crewkubev1alpha1.ProviderAzureOpenAI
+		q.Spec.Type = crewkubev1beta1.ProviderAzureOpenAI
 		Expect(k8sClient.Create(ctx, q)).To(MatchError(ContainSubstring("resource's url")))
 	})
 
@@ -442,8 +442,8 @@ var _ = Describe("ModelProvider reconciler", func() {
 		ns := newNamespace()
 		p := provider(ns)
 		p.Name = "hosted"
-		p.Spec = crewkubev1alpha1.ModelProviderSpec{Type: crewkubev1alpha1.ProviderOpenAI,
-			CredentialRef: &crewkubev1alpha1.SecretKeyRef{Name: "openai-key", Key: "api-key"}}
+		p.Spec = crewkubev1beta1.ModelProviderSpec{Type: crewkubev1beta1.ProviderOpenAI,
+			CredentialRef: &crewkubev1beta1.SecretKeyRef{Name: "openai-key", Key: "api-key"}}
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		a := agent(ns)
 		a.Spec.Model.Provider = "hosted"
@@ -529,21 +529,21 @@ var _ = Describe("Tools", func() {
 })
 
 var _ = Describe("ToolProviders", func() {
-	toolProvider := func(ns string) *crewkubev1alpha1.ToolProvider {
-		return &crewkubev1alpha1.ToolProvider{Name: "github", Namespace: ns,
-			Spec: crewkubev1alpha1.ToolProviderSpec{Protocol: crewkubev1alpha1.ProtocolMCP,
-				ServiceRef: &crewkubev1alpha1.ToolProviderServiceRef{Name: "github-mcp", Port: intstr.FromString("http")}}}
+	toolProvider := func(ns string) *crewkubev1beta1.ToolProvider {
+		return &crewkubev1beta1.ToolProvider{Name: "github", Namespace: ns,
+			Spec: crewkubev1beta1.ToolProviderSpec{Protocol: crewkubev1beta1.ProtocolMCP,
+				ServiceRef: &crewkubev1beta1.ToolProviderServiceRef{Name: "github-mcp", Port: intstr.FromString("http")}}}
 	}
-	status := func(ns string) func() *crewkubev1alpha1.ToolProviderStatus {
-		return func() *crewkubev1alpha1.ToolProviderStatus {
-			var p crewkubev1alpha1.ToolProvider
+	status := func(ns string) func() *crewkubev1beta1.ToolProviderStatus {
+		return func() *crewkubev1beta1.ToolProviderStatus {
+			var p crewkubev1beta1.ToolProvider
 			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "github"}, &p); err != nil {
 				return nil
 			}
 			return &p.Status
 		}
 	}
-	readyReason := func(s *crewkubev1alpha1.ToolProviderStatus) string {
+	readyReason := func(s *crewkubev1beta1.ToolProviderStatus) string {
 		if s == nil {
 			return ""
 		}
@@ -554,7 +554,7 @@ var _ = Describe("ToolProviders", func() {
 	}
 	digest := func(ns, name string) func() string {
 		return func() string {
-			var a crewkubev1alpha1.Agent
+			var a crewkubev1beta1.Agent
 			_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &a)
 			return a.Status.ConfigDigest
 		}
@@ -575,7 +575,7 @@ var _ = Describe("ToolProviders", func() {
 		user.Namespace, user.Labels = ns, map[string]string{"team": "support"}
 		other.Namespace, other.Name, other.Labels = ns, "other", map[string]string{"team": "sales"}
 		plain.Name = "plain"
-		for _, a := range []*crewkubev1alpha1.Agent{user, other, plain} {
+		for _, a := range []*crewkubev1beta1.Agent{user, other, plain} {
 			Expect(k8sClient.Create(ctx, a)).To(Succeed())
 		}
 		Eventually(digest(ns, "helper")).ShouldNot(BeEmpty())
@@ -591,7 +591,7 @@ var _ = Describe("ToolProviders", func() {
 			HaveField("Audience", "crewkube.com/"+ns+"/github"))))
 
 		helperBefore, otherBefore, plainBefore := digest(ns, "helper")(), digest(ns, "other")(), digest(ns, "plain")()
-		update := func(change func(*crewkubev1alpha1.ToolProvider)) {
+		update := func(change func(*crewkubev1beta1.ToolProvider)) {
 			Eventually(func() error {
 				p := toolProvider(ns)
 				if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(p), p); err != nil {
@@ -601,18 +601,18 @@ var _ = Describe("ToolProviders", func() {
 				return k8sClient.Update(ctx, p)
 			}).Should(Succeed())
 		}
-		update(func(p *crewkubev1alpha1.ToolProvider) { p.Spec.Path = "/v2/mcp" })
+		update(func(p *crewkubev1beta1.ToolProvider) { p.Spec.Path = "/v2/mcp" })
 		Eventually(digest(ns, "helper")).ShouldNot(Equal(helperBefore))
 		Eventually(digest(ns, "other")).ShouldNot(Equal(otherBefore))
 		Consistently(digest(ns, "plain"), "500ms").Should(Equal(plainBefore))
 
 		// An Agent outside access is not rolled out and says why; the admitted one keeps going.
 		otherNow := digest(ns, "other")()
-		update(func(p *crewkubev1alpha1.ToolProvider) {
-			p.Spec.Access = []crewkubev1alpha1.ProviderAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}}}}
+		update(func(p *crewkubev1beta1.ToolProvider) {
+			p.Spec.Access = []crewkubev1beta1.ProviderAccess{{AgentSelector: metav1.LabelSelector{MatchLabels: map[string]string{"team": "support"}}}}
 		})
 		Eventually(func() string {
-			var a crewkubev1alpha1.Agent
+			var a crewkubev1beta1.Agent
 			_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "other"}, &a)
 			if c := meta.FindStatusCondition(a.Status.Conditions, condResolvedRefs); c != nil {
 				return c.Reason
@@ -629,7 +629,7 @@ var _ = Describe("ToolProviders", func() {
 		Expect(k8sClient.Create(ctx, &corev1.Secret{Name: "gh", Namespace: ns, Data: map[string][]byte{"token": []byte("x")}})).To(Succeed())
 		p := toolProvider(ns)
 		p.Spec.ServiceRef, p.Spec.URL = nil, "http://github.tools.svc/mcp"
-		p.Spec.CredentialRef = &crewkubev1alpha1.ToolCredentialRef{Name: "gh", Key: "token"}
+		p.Spec.CredentialRef = &crewkubev1beta1.ToolCredentialRef{Name: "gh", Key: "token"}
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		Eventually(func() string { return readyReason(status(ns)()) }).Should(Equal("False/SecretNotUsable"))
 		Eventually(func() error {
@@ -667,7 +667,7 @@ var _ = Describe("ToolProviders", func() {
 				return err
 			}
 			p.Spec.URL = "https://mcp.example.com:8443/mcp"
-			p.Spec.CredentialRef = &crewkubev1alpha1.ToolCredentialRef{Name: "gh", Key: "token", Header: "X-Api-Key"}
+			p.Spec.CredentialRef = &crewkubev1beta1.ToolCredentialRef{Name: "gh", Key: "token", Header: "X-Api-Key"}
 			return k8sClient.Update(ctx, p)
 		}).Should(Succeed())
 		Eventually(egress).ShouldNot(BeNil())
@@ -722,8 +722,8 @@ var _ = Describe("ToolProviders", func() {
 			}
 			return f.Suspended
 		}
-		pol := &crewkubev1alpha1.AgentPolicy{Name: "hosts", Namespace: ns, Spec: crewkubev1alpha1.AgentPolicySpec{
-			Egress: &crewkubev1alpha1.EgressRule{Enforcement: crewkubev1alpha1.EnforcementSoft, AllowedHosts: []string{"*.example.org"}}}}
+		pol := &crewkubev1beta1.AgentPolicy{Name: "hosts", Namespace: ns, Spec: crewkubev1beta1.AgentPolicySpec{
+			Egress: &crewkubev1beta1.EgressRule{Enforcement: crewkubev1beta1.EnforcementSoft, AllowedHosts: []string{"*.example.org"}}}}
 		Expect(k8sClient.Create(ctx, pol)).To(Succeed())
 		Eventually(condition(ns, condPolicyCompliant)).Should(hasReason(metav1.ConditionFalse, reasonPolicyViolation))
 		Consistently(suspended, "300ms").Should(BeEmpty())
@@ -731,7 +731,7 @@ var _ = Describe("ToolProviders", func() {
 			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(pol), pol); err != nil {
 				return err
 			}
-			pol.Spec.Egress.Enforcement = crewkubev1alpha1.EnforcementHard
+			pol.Spec.Egress.Enforcement = crewkubev1beta1.EnforcementHard
 			return k8sClient.Update(ctx, pol)
 		}).Should(Succeed())
 		Eventually(suspended).Should(ContainSubstring("egress rule, spec.tools[0]"))

@@ -108,7 +108,7 @@ var _ = Describe("Flow", Ordered, func() {
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring("an approval names its approver"))
 		create := exec.Command("kubectl", "-n", agentNS, "--as", "mallory", "create", "-f", "-")
-		create.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1alpha1","kind":"FlowRun","metadata":{"generateName":"incident-"},` +
+		create.Stdin = strings.NewReader(`{"apiVersion":"crewkube.com/v1beta1","kind":"FlowRun","metadata":{"generateName":"incident-"},` +
 			`"spec":{"flow":"incident","input":{"id":"INC-8"},"user":{"username":"alice","issuer":"kubernetes"}}}`)
 		_, err = utils.Run(create)
 		Expect(err).To(HaveOccurred(), "a run's user can only be the requesting user")

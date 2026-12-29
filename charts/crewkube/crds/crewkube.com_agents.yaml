@@ -30,7 +30,7 @@ spec:
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
-    name: v1alpha1
+    name: v1beta1
     schema:
       openAPIV3Schema:
         description: Agent is one task-focused AI agent, deployed as its own workload.
@@ -980,18 +980,17 @@ spec:
                 maxLength: 253
                 type: string
               runner:
-                description: 'Runner selects the harness. Default: the built-in runner
-                  nano.'
+                description: 'Runner sets a custom runner image. Default: the built-in
+                  runner nano.'
                 properties:
-                  harness:
-                    description: 'Harness is the runner''s name: nano, the built-in
-                      runner. A custom runner keeps it and sets Image.'
-                    maxLength: 63
-                    type: string
                   image:
-                    description: Image overrides the runner image.
+                    description: Image of the runner, in place of the built-in runner
+                      nano.
                     maxLength: 512
+                    minLength: 1
                     type: string
+                required:
+                - image
                 type: object
               skills:
                 description: Skills the agent may load, by Skill name in the agent's

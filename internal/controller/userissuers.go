@@ -31,7 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
@@ -157,7 +157,7 @@ func (u *UserIssuers) getJSON(ctx context.Context, url string, out any) error {
 
 // applyAll writes the ConfigMap to every namespace that has an Agent.
 func (u *UserIssuers) applyAll(ctx context.Context) error {
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := u.Client.List(ctx, &agents); err != nil {
 		return err
 	}

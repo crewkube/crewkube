@@ -5,7 +5,7 @@ description: Install or uninstall CrewKube on a Kubernetes cluster and write its
 
 # CrewKube
 
-CrewKube is a Kubernetes operator that runs AI agents as services. Resources are in the API group `crewkube.com/v1alpha1`; this skill covers release v0.2. Every field is in [references/api.md](references/api.md); read it before you write a field this file does not show.
+CrewKube is a Kubernetes operator that runs AI agents as services. Resources are in the API group `crewkube.com/v1beta1`; this skill covers release v0.2. Every field is in [references/api.md](references/api.md); read it before you write a field this file does not show.
 
 ## Rules
 
@@ -56,7 +56,7 @@ An Agent names a ModelProvider in its own namespace; it never holds a URL or key
 A model in the cluster without a key (Ollama, vLLM), called directly by each agent:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: local
@@ -73,7 +73,7 @@ kubectl annotate secret hosted-key crewkube.com/usable-by=modelprovider/hosted
 ```
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: hosted
@@ -91,7 +91,7 @@ Types: `openai`, `anthropic`, `gemini` (URL optional), `azure-openai`, `openai-c
 The smallest agent: instructions, a model, and who may call it. It gets the interface `ask/v1`: input `{"prompt": string}`, output `{"text": string}`.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: hello
@@ -111,7 +111,7 @@ Callers are ServiceAccounts (or Agents) of the same namespace; create them first
 For real work, give the agent interfaces: a name, a version, JSON Schemas (2020-12) for input and output, and allowed callers. `callers` is refused together with `interfaces`; callers move onto each interface.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: tickets
@@ -219,7 +219,7 @@ A peer agent must list this agent in its interface's `allowedCallers` (`- agent:
 A Skill is knowledge the model loads when it needs it. Only `description` is visible until then, so it must say when to load the skill.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Skill
 metadata:
   name: urgency-rules

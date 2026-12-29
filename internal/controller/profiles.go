@@ -28,7 +28,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // profileSections are the Agent fields a profile may default (0003 §7).
@@ -37,11 +37,11 @@ var profileSections = []string{"model", "runner", "limits", "workload"}
 // applyProfile fills the Agent's unset fields of the four sections from the profile it names, in memory
 // only: the spec is never written back. A missing profile is ProfileNotFound. The merged values are
 // part of the configuration digest, so a profile change rolls out the Agents that name it.
-func applyProfile(ctx context.Context, c client.Reader, a *crewkubev1alpha1.Agent) error {
+func applyProfile(ctx context.Context, c client.Reader, a *crewkubev1beta1.Agent) error {
 	if a.Spec.Profile == "" {
 		return nil
 	}
-	var p crewkubev1alpha1.AgentProfile
+	var p crewkubev1beta1.AgentProfile
 	err := c.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Spec.Profile}, &p)
 	if apierrors.IsNotFound(err) {
 		return &invalidSpec{"ProfileNotFound", fmt.Sprintf("AgentProfile %s does not exist in namespace %s", a.Spec.Profile, a.Namespace)}
@@ -54,14 +54,14 @@ func applyProfile(ctx context.Context, c client.Reader, a *crewkubev1alpha1.Agen
 
 // withProfiles applies each Agent's profile, for readers that only look; an Agent whose profile is
 // missing keeps its own fields.
-func withProfiles(ctx context.Context, c client.Reader, agents []crewkubev1alpha1.Agent) {
+func withProfiles(ctx context.Context, c client.Reader, agents []crewkubev1beta1.Agent) {
 	for i := range agents {
 		_ = applyProfile(ctx, c, &agents[i])
 	}
 }
 
 // mergeProfile merges field by field: the Agent's value wins, objects merge, lists and scalars replace.
-func mergeProfile(spec *crewkubev1alpha1.AgentSpec, p *crewkubev1alpha1.AgentProfileSpec) error {
+func mergeProfile(spec *crewkubev1beta1.AgentSpec, p *crewkubev1beta1.AgentProfileSpec) error {
 	var own, defaults map[string]any
 	if err := roundTrip(spec, &own); err != nil {
 		return err
@@ -74,7 +74,7 @@ func mergeProfile(spec *crewkubev1alpha1.AgentSpec, p *crewkubev1alpha1.AgentPro
 			own[k] = withDefaults(own[k], d)
 		}
 	}
-	var merged crewkubev1alpha1.AgentSpec
+	var merged crewkubev1beta1.AgentSpec
 	if err := roundTrip(own, &merged); err != nil {
 		return err
 	}
@@ -114,11 +114,11 @@ type AgentProfileReconciler struct {
 // +kubebuilder:rbac:groups=crewkube.com,resources=agentprofiles/status,verbs=get;update;patch
 
 func (r *AgentProfileReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var p crewkubev1alpha1.AgentProfile
+	var p crewkubev1beta1.AgentProfile
 	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(p.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -137,14 +137,14 @@ func (r *AgentProfileReconciler) Reconcile(ctx context.Context, req ctrl.Request
 
 func (r *AgentProfileReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.AgentProfile{}).
-		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(profileOfAgent)).
+		For(&crewkubev1beta1.AgentProfile{}).
+		Watches(&crewkubev1beta1.Agent{}, handler.EnqueueRequestsFromMapFunc(profileOfAgent)).
 		Named("agentprofile").
 		Complete(r)
 }
 
 func profileOfAgent(_ context.Context, o client.Object) []reconcile.Request {
-	a, ok := o.(*crewkubev1alpha1.Agent)
+	a, ok := o.(*crewkubev1beta1.Agent)
 	if !ok || a.Spec.Profile == "" {
 		return nil
 	}
@@ -153,7 +153,7 @@ func profileOfAgent(_ context.Context, o client.Object) []reconcile.Request {
 
 // agentsNamingProfile maps a profile to the Agents that name it, so a change rolls them out.
 func (r *AgentReconciler) agentsNamingProfile(ctx context.Context, o client.Object) []reconcile.Request {
-	var agents crewkubev1alpha1.AgentList
+	var agents crewkubev1beta1.AgentList
 	if err := r.List(ctx, &agents, client.InNamespace(o.GetNamespace())); err != nil {
 		return nil
 	}

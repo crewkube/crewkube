@@ -25,13 +25,13 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
-func testRun(name, agent string) *crewkubev1alpha1.AgentRun {
-	return &crewkubev1alpha1.AgentRun{Name: name, Labels: map[string]string{crewkubev1alpha1.RunLabelAgent: agent,
-		RunLabelPhase: string(crewkubev1alpha1.RunAccepted)},
-		Spec: crewkubev1alpha1.AgentRunSpec{Agent: agent, Interface: "ask", Version: "v1", Caller: "c"}}
+func testRun(name, agent string) *crewkubev1beta1.AgentRun {
+	return &crewkubev1beta1.AgentRun{Name: name, Labels: map[string]string{crewkubev1beta1.RunLabelAgent: agent,
+		RunLabelPhase: string(crewkubev1beta1.RunAccepted)},
+		Spec: crewkubev1beta1.AgentRunSpec{Agent: agent, Interface: "ask", Version: "v1", Caller: "c"}}
 }
 
 // TestRunStoreBackends checks the run store semantics the gate relies on, in memory (the API server's
@@ -71,15 +71,15 @@ func TestRunStoreBackends(t *testing.T) {
 				}
 				return len(m)
 			}
-			if n := list(crewkubev1alpha1.RunLabelAgent + "=a," + RunLabelPhase + "=Accepted"); n != 2 {
+			if n := list(crewkubev1beta1.RunLabelAgent + "=a," + RunLabelPhase + "=Accepted"); n != 2 {
 				t.Errorf("queued of a: %d", n)
 			}
-			if n := list(crewkubev1alpha1.RunLabelAgent); n != 3 {
+			if n := list(crewkubev1beta1.RunLabelAgent); n != 3 {
 				t.Errorf("all runs: %d", n)
 			}
 
 			// Two replicas claim r1 at the version they listed: exactly one wins.
-			queued, _ := s.List(ctx, crewkubev1alpha1.RunLabelAgent+"=a")
+			queued, _ := s.List(ctx, crewkubev1beta1.RunLabelAgent+"=a")
 			var rv string
 			for _, m := range queued {
 				if m.Name == "r1" {
@@ -90,27 +90,27 @@ func TestRunStoreBackends(t *testing.T) {
 			errs := make([]error, 2)
 			for i := range errs {
 				wg.Go(func() {
-					errs[i] = s.SetPhase(ctx, "r1", rv, crewkubev1alpha1.RunRunning, map[string]string{RunAnnotationPod: "pod-a"})
+					errs[i] = s.SetPhase(ctx, "r1", rv, crewkubev1beta1.RunRunning, map[string]string{RunAnnotationPod: "pod-a"})
 				})
 			}
 			wg.Wait()
 			if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs...), errRunConflict) {
 				t.Fatalf("racing claims: %v", errs)
 			}
-			if n := list(crewkubev1alpha1.RunLabelAgent + "=a," + RunLabelPhase + " in (Accepted,Running)"); n != 2 {
+			if n := list(crewkubev1beta1.RunLabelAgent + "=a," + RunLabelPhase + " in (Accepted,Running)"); n != 2 {
 				t.Errorf("queued and running of a: %d", n)
 			}
 
 			// A watch sees the next status write; status patches merge.
 			r, _ := s.Get(ctx, "r1")
-			seen := make(chan *crewkubev1alpha1.AgentRun, 1)
+			seen := make(chan *crewkubev1beta1.AgentRun, 1)
 			go func() {
-				_, _ = s.Watch(ctx, "r1", r.ResourceVersion, func(c *crewkubev1alpha1.AgentRun) bool { seen <- c; return true })
+				_, _ = s.Watch(ctx, "r1", r.ResourceVersion, func(c *crewkubev1beta1.AgentRun) bool { seen <- c; return true })
 			}()
-			if err := s.PatchStatus(ctx, "r1", map[string]any{fieldPhase: crewkubev1alpha1.RunRunning, "revision": "abc"}); err != nil {
+			if err := s.PatchStatus(ctx, "r1", map[string]any{fieldPhase: crewkubev1beta1.RunRunning, "revision": "abc"}); err != nil {
 				t.Fatal(err)
 			}
-			_ = s.PatchStatus(ctx, "r1", map[string]any{fieldTimeline: []crewkubev1alpha1.TimelineEntry{{Time: metav1.Now(), Tool: "x"}}})
+			_ = s.PatchStatus(ctx, "r1", map[string]any{fieldTimeline: []crewkubev1beta1.TimelineEntry{{Time: metav1.Now(), Tool: "x"}}})
 			select {
 			case c := <-seen:
 				if c.Status.Revision != "abc" {
@@ -124,7 +124,7 @@ func TestRunStoreBackends(t *testing.T) {
 			}
 			r, _ = s.Get(ctx, "r1")
 			if r.Status.Revision != "abc" || len(r.Status.Timeline) != 1 || !r.Spec.CancelRequested ||
-				r.Annotations[RunAnnotationPod] != "pod-a" || r.Labels[RunLabelPhase] != string(crewkubev1alpha1.RunRunning) ||
+				r.Annotations[RunAnnotationPod] != "pod-a" || r.Labels[RunLabelPhase] != string(crewkubev1beta1.RunRunning) ||
 				r.Spec.Interface != "ask" || r.CreationTimestamp.IsZero() {
 				t.Errorf("stored run: %+v", r)
 			}
@@ -148,9 +148,9 @@ func TestPostgresRunsInterruptAndRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_ = s.SetPhase(ctx, "lost", "", crewkubev1alpha1.RunRunning, map[string]string{RunAnnotationPod: "pod-gone"})
-	_ = s.PatchStatus(ctx, "lost", map[string]any{fieldTimeline: []crewkubev1alpha1.TimelineEntry{{Time: metav1.Now(), Tool: "x"}}})
-	_ = s.SetPhase(ctx, "alive", "", crewkubev1alpha1.RunRunning, map[string]string{RunAnnotationPod: "pod-alive"})
+	_ = s.SetPhase(ctx, "lost", "", crewkubev1beta1.RunRunning, map[string]string{RunAnnotationPod: "pod-gone"})
+	_ = s.PatchStatus(ctx, "lost", map[string]any{fieldTimeline: []crewkubev1beta1.TimelineEntry{{Time: metav1.Now(), Tool: "x"}}})
+	_ = s.SetPhase(ctx, "alive", "", crewkubev1beta1.RunRunning, map[string]string{RunAnnotationPod: "pod-alive"})
 	if _, err := s.db.Exec(ctx, `UPDATE runs SET created = now() - interval '8 days' WHERE name = 'old'`); err != nil {
 		t.Fatal(err)
 	}
@@ -158,11 +158,11 @@ func TestPostgresRunsInterruptAndRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	lost, _ := s.Get(ctx, "lost")
-	if lost.Labels[RunLabelPhase] != string(crewkubev1alpha1.RunInterrupted) || lost.Status.Error == nil ||
+	if lost.Labels[RunLabelPhase] != string(crewkubev1beta1.RunInterrupted) || lost.Status.Error == nil ||
 		len(lost.Status.Timeline) != 2 || lost.Status.CompletionTime == nil {
 		t.Errorf("lost run: %+v %+v", lost.Labels, lost.Status)
 	}
-	if alive, _ := s.Get(ctx, "alive"); alive.Labels[RunLabelPhase] != string(crewkubev1alpha1.RunRunning) {
+	if alive, _ := s.Get(ctx, "alive"); alive.Labels[RunLabelPhase] != string(crewkubev1beta1.RunRunning) {
 		t.Errorf("a run of a live Pod was interrupted: %+v", alive.Labels)
 	}
 	if _, err := s.Get(ctx, "old"); !errors.Is(err, errRunNotFound) {

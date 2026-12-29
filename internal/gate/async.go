@@ -34,7 +34,7 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -86,8 +86,8 @@ func preferAsync(r *http.Request) bool {
 
 // runRef is the answer that names an async run.
 type runRef struct {
-	RunID  string                    `json:"runId"`
-	Status crewkubev1alpha1.RunPhase `json:"status"`
+	RunID  string                   `json:"runId"`
+	Status crewkubev1beta1.RunPhase `json:"status"`
 }
 
 // accept stores an async call as an Accepted run and answers 202 (0001 §6.2); any replica runs it. It
@@ -102,29 +102,29 @@ func (g *Gate) accept(w http.ResponseWriter, r *http.Request, iface protocol.Int
 	if len(body) > maxRunBytes {
 		return fail(http.StatusRequestEntityTooLarge, protocol.PayloadTooLarge, "an async run's input is at most 256 KiB")
 	}
-	agentSel := crewkubev1alpha1.RunLabelAgent + "=" + g.cfg.Agent.Agent.Name
-	labels := map[string]string{crewkubev1alpha1.RunLabelAgent: g.cfg.Agent.Agent.Name, RunLabelPhase: string(crewkubev1alpha1.RunAccepted)}
+	agentSel := crewkubev1beta1.RunLabelAgent + "=" + g.cfg.Agent.Agent.Name
+	labels := map[string]string{crewkubev1beta1.RunLabelAgent: g.cfg.Agent.Agent.Name, RunLabelPhase: string(crewkubev1beta1.RunAccepted)}
 	key := r.Header.Get("Idempotency-Key")
 	if source, id, ok := cloudEvent(r); ok && key == "" {
 		key = "cloudevent\n" + source + "\n" + id // a redelivered event returns its run
 	}
 	if key != "" {
 		sum := sha256.Sum256([]byte(subject + "\n" + iface.Name + "/" + iface.Version + "\n" + key))
-		labels[crewkubev1alpha1.RunLabelIdempotency] = hex.EncodeToString(sum[:20])
-		same, err := g.cfg.Runs.List(ctx, agentSel+","+crewkubev1alpha1.RunLabelIdempotency+"="+labels[crewkubev1alpha1.RunLabelIdempotency])
+		labels[crewkubev1beta1.RunLabelIdempotency] = hex.EncodeToString(sum[:20])
+		same, err := g.cfg.Runs.List(ctx, agentSel+","+crewkubev1beta1.RunLabelIdempotency+"="+labels[crewkubev1beta1.RunLabelIdempotency])
 		if err != nil {
 			return fail(http.StatusServiceUnavailable, protocol.Internal, errCodeRunStore)
 		}
 		if len(same) > 0 {
 			current.id = same[0].Name
-			return g.accepted(w, same[0].Name, crewkubev1alpha1.RunPhase(same[0].Labels[RunLabelPhase]))
+			return g.accepted(w, same[0].Name, crewkubev1beta1.RunPhase(same[0].Labels[RunLabelPhase]))
 		}
 	}
 	queued, err := g.cfg.Runs.List(ctx, agentSel+","+RunLabelPhase+" in (Accepted,Running)")
 	if err != nil {
 		return fail(http.StatusServiceUnavailable, protocol.Internal, errCodeRunStore)
 	}
-	stored, err := g.cfg.Runs.List(ctx, crewkubev1alpha1.RunLabelAgent)
+	stored, err := g.cfg.Runs.List(ctx, crewkubev1beta1.RunLabelAgent)
 	if err != nil {
 		return fail(http.StatusServiceUnavailable, protocol.Internal, errCodeRunStore)
 	}
@@ -133,9 +133,9 @@ func (g *Gate) accept(w http.ResponseWriter, r *http.Request, iface protocol.Int
 		return fail(http.StatusTooManyRequests, protocol.RateLimited, "the agent's run queue is full")
 	}
 	current.id = randomHex(16)
-	err = g.cfg.Runs.Create(ctx, &crewkubev1alpha1.AgentRun{
+	err = g.cfg.Runs.Create(ctx, &crewkubev1beta1.AgentRun{
 		Name: current.id, Labels: labels,
-		Spec: crewkubev1alpha1.AgentRunSpec{
+		Spec: crewkubev1beta1.AgentRunSpec{
 			Agent: g.cfg.Agent.Agent.Name, Interface: iface.Name, Version: iface.Version, Caller: subject,
 			User: current.user, UserIssuer: current.userIssuer, CallChain: r.Header.Get(callChainHeader),
 			Budget: r.Header.Get(budgetHeader), Input: apiextensionsv1.JSON{Raw: body},
@@ -146,10 +146,10 @@ func (g *Gate) accept(w http.ResponseWriter, r *http.Request, iface protocol.Int
 		return fail(http.StatusServiceUnavailable, protocol.Internal, errCodeRunStore)
 	}
 	g.wake()
-	return g.accepted(w, current.id, crewkubev1alpha1.RunAccepted)
+	return g.accepted(w, current.id, crewkubev1beta1.RunAccepted)
 }
 
-func (g *Gate) accepted(w http.ResponseWriter, id string, phase crewkubev1alpha1.RunPhase) (int, string) {
+func (g *Gate) accepted(w http.ResponseWriter, id string, phase crewkubev1beta1.RunPhase) (int, string) {
 	w.Header().Set("Crewkube-Run-Id", id)
 	w.Header().Set("Location", "/v1/runs/"+id)
 	protocol.WriteJSON(w, http.StatusAccepted, runRef{RunID: id, Status: phase})
@@ -193,11 +193,11 @@ func (g *Gate) RunOne(ctx context.Context, name string) {
 	defer tick.Stop()
 	for {
 		run, err := g.cfg.Runs.Get(ctx, name)
-		if errors.Is(err, errRunNotFound) || (err == nil && phaseOf(run) != crewkubev1alpha1.RunAccepted) {
+		if errors.Is(err, errRunNotFound) || (err == nil && phaseOf(run) != crewkubev1beta1.RunAccepted) {
 			return
 		}
 		if err == nil && g.runnerOK(ctx, "/health/ready") == nil && g.slot() {
-			err = g.cfg.Runs.SetPhase(ctx, name, run.ResourceVersion, crewkubev1alpha1.RunRunning,
+			err = g.cfg.Runs.SetPhase(ctx, name, run.ResourceVersion, crewkubev1beta1.RunRunning,
 				map[string]string{RunAnnotationPod: g.cfg.Pod})
 			if err == nil {
 				g.runAsync(context.WithoutCancel(ctx), name)
@@ -219,7 +219,7 @@ func (g *Gate) RunOne(ctx context.Context, name string) {
 // claim takes the oldest Accepted run with a conditional update, so two replicas never take the same one,
 // and starts it. It answers whether it started one.
 func (g *Gate) claim(ctx context.Context) bool {
-	queued, err := g.cfg.Runs.List(ctx, crewkubev1alpha1.RunLabelAgent+"="+g.cfg.Agent.Agent.Name+","+RunLabelPhase+"=Accepted")
+	queued, err := g.cfg.Runs.List(ctx, crewkubev1beta1.RunLabelAgent+"="+g.cfg.Agent.Agent.Name+","+RunLabelPhase+"=Accepted")
 	if err != nil {
 		slog.Warn("async runs not listed", "error", err)
 		return false
@@ -236,7 +236,7 @@ func (g *Gate) claim(ctx context.Context) bool {
 		return strings.Compare(a.Name, b.Name)
 	})
 	for _, m := range queued {
-		err := g.cfg.Runs.SetPhase(ctx, m.Name, m.ResourceVersion, crewkubev1alpha1.RunRunning,
+		err := g.cfg.Runs.SetPhase(ctx, m.Name, m.ResourceVersion, crewkubev1beta1.RunRunning,
 			map[string]string{RunAnnotationPod: g.cfg.Pod})
 		if errors.Is(err, errRunConflict) || errors.Is(err, errRunNotFound) {
 			continue // another replica took it, or it was cancelled
@@ -259,7 +259,7 @@ type asyncRun struct {
 	name string
 
 	mu       sync.Mutex
-	timeline []crewkubev1alpha1.TimelineEntry
+	timeline []crewkubev1beta1.TimelineEntry
 	last     time.Time   // last timeline write
 	flush    *time.Timer // a delayed write of tool calls, when one is due
 	awaiting int         // tool calls waiting for an approval
@@ -269,7 +269,7 @@ type asyncRun struct {
 
 // write appends e (when not nil) and stores status with the whole timeline. Phase changes and results
 // are written at once; they also carry any tool calls still waiting for a delayed write.
-func (a *asyncRun) write(ctx context.Context, runs RunStore, e *crewkubev1alpha1.TimelineEntry, status map[string]any) error {
+func (a *asyncRun) write(ctx context.Context, runs RunStore, e *crewkubev1beta1.TimelineEntry, status map[string]any) error {
 	a.wmu.Lock()
 	defer a.wmu.Unlock()
 	a.mu.Lock()
@@ -289,7 +289,7 @@ func (a *asyncRun) write(ctx context.Context, runs RunStore, e *crewkubev1alpha1
 
 // recordToolCall adds a tool call to a stored run's timeline. It is written at most once per
 // timelineInterval, so a Pod that dies loses at most the last second of tool calls (0001 §6.1).
-func (g *Gate) recordToolCall(ctx context.Context, current *run, e crewkubev1alpha1.TimelineEntry) {
+func (g *Gate) recordToolCall(ctx context.Context, current *run, e crewkubev1beta1.TimelineEntry) {
 	a := current.stored
 	if a == nil {
 		return
@@ -325,7 +325,7 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 	current := &run{id: name, stored: &asyncRun{name: name}}
 	g.trackAsync(current, true)
 	defer g.trackAsync(current, false)
-	finish := func(phase crewkubev1alpha1.RunPhase, output json.RawMessage, code, detail string) {
+	finish := func(phase crewkubev1beta1.RunPhase, output json.RawMessage, code, detail string) {
 		status := map[string]any{fieldPhase: phase, fieldCompletion: metav1.Now()}
 		if output != nil {
 			status["output"] = output
@@ -334,9 +334,9 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 			status["servedModel"] = served
 		}
 		if code != "" {
-			status[fieldError] = crewkubev1alpha1.RunError{Code: code, Detail: detail}
+			status[fieldError] = crewkubev1beta1.RunError{Code: code, Detail: detail}
 		}
-		if err := current.stored.write(ctx, g.cfg.Runs, &crewkubev1alpha1.TimelineEntry{Phase: phase}, status); err != nil {
+		if err := current.stored.write(ctx, g.cfg.Runs, &crewkubev1beta1.TimelineEntry{Phase: phase}, status); err != nil {
 			slog.Warn("run result not stored", "runId", name, "error", err)
 		}
 		if err := g.cfg.Runs.SetPhase(ctx, name, "", phase, nil); err != nil {
@@ -346,19 +346,19 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 
 	stored, err := g.cfg.Runs.Get(ctx, name)
 	if err != nil {
-		finish(crewkubev1alpha1.RunFailed, nil, protocol.Internal, errCodeRunStore)
+		finish(crewkubev1beta1.RunFailed, nil, protocol.Internal, errCodeRunStore)
 		return
 	}
 	if err := g.resumeFrom(ctx, current, stored); err != nil {
-		finish(crewkubev1alpha1.RunFailed, nil, protocol.ResumeUnsupported, err.Error())
+		finish(crewkubev1beta1.RunFailed, nil, protocol.ResumeUnsupported, err.Error())
 		return
 	}
 	s := stored.Spec
 	iface := protocol.Interface{Name: s.Interface, Version: s.Version}
 	code, answered := "OK", http.StatusOK
 	defer func() { g.audit(iface, s.Caller, current, answered, code, time.Since(start)) }()
-	_ = current.stored.write(ctx, g.cfg.Runs, &crewkubev1alpha1.TimelineEntry{Phase: crewkubev1alpha1.RunRunning},
-		map[string]any{fieldPhase: crewkubev1alpha1.RunRunning, "pod": g.cfg.Pod, "revision": g.cfg.Revision, "startTime": metav1.Now()})
+	_ = current.stored.write(ctx, g.cfg.Runs, &crewkubev1beta1.TimelineEntry{Phase: crewkubev1beta1.RunRunning},
+		map[string]any{fieldPhase: crewkubev1beta1.RunRunning, "pod": g.cfg.Pod, "revision": g.cfg.Revision, "startTime": metav1.Now()})
 
 	sc, ok := g.interfaces[iface]
 	current.user, current.userIssuer, current.caller = s.User, s.UserIssuer, s.Caller
@@ -367,7 +367,7 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 	in, err := parseBudget(s.Budget)
 	if !ok || err != nil {
 		code, answered = protocol.InvalidInput, http.StatusBadRequest
-		finish(crewkubev1alpha1.RunFailed, nil, code, "the interface or budget is no longer valid")
+		finish(crewkubev1beta1.RunFailed, nil, code, "the interface or budget is no longer valid")
 		return
 	}
 	current.budget = g.newRunBudget(in)
@@ -383,31 +383,31 @@ func (g *Gate) runAsync(ctx context.Context, name string) {
 	switch {
 	case errors.Is(context.Cause(runCtx), errCancelled):
 		code, answered = "Cancelled", http.StatusOK
-		finish(crewkubev1alpha1.RunCancelled, nil, "Cancelled", "the caller cancelled the run")
+		finish(crewkubev1beta1.RunCancelled, nil, "Cancelled", "the caller cancelled the run")
 	case res.notStarted:
 		// The runner never saw the run (it is stopping or not up yet): back into the queue for another replica.
 		code, answered = "Requeued", http.StatusServiceUnavailable
-		_ = g.cfg.Runs.PatchStatus(ctx, name, map[string]any{fieldPhase: crewkubev1alpha1.RunAccepted})
-		if err := g.cfg.Runs.SetPhase(ctx, name, "", crewkubev1alpha1.RunAccepted, nil); err != nil {
-			finish(crewkubev1alpha1.RunInterrupted, nil, "Interrupted", "the runner was not reachable")
+		_ = g.cfg.Runs.PatchStatus(ctx, name, map[string]any{fieldPhase: crewkubev1beta1.RunAccepted})
+		if err := g.cfg.Runs.SetPhase(ctx, name, "", crewkubev1beta1.RunAccepted, nil); err != nil {
+			finish(crewkubev1beta1.RunInterrupted, nil, "Interrupted", "the runner was not reachable")
 		}
 	case res.broken:
 		code, answered = protocol.Internal, http.StatusInternalServerError
-		finish(crewkubev1alpha1.RunInterrupted, nil, "Interrupted", res.detail)
+		finish(crewkubev1beta1.RunInterrupted, nil, "Interrupted", res.detail)
 	case res.code != "":
 		code, answered = res.code, res.status
-		finish(crewkubev1alpha1.RunFailed, nil, res.code, res.detail)
+		finish(crewkubev1beta1.RunFailed, nil, res.code, res.detail)
 	case len(res.output) > maxRunBytes:
 		code, answered = protocol.PayloadTooLarge, http.StatusRequestEntityTooLarge
-		finish(crewkubev1alpha1.RunFailed, nil, code, "an async run's output is at most 256 KiB")
+		finish(crewkubev1beta1.RunFailed, nil, code, "an async run's output is at most 256 KiB")
 	default:
-		finish(crewkubev1alpha1.RunSucceeded, res.output, "", "")
+		finish(crewkubev1beta1.RunSucceeded, res.output, "", "")
 	}
 }
 
 // watchCancel stops the run when its caller requests cancellation, which may arrive at any replica.
 func (g *Gate) watchCancel(ctx context.Context, name string, cancel context.CancelCauseFunc) {
-	g.followRun(ctx, name, func(r *crewkubev1alpha1.AgentRun) bool {
+	g.followRun(ctx, name, func(r *crewkubev1beta1.AgentRun) bool {
 		if r.Spec.CancelRequested {
 			cancel(errCancelled)
 		}
@@ -417,7 +417,7 @@ func (g *Gate) watchCancel(ctx context.Context, name string, cancel context.Canc
 
 // followRun calls changed with the stored run and then with every change to it, until changed answers
 // true, the run is gone, or ctx ends. A watch that ends or fails starts again from a fresh read.
-func (g *Gate) followRun(ctx context.Context, name string, changed func(*crewkubev1alpha1.AgentRun) bool) {
+func (g *Gate) followRun(ctx context.Context, name string, changed func(*crewkubev1beta1.AgentRun) bool) {
 	for ctx.Err() == nil {
 		r, err := g.cfg.Runs.Get(ctx, name)
 		if errors.Is(err, errRunNotFound) {
@@ -480,7 +480,7 @@ func (g *Gate) Interrupt(ctx context.Context) {
 
 // interruptOwn marks the runs this Pod claimed before the gate restarted as Interrupted.
 func (g *Gate) interruptOwn(ctx context.Context, detail string) {
-	running, err := g.cfg.Runs.List(ctx, crewkubev1alpha1.RunLabelAgent+"="+g.cfg.Agent.Agent.Name+","+RunLabelPhase+"=Running")
+	running, err := g.cfg.Runs.List(ctx, crewkubev1beta1.RunLabelAgent+"="+g.cfg.Agent.Agent.Name+","+RunLabelPhase+"=Running")
 	if err != nil {
 		slog.Warn("async runs not listed", "error", err)
 		return
@@ -493,41 +493,41 @@ func (g *Gate) interruptOwn(ctx context.Context, detail string) {
 }
 
 func (g *Gate) markInterrupted(ctx context.Context, name string, a *asyncRun, detail string) {
-	phase := crewkubev1alpha1.RunInterrupted
-	_ = a.write(ctx, g.cfg.Runs, &crewkubev1alpha1.TimelineEntry{Phase: phase}, map[string]any{fieldPhase: phase,
-		fieldCompletion: metav1.Now(), fieldError: crewkubev1alpha1.RunError{Code: string(phase), Detail: detail}})
+	phase := crewkubev1beta1.RunInterrupted
+	_ = a.write(ctx, g.cfg.Runs, &crewkubev1beta1.TimelineEntry{Phase: phase}, map[string]any{fieldPhase: phase,
+		fieldCompletion: metav1.Now(), fieldError: crewkubev1beta1.RunError{Code: string(phase), Detail: detail}})
 	_ = g.cfg.Runs.SetPhase(ctx, name, "", phase, nil)
 }
 
 // runView is the answer of GET /v1/runs/{id}.
 type runView struct {
 	runRef
-	Interface      string                                       `json:"interface"`
-	Version        string                                       `json:"version"`
-	Output         json.RawMessage                              `json:"output,omitempty"`
-	Error          *crewkubev1alpha1.RunError                   `json:"error,omitempty"`
-	Timeline       []crewkubev1alpha1.TimelineEntry             `json:"timeline,omitempty"`
-	Approvals      map[string]crewkubev1alpha1.ToolCallApproval `json:"approvals,omitempty"`
-	CreatedAt      metav1.Time                                  `json:"createdAt"`
-	CompletionTime *metav1.Time                                 `json:"completionTime,omitempty"`
-	Revision       string                                       `json:"revision,omitempty"`
+	Interface      string                                      `json:"interface"`
+	Version        string                                      `json:"version"`
+	Output         json.RawMessage                             `json:"output,omitempty"`
+	Error          *crewkubev1beta1.RunError                   `json:"error,omitempty"`
+	Timeline       []crewkubev1beta1.TimelineEntry             `json:"timeline,omitempty"`
+	Approvals      map[string]crewkubev1beta1.ToolCallApproval `json:"approvals,omitempty"`
+	CreatedAt      metav1.Time                                 `json:"createdAt"`
+	CompletionTime *metav1.Time                                `json:"completionTime,omitempty"`
+	Revision       string                                      `json:"revision,omitempty"`
 }
 
 // ownRun authenticates the caller and reads the run it names. Another caller's run, or another user's,
 // is NotFound, like a run that does not exist.
-func (g *Gate) ownRun(w http.ResponseWriter, r *http.Request, id string) *crewkubev1alpha1.AgentRun {
+func (g *Gate) ownRun(w http.ResponseWriter, r *http.Request, id string) *crewkubev1beta1.AgentRun {
 	run, _ := g.findRun(w, r, id, false)
 	return run
 }
 
 // findRun is ownRun that, with approvers, also serves an approver of one of the run's waiting tool calls.
-func (g *Gate) findRun(w http.ResponseWriter, r *http.Request, id string, approvers bool) (*crewkubev1alpha1.AgentRun, string) {
+func (g *Gate) findRun(w http.ResponseWriter, r *http.Request, id string, approvers bool) (*crewkubev1beta1.AgentRun, string) {
 	subject, refused := g.authenticate(r)
 	if refused != "" {
 		protocol.WriteProblem(w, http.StatusUnauthorized, protocol.Unauthenticated, refused)
 		return nil, ""
 	}
-	notFound := func() (*crewkubev1alpha1.AgentRun, string) {
+	notFound := func() (*crewkubev1beta1.AgentRun, string) {
 		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "unknown run")
 		return nil, ""
 	}
@@ -555,17 +555,17 @@ func (g *Gate) findRun(w http.ResponseWriter, r *http.Request, id string, approv
 	return run, subject
 }
 
-func phaseOf(run *crewkubev1alpha1.AgentRun) crewkubev1alpha1.RunPhase {
-	if p := crewkubev1alpha1.RunPhase(run.Labels[RunLabelPhase]); p.Finished() {
+func phaseOf(run *crewkubev1beta1.AgentRun) crewkubev1beta1.RunPhase {
+	if p := crewkubev1beta1.RunPhase(run.Labels[RunLabelPhase]); p.Finished() {
 		return p
 	}
 	if run.Status.Phase != "" {
 		return run.Status.Phase
 	}
-	return crewkubev1alpha1.RunAccepted
+	return crewkubev1beta1.RunAccepted
 }
 
-func viewOf(run *crewkubev1alpha1.AgentRun) runView {
+func viewOf(run *crewkubev1beta1.AgentRun) runView {
 	v := runView{RunID: run.Name, Status: phaseOf(run), Interface: run.Spec.Interface,
 		Version: run.Spec.Version, Error: run.Status.Error, Timeline: run.Status.Timeline,
 		CreatedAt: run.CreationTimestamp, CompletionTime: run.Status.CompletionTime, Revision: run.Status.Revision,
@@ -602,7 +602,7 @@ func (g *Gate) listRuns(w http.ResponseWriter, r *http.Request) {
 	}
 	views := []runView{}
 	if g.cfg.Runs != nil {
-		metas, err := g.cfg.Runs.List(r.Context(), crewkubev1alpha1.RunLabelAgent+"="+g.cfg.Agent.Agent.Name)
+		metas, err := g.cfg.Runs.List(r.Context(), crewkubev1beta1.RunLabelAgent+"="+g.cfg.Agent.Agent.Name)
 		if err != nil {
 			protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.Internal, errCodeRunStore)
 			return
@@ -632,7 +632,7 @@ func (g *Gate) runEvents(w http.ResponseWriter, r *http.Request) {
 	sent, _ := strconv.Atoi(r.Header.Get("Last-Event-ID"))
 	sent = max(sent, 0)
 	stream := &callerStream{w: w}
-	emit := func(run *crewkubev1alpha1.AgentRun) bool {
+	emit := func(run *crewkubev1beta1.AgentRun) bool {
 		for ; sent < len(run.Status.Timeline); sent++ {
 			b, _ := json.Marshal(run.Status.Timeline[sent])
 			stream.event("timeline", strconv.Itoa(sent+1), b)
@@ -679,12 +679,12 @@ func (g *Gate) cancelRun(w http.ResponseWriter, r *http.Request) {
 	phase := phaseOf(run)
 	switch {
 	case phase.Finished():
-	case phase == crewkubev1alpha1.RunAccepted &&
-		g.cfg.Runs.SetPhase(ctx, id, run.ResourceVersion, crewkubev1alpha1.RunCancelled, nil) == nil:
-		phase = crewkubev1alpha1.RunCancelled
+	case phase == crewkubev1beta1.RunAccepted &&
+		g.cfg.Runs.SetPhase(ctx, id, run.ResourceVersion, crewkubev1beta1.RunCancelled, nil) == nil:
+		phase = crewkubev1beta1.RunCancelled
 		_ = g.cfg.Runs.PatchStatus(ctx, id, map[string]any{fieldPhase: phase, fieldCompletion: metav1.Now(),
-			fieldError:    crewkubev1alpha1.RunError{Code: string(phase), Detail: "the caller cancelled the run"},
-			fieldTimeline: []crewkubev1alpha1.TimelineEntry{{Time: metav1.Now(), Phase: phase}}})
+			fieldError:    crewkubev1beta1.RunError{Code: string(phase), Detail: "the caller cancelled the run"},
+			fieldTimeline: []crewkubev1beta1.TimelineEntry{{Time: metav1.Now(), Phase: phase}}})
 	default: // running, or claimed meanwhile
 		if err := g.cfg.Runs.RequestCancel(ctx, id); err != nil {
 			protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.Internal, errCodeRunStore)

@@ -22,7 +22,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 func TestKubeRunStoreWatch(t *testing.T) {
@@ -35,7 +35,7 @@ func TestKubeRunStoreWatch(t *testing.T) {
 	t.Cleanup(srv.Close)
 	s := &kubeRunStore{client: srv.Client(), base: srv.URL + "/agentruns"}
 	var seen []string
-	collect := func(r *crewkubev1alpha1.AgentRun) bool {
+	collect := func(r *crewkubev1beta1.AgentRun) bool {
 		seen = append(seen, r.ResourceVersion)
 		return r.Spec.CancelRequested
 	}

@@ -43,7 +43,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/controller"
 	crewkubewebhook "github.com/crewkube/crewkube/internal/webhook"
 	// +kubebuilder:scaffold:imports
@@ -57,7 +57,7 @@ var (
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
-	utilruntime.Must(crewkubev1alpha1.AddToScheme(scheme))
+	utilruntime.Must(crewkubev1beta1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 

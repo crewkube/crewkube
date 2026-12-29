@@ -24,7 +24,7 @@ spec:
     - jsonPath: .metadata.creationTimestamp
       name: Age
       type: date
-    name: v1alpha1
+    name: v1beta1
     schema:
       openAPIV3Schema:
         description: AgentProfile is a team's defaults for its Agents' model, runner,
@@ -148,17 +148,17 @@ spec:
                 - provider
                 type: object
               runner:
-                description: Runner selects the harness that runs the agent.
+                description: 'Runner is a custom runner: an image that implements
+                  the runtime contract (0002).'
                 properties:
-                  harness:
-                    description: 'Harness is the runner''s name: nano, the built-in
-                      runner. A custom runner keeps it and sets Image.'
-                    maxLength: 63
-                    type: string
                   image:
-                    description: Image overrides the runner image.
+                    description: Image of the runner, in place of the built-in runner
+                      nano.
                     maxLength: 512
+                    minLength: 1
                     type: string
+                required:
+                - image
                 type: object
               workload:
                 description: Workload sets the mode, replicas, and compute resources.

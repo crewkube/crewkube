@@ -29,7 +29,7 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
@@ -237,18 +237,18 @@ func taskOf(v *runView) *a2a.Task {
 	t := &a2a.Task{ID: a2a.TaskID(v.RunID), ContextID: v.RunID}
 	text := func(s string) *a2a.Message { return a2a.NewMessage(a2a.MessageRoleAgent, a2a.NewTextPart(s)) }
 	switch v.Status {
-	case crewkubev1alpha1.RunAccepted, "":
+	case crewkubev1beta1.RunAccepted, "":
 		t.Status.State = a2a.TaskStateSubmitted
-	case crewkubev1alpha1.RunRunning:
+	case crewkubev1beta1.RunRunning:
 		t.Status.State = a2a.TaskStateWorking
-	case crewkubev1alpha1.RunAwaitingApproval:
+	case crewkubev1beta1.RunAwaitingApproval:
 		t.Status = a2a.TaskStatus{State: a2a.TaskStateWorking, Message: text("waiting for an approval of a tool call")}
-	case crewkubev1alpha1.RunSucceeded:
+	case crewkubev1beta1.RunSucceeded:
 		var out any
 		_ = json.Unmarshal(v.Output, &out)
 		t.Status.State = a2a.TaskStateCompleted
 		t.Artifacts = []*a2a.Artifact{{ID: keyOutput, Name: keyOutput, Parts: a2a.ContentParts{a2a.NewDataPart(out)}}}
-	case crewkubev1alpha1.RunCancelled:
+	case crewkubev1beta1.RunCancelled:
 		t.Status.State = a2a.TaskStateCanceled
 	default: // Failed, Interrupted
 		detail := string(v.Status)
@@ -268,7 +268,7 @@ func (s *a2aServer) CancelTask(ctx context.Context, req *a2a.CancelTaskRequest) 
 	}
 	var ref runRef
 	_ = json.Unmarshal(rec.Body.Bytes(), &ref)
-	if ref.Status.Finished() && ref.Status != crewkubev1alpha1.RunCancelled {
+	if ref.Status.Finished() && ref.Status != crewkubev1beta1.RunCancelled {
 		return nil, a2a.NewError(a2a.ErrTaskNotCancelable, "the task has ended: "+string(ref.Status))
 	}
 	return s.GetTask(ctx, &a2a.GetTaskRequest{ID: req.ID})

@@ -28,7 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 const commandEval = "eval"
@@ -40,7 +40,7 @@ const (
 	exitError  = 2
 )
 
-var evaluations = crewkubev1alpha1.GroupVersion.WithResource("agentevaluations")
+var evaluations = crewkubev1beta1.GroupVersion.WithResource("agentevaluations")
 
 // evalRun requests a new run with the annotation crewkube.com/run-requested and, with --wait, follows it.
 func evalRun(ctx context.Context, o *options, stdout io.Writer) (int, error) {
@@ -68,7 +68,7 @@ func evalRun(ctx context.Context, o *options, stdout io.Writer) (int, error) {
 		if err != nil {
 			return exitError, err
 		}
-		var ev crewkubev1alpha1.AgentEvaluation
+		var ev crewkubev1beta1.AgentEvaluation
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &ev); err != nil {
 			return exitError, err
 		}
@@ -85,7 +85,7 @@ func evalRun(ctx context.Context, o *options, stdout io.Writer) (int, error) {
 
 // evalResult prints a run that started at or after requested, or one the evaluation could not start, and
 // answers its exit code.
-func evalResult(ev *crewkubev1alpha1.AgentEvaluation, requested time.Time, stdout io.Writer) (int, bool) {
+func evalResult(ev *crewkubev1beta1.AgentEvaluation, requested time.Time, stdout io.Writer) (int, bool) {
 	s := ev.Status
 	var reason, msg string
 	for _, c := range s.Conditions {
@@ -95,9 +95,9 @@ func evalResult(ev *crewkubev1alpha1.AgentEvaluation, requested time.Time, stdou
 	}
 	fresh := s.StartTime != nil && !s.StartTime.Time.Before(requested)
 	// An evaluation that cannot start (missing target, invalid case) ends Error without a new run.
-	refused := s.Phase == crewkubev1alpha1.EvaluationError && reason != "EvaluationError" &&
+	refused := s.Phase == crewkubev1beta1.EvaluationError && reason != "EvaluationError" &&
 		s.ObservedGeneration == ev.Generation
-	ended := fresh && s.Phase != crewkubev1alpha1.EvaluationRunning && s.Phase != ""
+	ended := fresh && s.Phase != crewkubev1beta1.EvaluationRunning && s.Phase != ""
 	if !ended && !refused {
 		return 0, false
 	}
@@ -106,9 +106,9 @@ func evalResult(ev *crewkubev1alpha1.AgentEvaluation, requested time.Time, stdou
 		_, _ = fmt.Fprintf(stdout, "  case %s: %s\n", f.Case, f.Reason)
 	}
 	switch s.Phase {
-	case crewkubev1alpha1.EvaluationPassed:
+	case crewkubev1beta1.EvaluationPassed:
 		return exitPassed, true
-	case crewkubev1alpha1.EvaluationFailed:
+	case crewkubev1beta1.EvaluationFailed:
 		return exitFailed, true
 	}
 	return exitError, true

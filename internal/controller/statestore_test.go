@@ -28,11 +28,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 )
 
 // fakeProbe stands in for a Redis server: a store whose URL names "open" lets its credential reach every key.
-func fakeProbe(_ context.Context, s *crewkubev1alpha1.StateStore, password string) (string, string, bool) {
+func fakeProbe(_ context.Context, s *crewkubev1beta1.StateStore, password string) (string, string, bool) {
 	if password != "store-password" {
 		return "StoreAccessDenied", "wrong password", false
 	}
@@ -43,11 +43,11 @@ func fakeProbe(_ context.Context, s *crewkubev1alpha1.StateStore, password strin
 }
 
 var _ = Describe("StateStores", func() {
-	store := func(ns, name, url string) *crewkubev1alpha1.StateStore {
-		return &crewkubev1alpha1.StateStore{Namespace: ns, Name: name,
-			Spec: crewkubev1alpha1.StateStoreSpec{Type: crewkubev1alpha1.StateStoreRedis, URL: url,
-				CredentialRef: crewkubev1alpha1.SecretKeyRef{Name: "redis", Key: "password"},
-				Serves:        []crewkubev1alpha1.StatePurpose{crewkubev1alpha1.PurposeSessions}}}
+	store := func(ns, name, url string) *crewkubev1beta1.StateStore {
+		return &crewkubev1beta1.StateStore{Namespace: ns, Name: name,
+			Spec: crewkubev1beta1.StateStoreSpec{Type: crewkubev1beta1.StateStoreRedis, URL: url,
+				CredentialRef: crewkubev1beta1.SecretKeyRef{Name: "redis", Key: "password"},
+				Serves:        []crewkubev1beta1.StatePurpose{crewkubev1beta1.PurposeSessions}}}
 	}
 	secret := func(ns, usableBy string) *corev1.Secret {
 		return &corev1.Secret{Namespace: ns, Name: "redis",
@@ -56,7 +56,7 @@ var _ = Describe("StateStores", func() {
 	}
 	ready := func(ns, name string) func() string {
 		return func() string {
-			var s crewkubev1alpha1.StateStore
+			var s crewkubev1beta1.StateStore
 			if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &s); err != nil {
 				return err.Error()
 			}
@@ -75,7 +75,7 @@ var _ = Describe("StateStores", func() {
 		Eventually(ready(ns, "first")).Should(Equal("True/Ready"))
 
 		empty := store(ns, "empty", "redis://redis.data.svc:6379")
-		empty.Spec.Serves = []crewkubev1alpha1.StatePurpose{}
+		empty.Spec.Serves = []crewkubev1beta1.StatePurpose{}
 		Expect(k8sClient.Create(ctx, empty)).NotTo(Succeed(), "serves needs at least one purpose")
 
 		other := newNamespace()
@@ -91,26 +91,26 @@ var _ = Describe("StateStores", func() {
 
 	It("admits an s3 store only for artifacts, with an access key and a bucket", func() {
 		ns := newNamespace()
-		s3 := func(change func(*crewkubev1alpha1.StateStoreSpec)) *crewkubev1alpha1.StateStore {
+		s3 := func(change func(*crewkubev1beta1.StateStoreSpec)) *crewkubev1beta1.StateStore {
 			s := store(ns, "files", "https://s3.example.com/agents")
-			s.Spec.Type, s.Spec.Username, s.Spec.PresignedURLs = crewkubev1alpha1.StateStoreS3, "AKIA", true
-			s.Spec.Serves = []crewkubev1alpha1.StatePurpose{crewkubev1alpha1.PurposeArtifacts}
+			s.Spec.Type, s.Spec.Username, s.Spec.PresignedURLs = crewkubev1beta1.StateStoreS3, "AKIA", true
+			s.Spec.Serves = []crewkubev1beta1.StatePurpose{crewkubev1beta1.PurposeArtifacts}
 			change(&s.Spec)
 			return s
 		}
-		Expect(k8sClient.Create(ctx, s3(func(*crewkubev1alpha1.StateStoreSpec) {}))).To(Succeed())
-		for why, change := range map[string]func(*crewkubev1alpha1.StateStoreSpec){
-			"no bucket":     func(s *crewkubev1alpha1.StateStoreSpec) { s.URL = "https://s3.example.com" },
-			"no access key": func(s *crewkubev1alpha1.StateStoreSpec) { s.Username = "" },
-			"more purposes": func(s *crewkubev1alpha1.StateStoreSpec) {
-				s.Serves = append(s.Serves, crewkubev1alpha1.PurposeRuns)
+		Expect(k8sClient.Create(ctx, s3(func(*crewkubev1beta1.StateStoreSpec) {}))).To(Succeed())
+		for why, change := range map[string]func(*crewkubev1beta1.StateStoreSpec){
+			"no bucket":     func(s *crewkubev1beta1.StateStoreSpec) { s.URL = "https://s3.example.com" },
+			"no access key": func(s *crewkubev1beta1.StateStoreSpec) { s.Username = "" },
+			"more purposes": func(s *crewkubev1beta1.StateStoreSpec) {
+				s.Serves = append(s.Serves, crewkubev1beta1.PurposeRuns)
 			},
-			"artifacts on redis": func(s *crewkubev1alpha1.StateStoreSpec) {
-				s.Type, s.URL, s.PresignedURLs = crewkubev1alpha1.StateStoreRedis, "redis://redis.data.svc:6379", false
+			"artifacts on redis": func(s *crewkubev1beta1.StateStoreSpec) {
+				s.Type, s.URL, s.PresignedURLs = crewkubev1beta1.StateStoreRedis, "redis://redis.data.svc:6379", false
 			},
-			"presigned on redis": func(s *crewkubev1alpha1.StateStoreSpec) {
-				s.Type, s.URL, s.Serves = crewkubev1alpha1.StateStoreRedis, "redis://redis.data.svc:6379",
-					[]crewkubev1alpha1.StatePurpose{crewkubev1alpha1.PurposeSessions}
+			"presigned on redis": func(s *crewkubev1beta1.StateStoreSpec) {
+				s.Type, s.URL, s.Serves = crewkubev1beta1.StateStoreRedis, "redis://redis.data.svc:6379",
+					[]crewkubev1beta1.StatePurpose{crewkubev1beta1.PurposeSessions}
 			},
 		} {
 			Expect(k8sClient.Create(ctx, s3(change))).NotTo(Succeed(), why)
@@ -122,7 +122,7 @@ var _ = Describe("StateStores", func() {
 		Expect(k8sClient.Create(ctx, secret(ns, "statestore/down"))).To(Succeed())
 		Expect(k8sClient.Create(ctx, store(ns, "down", "redis://down.data.svc:6379"))).To(Succeed())
 		r := &StateStoreReconciler{Client: k8sClient, APIReader: k8sClient,
-			Probe: func(context.Context, *crewkubev1alpha1.StateStore, string) (string, string, bool) {
+			Probe: func(context.Context, *crewkubev1beta1.StateStore, string) (string, string, bool) {
 				return reasonStoreUnreachable, "connection refused", false
 			}}
 		// The running manager updates the same status, so a call may meet a conflict.
@@ -142,7 +142,7 @@ var _ = Describe("StateStores", func() {
 		Eventually(ready(ns, "a")).Should(Equal("False/StoreConflict"))
 		Consistently(ready(ns, "b"), 2*time.Second).Should(Equal("True/Ready"))
 
-		var a crewkubev1alpha1.StateStore
+		var a crewkubev1beta1.StateStore
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "a"}, &a)).To(Succeed())
 		Expect(a.Status.Serves).To(BeEmpty())
 		Expect(meta.FindStatusCondition(a.Status.Conditions, condReady).Message).To(ContainSubstring("served by StateStore b"))

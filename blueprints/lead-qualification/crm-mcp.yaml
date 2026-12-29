@@ -82,7 +82,7 @@ spec:
       targetPort: 8080
 ---
 # Agents reach the CRM only through this ToolProvider; the gate discovers its tools.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ToolProvider
 metadata:
   name: crm

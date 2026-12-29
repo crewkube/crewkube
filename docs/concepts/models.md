@@ -15,7 +15,7 @@
 A **ModelProvider** connects a namespace to one model service. Agents name it in `model.provider`:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: anthropic
@@ -93,7 +93,7 @@ For a provider with a key or outside the cluster, CrewKube generates a small **m
 The built-in gateway only forwards. For shared quotas across teams, model aliases, fallback between providers, translation between APIs, exact cost, or providers that sign requests such as Bedrock, run an existing model gateway and point a model provider at it:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: gateway
@@ -112,7 +112,7 @@ CrewKube works with any gateway that offers the OpenAI-compatible API, answers `
 The built-in runner works with any OpenAI-compatible server, so a model running inside your cluster works like a hosted one:
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
   name: local

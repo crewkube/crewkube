@@ -6,7 +6,7 @@ metadata:
 ---
 # Decides the next step for a shipment that did not go as planned. The order system acts on the
 # decision: it reships, emails the customer, waits, or opens a case for the logistics team.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: shipment-exceptions

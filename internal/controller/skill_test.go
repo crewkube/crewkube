@@ -25,14 +25,14 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
 
-func testSkill() *crewkubev1alpha1.Skill {
-	return &crewkubev1alpha1.Skill{
+func testSkill() *crewkubev1beta1.Skill {
+	return &crewkubev1beta1.Skill{
 		Name: "incident-triage", Namespace: "shop",
-		Spec: crewkubev1alpha1.SkillSpec{
+		Spec: crewkubev1beta1.SkillSpec{
 			Description:  "Triage an incident.",
 			Instructions: "Rate the severity with severity-scale.md.",
 			Files:        map[string]string{"severity-scale.md": "critical: outage", "references/api.md": "GET /x"},
@@ -57,7 +57,7 @@ func TestCheckSkill(t *testing.T) {
 		"too large":        {"s", map[string]string{"big.md": strings.Repeat("x", 300<<10)}, "at most 262144"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			spec := &crewkubev1alpha1.SkillSpec{Description: "d", Instructions: "i", Files: tc.files}
+			spec := &crewkubev1beta1.SkillSpec{Description: "d", Instructions: "i", Files: tc.files}
 			got := checkSkill(tc.skill, spec)
 			if tc.want == "" && got != "" || tc.want != "" && !strings.Contains(got, tc.want) {
 				t.Errorf("got %q, want %q", got, tc.want)
@@ -85,8 +85,8 @@ func TestSkillFilesAndDigest(t *testing.T) {
 
 func TestEffectiveSkills(t *testing.T) {
 	a := testAgent()
-	a.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: "incident-triage"}}
-	skills := map[string]*crewkubev1alpha1.Skill{"incident-triage": testSkill()}
+	a.Spec.Skills = []crewkubev1beta1.SkillRef{{Name: "incident-triage"}}
+	skills := map[string]*crewkubev1beta1.Skill{"incident-triage": testSkill()}
 	e, err := effectiveConfig(a, testProvider(), &references{skills: skills}, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -114,34 +114,34 @@ func TestEffectiveSkills(t *testing.T) {
 
 	changed := testSkill()
 	changed.Spec.Instructions = "New steps."
-	e2, _ := effectiveConfig(a, testProvider(), &references{skills: map[string]*crewkubev1alpha1.Skill{"incident-triage": changed}}, "r")
+	e2, _ := effectiveConfig(a, testProvider(), &references{skills: map[string]*crewkubev1beta1.Skill{"incident-triage": changed}}, "r")
 	if e2.digest == e.digest {
 		t.Error("a changed skill must roll the agent out")
 	}
 
 	for name, tc := range map[string]struct {
-		change func(*crewkubev1alpha1.Agent, *crewkubev1alpha1.Skill) map[string]*crewkubev1alpha1.Skill
+		change func(*crewkubev1beta1.Agent, *crewkubev1beta1.Skill) map[string]*crewkubev1beta1.Skill
 		reason string
 	}{
-		"missing skill": {func(_ *crewkubev1alpha1.Agent, _ *crewkubev1alpha1.Skill) map[string]*crewkubev1alpha1.Skill {
+		"missing skill": {func(_ *crewkubev1beta1.Agent, _ *crewkubev1beta1.Skill) map[string]*crewkubev1beta1.Skill {
 			return nil
 		}, "SkillNotFound"},
-		"invalid skill": {func(_ *crewkubev1alpha1.Agent, s *crewkubev1alpha1.Skill) map[string]*crewkubev1alpha1.Skill {
+		"invalid skill": {func(_ *crewkubev1beta1.Agent, s *crewkubev1beta1.Skill) map[string]*crewkubev1beta1.Skill {
 			s.Spec.Files["../x"] = ""
-			return map[string]*crewkubev1alpha1.Skill{s.Name: s}
+			return map[string]*crewkubev1beta1.Skill{s.Name: s}
 		}, "SkillNotReady"},
-		"required tool": {func(_ *crewkubev1alpha1.Agent, s *crewkubev1alpha1.Skill) map[string]*crewkubev1alpha1.Skill {
-			s.Spec.Requires = &crewkubev1alpha1.SkillRequirements{Tools: []string{"summarizeLogs"}}
-			return map[string]*crewkubev1alpha1.Skill{s.Name: s}
+		"required tool": {func(_ *crewkubev1beta1.Agent, s *crewkubev1beta1.Skill) map[string]*crewkubev1beta1.Skill {
+			s.Spec.Requires = &crewkubev1beta1.SkillRequirements{Tools: []string{"summarizeLogs"}}
+			return map[string]*crewkubev1beta1.Skill{s.Name: s}
 		}, "SkillToolMissing"},
-		"scripts": {func(_ *crewkubev1alpha1.Agent, s *crewkubev1alpha1.Skill) map[string]*crewkubev1alpha1.Skill {
+		"scripts": {func(_ *crewkubev1beta1.Agent, s *crewkubev1beta1.Skill) map[string]*crewkubev1beta1.Skill {
 			s.Spec.Files["scripts/run.sh"] = "echo"
-			return map[string]*crewkubev1alpha1.Skill{s.Name: s}
+			return map[string]*crewkubev1beta1.Skill{s.Name: s}
 		}, "UnsupportedCapability"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			agent := testAgent()
-			agent.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: "incident-triage"}}
+			agent.Spec.Skills = []crewkubev1beta1.SkillRef{{Name: "incident-triage"}}
 			_, err := effectiveConfig(agent, testProvider(), &references{skills: tc.change(agent, testSkill())}, "r")
 			var invalid *invalidSpec
 			if !errors.As(err, &invalid) || invalid.reason != tc.reason {
@@ -156,7 +156,7 @@ func TestEffectiveSkills(t *testing.T) {
 	s := testSkill()
 	s.Spec.Files["scripts/run.sh"] = "echo"
 	a.Spec.Skills[0].IgnoreScripts = true
-	e3, err := effectiveConfig(a, testProvider(), &references{skills: map[string]*crewkubev1alpha1.Skill{s.Name: s}}, "r")
+	e3, err := effectiveConfig(a, testProvider(), &references{skills: map[string]*crewkubev1beta1.Skill{s.Name: s}}, "r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,14 +170,14 @@ func TestEffectiveSkills(t *testing.T) {
 const testOCIDigest = "sha256:0f3a000000000000000000000000000000000000000000000000000000000001"
 
 // ociTestSkill is an OCI skill as the Skill reconciler reports it once fetched.
-func ociTestSkill() *crewkubev1alpha1.Skill {
-	return &crewkubev1alpha1.Skill{
+func ociTestSkill() *crewkubev1beta1.Skill {
+	return &crewkubev1beta1.Skill{
 		Name: "runbook", Namespace: "shop", Generation: 1,
-		Spec: crewkubev1alpha1.SkillSpec{Source: &crewkubev1alpha1.SkillSource{OCI: crewkubev1alpha1.OCIArtifact{
+		Spec: crewkubev1beta1.SkillSpec{Source: &crewkubev1beta1.SkillSource{OCI: crewkubev1beta1.OCIArtifact{
 			Reference: "registry.skills.svc:5000/team/runbook@" + testOCIDigest, PlainHTTP: true,
 			PullSecretRef: &corev1.LocalObjectReference{Name: "pull"},
 		}}},
-		Status: crewkubev1alpha1.SkillStatus{
+		Status: crewkubev1beta1.SkillStatus{
 			ObservedGeneration: 1, Source: "oci", Description: "Follow the runbook.", Digest: testOCIDigest,
 			Files: []string{"SKILL.md", "ref.md", "scripts/x.sh"}, Scripts: true,
 			Conditions: []metav1.Condition{{Type: condReady, Status: metav1.ConditionTrue, Reason: condReady}},
@@ -187,8 +187,8 @@ func ociTestSkill() *crewkubev1alpha1.Skill {
 
 func TestEffectiveOCISkills(t *testing.T) {
 	a := testAgent()
-	a.Spec.Skills = []crewkubev1alpha1.SkillRef{{Name: "incident-triage"}, {Name: "runbook", IgnoreScripts: true}}
-	skills := map[string]*crewkubev1alpha1.Skill{"incident-triage": testSkill(), "runbook": ociTestSkill()}
+	a.Spec.Skills = []crewkubev1beta1.SkillRef{{Name: "incident-triage"}, {Name: "runbook", IgnoreScripts: true}}
+	skills := map[string]*crewkubev1beta1.Skill{"incident-triage": testSkill(), "runbook": ociTestSkill()}
 	e, err := effectiveConfig(a, testProvider(), &references{skills: skills}, "r")
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestEffectiveOCISkills(t *testing.T) {
 
 	notReady := ociTestSkill()
 	notReady.Status.Conditions[0].Status, notReady.Status.Conditions[0].Message = metav1.ConditionFalse, "cannot fetch"
-	_, err = effectiveConfig(a, testProvider(), &references{skills: map[string]*crewkubev1alpha1.Skill{
+	_, err = effectiveConfig(a, testProvider(), &references{skills: map[string]*crewkubev1beta1.Skill{
 		"incident-triage": testSkill(), "runbook": notReady}}, "r")
 	var invalid *invalidSpec
 	if !errors.As(err, &invalid) || invalid.reason != "SkillNotReady" || !strings.Contains(invalid.message, "cannot fetch") {

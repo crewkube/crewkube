@@ -7,7 +7,7 @@ Interfaces are the operations callers can invoke. Each has a name, a version, a 
 The agent now summarizes support tickets. Its `callers` move onto the interface:
 
 ```yaml title="hello.yaml"
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: hello
@@ -70,7 +70,7 @@ A **decision interface** answers with exactly one option from a fixed list. You 
 The agent gets a second interface, `route`, next to `summarize`:
 
 ```yaml title="hello.yaml"
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: hello

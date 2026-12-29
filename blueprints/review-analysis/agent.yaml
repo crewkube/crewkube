@@ -6,7 +6,7 @@ metadata:
 ---
 # Rates the sentiment of a review. A decision interface counts every answer in the metric
 # crewkube_decisions_total{decision}, so the sentiment trend is on a dashboard without extra code.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: review-analyzer

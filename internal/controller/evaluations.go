@@ -44,7 +44,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 	"github.com/crewkube/crewkube/internal/protocol"
 )
@@ -89,7 +89,7 @@ type AgentEvaluationReconciler struct {
 // Reconcile starts a run whenever the evaluation's spec, its target's revision (rerun OnRevision), or a run
 // request changes, and records a run's result once its Job ends.
 func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var ev crewkubev1alpha1.AgentEvaluation
+	var ev crewkubev1beta1.AgentEvaluation
 	if err := r.Get(ctx, req.NamespacedName, &ev); err != nil {
 		if apierrors.IsNotFound(err) {
 			forgetEvaluation(req.NamespacedName)
@@ -103,7 +103,7 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		observeEvaluation(&ev)
 		return ctrl.Result{}, client.IgnoreNotFound(r.Status().Update(ctx, &ev))
 	}
-	fail := func(phase crewkubev1alpha1.EvaluationPhase, reason, msg string) {
+	fail := func(phase crewkubev1beta1.EvaluationPhase, reason, msg string) {
 		status.Phase = phase
 		setPassed(status, &ev, metav1.ConditionFalse, reason, msg)
 	}
@@ -111,7 +111,7 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	for _, o := range []client.Object{evaluationServiceAccount(&ev), mocksService(&ev)} {
 		if err := applyOwned(ctx, r.Client, &ev, "AgentEvaluation", o); err != nil {
 			if conflict, ok := errors.AsType[*ownershipConflict](err); ok {
-				fail(crewkubev1alpha1.EvaluationError, "OwnershipConflict", conflict.Error())
+				fail(crewkubev1beta1.EvaluationError, "OwnershipConflict", conflict.Error())
 				return write()
 			}
 			return ctrl.Result{}, err
@@ -123,10 +123,10 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	}
 	slices.SortFunc(jobs.Items, func(a, b batchv1.Job) int { return a.CreationTimestamp.Compare(b.CreationTimestamp.Time) })
 
-	var target crewkubev1alpha1.Agent
+	var target crewkubev1beta1.Agent
 	err := r.Get(ctx, client.ObjectKey{Namespace: ev.Namespace, Name: ev.Spec.Target.Agent}, &target)
 	if apierrors.IsNotFound(err) {
-		fail(crewkubev1alpha1.EvaluationError, reasonNoTarget, "Agent "+ev.Spec.Target.Agent+" does not exist in namespace "+ev.Namespace)
+		fail(crewkubev1beta1.EvaluationError, reasonNoTarget, "Agent "+ev.Spec.Target.Agent+" does not exist in namespace "+ev.Namespace)
 		return write()
 	}
 	if err != nil {
@@ -144,7 +144,7 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 			// The run's Job exists, but the status write that named it failed (a conflict): adopt it.
 			started(status, &ev, &target, job.Name)
 		}
-		if !jobFinished(job) || status.Phase != crewkubev1alpha1.EvaluationRunning {
+		if !jobFinished(job) || status.Phase != crewkubev1beta1.EvaluationRunning {
 			return write() // running, or its result is recorded
 		}
 		res, err := r.jobResult(ctx, job)
@@ -174,7 +174,7 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		return ctrl.Result{}, err
 	}
 	if invalid != nil {
-		fail(crewkubev1alpha1.EvaluationError, invalid.reason, invalid.message)
+		fail(crewkubev1beta1.EvaluationError, invalid.reason, invalid.message)
 		return write()
 	}
 	b, err := json.Marshal(file)
@@ -182,7 +182,7 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		return ctrl.Result{}, err
 	}
 	if len(b) > maxConfigMap {
-		fail(crewkubev1alpha1.EvaluationError, reasonInvalidCase, fmt.Sprintf(
+		fail(crewkubev1beta1.EvaluationError, reasonInvalidCase, fmt.Sprintf(
 			"the cases and mocks have %d bytes; at most %d fit into the evaluation's ConfigMap", len(b), maxConfigMap))
 		return write()
 	}
@@ -193,7 +193,7 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	for _, o := range []client.Object{candidate, cm, job} {
 		if err := applyOwned(ctx, r.Client, &ev, "AgentEvaluation", o); err != nil {
 			if conflict, ok := errors.AsType[*ownershipConflict](err); ok {
-				fail(crewkubev1alpha1.EvaluationError, "OwnershipConflict", conflict.Error())
+				fail(crewkubev1beta1.EvaluationError, "OwnershipConflict", conflict.Error())
 				return write()
 			}
 			return ctrl.Result{}, err
@@ -207,10 +207,10 @@ func (r *AgentEvaluationReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 }
 
 // started records a run going in its Job on the target's configuration.
-func started(status *crewkubev1alpha1.AgentEvaluationStatus, ev *crewkubev1alpha1.AgentEvaluation,
-	target *crewkubev1alpha1.Agent, job string) {
-	*status = crewkubev1alpha1.AgentEvaluationStatus{ObservedGeneration: ev.Generation, Conditions: status.Conditions,
-		Phase: crewkubev1alpha1.EvaluationRunning, Job: job, ConfigDigest: targetDigest(target),
+func started(status *crewkubev1beta1.AgentEvaluationStatus, ev *crewkubev1beta1.AgentEvaluation,
+	target *crewkubev1beta1.Agent, job string) {
+	*status = crewkubev1beta1.AgentEvaluationStatus{ObservedGeneration: ev.Generation, Conditions: status.Conditions,
+		Phase: crewkubev1beta1.EvaluationRunning, Job: job, ConfigDigest: targetDigest(target),
 		StartTime: &metav1.Time{Time: time.Now()}}
 	what := fmt.Sprintf("the configuration %s waiting for its evaluations", target.Status.PendingDigest)
 	if target.Status.PendingDigest == "" {
@@ -220,7 +220,7 @@ func started(status *crewkubev1alpha1.AgentEvaluationStatus, ev *crewkubev1alpha
 	setPassed(status, ev, metav1.ConditionUnknown, "Running", "evaluating "+what+" of Agent "+target.Name)
 }
 
-func setPassed(status *crewkubev1alpha1.AgentEvaluationStatus, ev *crewkubev1alpha1.AgentEvaluation,
+func setPassed(status *crewkubev1beta1.AgentEvaluationStatus, ev *crewkubev1beta1.AgentEvaluation,
 	s metav1.ConditionStatus, reason, msg string) {
 	meta.SetStatusCondition(&status.Conditions, metav1.Condition{Type: condPassed, Status: s, Reason: reason, Message: msg,
 		ObservedGeneration: ev.Generation})
@@ -228,7 +228,7 @@ func setPassed(status *crewkubev1alpha1.AgentEvaluationStatus, ev *crewkubev1alp
 
 // targetDigest is the configuration an evaluation runs on: the one waiting for its evaluations, else the
 // running one.
-func targetDigest(target *crewkubev1alpha1.Agent) string {
+func targetDigest(target *crewkubev1beta1.Agent) string {
 	if target.Status.PendingDigest != "" {
 		return target.Status.PendingDigest
 	}
@@ -237,9 +237,9 @@ func targetDigest(target *crewkubev1alpha1.Agent) string {
 
 // runKey changes whenever a new run is due: by configuration digest, so a configuration that passed
 // while waiting is not evaluated again once it rolls out.
-func runKey(ev *crewkubev1alpha1.AgentEvaluation, target *crewkubev1alpha1.Agent) string {
+func runKey(ev *crewkubev1beta1.AgentEvaluation, target *crewkubev1beta1.Agent) string {
 	digest := ""
-	if ev.Spec.Rerun != crewkubev1alpha1.RerunManual {
+	if ev.Spec.Rerun != crewkubev1beta1.RerunManual {
 		digest = targetDigest(target)
 	}
 	return fmt.Sprintf("%d/%s/%s", ev.Generation, digest, ev.Annotations[annotationRunRequested])
@@ -251,17 +251,17 @@ func jobFinished(j *batchv1.Job) bool {
 	})
 }
 
-func evaluationLabels(ev *crewkubev1alpha1.AgentEvaluation) map[string]string {
+func evaluationLabels(ev *crewkubev1beta1.AgentEvaluation) map[string]string {
 	return map[string]string{labelManagedBy: managedBy, labelEvaluation: ev.Name}
 }
 
-func evaluationServiceAccount(ev *crewkubev1alpha1.AgentEvaluation) *corev1.ServiceAccount {
+func evaluationServiceAccount(ev *crewkubev1beta1.AgentEvaluation) *corev1.ServiceAccount {
 	return &corev1.ServiceAccount{APIVersion: "v1", Kind: kindServiceAccount,
 		Namespace: ev.Namespace, Name: evaluationName(ev.Name), Labels: evaluationLabels(ev)}
 }
 
 // mocksService reaches the running Job's mock server; it lives as long as the evaluation.
-func mocksService(ev *crewkubev1alpha1.AgentEvaluation) *corev1.Service {
+func mocksService(ev *crewkubev1beta1.AgentEvaluation) *corev1.Service {
 	return &corev1.Service{APIVersion: "v1", Kind: kindService,
 		Namespace: ev.Namespace, Name: evaluationName(ev.Name), Labels: evaluationLabels(ev),
 		Spec: corev1.ServiceSpec{Selector: map[string]string{labelEvaluationJob: ev.Name},
@@ -269,8 +269,8 @@ func mocksService(ev *crewkubev1alpha1.AgentEvaluation) *corev1.Service {
 }
 
 // prepare checks the evaluation against its target and builds the run's file and the candidate Agent.
-func (r *AgentEvaluationReconciler) prepare(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation,
-	target *crewkubev1alpha1.Agent) (*gate.EvaluationFile, *crewkubev1alpha1.Agent, *invalidSpec, error) {
+func (r *AgentEvaluationReconciler) prepare(ctx context.Context, ev *crewkubev1beta1.AgentEvaluation,
+	target *crewkubev1beta1.Agent) (*gate.EvaluationFile, *crewkubev1beta1.Agent, *invalidSpec, error) {
 	resolved, err := withContracts(ctx, r.Client, target)
 	if invalid, ok := errors.AsType[*invalidSpec](err); ok {
 		return nil, nil, &invalidSpec{reasonNoTarget, invalid.message}, nil
@@ -280,7 +280,7 @@ func (r *AgentEvaluationReconciler) prepare(ctx context.Context, ev *crewkubev1a
 	}
 	name, version := interfaceRef(ev.Spec.Target.Interface, ev.Spec.Target.Version)
 	interfaces := interfacesOf(&resolved.Spec)
-	i := slices.IndexFunc(interfaces, func(in crewkubev1alpha1.Interface) bool { return in.Name == name && in.Version == version })
+	i := slices.IndexFunc(interfaces, func(in crewkubev1beta1.Interface) bool { return in.Name == name && in.Version == version })
 	if i < 0 {
 		return nil, nil, &invalidSpec{reasonNoTarget, fmt.Sprintf("Agent %s has no interface %s/%s", target.Name, name, version)}, nil
 	}
@@ -336,14 +336,14 @@ func deref(p *int32, def int32) int32 {
 }
 
 // cases joins the inline cases and those of casesFrom, and checks them.
-func (r *AgentEvaluationReconciler) cases(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation) ([]gate.EvaluationCase, *invalidSpec, error) {
+func (r *AgentEvaluationReconciler) cases(ctx context.Context, ev *crewkubev1beta1.AgentEvaluation) ([]gate.EvaluationCase, *invalidSpec, error) {
 	all := slices.Clone(ev.Spec.Cases)
 	if from := ev.Spec.CasesFrom; from != nil {
 		data, where, invalid, err := r.casesFile(ctx, ev, from)
 		if invalid != nil || err != nil {
 			return nil, invalid, err
 		}
-		var more []crewkubev1alpha1.EvaluationCase
+		var more []crewkubev1beta1.EvaluationCase
 		if err := yaml.UnmarshalStrict(data, &more); err != nil {
 			return nil, &invalidSpec{reasonInvalidCase, where + ": " + err.Error()}, nil
 		}
@@ -379,8 +379,8 @@ func (r *AgentEvaluationReconciler) cases(ctx context.Context, ev *crewkubev1alp
 
 // casesFile reads cases.yaml from the ConfigMap or the OCI dataset casesFrom names, and says where it
 // came from for messages.
-func (r *AgentEvaluationReconciler) casesFile(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation,
-	from *crewkubev1alpha1.CasesSource) ([]byte, string, *invalidSpec, error) {
+func (r *AgentEvaluationReconciler) casesFile(ctx context.Context, ev *crewkubev1beta1.AgentEvaluation,
+	from *crewkubev1beta1.CasesSource) ([]byte, string, *invalidSpec, error) {
 	if from.OCI == nil {
 		var cm corev1.ConfigMap
 		err := r.Get(ctx, client.ObjectKey{Namespace: ev.Namespace, Name: from.ConfigMapRef.Name}, &cm)
@@ -412,10 +412,10 @@ const casesKey = "cases.yaml"
 // candidate is the target Agent again, callable only by the evaluation, with every tool answered by the
 // Job's mocks, one replica, and no sessions. It keeps the target's labels, so policies, model provider
 // access, and guards that admit callers by label treat it as the target.
-func (r *AgentEvaluationReconciler) candidate(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation,
-	target *crewkubev1alpha1.Agent) (*crewkubev1alpha1.Agent, error) {
+func (r *AgentEvaluationReconciler) candidate(ctx context.Context, ev *crewkubev1beta1.AgentEvaluation,
+	target *crewkubev1beta1.Agent) (*crewkubev1beta1.Agent, error) {
 	spec := target.Spec.DeepCopy()
-	caller := []crewkubev1alpha1.Caller{{ServiceAccount: evaluationName(ev.Name), AssertsUser: true}}
+	caller := []crewkubev1beta1.Caller{{ServiceAccount: evaluationName(ev.Name), AssertsUser: true}}
 	for i := range spec.Interfaces {
 		in := &spec.Interfaces[i]
 		// shortcut: verified user tokens are not sent; evaluate such interfaces with a plain user context.
@@ -425,7 +425,7 @@ func (r *AgentEvaluationReconciler) candidate(ctx context.Context, ev *crewkubev
 		spec.Callers = caller
 	}
 	spec.ApplicationRef = nil
-	w := crewkubev1alpha1.Workload{}
+	w := crewkubev1beta1.Workload{}
 	if spec.Workload != nil {
 		w.Resources = spec.Workload.Resources
 	}
@@ -436,15 +436,15 @@ func (r *AgentEvaluationReconciler) candidate(ctx context.Context, ev *crewkubev
 		if err != nil {
 			return nil, err
 		}
-		spec.Tools[i].Target = crewkubev1alpha1.ToolTarget{Service: mock}
+		spec.Tools[i].Target = crewkubev1beta1.ToolTarget{Service: mock}
 	}
 	labels := maps.Clone(target.Labels)
 	if labels == nil {
 		labels = map[string]string{}
 	}
 	labels[labelEvaluation] = ev.Name
-	return &crewkubev1alpha1.Agent{
-		APIVersion: crewkubev1alpha1.GroupVersion.String(), Kind: "Agent",
+	return &crewkubev1beta1.Agent{
+		APIVersion: crewkubev1beta1.GroupVersion.String(), Kind: "Agent",
 		Namespace: ev.Namespace, Name: candidateName(ev.Name), Labels: labels,
 		Spec: *spec,
 	}, nil
@@ -453,9 +453,9 @@ func (r *AgentEvaluationReconciler) candidate(ctx context.Context, ev *crewkubev
 var anyObject = apiextensionsv1.JSON{Raw: []byte(`{"type":"object"}`)}
 
 // mockTarget is a tool's target redirected to the mocks, with the schemas the model saw for it.
-func (r *AgentEvaluationReconciler) mockTarget(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation, namespace string,
-	t *crewkubev1alpha1.Tool) (*crewkubev1alpha1.ServiceTarget, error) {
-	mock := &crewkubev1alpha1.ServiceTarget{ServiceRef: crewkubev1alpha1.ServiceRef{Name: evaluationName(ev.Name), Port: 80},
+func (r *AgentEvaluationReconciler) mockTarget(ctx context.Context, ev *crewkubev1beta1.AgentEvaluation, namespace string,
+	t *crewkubev1beta1.Tool) (*crewkubev1beta1.ServiceTarget, error) {
+	mock := &crewkubev1beta1.ServiceTarget{ServiceRef: crewkubev1beta1.ServiceRef{Name: evaluationName(ev.Name), Port: 80},
 		Method: "POST", Path: "/tools/" + t.Name, InputSchema: anyObject}
 	switch {
 	case t.Target.Service != nil:
@@ -466,7 +466,7 @@ func (r *AgentEvaluationReconciler) mockTarget(ctx context.Context, ev *crewkube
 			mock.InputSchema, mock.OutputSchema = *p.InputSchema, p.OutputSchema
 		}
 	case t.Target.Agent != nil:
-		var peer crewkubev1alpha1.Agent
+		var peer crewkubev1beta1.Agent
 		err := r.Get(ctx, client.ObjectKey{Namespace: namespace, Name: t.Target.Agent.Name}, &peer)
 		if apierrors.IsNotFound(err) {
 			return mock, nil
@@ -506,7 +506,7 @@ func lastJob(jobs []batchv1.Job) string {
 // evaluationJob is a run's Job. Its name follows from the run key and the previous Job: unique even when
 // a run key comes back, such as an Agent returning to an evaluated configuration, and the same name when
 // a reconcile repeats before the cache has the new Job.
-func evaluationJob(ev *crewkubev1alpha1.AgentEvaluation, key, previous, gateImage string) *batchv1.Job {
+func evaluationJob(ev *crewkubev1beta1.AgentEvaluation, key, previous, gateImage string) *batchv1.Job {
 	sum := sha256.Sum256([]byte(key + "\n" + previous))
 	timeout := defaultEvalTimeout
 	if ev.Spec.Timeout != nil {
@@ -578,10 +578,10 @@ func (r *AgentEvaluationReconciler) jobResult(ctx context.Context, job *batchv1.
 }
 
 // record writes a run's counts and metrics into the status and checks the thresholds.
-func record(status *crewkubev1alpha1.AgentEvaluationStatus, ev *crewkubev1alpha1.AgentEvaluation, res gate.EvaluationResult) {
+func record(status *crewkubev1beta1.AgentEvaluationStatus, ev *crewkubev1beta1.AgentEvaluation, res gate.EvaluationResult) {
 	status.CompletionTime = &metav1.Time{Time: time.Now()}
 	if res.Error != "" {
-		status.Phase = crewkubev1alpha1.EvaluationError
+		status.Phase = crewkubev1beta1.EvaluationError
 		setPassed(status, ev, metav1.ConditionFalse, reasonEvaluationError, res.Error)
 		return
 	}
@@ -591,14 +591,14 @@ func record(status *crewkubev1alpha1.AgentEvaluationStatus, ev *crewkubev1alpha1
 		}
 		return new(float64(int(float64(n)/float64(of)*1000+0.5)) / 1000)
 	}
-	m := &crewkubev1alpha1.EvaluationMetrics{PassRate: share(res.Passed, res.Total), SchemaCompliance: share(res.SchemaValid, res.Answered),
+	m := &crewkubev1beta1.EvaluationMetrics{PassRate: share(res.Passed, res.Total), SchemaCompliance: share(res.SchemaValid, res.Answered),
 		Accuracy: share(res.Correct, res.Decisions), P95Latency: &metav1.Duration{Duration: time.Duration(res.P95Millis) * time.Millisecond},
 		Tokens: res.Tokens}
 	if res.Cost > 0 {
 		m.Cost = protocol.FormatAmount(res.Cost)
 	}
 	status.Metrics = m
-	status.Cases = &crewkubev1alpha1.EvaluationCounts{Total: int32(res.Total), Passed: int32(res.Passed), Failed: int32(res.Total - res.Passed)}
+	status.Cases = &crewkubev1beta1.EvaluationCounts{Total: int32(res.Total), Passed: int32(res.Passed), Failed: int32(res.Total - res.Passed)}
 	status.Confusion = nil
 	for want, got := range res.Confusion {
 		if status.Confusion == nil {
@@ -611,21 +611,21 @@ func record(status *crewkubev1alpha1.AgentEvaluationStatus, ev *crewkubev1alpha1
 	}
 	status.Failed = nil
 	for _, f := range res.Failed {
-		status.Failed = append(status.Failed, crewkubev1alpha1.EvaluationFailure{Case: f.Case, Reason: f.Reason})
+		status.Failed = append(status.Failed, crewkubev1beta1.EvaluationFailure{Case: f.Case, Reason: f.Reason})
 	}
 	if missed := thresholdsMissed(ev.Spec.Thresholds, m); len(missed) > 0 {
-		status.Phase = crewkubev1alpha1.EvaluationFailed
+		status.Phase = crewkubev1beta1.EvaluationFailed
 		setPassed(status, ev, metav1.ConditionFalse, reasonThresholdNotMet, strings.Join(missed, "; "))
 		return
 	}
-	status.Phase = crewkubev1alpha1.EvaluationPassed
+	status.Phase = crewkubev1beta1.EvaluationPassed
 	setPassed(status, ev, metav1.ConditionTrue, "ThresholdsMet", fmt.Sprintf("%d of %d cases passed", res.Passed, res.Total))
 }
 
 // thresholdsMissed lists every threshold the metrics miss; without thresholds every case must pass.
-func thresholdsMissed(t *crewkubev1alpha1.EvaluationThresholds, m *crewkubev1alpha1.EvaluationMetrics) []string {
+func thresholdsMissed(t *crewkubev1beta1.EvaluationThresholds, m *crewkubev1beta1.EvaluationMetrics) []string {
 	if t == nil {
-		t = &crewkubev1alpha1.EvaluationThresholds{PassRate: new(1.0)}
+		t = &crewkubev1beta1.EvaluationThresholds{PassRate: new(1.0)}
 	}
 	var missed []string
 	least := func(name string, want, got *float64) {
@@ -653,7 +653,7 @@ func thresholdsMissed(t *crewkubev1alpha1.EvaluationThresholds, m *crewkubev1alp
 
 // notReadyToRun tells whether a new run must wait: for a candidate an earlier run left, and for the mocks
 // Service, from which the candidate's egress policy is built, to be in the cache.
-func (r *AgentEvaluationReconciler) notReadyToRun(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation) (bool, error) {
+func (r *AgentEvaluationReconciler) notReadyToRun(ctx context.Context, ev *crewkubev1beta1.AgentEvaluation) (bool, error) {
 	if left, err := r.leftoverCandidate(ctx, ev); err != nil || left {
 		return true, err
 	}
@@ -665,9 +665,9 @@ func (r *AgentEvaluationReconciler) notReadyToRun(ctx context.Context, ev *crewk
 // being written) and reports whether it, or its Deployment, still exists. Updated in place, it would keep
 // its ready Pod on the earlier configuration until the new one replaced it, and the new run's Job, which
 // waits only for a ready candidate, would evaluate that Pod.
-func (r *AgentEvaluationReconciler) leftoverCandidate(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation) (bool, error) {
+func (r *AgentEvaluationReconciler) leftoverCandidate(ctx context.Context, ev *crewkubev1beta1.AgentEvaluation) (bool, error) {
 	key := client.ObjectKey{Namespace: ev.Namespace, Name: candidateName(ev.Name)}
-	var agent crewkubev1alpha1.Agent
+	var agent crewkubev1beta1.Agent
 	err := r.Get(ctx, key, &agent)
 	if err == nil {
 		if agent.DeletionTimestamp == nil {
@@ -690,13 +690,13 @@ func (r *AgentEvaluationReconciler) leftoverCandidate(ctx context.Context, ev *c
 }
 
 // endRun removes the candidate and tells the Agent's readers when its revision did not pass.
-func (r *AgentEvaluationReconciler) endRun(ctx context.Context, ev *crewkubev1alpha1.AgentEvaluation,
-	target *crewkubev1alpha1.Agent, status *crewkubev1alpha1.AgentEvaluationStatus) error {
-	candidate := &crewkubev1alpha1.Agent{Namespace: ev.Namespace, Name: candidateName(ev.Name)}
+func (r *AgentEvaluationReconciler) endRun(ctx context.Context, ev *crewkubev1beta1.AgentEvaluation,
+	target *crewkubev1beta1.Agent, status *crewkubev1beta1.AgentEvaluationStatus) error {
+	candidate := &crewkubev1beta1.Agent{Namespace: ev.Namespace, Name: candidateName(ev.Name)}
 	if err := r.Delete(ctx, candidate); client.IgnoreNotFound(err) != nil {
 		return err
 	}
-	if status.Phase == crewkubev1alpha1.EvaluationPassed {
+	if status.Phase == crewkubev1beta1.EvaluationPassed {
 		return nil
 	}
 	c := meta.FindStatusCondition(status.Conditions, condPassed)
@@ -706,7 +706,7 @@ func (r *AgentEvaluationReconciler) endRun(ctx context.Context, ev *crewkubev1al
 		EventTime: metav1.MicroTime{Time: time.Now()}, ReportingController: "crewkube.com/operator",
 		ReportingInstance: "crewkube-operator", Action: "Evaluate", Reason: "Evaluation" + string(status.Phase),
 		Type: corev1.EventTypeWarning, Note: note[:min(len(note), 1024)],
-		Regarding: corev1.ObjectReference{APIVersion: crewkubev1alpha1.GroupVersion.String(), Kind: "Agent",
+		Regarding: corev1.ObjectReference{APIVersion: crewkubev1beta1.GroupVersion.String(), Kind: "Agent",
 			Namespace: target.Namespace, Name: target.Name, UID: target.UID},
 	})
 }
@@ -724,11 +724,11 @@ func (r *AgentEvaluationReconciler) pruneJobs(ctx context.Context, jobs []batchv
 // SetupWithManager reconciles an evaluation when it, its objects, or an Agent of its namespace change.
 func (r *AgentEvaluationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&crewkubev1alpha1.AgentEvaluation{}).
+		For(&crewkubev1beta1.AgentEvaluation{}).
 		Owns(&batchv1.Job{}).
 		Owns(&corev1.ServiceAccount{}).
 		Owns(&corev1.Service{}).
-		Watches(&crewkubev1alpha1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.evaluationsOf)).
+		Watches(&crewkubev1beta1.Agent{}, handler.EnqueueRequestsFromMapFunc(r.evaluationsOf)).
 		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.evaluationsOf)).
 		Named("agentevaluation").
 		Complete(r)
@@ -736,11 +736,11 @@ func (r *AgentEvaluationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 // evaluationsOf maps an Agent (target or candidate) or a ConfigMap to the evaluations that use it.
 func (r *AgentEvaluationReconciler) evaluationsOf(ctx context.Context, o client.Object) []reconcile.Request {
-	var list crewkubev1alpha1.AgentEvaluationList
+	var list crewkubev1beta1.AgentEvaluationList
 	if err := r.List(ctx, &list, client.InNamespace(o.GetNamespace())); err != nil {
 		return nil
 	}
-	_, isAgent := o.(*crewkubev1alpha1.Agent)
+	_, isAgent := o.(*crewkubev1beta1.Agent)
 	var reqs []reconcile.Request
 	for _, ev := range list.Items {
 		uses := ev.Spec.CasesFrom != nil && ev.Spec.CasesFrom.ConfigMapRef != nil && ev.Spec.CasesFrom.ConfigMapRef.Name == o.GetName()

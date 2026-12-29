@@ -1,14 +1,14 @@
 # AgentMemory
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentMemory
 ```
 
 Long-term memory that agents write and search, kept per user or per calling service. The gate serves it to each Agent that uses it as tools, and sets the partition from the run, so a run reaches only the records of the user it acts for. See [Long-term memory](../concepts/memory.md#long-term-memory). From v0.4.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentMemory
 metadata:
   name: customer

@@ -35,15 +35,15 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	crewkubev1alpha1 "github.com/crewkube/crewkube/api/v1alpha1"
+	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
 )
 
 const commandUser = "user"
 
 var (
-	stateStores = crewkubev1alpha1.GroupVersion.WithResource("statestores")
-	agentRuns   = crewkubev1alpha1.GroupVersion.WithResource("agentruns")
+	stateStores = crewkubev1beta1.GroupVersion.WithResource("statestores")
+	agentRuns   = crewkubev1beta1.GroupVersion.WithResource("agentruns")
 )
 
 // credentialsDir is where the erase Job mounts each StateStore's password, as a file named after the store.
@@ -69,7 +69,7 @@ func userData(ctx context.Context, o *options, stdout io.Writer) error {
 	}
 	counts := gate.EraseCounts{}
 	export := &gate.Export{User: f.User, Issuer: f.Issuer, Sessions: []gate.ExportedSession{},
-		Runs: []crewkubev1alpha1.AgentRun{}, MemoryRecords: []gate.ExportedMemoryRecord{}}
+		Runs: []crewkubev1beta1.AgentRun{}, MemoryRecords: []gate.ExportedMemoryRecord{}}
 	if len(secrets) > 0 {
 		image, err := gateImage(ctx, clients, o)
 		if err != nil {
@@ -113,12 +113,12 @@ func storesFor(ctx context.Context, dyn dynamic.Interface, f *gate.EraseFile) (
 	}
 	secrets := map[string]corev1.SecretKeySelector{}
 	for _, u := range list.Items {
-		var s crewkubev1alpha1.StateStore
+		var s crewkubev1beta1.StateStore
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &s); err != nil {
 			return nil, err
 		}
-		claimed := slices.ContainsFunc([]crewkubev1alpha1.StatePurpose{crewkubev1alpha1.PurposeSessions,
-			crewkubev1alpha1.PurposeRuns, crewkubev1alpha1.PurposeMemory}, func(p crewkubev1alpha1.StatePurpose) bool {
+		claimed := slices.ContainsFunc([]crewkubev1beta1.StatePurpose{crewkubev1beta1.PurposeSessions,
+			crewkubev1beta1.PurposeRuns, crewkubev1beta1.PurposeMemory}, func(p crewkubev1beta1.StatePurpose) bool {
 			return slices.Contains(s.Spec.Serves, p)
 		})
 		if !claimed {
@@ -131,11 +131,11 @@ func storesFor(ctx context.Context, dyn dynamic.Interface, f *gate.EraseFile) (
 		store := &gate.StoreConfig{URL: s.Spec.URL, Username: s.Spec.Username, PasswordFile: credentialsDir + s.Name}
 		for _, p := range s.Status.Serves {
 			switch p {
-			case crewkubev1alpha1.PurposeSessions:
+			case crewkubev1beta1.PurposeSessions:
 				f.Sessions = store
-			case crewkubev1alpha1.PurposeRuns:
+			case crewkubev1beta1.PurposeRuns:
 				f.Runs = store
-			case crewkubev1alpha1.PurposeMemory:
+			case crewkubev1beta1.PurposeMemory:
 				f.Memory = store
 			default:
 				continue
@@ -293,7 +293,7 @@ func userRuns(ctx context.Context, dyn dynamic.Interface, f *gate.EraseFile, cou
 		return fmt.Errorf("the AgentRuns of namespace %s: %w", f.Namespace, err)
 	}
 	for _, u := range list.Items {
-		var run crewkubev1alpha1.AgentRun
+		var run crewkubev1beta1.AgentRun
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &run); err != nil {
 			return err
 		}
@@ -316,7 +316,7 @@ func userRuns(ctx context.Context, dyn dynamic.Interface, f *gate.EraseFile, cou
 	return nil
 }
 
-func finished(p crewkubev1alpha1.RunPhase) bool {
-	return slices.Contains([]crewkubev1alpha1.RunPhase{crewkubev1alpha1.RunSucceeded, crewkubev1alpha1.RunFailed,
-		crewkubev1alpha1.RunCancelled, crewkubev1alpha1.RunInterrupted}, p)
+func finished(p crewkubev1beta1.RunPhase) bool {
+	return slices.Contains([]crewkubev1beta1.RunPhase{crewkubev1beta1.RunSucceeded, crewkubev1beta1.RunFailed,
+		crewkubev1beta1.RunCancelled, crewkubev1beta1.RunInterrupted}, p)
 }

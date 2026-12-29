@@ -1,14 +1,14 @@
 # AgentTrigger
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentTrigger
 ```
 
 Calls one interface of one Agent on a schedule, with its own identity. The operator creates a ServiceAccount `trigger-<name>` and a CronJob, both owned by the trigger; each Job runs the gate image in call mode with a token for the namespace audience. No component of its own runs between calls.
 
 ```yaml
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: AgentTrigger
 metadata:
   name: nightly-report

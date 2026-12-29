@@ -1,6 +1,6 @@
 # Flow: two agents in parallel, a third with both outputs, an approval, then a service. The demo's
 # fake model answers every agent. status-page is a stand-in that logs each report it gets.
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: incident-logs
@@ -14,7 +14,7 @@ spec:
     - flow: incident
     - flow: incident-argo
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: incident-metrics
@@ -28,7 +28,7 @@ spec:
     - flow: incident
     - flow: incident-argo
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: incident-classify
@@ -113,7 +113,7 @@ spec:
       port: 80
       targetPort: 8080
 ---
-apiVersion: crewkube.com/v1alpha1
+apiVersion: crewkube.com/v1beta1
 kind: Flow
 metadata:
   name: incident
