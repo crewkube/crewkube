@@ -72,3 +72,9 @@ kubectl crewkube knowledge import support billing --caller billing-sync -f billi
 ```
 
 Every line is checked first, so a malformed line writes nothing. Then the records are written in order, each like a `PUT` of its key; a refused record (a guardrail, `maxRecords`) stops the import, and the answer says how many were created and updated before it. A repeated import updates the same keys.
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/agentknowledge.md"

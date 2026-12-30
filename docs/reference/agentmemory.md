@@ -73,3 +73,9 @@ No tool takes a user, owner, or namespace. An Agent with a tool whose name start
 Each record keeps its text and kind, in a vector memory its embedding, when it was saved and expires, and its provenance: the agent, its revision (the `status.configDigest` of the Agent), the run ID, and the session ID for a session turn. Records live in the table `memory_records` of the namespace's schema; a platform team can find and delete what one revision wrote there. Expired records are left out of every search and deleted within 10 minutes.
 
 The owner of the records reads and deletes them through any agent that uses the memory: `GET /v1/memory/{name}` lists them (newest first, at most 1,000) and `DELETE /v1/memory/{name}` deletes them all, scoped exactly like the tools ([HTTP API](http-api.md#memory)).
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/agentmemory.md"

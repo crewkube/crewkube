@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the resource's status, then the answer's error code, then the logs. Every reason and code named here is listed in [Status and errors](../reference/conditions.md) and the [HTTP API](../reference/http-api.md#errors).
+Start with the resource's status, then the answer's error code, then the logs. Every reason and code named here is listed in [Errors and conditions](../reference/errors.md).
 
 ## First checks
 

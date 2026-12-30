@@ -92,3 +92,9 @@ An `s3` store serving `artifacts` keeps the files runs write ([HTTP API](http-ap
 ```
 
 The operator deletes the namespace's artifacts 7 days after they were written, at its check every 10 minutes, so the bucket needs no lifecycle rule. The gates hold the access key; runners never see it.
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/statestore.md"

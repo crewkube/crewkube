@@ -41,3 +41,9 @@ At least one of the four is set. A profile cannot set instructions, interfaces, 
 **Precedence.** Field by field, the Agent's own value wins over the profile's, and the profile's over the platform defaults. Objects merge per field, for example `limits.budget` or the `requests` of a container; a list or a value is taken whole. An [AgentPolicy](agentpolicy.md) stays the ceiling over the result.
 
 **Rollout.** The merged values are part of each Agent's configuration, so changing a profile rolls out the Agents that name it, and only them. An Agent that names a missing profile reports `ResolvedRefs=False` with `ProfileNotFound`; a running one keeps its last configuration.
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/agentprofile.md"

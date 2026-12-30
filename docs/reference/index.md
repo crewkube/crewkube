@@ -1,6 +1,6 @@
 # Reference
 
-Every field of the resources in `crewkube.com/v1beta1`, the HTTP API of every agent, and the `kubectl crewkube` plugin. The pages are grouped like the [concepts](../concepts/index.md#core-and-optional): what every agent uses, what is built in, and what needs an integration. `kubectl explain agent.spec` shows the same fields from the installed CRDs.
+Every field of the resources in `crewkube.com/v1beta1` (each kind's page ends with all its fields, generated from the CRD), the HTTP API of every agent, and the `kubectl crewkube` plugin. The pages are grouped like the [concepts](../concepts/index.md#core-and-optional): what every agent uses, what is built in, and what needs an integration. `kubectl explain agent.spec` shows the same fields from the installed CRDs.
 
 ## Core
 
@@ -36,9 +36,9 @@ Every field of the resources in `crewkube.com/v1beta1`, the HTTP API of every ag
 
 | Page | Contents |
 |---|---|
-| [HTTP API](http-api.md) | Routes, headers, asynchronous runs, sessions, MCP and A2A, and error codes of every agent |
+| [HTTP API](http-api.md) | Routes, headers, asynchronous runs, sessions, MCP and A2A of every agent; also as [OpenAPI](openapi.yaml) |
 | [Custom runners](custom-runners.md) | The runtime contract, and writing a runner image for another agent library |
-| [Condition reasons](conditions.md) | Why a resource is not ready |
+| [Errors and conditions](errors.md) | Every error code of a call, every condition reason of a resource |
 | [Telemetry](telemetry.md) | Metrics, dashboards, traces, the audit log |
 | [kubectl crewkube](kubectl-plugin.md) | The plugin |
 | [API versioning](versioning.md) | What the release, API, and contract versions promise |

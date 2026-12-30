@@ -45,3 +45,9 @@ The ToolProvider is `Ready` once the gateway has an available replica (`EgressGa
 | `clusterDomain` | `cluster.local` | The cluster's DNS domain: names under `.svc.<domain>` are in the cluster, others outside. |
 
 Metrics on port 9090: `crewkube_egress_gateway_requests_total{agent, toolprovider, status}` and `crewkube_egress_gateway_request_duration_seconds{toolprovider}`.
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/toolprovider.md"

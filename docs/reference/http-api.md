@@ -1,6 +1,6 @@
 # HTTP API
 
-Every agent's Service listens on port 80. Every route except `/health/*` and `/.well-known/oauth-protected-resource` needs `Authorization: Bearer <ServiceAccount token>` with the audience `crewkube.com/<namespace of the agent>`, or, for an [issuer caller](../concepts/security.md#callers-outside-the-cluster), a token of that issuer with the audience `crewkube.com/<namespace>/<agent>`.
+Every agent's Service listens on port 80. Every route except `/health/*` and `/.well-known/oauth-protected-resource` needs `Authorization: Bearer <ServiceAccount token>` with the audience `crewkube.com/<namespace of the agent>`, or, for an [issuer caller](../concepts/security.md#callers-outside-the-cluster), a token of that issuer with the audience `crewkube.com/<namespace>/<agent>`. The whole API is also an OpenAPI 3.1 document, [`openapi.yaml`](openapi.yaml), for clients and API tools; each agent serves `GET /v1/openapi.json` with the schemas of its own interfaces.
 
 | Route | Meaning |
 |---|---|
@@ -102,36 +102,4 @@ Every agent is also an MCP server at `/mcp` (Streamable HTTP, MCP 2026-07-28 and
 
 ## Errors
 
-Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with a `code`:
-
-| Status | `code` | Meaning |
-|---|---|---|
-| 400 | `InvalidInput` | The input does not match the interface's schema, or a header is invalid. |
-| 400 | `UserContextRequired` | The interface requires `Crewkube-User`, or with `requireVerifiedUser` a verified `Crewkube-User-Token`. |
-| 401 | `Unauthenticated` | No token, or a token that is invalid, expired, or for another audience; also an invalid `Crewkube-User-Token`. |
-| 403 | `Forbidden` | The caller is not allowed on this interface, or sent a user context without `assertsUser`. |
-| 403 | `MemoryAccessDenied` | On `/v1/memory`: a `user` memory without a user context, or a `caller` memory with one. |
-| 409 | `KnowledgeFull` | On `/v1/knowledge`: a new key in a knowledge that holds its `maxRecords`. |
-| 404 | `NotFound` | Unknown interface, version, or run. |
-| 404 | `SessionNotFound` | Unknown or expired session, or one of another owner or interface version. |
-| 409 | `SessionBusy` | Another turn of the session is running. |
-| 409 | `ApprovalNotPending` | No call of the run waits for this approver, or several do and `call` names none of them. |
-| 409 | `ResumeUnsupported` | The run is not `Interrupted`, the namespace's run store keeps no checkpoints, the agent's runner does not declare `checkpoints`, or it saved none. |
-| 405 | `SyncNotSupported` | The agent runs in `Job` mode: send the call with `Prefer: respond-async`. |
-| 412 | `SessionConflict` | `If-Match` names another turn count, or the session changed during the turn; the turn was not added. |
-| 413 | `PayloadTooLarge` | The body is larger than 1 MiB, or larger than 256 KiB for an asynchronous run. |
-| 422 | `BudgetExceeded` | The call reached a budget limit, here or in a peer agent below it. |
-| 422 | `CallCycle` | A tool call would come back to an agent already in the call chain. |
-| 422 | `GuardrailViolation` | An input guardrail blocked the call. |
-| 429 | `RateLimited` | The agent's queue of asynchronous runs is full; retry after `Retry-After`. |
-| 502 | `InvalidOutput` | The model's output does not match the schema, also after one repair. |
-| 502 | `OutputBlocked` | An output guardrail blocked the answer. |
-| 502 | `ToolFailed` | A tool failed in a way the runner could not recover from. |
-| 502 | `ServerToolNotAllowed` | The agent's model request carried a tool the provider runs itself (web search, code execution, an MCP connector) that the Agent does not list in `model.serverTools`. |
-| 503 | `PolicyViolation` | The agent is suspended: a policy change made it violate a `Hard` [AgentPolicy](agentpolicy.md) rule. Not retryable until the agent or the policy is fixed. |
-| 503 | `Overloaded` | The replica is at its concurrency limit; retry after `Retry-After`. |
-| 503 | `ModelUnavailable` | The model provider did not answer or refused, or the gate's circuit breaker is open after three failures in a row (`Retry-After`). |
-| 503 | `ArtifactsUnavailable` | An input names an artifact, and no artifact store serves the namespace, or it did not answer. |
-| 503 | `SessionStoreUnavailable` | The session store did not answer; the turn was not added. |
-| 504 | `DeadlineExceeded` | The call reached `maxDuration`. |
-| 500 | `Internal` | An unexpected error in the agent. |
+Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with a stable `code`. Every code, with its status and meaning, is in [Errors and conditions](errors.md#call-errors).

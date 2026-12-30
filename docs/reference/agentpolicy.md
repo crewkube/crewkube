@@ -95,3 +95,9 @@ production   12       ["billing"]  3d
 ```
 
 Each covered Agent reports `status.policies`, `status.effectiveBudget` (its budget under the ceilings), and the condition `PolicyCompliant`.
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/agentpolicy.md"

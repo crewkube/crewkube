@@ -48,7 +48,7 @@ kind: Agent
 | `status.policies[]` | strings | The [AgentPolicies](agentpolicy.md) that cover the agent. |
 | `status.effectiveBudget` | Budget | The agent's budget under the policies' ceilings. |
 | `status.evaluations[]` | `{name, revision, phase}` | The [AgentEvaluations](agentevaluation.md) of the agent and the result of each one's last run. |
-| `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`, `Degraded`, and `PolicyCompliant` when a policy covers the agent; see [condition reasons](conditions.md). |
+| `status.conditions` | list | `ResolvedRefs`, `WorkloadReady`, `Ready`, `Degraded`, and `PolicyCompliant` when a policy covers the agent; see [condition reasons](errors.md#condition-reasons). |
 
 A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](http-api.md#headers)) lowers these limits for that call; it never raises them.
 
@@ -128,3 +128,9 @@ Removing a caller revokes its access as soon as the agent's gate has the new con
 | `toolProvider` | `name`, `tool`, `inputSchema`, `outputSchema` | One tool of a [ToolProvider](toolprovider.md). A pinned `inputSchema` refuses calls while the server's differs. |
 
 The gate makes every tool call with the agent's own token (audience `crewkube.com/<namespace>` for peers, `crewkube.com/<namespace>/<service>` for Services), the call chain, an idempotency key, and the user context. A call chain that comes back to an agent ends the call with `422 CallCycle`.
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/agent.md"

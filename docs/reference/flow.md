@@ -142,7 +142,7 @@ A run's `spec.user` is passed to every step as the [user context](../concepts/se
 
 ## Status
 
-The Flow reports `Ready` (reasons on [Condition reasons](conditions.md)), `url`, and `serviceAccount`. A FlowRun reports:
+The Flow reports `Ready` (reasons in [Errors and conditions](errors.md#condition-reasons)), `url`, and `serviceAccount`. A FlowRun reports:
 
 | Field | Description |
 |---|---|
@@ -173,3 +173,15 @@ Argo adds its UI, its history, and its Pod scheduling: each step runs in its own
 |---|---|
 | `crewkube-author` | Writing Flows. |
 | `crewkube-flowrun` | Starting, reading, and approving FlowRuns. Separate from authoring, because a run's input is user data. Who may approve which step is the webhook's to decide. |
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+### Flow
+
+--8<-- "docs/reference/fields/flow.md"
+
+### FlowRun
+
+--8<-- "docs/reference/fields/flowrun.md"

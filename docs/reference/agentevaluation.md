@@ -190,3 +190,9 @@ starts a new run and, with `--wait`, prints the result and the failed cases. It 
 One run goes at a time: a new revision or request cancels the running one.
 
 Creating an evaluation runs the Agent's model with its configuration, so the `crewkube-author` role that edits Agents also covers AgentEvaluations.
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/agentevaluation.md"

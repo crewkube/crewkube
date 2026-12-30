@@ -1,4 +1,7 @@
 [project]
+exclude_docs = """
+reference/fields/
+"""
 site_name = "CrewKube"
 site_url = "https://crewkube.com/"
 site_description = "Open-source, Kubernetes-native platform for agentic microservices: task-focused AI agents behind versioned, typed service interfaces."
@@ -110,7 +113,7 @@ nav = [
     { "APIs and tools" = [
       { "HTTP API" = "reference/http-api.md" },
       { "Custom runners" = "reference/custom-runners.md" },
-      { "Condition reasons" = "reference/conditions.md" },
+      { "Errors and conditions" = "reference/errors.md" },
       { "Telemetry" = "reference/telemetry.md" },
       { "kubectl crewkube" = "reference/kubectl-plugin.md" },
       { "API versioning" = "reference/versioning.md" },
@@ -254,7 +257,7 @@ toggle.name = "Switch to system preference"
 "reference/skill/" = "lucide/sparkles"
 "reference/application/" = "lucide/boxes"
 "reference/agentrun/" = "lucide/activity"
-"reference/conditions/" = "lucide/list-checks"
+"reference/errors/" = "lucide/list-checks"
 "reference/http-api/" = "lucide/globe"
 "reference/telemetry/" = "lucide/chart-line"
 "reference/kubectl-plugin/" = "lucide/terminal"
@@ -272,6 +275,7 @@ toggle.name = "Switch to system preference"
 "getting-started/backup.md" = "guides/backup.md"
 "getting-started/upgrade.md" = "guides/upgrade.md"
 "getting-started/uninstall.md" = "guides/uninstall.md"
+"reference/conditions.md" = "reference/errors.md"
 
 [project.markdown_extensions]
 abbr = {}

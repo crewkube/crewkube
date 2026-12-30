@@ -57,3 +57,9 @@ While `Ready` is `False`, the CronJob is suspended, so no Job fails for a reason
 | `InvalidInput` | An expression in `input` does not compile. |
 | `InputSchemaMismatch` | Input without expressions does not match the interface's input schema. Input with expressions is checked by the gate at each call. |
 | `OwnershipConflict` | A CronJob or ServiceAccount of that name exists and is not the trigger's. |
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/agenttrigger.md"

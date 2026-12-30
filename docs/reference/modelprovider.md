@@ -25,3 +25,9 @@ OpenAI's reasoning models refuse tools in Chat Completions at their default reas
 The gateway runs two replicas, each requesting 50m CPU and 64Mi memory. The Helm value `modelGateway` (`replicas`, `resources`) sizes the gateways of all namespaces, for example `--set modelGateway.resources.limits.memory=128Mi` for many parallel streaming calls.
 
 **Existing gateways.** A gateway such as LiteLLM is a provider of type `openai-compatible`. The gate sends it `Crewkube-Agent`, `Crewkube-Run-Id`, the remaining deadline as `Crewkube-Budget: duration=<ms>ms`, and `traceparent`, and records the model it answered with (`servedModel`), so a model switched behind an alias shows. The gate is the only one that retries a `429`: at most three times, after `Retry-After`, within the call's deadline; the gateway should not retry. `make gateway-contract URL=… MODEL=…` checks a gateway against this contract.
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/modelprovider.md"

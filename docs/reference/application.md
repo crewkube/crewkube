@@ -14,3 +14,9 @@ An optional group of Agents with aggregate status. Agents join with `spec.applic
 | `status.readyAgents` | int | Members that are `Ready`. |
 | `status.unresolved` | strings | Members whose references do not resolve, as `<agent>: <reason>`, such as a tool target that does not exist. |
 | `status.conditions` | list | `Ready`: `AllReady`, `MembersNotReady`, or `NoMembers`. |
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/application.md"

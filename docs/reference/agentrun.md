@@ -25,3 +25,9 @@ An asynchronous run, stored by the agent's gate when a caller sends `Prefer: res
 | `status.approvals` | The tool calls that needed an approval, by idempotency key: `tool`, `arguments`, `expires`, then `decision`, `by`, `reason`, `time`. The arguments are user data: approvers read them through the gate. |
 
 Limits: 100 accepted or running runs per agent and 1,000 per namespace (more get `429 RateLimited`); runs are deleted seven days after acceptance or with their Agent.
+
+## All fields
+
+Every field of the API, generated from the CRD and its Go doc comments.
+
+--8<-- "docs/reference/fields/agentrun.md"
