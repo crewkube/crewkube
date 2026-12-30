@@ -65,7 +65,7 @@ To try CrewKube from a clone instead, `make demo` creates a kind cluster with th
 
 ## A quick look
 
-> Runs on v0.2 once `log-summary` and the ToolProvider `incident-tools` exist. The API is `v1beta1` and can still change.
+> A sketch: it assumes an agent `log-summary`, a ToolProvider `incident-tools`, and a ModelProvider `anthropic` in the namespace. [Getting started](https://crewkube.com/getting-started/) builds a complete agent step by step.
 
 ```yaml
 apiVersion: crewkube.com/v1beta1
@@ -168,13 +168,13 @@ The API is `crewkube.com/v1beta1`: within it, releases only add fields and kinds
 | Path | Contents |
 |---|---|
 | `api/` | CRD types — the public API |
-| `cmd/` | Operator and reference runtime binaries |
+| `cmd/` | Operator, gate, built-in runner (nano), kubectl plugin |
 | `internal/` | Implementation |
 | `config/` | Kustomize manifests (CRDs, RBAC, samples) |
 | `docs/` | Concepts, reference, and the crewkube.com site |
 | `blueprints/` | Ready-to-run agent applications, one per use case |
 | `assistants/` | Instructions for AI coding assistants (install CrewKube, write agents); published at crewkube.com/assistants/crewkube.tar.gz |
-| `sdk/python/` | Python package placeholder for the planned client |
+| `sdk/python/` | The `crewkube` package on PyPI, a placeholder for now |
 | `test/e2e/` | End-to-end tests on kind |
 
 ## Contributing

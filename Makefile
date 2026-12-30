@@ -97,10 +97,11 @@ test-e2e: manifests generate fmt vet test-e2e-group ## Run the e2e tests. Expect
 test-e2e-group: setup-test-e2e ## Run the e2e specs of E2E_LABELS in KIND_CLUSTER, without generating code first.
 	@# The cluster goes away even when a test fails (recipes run with -e, so the failure is caught),
 	@# and the next run never reuses a dirty one.
-	@# E2E_LABELS selects specs by Ginkgo label, so CI runs the groups tools and blueprints in parallel.
+	@# E2E_LABELS selects specs by Ginkgo label, so CI runs the groups tools and blueprints in parallel;
+	@# E2E_FOCUS narrows them to the specs whose names match, such as one blueprint's folder.
 	@# The whole suite runs longer than Ginkgo's default hour, so its timeout is set explicitly.
 	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 120m ./test/e2e/ -v -ginkgo.v -ginkgo.timeout=115m \
-		-ginkgo.label-filter='$(E2E_LABELS)' || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
+		-ginkgo.label-filter='$(E2E_LABELS)' $(if $(E2E_FOCUS),-ginkgo.focus='$(E2E_FOCUS)') || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
 .PHONY: gateway-contract
 gateway-contract: ## Run the gateway contract (0001 §5) against a model gateway: URL=<base, e.g. http://gw/v1> MODEL=<name>; key in GATEWAY_KEY.

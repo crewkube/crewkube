@@ -1,8 +1,5 @@
 # Log monitoring with Loki and Grafana
 
-!!! info "Runs on v0.3"
-    Ready to run: the YAML, an alert relay, and stand-ins for the log query service and the notifier are in the repository folder `blueprints/log-monitoring`.
-
 An alert tells you *that* something is wrong, rarely *why*. The on-call engineer opens Grafana, searches the logs in Loki, and pieces together what happened. An agent can do that first pass for every alert: read the logs around it, explain the likely cause, decide how urgent it is, and post a summary to the team channel, before anyone has opened a dashboard.
 
 <figure markdown="span" id="figure-18-1">
@@ -16,6 +13,9 @@ An alert tells you *that* something is wrong, rarely *why*. The on-call engineer
 - Two **tools**: `queryLogs`, a small `log-query` service in front of Loki that runs a LogQL query, and `postSummary`, the team's notifier.
 - An **event route**: Alertmanager posts its webhook to `alert-relay`, a dozen lines of shell in the agent's namespace that forwards it as a CloudEvent with its own ServiceAccount token. Argo Events or Knative Eventing can take its place. CrewKube has no broker of its own.
 - A **ModelProvider** for the model; a hosted provider's key stays in the generated model gateway.
+
+
+--8<-- "blueprints/log-monitoring/README.md:needs"
 
 ## The agent
 
@@ -120,6 +120,8 @@ A CloudEvent is an asynchronous run without a `Prefer` header. The relay sets th
 5. The run's [timeline](../concepts/runs.md#timeline-and-run-events) shows every query and the post. The chart's Grafana dashboard shows the agent's runs, decisions, and latency next to your logs.
 
 The tool limit keeps a confused model from querying forever, and the gate counts every query against it.
+
+--8<-- "blueprints/log-monitoring/README.md:run"
 
 ## Concepts used
 

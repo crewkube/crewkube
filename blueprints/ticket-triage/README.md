@@ -1,11 +1,30 @@
 # Ticket triage
 
+<!-- --8<-- [start:usecase] -->
 **Use case.** A helpdesk receives tickets for billing, technical problems, accounts, and sales. The agent does the first pass: it picks one team, or `triage` when a ticket is unclear or needs several teams.
 
 **Shows.** A [decision interface](https://crewkube.com/concepts/interfaces/#decisions): you name the options and describe them, give a few examples, and CrewKube generates the output schema and the prompt. The answer is always one of the options.
+<!-- --8<-- [end:usecase] -->
 
-**Needs.** CrewKube v0.1 and the `kubectl crewkube` plugin. Works with a small model in the cluster.
+<!-- --8<-- [start:needs] -->
+## What you need
 
+- A clone of this repository: the commands run from its root.
+- CrewKube with the `kubectl crewkube` plugin ([install](https://crewkube.com/getting-started/install/)).
+- A ModelProvider named `model` in the blueprint's namespace: Ollama in the cluster or a hosted model ([models](https://github.com/crewkube/crewkube/tree/main/blueprints/models)).
+- Nothing else: it works with a small model in the cluster.
+<!-- --8<-- [end:needs] -->
+
+<!-- --8<-- [start:files] -->
+## The resources
+
+| File | Creates |
+|---|---|
+| [`namespace.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/ticket-triage/namespace.yaml) | Namespace `helpdesk` |
+| [`agent.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/ticket-triage/agent.yaml) | ServiceAccount `helpdesk`, Agent `ticket-triage` |
+<!-- --8<-- [end:files] -->
+
+<!-- --8<-- [start:run] -->
 ## Run it
 
 ```sh
@@ -33,7 +52,7 @@ echo '{"subject":"Charged twice","body":"My card was charged twice."}' | \
 
 ## Connect your helpdesk
 
-The helpdesk runs as the ServiceAccount `helpdesk` and calls `POST http://ticket-triage.helpdesk/v1/interfaces/route/v1` with its token (audience `crewkube.com/helpdesk`), then moves the ticket to the queue named by `decision`. `GET /v1/openapi.json` gives the contract, so a client can be generated. See [hello-agent](../hello-agent/#call-it-from-your-application) for the token mount.
+The helpdesk runs as the ServiceAccount `helpdesk` and calls `POST http://ticket-triage.helpdesk/v1/interfaces/route/v1` with its token (audience `crewkube.com/helpdesk`), then moves the ticket to the queue named by `decision`. `GET /v1/openapi.json` gives the contract, so a client can be generated. See [hello-agent](https://github.com/crewkube/crewkube/blob/main/blueprints/hello-agent/#call-it-from-your-application) for the token mount.
 
 ## Check it in CI
 
@@ -53,11 +72,20 @@ kubectl crewkube eval run triage-quality -n helpdesk --wait   # 0 passed, 1 fail
 
 The evaluation calls a copy of the Agent, never the one the helpdesk uses. Add tickets that were routed wrong as cases, so a fix stays fixed.
 
+## Test it
+
+The repository's end-to-end test applies this blueprint as written, with a fake model and stand-ins for the outside services:
+
+```sh
+make e2e E2E_FOCUS=ticket-triage
+```
+
 ## Adapt it
 
 - **Your teams:** change the `options` and their descriptions. Adding or renaming an option changes the contract, so publish it as `route/v2` next to `v1`.
 - **Better routing:** add `examples` from real tickets; small models profit most.
-- **Coming in v0.2:** `minConfidence` and `whenUnsure: triage` send tickets the model is unsure about to the triage desk, based on token probabilities, and a metric counts the decisions per option.
+- **Unsure tickets:** with a model that returns token probabilities, `minConfidence` and `whenUnsure: triage` send tickets the model is unsure about to the triage desk ([decisions](https://crewkube.com/concepts/interfaces/#decisions)).
 - Clean up: `kubectl delete -k blueprints/ticket-triage`.
 
 The full walkthrough is on [crewkube.com](https://crewkube.com/blueprints/ticket-triage/).
+<!-- --8<-- [end:run] -->

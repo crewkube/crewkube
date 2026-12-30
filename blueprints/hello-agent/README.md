@@ -1,11 +1,29 @@
 # Hello agent
 
+<!-- --8<-- [start:usecase] -->
 **Use case.** The first agent: answer a question with one model call.
 
 **Shows.** The smallest `Agent` (instructions, model, callers) with the default interface `ask/v1`, a `ModelProvider`, and a call from your machine and from a Pod.
+<!-- --8<-- [end:usecase] -->
 
-**Needs.** CrewKube v0.1 ([install](https://crewkube.com/getting-started/install/)) and the `kubectl crewkube` plugin.
+<!-- --8<-- [start:needs] -->
+## What you need
 
+- A clone of this repository: the commands run from its root.
+- CrewKube with the `kubectl crewkube` plugin ([install](https://crewkube.com/getting-started/install/)).
+- A ModelProvider named `model` in the blueprint's namespace: Ollama in the cluster or a hosted model ([models](https://github.com/crewkube/crewkube/tree/main/blueprints/models)).
+<!-- --8<-- [end:needs] -->
+
+<!-- --8<-- [start:files] -->
+## The resources
+
+| File | Creates |
+|---|---|
+| [`namespace.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/hello-agent/namespace.yaml) | Namespace `hello-agent` |
+| [`agent.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/hello-agent/agent.yaml) | ServiceAccount `app`, Agent `hello` |
+<!-- --8<-- [end:files] -->
+
+<!-- --8<-- [start:run] -->
 ## Run it
 
 ```sh
@@ -49,9 +67,18 @@ curl -sS http://hello.hello-agent/v1/interfaces/ask/v1 \
   -d '{"prompt":"What is Kubernetes in one sentence?"}'
 ```
 
+## Test it
+
+The repository's end-to-end test applies this blueprint as written, with a fake model and stand-ins for the outside services:
+
+```sh
+make e2e E2E_FOCUS=hello-agent
+```
+
 ## Adapt it
 
 - Change `instructions` to give the agent its task.
-- Give it a typed contract: replace `callers` with `interfaces` (see [ticket-triage](../ticket-triage/) and [pr-review](../pr-review/)).
+- Give it a typed contract: replace `callers` with `interfaces` (see [ticket-triage](https://crewkube.com/blueprints/ticket-triage/) and [pr-review](https://crewkube.com/blueprints/pr-review/)).
 - Scale on load: `autoscaling.yaml` is a HorizontalPodAutoscaler on the gate's active runs (needs a custom metrics adapter; see the file).
 - Clean up: `kubectl delete -k blueprints/hello-agent`.
+<!-- --8<-- [end:run] -->

@@ -2,7 +2,7 @@
 site_name = "CrewKube"
 site_url = "https://crewkube.com/"
 site_description = "Open-source, Kubernetes-native platform for agentic microservices: task-focused AI agents behind versioned, typed service interfaces."
-copyright = "Copyright &copy; 2026 Expava GmbH · Apache License 2.0 · <a href=\"/impressum/\">Impressum</a> · <a href=\"/datenschutz/\">Datenschutz</a>"
+copyright = "Copyright &copy; 2026 Expava GmbH · Apache License 2.0 · CrewKube is a trademark of Expava GmbH · <a href=\"/impressum/\">Impressum</a> · <a href=\"/datenschutz/\">Datenschutz</a>"
 # shortcut: no repo_url/edit_uri while the GitHub repo is private; add them at launch.
 
 nav = [
@@ -45,10 +45,44 @@ nav = [
   ] },
   { "Blueprints" = [
     "blueprints/index.md",
-    { "Ticket triage" = "blueprints/ticket-triage.md" },
-    { "PR review" = "blueprints/pr-review.md" },
-    { "Log monitoring" = "blueprints/log-monitoring.md" },
-    { "Chat assistant" = "blueprints/chat-assistant.md" },
+    { "Start here" = [
+      { "Hello agent" = "blueprints/hello-agent.md" },
+    ] },
+    { "Customers and sales" = [
+      { "Ticket triage" = "blueprints/ticket-triage.md" },
+      { "Customer support" = "blueprints/customer-support.md" },
+      { "Refund approval" = "blueprints/refund-approval.md" },
+      { "Lead qualification" = "blueprints/lead-qualification.md" },
+      { "Customer reviews" = "blueprints/review-analysis.md" },
+      { "Content moderation" = "blueprints/content-moderation.md" },
+      { "Chat assistant" = "blueprints/chat-assistant.md" },
+    ] },
+    { "Engineering and operations" = [
+      { "PR review" = "blueprints/pr-review.md" },
+      { "Log monitoring" = "blueprints/log-monitoring.md" },
+      { "Kubernetes troubleshooting" = "blueprints/k8s-troubleshooting.md" },
+      { "SOC alert triage" = "blueprints/soc-alert-triage.md" },
+      { "Incident flow" = "blueprints/incident-flow.md" },
+    ] },
+    { "Documents and content" = [
+      { "Document extraction" = "blueprints/document-extraction.md" },
+      { "Contract review" = "blueprints/contract-review.md" },
+      { "Catalog enrichment" = "blueprints/catalog-enrichment.md" },
+      { "Translation" = "blueprints/translation.md" },
+      { "Meeting notes" = "blueprints/meeting-notes.md" },
+      { "Rubric grading" = "blueprints/rubric-grading.md" },
+    ] },
+    { "Business processes" = [
+      { "Invoice approval" = "blueprints/invoice-approval.md" },
+      { "Claim intake" = "blueprints/claim-intake.md" },
+      { "HR assistant" = "blueprints/hr-assistant.md" },
+      { "Shipment exceptions" = "blueprints/shipment-exceptions.md" },
+      { "Carrier tracking" = "blueprints/carrier-tracking.md" },
+    ] },
+    { "Patterns" = [
+      { "Supervisor" = "blueprints/supervisor.md" },
+      { "External engines" = "blueprints/external-engines.md" },
+    ] },
   ] },
   { "Reference" = [
     "reference/index.md",
@@ -85,6 +119,8 @@ nav = [
   ] },
   { "Community" = [
     "community/index.md",
+    { "Contributing" = "community/contributing.md" },
+    { "Security policy" = "community/security.md" },
     { "Roadmap" = "community/roadmap.md" },
   ] },
 ]
@@ -180,6 +216,28 @@ toggle.name = "Switch to system preference"
 "blueprints/pr-review/" = "lucide/git-pull-request"
 "blueprints/log-monitoring/" = "lucide/scroll-text"
 "blueprints/chat-assistant/" = "lucide/messages-square"
+"blueprints/hello-agent/" = "lucide/hand"
+"blueprints/customer-support/" = "lucide/headset"
+"blueprints/refund-approval/" = "lucide/badge-check"
+"blueprints/lead-qualification/" = "lucide/target"
+"blueprints/review-analysis/" = "lucide/star"
+"blueprints/content-moderation/" = "lucide/shield-check"
+"blueprints/k8s-troubleshooting/" = "lucide/stethoscope"
+"blueprints/soc-alert-triage/" = "lucide/shield-alert"
+"blueprints/incident-flow/" = "lucide/siren"
+"blueprints/document-extraction/" = "lucide/file-scan"
+"blueprints/contract-review/" = "lucide/scale"
+"blueprints/catalog-enrichment/" = "lucide/tags"
+"blueprints/translation/" = "lucide/languages"
+"blueprints/meeting-notes/" = "lucide/notebook-pen"
+"blueprints/rubric-grading/" = "lucide/graduation-cap"
+"blueprints/invoice-approval/" = "lucide/receipt"
+"blueprints/claim-intake/" = "lucide/clipboard-list"
+"blueprints/hr-assistant/" = "lucide/users"
+"blueprints/shipment-exceptions/" = "lucide/truck"
+"blueprints/carrier-tracking/" = "lucide/radar"
+"blueprints/supervisor/" = "lucide/network"
+"blueprints/external-engines/" = "lucide/workflow"
 "reference/agent/" = "lucide/bot"
 "reference/modelprovider/" = "lucide/brain"
 "reference/custom-runners/" = "lucide/play"
@@ -202,6 +260,8 @@ toggle.name = "Switch to system preference"
 "reference/kubectl-plugin/" = "lucide/terminal"
 "reference/versioning/" = "lucide/tag"
 "reference/assistants/" = "lucide/code-xml"
+"community/contributing/" = "lucide/git-pull-request"
+"community/security/" = "lucide/shield"
 "community/roadmap/" = "lucide/map"
 
 [project.plugins.redirects.redirect_maps]
@@ -232,6 +292,8 @@ pymdownx.inlinehilite = {}
 pymdownx.keys = {}
 pymdownx.mark = {}
 pymdownx.smartsymbols = {}
+pymdownx.snippets.base_path = ["."]
+pymdownx.snippets.check_paths = true
 pymdownx.superfences.custom_fences = [
   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
 ]

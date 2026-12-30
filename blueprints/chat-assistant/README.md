@@ -1,5 +1,6 @@
 # Chat assistant
 
+<!-- --8<-- [start:usecase] -->
 **Use case.** An IT help chat for employees: "My VPN drops every few minutes", then follow-up questions in the same conversation, answered as they are written.
 
 **Shows.**
@@ -9,9 +10,28 @@
 - Streaming: text deltas for the page, then the validated answer
 - Guardrails: a pasted password or key is refused before it reaches the model or the session store; card numbers and IBANs in answers are flagged in the metrics
 - A `StateStore` that the operator checks: its Redis user may reach only the namespace's keys
+<!-- --8<-- [end:usecase] -->
 
-**Needs.** CrewKube v0.3. From v0.4, long-term memory per user (`AgentMemory`) and shared facts (`AgentKnowledge`) can be added.
+<!-- --8<-- [start:needs] -->
+## What you need
 
+- A clone of this repository: the commands run from its root.
+- CrewKube with the `kubectl crewkube` plugin ([install](https://crewkube.com/getting-started/install/)).
+- A ModelProvider named `model` in the blueprint's namespace: Ollama in the cluster or a hosted model ([models](https://github.com/crewkube/crewkube/tree/main/blueprints/models)).
+- Redis for the sessions: `session-store.yaml` in the folder runs one.
+<!-- --8<-- [end:needs] -->
+
+<!-- --8<-- [start:files] -->
+## The resources
+
+| File | Creates |
+|---|---|
+| [`namespace.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/chat-assistant/namespace.yaml) | Namespace `it` |
+| [`session-store.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/chat-assistant/session-store.yaml) | Secret `redis-sessions`, Deployment `redis`, Service `redis`, StateStore `sessions` |
+| [`agent.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/chat-assistant/agent.yaml) | ServiceAccount `web-chat`, Agent `it-helper` |
+<!-- --8<-- [end:files] -->
+
+<!-- --8<-- [start:run] -->
 ## Run it
 
 ```sh
@@ -74,6 +94,14 @@ A chat page needs a small backend, because the browser must not hold the Service
 
 `SessionBusy` (409) means a turn of this conversation is still running: disable the send button until the answer has arrived.
 
+## Test it
+
+The repository's end-to-end test applies this blueprint as written, with a fake model and stand-ins for the outside services:
+
+```sh
+make e2e E2E_FOCUS=chat-assistant
+```
+
 ## Adapt it
 
 - **Your own Redis.** Point the StateStore at it with a user restricted to `~crewkube:it:*`, and delete the Redis Deployment. The operator refuses a user that can reach other keys (`StoreNotIsolated`).
@@ -81,3 +109,4 @@ A chat page needs a small backend, because the browser must not hold the Service
 - **Several assistants.** Every Agent in the namespace with a session interface uses the same StateStore; sessions never cross agents or interface versions.
 - **Redact answers.** With `action: redact` (or `block`) on the output guardrail, the stream carries only the checked answer, no deltas: the page shows the answer at once when it is complete.
 - **Group chats.** With `session.owner: caller`, a session belongs to the backend, not to one user, so several people can share a conversation the backend controls.
+<!-- --8<-- [end:run] -->

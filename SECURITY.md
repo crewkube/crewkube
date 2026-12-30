@@ -8,11 +8,11 @@ Include what you found, how to reproduce it, and the affected version or commit.
 
 ## Supported versions
 
-CrewKube is pre-1.0. Security fixes go into the latest minor release only.
+Security fixes go into the latest minor release only.
 
 | Version | Supported |
 |---|---|
-| Latest 0.x minor | Yes |
+| Latest minor release | Yes |
 | Older releases | No |
 
 ## Scope

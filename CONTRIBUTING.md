@@ -6,7 +6,7 @@ Thank you for helping. This page explains how to build, test, and propose change
 
 - **Bugs and small fixes:** open an issue or a pull request directly.
 - **New features and API changes:** open an issue first. Larger changes, and every change to the public API in `api/`, start as a design proposal that maintainers agree on before code is written.
-- **Security problems:** do not open an issue; follow [SECURITY.md](SECURITY.md).
+- **Security problems:** do not open an issue; follow [SECURITY.md](https://github.com/crewkube/crewkube/blob/main/SECURITY.md).
 
 ## Development setup
 
@@ -47,6 +47,16 @@ You need Go (the version in `go.mod`), Docker, [kind](https://kind.sigs.k8s.io/)
 | `test/e2e/` | End-to-end tests on kind, one per acceptance scenario |
 | `docs/` | The crewkube.com site |
 
+## Sign your commits (DCO)
+
+Every commit carries a `Signed-off-by` line, which certifies the [Developer Certificate of Origin](https://developercertificate.org/): you wrote the change, or have the right to submit it under the project's license. Git adds the line for you:
+
+```sh
+git commit -s -m "Gate: refuse trailing JSON"
+```
+
+No separate contributor license agreement is needed.
+
 ## License
 
-By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
+By contributing, you agree that your contributions are licensed under the [Apache License 2.0](https://github.com/crewkube/crewkube/blob/main/LICENSE). The [NOTICE](https://github.com/crewkube/crewkube/blob/main/NOTICE) file names the copyright holder; keep it with every copy you distribute. CrewKube and the CrewKube logo are trademarks of Expava GmbH: you may name the project to describe your use of it, but not use the name or logo for your own product.

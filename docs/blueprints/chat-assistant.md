@@ -1,8 +1,5 @@
 # Chat assistant
 
-!!! info "Runs on v0.3"
-    Ready to run: the YAML and a Redis for the sessions are in the repository folder `blueprints/chat-assistant`. For long-term memory and shared knowledge, see `blueprints/customer-support`.
-
 Employees ask IT the same questions every day: how to reset a password, how to connect to the VPN, which laptop they may order. A chat assistant answers them around the clock, keeps the conversation going over several turns, and streams its answers as they are written.
 
 <figure markdown="span" id="figure-19-1">
@@ -16,7 +13,10 @@ Employees ask IT the same questions every day: how to reset a password, how to c
 - A **StateStore** `sessions`: a Redis whose user may reach only the namespace's keys, which the operator checks.
 - **Guardrails**: a pasted password or key is refused before it reaches the model or the store; card numbers and IBANs in answers are flagged.
 - A **web chat** backend, yours, that signs employees in and calls the agent on their behalf as `web-chat`, the only caller allowed to name a user.
-- From v0.4, an **AgentMemory** per employee (their laptop, their usual problems) and an **AgentKnowledge** with IT's how-tos, written by a sync job, never by the agent.
+- Optionally, an **AgentMemory** per employee (their laptop, their usual problems) and an **AgentKnowledge** with IT's how-tos, written by a sync job, never by the agent.
+
+
+--8<-- "blueprints/chat-assistant/README.md:needs"
 
 ## The agent
 
@@ -85,7 +85,9 @@ The output is the plain-text shape `{text}`, which the built-in runner streams a
 2. The gate accepts the username only because `web-chat` may assert users, checks the input guardrail, and starts a new session. The answer carries `Crewkube-Session-Id` and `ETag: "1"`.
 3. Alice answers the follow-up question. The backend sends the session ID, `If-Match: "1"`, and `Accept: text/event-stream`; any replica loads the earlier turns from Redis. `delta` events stream to the browser, then one `output` event with the validated answer and the new turn count.
 4. Bob, or the backend without Alice's username, gets `404 SessionNotFound` for her session. A second turn while one is running gets `409 SessionBusy`.
-5. From v0.4, Alice mentions her new laptop model and the agent saves it to her memory; next week, in a new conversation, it already knows. The gate picks the memory partition from the user, never the model.
+5. With an AgentMemory, Alice mentions her new laptop model and the agent saves it to her memory; next week, in a new conversation, it already knows. The gate picks the memory partition from the user, never the model.
+
+--8<-- "blueprints/chat-assistant/README.md:run"
 
 ## Concepts used
 

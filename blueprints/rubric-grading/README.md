@@ -1,5 +1,6 @@
 # Rubric grading
 
+<!-- --8<-- [start:usecase] -->
 **Use case.** Give students faster, more consistent feedback on essays or open answers: the agent suggests points and feedback per criterion of the course's rubric, and the teacher reviews and decides.
 
 **Shows.**
@@ -9,9 +10,27 @@
 - An input guardrail that redacts email addresses and phone numbers
 
 The agent suggests; the teacher grades. Grading that affects a student's progress needs a person to decide.
+<!-- --8<-- [end:usecase] -->
 
-**Needs.** CrewKube v0.1 or later and the `kubectl crewkube` plugin.
+<!-- --8<-- [start:needs] -->
+## What you need
 
+- A clone of this repository: the commands run from its root.
+- CrewKube with the `kubectl crewkube` plugin ([install](https://crewkube.com/getting-started/install/)).
+- A ModelProvider named `model` in the blueprint's namespace: Ollama in the cluster or a hosted model ([models](https://github.com/crewkube/crewkube/tree/main/blueprints/models)).
+<!-- --8<-- [end:needs] -->
+
+<!-- --8<-- [start:files] -->
+## The resources
+
+| File | Creates |
+|---|---|
+| [`namespace.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/rubric-grading/namespace.yaml) | Namespace `school` |
+| [`skill.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/rubric-grading/skill.yaml) | Skill `essay-rubric` |
+| [`agent.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/rubric-grading/agent.yaml) | ServiceAccount `lms`, Agent `grader` |
+<!-- --8<-- [end:files] -->
+
+<!-- --8<-- [start:run] -->
 ## Run it
 
 ```sh
@@ -27,9 +46,18 @@ echo '{"assignment":"Should cities ban cars from their centers? Argue for one si
 {"score":7,"criteria":[{"criterion":"thesis","points":2,"feedback":"Clear claim in the first sentence."},{"criterion":"evidence","points":2,"feedback":"Name the source for the visitor numbers."}],"needsTeacher":false}
 ```
 
+## Test it
+
+The repository's end-to-end test applies this blueprint as written, with a fake model and stand-ins for the outside services:
+
+```sh
+make e2e E2E_FOCUS=rubric-grading
+```
+
 ## Adapt it
 
 - Replace `rubric.md` with your course's rubric; keep `maximum` of `score` equal to its total.
 - One Skill per course or assignment type; an Agent can list several and the model loads the one that fits.
-- Grade a whole class asynchronously with the submission ID as the idempotency key, as in [document-extraction](../document-extraction/).
+- Grade a whole class asynchronously with the submission ID as the idempotency key, as in [document-extraction](https://crewkube.com/blueprints/document-extraction/).
 - Clean up: `kubectl delete -k blueprints/rubric-grading`.
+<!-- --8<-- [end:run] -->

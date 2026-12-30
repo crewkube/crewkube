@@ -1,8 +1,5 @@
 # Pull request review
 
-!!! info "Runs on v0.1"
-    Ready to run: the YAML, the skill, and a review script are in the repository folder `blueprints/pr-review`.
-
 A team wants a first review of every pull request before a person looks at it: obvious bugs, missing tests, risky changes. A step in the CI pipeline sends the diff to an agent and gets typed findings back, which it posts on the pull request, or uses to fail the build.
 
 <figure markdown="span" id="figure-17-1">
@@ -15,6 +12,9 @@ A team wants a first review of every pull request before a person looks at it: o
 - An **Agent** with one typed interface: a diff in, a verdict and findings out. The pipeline's ServiceAccount is the only allowed caller.
 - A **Skill** with the team's review rules: what to look for and how to rate it. The model loads it when it reviews.
 - A **review step** in the pipeline: a short script that sends the diff and acts on the verdict.
+
+
+--8<-- "blueprints/pr-review/README.md:needs"
 
 ## The resources
 
@@ -111,11 +111,7 @@ The ModelProvider `model` is any [model provider](../concepts/models.md): a host
 
 5. The step prints the findings or posts them as comments, and fails the build on `request-changes`. The audit line records the call, the verdict's status, and that the skill was loaded, never the code.
 
-## Adapt it
-
-- **Your rules:** edit the skill. Changing it rolls out only this agent; the pipeline stays the same.
-- **Another model:** change `model`; the contract and the pipeline stay the same.
-- **Larger changes:** raise the diff's `maxLength` and the time budget together.
+--8<-- "blueprints/pr-review/README.md:run"
 
 ## Concepts used
 

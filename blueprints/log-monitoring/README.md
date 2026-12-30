@@ -1,5 +1,6 @@
 # Log monitoring with Loki and Grafana
 
+<!-- --8<-- [start:usecase] -->
 **Use case.** When an alert fires, an agent reads the related logs, explains what happened, decides how urgent it is, and posts a summary for the on-call team, before anyone has opened a dashboard.
 
 **Shows.**
@@ -9,9 +10,29 @@
 - Two `service` tools: `queryLogs` (a LogQL query, in front of Loki) and `postSummary` (the team's notifier)
 - A decision interface for the urgency (`page`, `ticket`, `ignore`) with a reason, and the timeline of each run
 - The agent's own metrics in the chart's Grafana dashboard
+<!-- --8<-- [end:usecase] -->
 
-**Needs.** CrewKube v0.3. In the folder, `stand-ins.yaml` replaces Loki's query service and the notifier, so the blueprint runs without them.
+<!-- --8<-- [start:needs] -->
+## What you need
 
+- A clone of this repository: the commands run from its root.
+- CrewKube with the `kubectl crewkube` plugin ([install](https://crewkube.com/getting-started/install/)).
+- A ModelProvider named `model` in the blueprint's namespace: Ollama in the cluster or a hosted model ([models](https://github.com/crewkube/crewkube/tree/main/blueprints/models)).
+- Nothing else: `stand-ins.yaml` in the folder replaces Loki's query service and the notifier.
+<!-- --8<-- [end:needs] -->
+
+<!-- --8<-- [start:files] -->
+## The resources
+
+| File | Creates |
+|---|---|
+| [`namespace.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/log-monitoring/namespace.yaml) | Namespace `observability` |
+| [`stand-ins.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/log-monitoring/stand-ins.yaml) | ConfigMap `stand-ins`, Deployment `stand-ins`, Service `log-query`, Service `notifier` |
+| [`alert-relay.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/log-monitoring/alert-relay.yaml) | ServiceAccount `alert-relay`, ConfigMap `alert-relay`, Deployment `alert-relay`, Service `alert-relay`, NetworkPolicy `alert-relay` |
+| [`agent.yaml`](https://github.com/crewkube/crewkube/blob/main/blueprints/log-monitoring/agent.yaml) | Agent `log-monitor` |
+<!-- --8<-- [end:files] -->
+
+<!-- --8<-- [start:run] -->
 ## Run it
 
 ```sh
@@ -64,9 +85,18 @@ The stand-ins log what reached them: `kubectl -n observability logs deploy/stand
 - **Notifier.** Point `postSummary` at your chat webhook service, or a service that opens an incident.
 - **Grafana.** Install the chart with `dashboards.enabled=true` and `agents.podMonitor.enabled=true`: the "CrewKube agents" dashboard shows the agent's calls, decisions, and latency next to your logs.
 
+## Test it
+
+The repository's end-to-end test applies this blueprint as written, with a fake model and stand-ins for the outside services:
+
+```sh
+make e2e E2E_FOCUS=log-monitoring
+```
+
 ## Adapt it
 
 - **Knative Eventing or Argo Events** in place of the relay: they post CloudEvents with their own ServiceAccount, which you list in `allowedCallers` (see [Events](https://crewkube.com/concepts/interfaces/#runs)).
 - **More urgency levels.** Add an option to `decision.options`; that is a new interface version, as callers may act on the decision.
 - **A person decides.** Make the agent a step of a `Flow` with an approval, as in the incident-flow blueprint, when a page needs a second opinion.
 - **Limits.** `maxToolCalls: 6` stops a model that keeps narrowing its query; raise it for harder investigations.
+<!-- --8<-- [end:run] -->

@@ -1,8 +1,5 @@
 # Ticket triage
 
-!!! info "Runs on v0.1"
-    Ready to run: the YAML, sample tickets, and a script that routes them are in the repository folder `blueprints/ticket-triage`. The repository version leaves out `minConfidence`, `whenUnsure`, and `capabilities`, because Ollama returns no token probabilities; add them for a provider that does (vLLM, OpenAI). Without them the answer has no `confidence`, and `unsure` is always `false`.
-
 A helpdesk receives tickets for billing, technical problems, accounts, and sales. Today someone reads each one and moves it to the right queue. An agent can do the first pass: it picks one team, or says it is unsure so that a person decides.
 
 <figure markdown="span" id="figure-16-1">
@@ -15,6 +12,9 @@ A helpdesk receives tickets for billing, technical problems, accounts, and sales
 - A **ModelProvider** for a small model served in the cluster, such as Qwen3 4B on vLLM. No key, and no data leaves the cluster.
 - An **Agent** with a [decision interface](../concepts/interfaces.md#decisions): the options and their descriptions replace an output schema.
 - One change in the helpdesk: call the agent for each new ticket and route by the answer.
+
+
+--8<-- "blueprints/ticket-triage/README.md:needs"
 
 ## The resources
 
@@ -79,6 +79,8 @@ With `minConfidence`, a decision the model is not sure about comes back as `tria
     ```
 
 5. The helpdesk moves the ticket to the billing queue; `triage` tickets go to the triage desk. Grafana shows how many tickets went to each team and how many were unsure.
+
+--8<-- "blueprints/ticket-triage/README.md:run"
 
 ## Concepts used
 
