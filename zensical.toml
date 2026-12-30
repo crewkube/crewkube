@@ -185,6 +185,10 @@ accent = "custom"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to system preference"
 
+# Version selector: versions.json at the site root lists the published versions (.github/workflows/docs.yml).
+[project.extra.version]
+provider = "mike"
+
 # Sidebar icons, by page address (overrides/partials/nav-item.html). Names: https://lucide.dev/icons
 [project.extra.nav_icons]
 "Home" = "lucide/house"

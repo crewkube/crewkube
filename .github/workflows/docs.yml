@@ -1,11 +1,14 @@
 name: docs
 
-# Builds crewkube.com (landing page and docs) with Zensical and publishes it
-# by replacing the contents of crewkube/website, which GitHub Pages serves.
+# Builds crewkube.com (landing page and docs) with Zensical and publishes it into
+# crewkube/website, which GitHub Pages serves. One version per release (hack/publish_docs.py):
+# the newest release at the root and under /<X.Y>/, older releases under /<X.Y>/, main under
+# /dev/ once a release tag newer than its docs exists. A release tag vX.Y.Z publishes X.Y.
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]   # path filters do not apply to tags
     paths:
       - docs/**
       - zensical.toml
@@ -19,6 +22,10 @@ on:
       - hack/check-site.py
       - .github/workflows/docs.yml
   workflow_dispatch:
+    inputs:
+      ref:
+        description: A release tag to publish again (vX.Y.Z); empty publishes main
+        required: false
 
 permissions:
   contents: read
@@ -27,6 +34,12 @@ concurrency:
   group: docs
   cancel-in-progress: false
 
+env:
+  # The docs version main is published as. The docs work after the v0.6.0 tag belongs to v0.6, so
+  # main is 0.6 for now; set it to dev with the first docs change that describes v0.7 (else that
+  # change would land in the 0.6 docs), and leave it at dev from then on (proposals/0010 §4).
+  MAIN_DOCS_VERSION: "0.6"
+
 jobs:
   publish:
     runs-on: self-hosted # shortcut: the organization's own runner while GitHub-hosted minutes are unpaid
@@ -34,38 +47,69 @@ jobs:
       # setup-envtest leaves its binaries read-only; jobs share this workspace on the self-hosted runner.
       - name: Make the workspace removable
         run: chmod -R u+w "$GITHUB_WORKSPACE" 2>/dev/null || true
+      - name: Choose the version
+        env:
+          REF: ${{ inputs.ref || github.ref_name }}
+          REF_TYPE: ${{ inputs.ref && 'tag' || github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then
+            [[ "$REF" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]] || { echo "::notice::$REF is not a release tag; nothing to publish"; echo "SKIP=1" >> "$GITHUB_ENV"; exit 0; }
+            echo "DOCS_VERSION=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}" >> "$GITHUB_ENV"
+          else
+            echo "DOCS_VERSION=$MAIN_DOCS_VERSION" >> "$GITHUB_ENV"
+          fi
+          echo "DOCS_REF=$REF" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
+        if: env.SKIP != '1'
+        with:
+          ref: ${{ env.DOCS_REF }}
 
       # The runner's own Python: setup-python has no builds for every distribution.
-      - run: python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install zensical==0.1.4
+      - if: env.SKIP != '1'
+        run: python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install zensical==0.1.4
+
+      - name: Test the publishing script
+        if: env.SKIP != '1'
+        run: python3 hack/publish_docs_test.py
 
       # Strict: a broken relative link or a missing page fails the build, before anything is published.
-      - run: '"$RUNNER_TEMP/venv/bin/zensical" build --clean --strict'
+      # Twice: for the root (URLs as they are) and for /<version>/ (MIKE_DOCS_VERSION sets the URLs).
+      - name: Build the site
+        if: env.SKIP != '1'
+        run: |
+          rm -rf site site-root site-versioned
+          "$RUNNER_TEMP/venv/bin/zensical" build --clean --strict
+          mv site site-root
+          MIKE_DOCS_VERSION="$DOCS_VERSION" "$RUNNER_TEMP/venv/bin/zensical" build --clean --strict
+          mv site site-versioned
 
       - name: Add the files for coding assistants
+        if: env.SKIP != '1'
         # Served at https://crewkube.com/assistants/crewkube.tar.gz; the docs show how to install it.
         run: |
-          mkdir -p site/assistants
-          tar -czf site/assistants/crewkube.tar.gz -C assistants crewkube
+          mkdir -p site-root/assistants
+          tar -czf site-root/assistants/crewkube.tar.gz -C assistants crewkube
 
       - name: Check links to crewkube.com and the diagrams' light and dark rules
-        run: python3 hack/check-site.py site
+        if: env.SKIP != '1'
+        run: python3 hack/check-site.py site-root
 
       - uses: actions/checkout@v4
+        if: env.SKIP != '1'
         with:
           repository: crewkube/website
           ssh-key: ${{ secrets.WEBSITE_DEPLOY_KEY }}
           path: website
 
       - name: Publish to crewkube.com
+        if: env.SKIP != '1'
         run: |
-          # Keep only the repo's own README, LICENSE and .nojekyll; everything else is generated.
-          find website -mindepth 1 -maxdepth 1 ! -name .git ! -name README.md ! -name LICENSE ! -name .nojekyll -exec rm -rf {} +
-          cp -r site/. website/
+          python3 hack/publish_docs.py website "$DOCS_VERSION" site-versioned site-root
           cd website
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git diff --cached --quiet && exit 0
-          git commit -m "Publish site from crewkube@${GITHUB_SHA::8}"
+          git commit -m "Publish docs $DOCS_VERSION from crewkube@${GITHUB_SHA::8}"
           git push

@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Places one docs build into the crewkube/website checkout (used by .github/workflows/docs.yml).
+
+Layout of crewkube.com:
+  /            the newest release (built without a version, so its URLs stay as they are)
+  /<X.Y>/      every release, one folder each (0.6, 0.7, ...)
+  /dev/        main, once main has moved past the newest release
+  /versions.json  the list the version selector reads
+
+    publish_docs.py WEBSITE VERSION VERSIONED_BUILD ROOT_BUILD
+
+VERSION is X.Y or dev. VERSIONED_BUILD goes to /VERSION/; ROOT_BUILD replaces the root only when
+VERSION is the newest release (it is ignored for dev and for older releases).
+"""
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+RELEASE = re.compile(r"^\d+\.\d+$")
+# Files of the website repository itself, never replaced by a build.
+KEEP = {".git", "README.md", "LICENSE", ".nojekyll", "versions.json"}
+
+
+def key(version):
+    return tuple(int(part) for part in version.split("."))
+
+
+def versions_list(entries, version):
+    """Adds version to the selector's list: releases newest first, the newest one aliased latest, dev last."""
+    names = {e["version"] for e in entries} | {version}
+    releases = sorted((v for v in names if RELEASE.match(v)), key=key, reverse=True)
+    out = [{"version": v, "title": v, "aliases": ["latest"] if i == 0 else []} for i, v in enumerate(releases)]
+    if "dev" in names:
+        out.append({"version": "dev", "title": "dev (main)", "aliases": []})
+    return out
+
+
+def copy_tree(src, dst):
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst)
+    (dst / "CNAME").unlink(missing_ok=True)  # only the root names the domain
+
+
+def publish(website, version, versioned, root):
+    if not (RELEASE.match(version) or version == "dev"):
+        raise SystemExit(f"not a docs version: {version!r} (want X.Y or dev)")
+    website = Path(website)
+    path = website / "versions.json"
+    entries = json.loads(path.read_text()) if path.exists() else []
+    entries = versions_list(entries, version)
+    copy_tree(Path(versioned), website / version)
+    if entries[0]["version"] == version:  # the newest release also serves the root
+        for item in website.iterdir():
+            if item.name in KEEP or RELEASE.match(item.name) or item.name == "dev":
+                continue
+            shutil.rmtree(item) if item.is_dir() else item.unlink()
+        shutil.copytree(Path(root), website, dirs_exist_ok=True)
+    path.write_text(json.dumps(entries, indent=2) + "\n")
+    return entries
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 5:
+        raise SystemExit(__doc__)
+    for e in publish(*sys.argv[1:]):
+        print(e["version"], *e["aliases"])
