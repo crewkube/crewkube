@@ -2,6 +2,10 @@
 
 Start with the resource's status, then the answer's error code, then the logs. Every reason and code named here is listed in [Errors and conditions](../reference/errors.md).
 
+!!! info "What you need"
+
+    `kubectl` access to the agent's namespace; the examples use the `hello` agent in `demo` from [Getting started](../getting-started/index.md).
+
 ## First checks
 
 ```sh

@@ -2,6 +2,10 @@
 
 CrewKube keeps state in three places. Back up each the way it is meant to be kept, and restore in the order below.
 
+!!! info "What you need"
+
+    Access to the cluster's resources and Secrets, and to the namespaces' [StateStores](../reference/statestore.md): `pg_dump` for PostgreSQL, the backup of your Redis operator or provider, and the bucket's versioning for S3.
+
 | What | Where | How to keep it |
 |---|---|---|
 | Your resources: Agents, Skills, ModelProviders, ToolProviders, StateStores, AgentPolicies, Flows, and the other kinds | The Kubernetes API | In Git, applied by Argo CD, Flux, or `kubectl apply`. What the operator generates from them (Deployments, Services, ConfigMaps, NetworkPolicies, gateways) needs no backup: the operator creates it again. |

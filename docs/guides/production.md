@@ -2,6 +2,10 @@
 
 What to set before agents serve real traffic. Each section is independent.
 
+!!! info "What you need"
+
+    A cluster with CrewKube installed ([Install](../getting-started/install.md)), and the agents you plan to run.
+
 ## The cluster
 
 - **NetworkPolicy enforcement.** Agent Pods reach only what their NetworkPolicies allow; without a network plugin that enforces them (Calico, Cilium, kindnet), that boundary does not exist.

@@ -1,0 +1,13 @@
+{#- CrewKube: a 404 page that points to where most readers want to go. Links are absolute: it is served at any path. -#}
+{% extends "main.html" %}
+{% block content %}
+  <h1>Page not found</h1>
+  <p>This page does not exist, or it moved when the docs were reorganized.</p>
+  <ul>
+    <li><a href="/getting-started/">Getting started</a>: install CrewKube and build a first agent, step by step</li>
+    <li><a href="/concepts/">Concepts</a>: how agents, interfaces, tools, and the gate fit together</li>
+    <li><a href="/reference/">Reference</a>: every field, route, and error code</li>
+    <li><a href="/blueprints/">Blueprints</a>: complete agent applications to run and adapt</li>
+  </ul>
+  <p>Or search with the box at the top. A broken link on this site? <a href="https://github.com/crewkube/crewkube/issues">Tell us</a>.</p>
+{% endblock %}

@@ -2,7 +2,11 @@
 
 Upgrade in this order: first the CRDs, then the operator, then the plugin. Agents keep serving the whole time; each one rolls out once onto the new gate and runner images.
 
-Enter the version to upgrade to; every command on this page follows it, so you can copy them as they are. Read the [release notes](https://github.com/crewkube/crewkube/releases) of every version you skip.
+!!! info "What you need"
+
+    Helm and `kubectl` with cluster-admin access, and the [release notes](https://github.com/crewkube/crewkube/releases) of every version you skip.
+
+Enter the version to upgrade to; every command on this page follows it, so you can copy them as they are.
 
 <div class="ck-version">
 <label for="ck-version">Upgrade to version</label>

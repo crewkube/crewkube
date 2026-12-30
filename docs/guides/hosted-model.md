@@ -2,7 +2,9 @@
 
 A small model in the cluster is enough to try CrewKube. For real work, a larger hosted model gives better answers: it follows longer instructions, calls tools reliably, and decides well when to load a skill. This guide connects the `hello` agent of [Getting started](../getting-started/index.md) to OpenAI or DeepSeek.
 
-**What you need:** the cluster from Getting started, and an API key for OpenAI or DeepSeek.
+!!! info "What you need"
+
+    The `demo` namespace and the `hello` agent from [Getting started](../getting-started/index.md), and an API key for OpenAI or DeepSeek.
 
 ## Store the key
 

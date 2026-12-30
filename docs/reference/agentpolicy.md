@@ -12,7 +12,7 @@ apiVersion: crewkube.com/v1beta1
 kind: AgentPolicy
 metadata:
   name: production
-  namespace: shop
+  namespace: support
 spec:
   agentSelector:
     matchLabels:

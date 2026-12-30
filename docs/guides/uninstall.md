@@ -2,6 +2,10 @@
 
 Remove CrewKube in this order: first the resources, while the operator still runs, then the operator, then the CRDs. The operator removes a namespace's model gateway only when the last ModelProvider there is deleted, so deleting the resources first leaves nothing behind.
 
+!!! info "What you need"
+
+    Cluster-admin access: the steps delete resources in every namespace, the chart, and the CRDs.
+
 ## 1. Delete the agents and their resources
 
 !!! warning

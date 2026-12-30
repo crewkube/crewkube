@@ -2,7 +2,9 @@
 
 A **Skill** is knowledge an agent loads when it needs it: a description, instructions, and optional text files. The model sees only the description until it decides to load the skill. This guide gives the `hello` agent of [Getting started](../getting-started/index.md) the team's urgency rules.
 
-**What you need:** the `hello` agent on a [hosted model](hosted-model.md). Very small models such as Qwen3 0.6B often skip skills.
+!!! info "What you need"
+
+    The `hello` agent on a [hosted model](hosted-model.md). Very small models such as Qwen3 0.6B often skip skills.
 
 ## Define the skill
 
