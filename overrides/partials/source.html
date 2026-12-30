@@ -1,0 +1,11 @@
+<!-- The theme's repository widget without its data-md-component attribute, which makes the
+     theme fetch stars and forks from api.github.com in the reader's browser, and the site makes
+     no third-party requests (privacy policy). -->
+<a href="{{ config.repo_url }}" title="{{ lang.t('source') }}" class="md-source">
+  <div class="md-source__icon md-icon">
+    {% include ".icons/fontawesome/brands/github.svg" %}
+  </div>
+  <div class="md-source__repository">
+    {{ config.repo_name }}
+  </div>
+</a>
