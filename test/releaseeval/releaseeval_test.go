@@ -37,11 +37,14 @@ import (
 const (
 	namespace    = "crewkube-eval"
 	baselineFile = "test/releaseeval/baseline.json"
-	// B5: the pass rate a release needs, and how far it may fall below the previous release's.
-	maxDrop = 0.05
 )
 
-var minimum = map[string]float64{"local": 0.7, "hosted": 0.9}
+// B5: the pass rate a release needs, and how far it may fall below the previous release's.
+// The local small model varies by about 7 points between runs of the same code (0.812-0.887).
+var (
+	minimum = map[string]float64{"local": 0.7, "hosted": 0.9}
+	maxDrop = map[string]float64{"local": 0.10, "hosted": 0.05}
+)
 
 func TestReleaseEvaluation(t *testing.T) {
 	// utils.Run finds the project from test/e2e only; from here it runs in the working directory.
@@ -124,7 +127,7 @@ func TestReleaseEvaluation(t *testing.T) {
 		}
 	}
 	if previous, ok := baseline[model]; ok {
-		need = max(need, previous-maxDrop)
+		need = max(need, previous-maxDrop[model])
 	}
 	report += fmt.Sprintf("\nPass rate %.3f (%d of %d); a release needs %.3f.\n", rate, passed, total, need)
 	out := env("RELEASE_EVAL_OUT", "/tmp/crewkube-release-eval.md")
