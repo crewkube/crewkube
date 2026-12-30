@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to CrewKube, starting with its first public release. Each release lists what was added, changed, fixed, and removed; see [API versioning](https://crewkube.com/reference/versioning/) for what each version number promises. The release workflow takes a release's notes from its section here.
+
+## Unreleased
+
+The first public release: the `crewkube.com/v1beta1` API, runtime contract 1.0.
+
+### Added
+
+- Kinds: Agent, ModelProvider, Skill, ToolProvider, InterfaceContract, AgentPolicy, AgentProfile, AgentRun, AgentTrigger, Flow and FlowRun, AgentEvaluation, Application, StateStore, AgentMemory, AgentKnowledge.
+- The CrewKube gate in every agent Pod: caller authorization, input and output schemas, guardrails, budgets across call chains, sessions, runs, MCP and A2A adapters; a model gateway and an egress gateway per namespace.
+- The built-in runner nano, and the runtime contract for custom runners.
+- The `kubectl crewkube` plugin with a local dashboard; the Helm chart; signed images with SBOMs.
+- 26 blueprints, each with an end-to-end test.

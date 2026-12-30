@@ -124,6 +124,7 @@ nav = [
     "community/index.md",
     { "Contributing" = "community/contributing.md" },
     { "Security policy" = "community/security.md" },
+    { "Release notes" = "community/changelog.md" },
     { "Roadmap" = "community/roadmap.md" },
   ] },
 ]
@@ -266,6 +267,7 @@ toggle.name = "Switch to system preference"
 "reference/assistants/" = "lucide/code-xml"
 "community/contributing/" = "lucide/git-pull-request"
 "community/security/" = "lucide/shield"
+"community/changelog/" = "lucide/scroll-text"
 "community/roadmap/" = "lucide/map"
 
 [project.plugins.redirects.redirect_maps]

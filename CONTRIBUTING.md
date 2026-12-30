@@ -31,6 +31,7 @@ You need Go (the version in `go.mod`), Docker, [kind](https://kind.sigs.k8s.io/)
 - **Generated files stay in sync.** After changing `api/` or RBAC markers, run `make generate manifests` and commit the result; CI fails on a difference.
 - **Small, focused commits** with a message that says what changed and why.
 - **Public API changes** (`api/`, HTTP routes, headers, the runtime contract) are documented in `docs/` in the same pull request.
+- **User-facing changes** add a line to `CHANGELOG.md` under `Unreleased`; the release takes its notes from there.
 - **Known limits** in code are marked `shortcut: <the limit>, <when to upgrade>`.
 - **No secrets, internal URLs, or personal data** in code, tests, commits, or docs.
 

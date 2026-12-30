@@ -14,6 +14,7 @@ on:
       - blueprints/**/README.md   # the blueprint and community pages include them
       - CONTRIBUTING.md
       - SECURITY.md
+      - CHANGELOG.md
       - .github/workflows/docs.yml
   workflow_dispatch:
 

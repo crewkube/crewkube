@@ -174,7 +174,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$TAG" --draft --verify-tag --generate-notes \
+          # The notes are the version's section of CHANGELOG.md ("## 1.2.3" up to the next "## ");
+          # without one, GitHub generates them from the commits.
+          awk -v v="$VERSION" '$0 ~ "^## " { if (found) exit; found = ($2 == v || $2 == "v" v) ; next } found' CHANGELOG.md > notes.md
+          if [ -s notes.md ]; then notes=(--notes-file notes.md); else notes=(--generate-notes); fi
+          gh release create "$TAG" --draft --verify-tag "${notes[@]}" \
             $([[ "$VERSION" == *-* ]] && echo --prerelease) dist/*
 
       - name: Remove the logins and the builder
