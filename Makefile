@@ -88,7 +88,7 @@ setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
 			echo "Kind cluster '$(KIND_CLUSTER)' already exists. Skipping creation." ;; \
 		*) \
 			echo "Creating Kind cluster '$(KIND_CLUSTER)'..."; \
-			$(KIND) create cluster --name $(KIND_CLUSTER) ;; \
+			$(KIND) create cluster --name $(KIND_CLUSTER) $(if $(KIND_CONFIG),--config $(KIND_CONFIG)) ;; \
 	esac
 
 .PHONY: test-e2e
@@ -101,7 +101,7 @@ test-e2e-group: setup-test-e2e ## Run the e2e specs of E2E_LABELS in KIND_CLUSTE
 	@# E2E_LABELS selects specs by Ginkgo label, so CI runs the groups tools and blueprints in parallel;
 	@# E2E_FOCUS narrows them to the specs whose names match, such as one blueprint's folder.
 	@# The whole suite runs longer than Ginkgo's default hour, so its timeout is set explicitly.
-	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 120m ./test/e2e/ -v -ginkgo.v -ginkgo.timeout=115m \
+	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) E2E_NODES=$(E2E_NODES) go test -tags=e2e -timeout 120m ./test/e2e/ -v -ginkgo.v -ginkgo.timeout=115m \
 		-ginkgo.label-filter='$(E2E_LABELS)' $(if $(E2E_FOCUS),-ginkgo.focus='$(E2E_FOCUS)') || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
 .PHONY: gateway-contract
@@ -158,6 +158,11 @@ store-tests:
 smoke: setup-test-e2e ## Opt-in: the agent against a real small model (Ollama, Qwen3 0.6B); downloads about 4 GB.
 	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v \
 		-ginkgo.label-filter=smoke -timeout 40m || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
+
+.PHONY: e2e-cluster
+e2e-cluster: manifests generate fmt vet ## Before a release: the HA, network, and drain specs on a three-node kind cluster.
+	$(MAKE) test-e2e-group KIND_CLUSTER=crewkube-e2e-nodes KIND_CONFIG=test/e2e/testdata/kind-nodes.yaml E2E_NODES=3 \
+		E2E_FOCUS='Nodes|Model gateway|Egress|Lifecycle|Test cluster|Internal demo'
 
 .PHONY: upgrade-test
 upgrade-test: manifests generate fmt vet setup-test-e2e ## The upgrade from a published release FROM=<vX.Y.Z> to this tree, with the Upgrade guide's commands, in its own kind cluster.

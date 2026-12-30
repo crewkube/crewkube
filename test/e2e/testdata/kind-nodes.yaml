@@ -1,0 +1,8 @@
+# make e2e-cluster: a control plane and two workers, so replicas can land on different nodes and a
+# node can be drained.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker
