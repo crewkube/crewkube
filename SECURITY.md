@@ -17,7 +17,7 @@ Security fixes go into the latest minor release only.
 
 ## Scope
 
-In scope: the operator, the CrewKube gate (including the model gateway), the built-in runner, the Helm chart, the kubectl plugin, and the release images and chart published under `ghcr.io/crewkube`.
+In scope: the operator, the flow engine, the CrewKube gate (including the model gateway and the egress gateway), the built-in runner, the Helm chart, the kubectl plugin, and the release images and chart published under `ghcr.io/crewkube`.
 
 Release images are signed with Sigstore cosign (keyless) and come with an SBOM; verify them before you run them in production. A release is built only when govulncheck finds no reachable vulnerability and an image scan finds no known high or critical vulnerability that has a fix.
 

@@ -1,83 +1,59 @@
+<!--
+  Most of this README is copied word for word from the docs, so it can be copied again when they change.
+  Each copied part names its source page. Links point to crewkube.com.
+-->
+
 # CrewKube
 
-**The Kubernetes-native platform for agentic microservices.**
+<!-- from docs/index.md (hero_title, hero_lead, hero_badge) -->
+**Agentic microservices on Kubernetes.** Build, deploy and operate task-focused AI agents as independent services with typed, versioned interfaces.
 
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/crewkube/crewkube/blob/main/LICENSE)
 ![Status](https://img.shields.io/badge/status-beta-yellow.svg)
+![Release](https://img.shields.io/badge/release-v0.6-blue.svg)
 
-CrewKube is an open-source, Kubernetes-native platform for defining, deploying, connecting, and governing task-focused AI agents as **agentic microservices**: probabilistic reasoning behind a versioned, typed service interface, next to the deterministic microservices you already run. Teams can start with a single agent and grow into a multi-agent application, with each agent deployed and scaled independently. Kubernetes custom resources define what each agent does, how callers invoke it, and which tools, services, and peer agents it can use. A built-in runner works with any major model provider, and teams that need a different agent library can bring their own runner image without changing their application-facing interfaces. CrewKube is designed to work alongside existing microservices, deterministic tools, and workflow engines, so teams can add agents to applications they already run on Kubernetes.
+**Docs: [crewkube.com](https://crewkube.com/)**
 
-> **Status: beta (v0.6).** The `crewkube.com/v1beta1` API follows the Kubernetes deprecation policy: no field changes without a new API version. See the [roadmap](#roadmap) for what comes next.
+<!-- from docs/index.md, "Why CrewKube" -->
+Start with a single agent and evolve into multi-agent applications without unnecessary infrastructure. Integrate agents with your existing microservices, APIs and workflow engines, and keep the freedom to choose your AI models and agent frameworks.
 
 ## Why CrewKube
 
-CrewKube packages an agent as a Kubernetes service with a typed contract, caller authorization, and telemetry:
-
-- **Callable like any microservice.** Agents speak plain HTTP and JSON. Your services, CronJobs, CI pipelines, and workflow engines call them like any other API, with no agent protocol or SDK required.
+<!-- from docs/index.md, "Why CrewKube" (the cards) -->
+- **Callable like any microservice.** Agents speak plain HTTP and JSON. Services, CronJobs, CI pipelines, and workflow engines call them like any other API, with no agent protocol or SDK required.
 - **Typed contracts.** Every interface is named and versioned, with input and output schemas, whichever model runs the agent. Callers get data in a predictable structure, not free-form text.
 - **Plain Kubernetes.** Each agent is a regular Deployment and Service with its own identity and scaling. No extra runtime layer or sandbox platform to install and operate.
-- **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and the CrewKube gate checks declared remote tools and peers and holds their credentials. Network reachability depends on Pod-level controls and destination authentication.
-- **LLM-agnostic.** Use Anthropic, OpenAI, Gemini, Bedrock, or a local model; the caller contract can stay stable when supported models change. Check credentials, structured output, tool use, and quality for the new model. Advanced teams can bring their own runner image through the open runtime contract.
+- **Secure by default.** Every agent has its own identity. Callers must be explicitly allowed, and the CrewKube gate holds credentials and mediates declared remote tool calls. Pod-level network controls govern direct reachability.
+- **Bring your own model and agent.** **Bring your own model:** Anthropic, OpenAI, Gemini, Azure OpenAI, or any OpenAI-compatible server, including local models. **Bring your own agent:** run an agent built with another framework as a runner image. The caller contract stays the same either way.
 - **GitOps-ready.** An agent is a YAML resource. Review it in a pull request, deploy it with GitOps, and roll it back like any Deployment.
 
-## Quickstart
+How it compares with a hand-built service and with Python agent frameworks: [Why CrewKube?](https://crewkube.com/getting-started/why/)
 
-You need a Kubernetes cluster whose network plugin enforces NetworkPolicies (on kind, the default kindnet does), `kubectl`, and Helm.
+## A quick look
 
-```sh
-helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.6.0   --namespace crewkube-system --create-namespace --wait
-```
-
-Connect a model and deploy an agent. This example uses an OpenAI-compatible model already running in the cluster, such as Ollama or vLLM; for a hosted provider, see [model providers](docs/concepts/models.md).
+<!-- from docs/index.md, "A quick look" -->
+**Define** (`triage.yaml`):
 
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
 metadata:
-  name: local
+  name: openai
 spec:
-  type: openai-compatible
-  url: http://ollama.models:11434/v1
+  type: openai
+  credentialRef:              # only the generated model gateway reads the key
+    name: openai-key
+    key: api-key
 ---
-apiVersion: crewkube.com/v1beta1
-kind: Agent
-metadata:
-  name: hello
-spec:
-  instructions: Answer in one sentence.
-  model:
-    provider: local
-    name: qwen3:0.6b
-  callers:
-    - serviceAccount: demo-caller
-```
-
-```sh
-kubectl create serviceaccount demo-caller
-kubectl apply -f hello.yaml
-kubectl wait agent/hello --for=condition=Ready --timeout=2m
-echo '{"prompt":"Say hello"}' | kubectl crewkube call hello ask/v1 --caller demo-caller -f -
-```
-
-The `kubectl crewkube` plugin is attached to each [release](https://github.com/crewkube/crewkube/releases); put it on your `PATH`. It requests a short-lived token for the caller ServiceAccount, port-forwards to the agent, and prints the answer. Without it, any Pod running as `demo-caller` can `POST http://hello/v1/interfaces/ask/v1` with a token of audience `crewkube.com/<namespace>`.
-
-To try CrewKube from a clone instead, `make demo` creates a kind cluster with the chart, a model, and this agent (`MODEL=ollama` for a real small model), and `make demo-call` calls it.
-
-## A quick look
-
-> A sketch: it assumes an agent `log-summary`, a ToolProvider `incident-tools`, and a ModelProvider `anthropic` in the namespace. [Getting started](https://crewkube.com/getting-started/) builds a complete agent step by step.
-
-```yaml
 apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
   name: triage
 spec:
-  instructions: |
-    Classify incidents and recommend next steps.
+  instructions: Classify incidents by severity.
   model:
-    provider: anthropic
-    name: claude-sonnet-5-5
+    provider: openai
+    name: gpt-4.1-mini
   interfaces:
     - name: classify
       version: v1
@@ -95,92 +71,99 @@ spec:
             enum: [low, high, critical]
       allowedCallers:
         - serviceAccount: incident-api
-  tools:
-    - name: summarizeLogs
-      description: Summarize incident log evidence.
-      target:
-        agent:
-          name: log-summary
-          interface: summarize
-          version: v1
-    - name: normalizeSeverity
-      description: Map a severity label to our severity scale.
-      target:
-        toolProvider:             # a ToolProvider: one connection to an MCP server
-          name: incident-tools
-          tool: normalize-severity
-  limits:
-    budget:
-      maxDuration: 45s
-      maxToolCalls: 5
 ```
 
+**Deploy:**
+
 ```sh
+read -rs OPENAI_API_KEY   # paste your key; it stays off the screen and out of the history
+kubectl create secret generic openai-key --from-literal=api-key="$OPENAI_API_KEY"
+kubectl annotate secret openai-key crewkube.com/usable-by=modelprovider/openai
+kubectl create serviceaccount incident-api
 kubectl apply -f triage.yaml
-# TOKEN: a ServiceAccount token of an allowed caller, audience crewkube.com/<namespace>
+kubectl wait agent/triage --for=condition=Ready --timeout=2m
+```
+
+**Call:**
+
+```sh
+# From your machine, as the allowed caller:
+echo '{"title":"Checkout latency above 2s"}' | \
+  kubectl crewkube call triage classify/v1 --caller incident-api -f -
+# {"severity":"high"}
+
+# From a Pod that runs as incident-api, with its projected token (audience crewkube.com/<namespace>):
 curl -X POST http://triage/v1/interfaces/classify/v1 \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $(cat /var/run/crewkube/token)" \
+  -H "Content-Type: application/json" \
   -d '{"title": "Checkout latency above 2s"}'
 ```
 
-From your machine, the `kubectl crewkube` plugin calls as an allowed caller: it requests a short-lived token for the ServiceAccount (you need permission to create tokens for it), port-forwards to one of the agent's Pods, and prints the output. Build it with `make build-plugin` and put `bin/` on your `PATH`:
+You need a Kubernetes cluster that enforces NetworkPolicies, `kubectl`, and Helm. No database, broker, or gateway.
 
+## Get started
+
+<!-- from docs/getting-started/install.md -->
 ```sh
-echo '{"title": "Checkout latency above 2s"}' | \
-  kubectl crewkube call triage classify/v1 --caller incident-api -f -
+helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.6.0 \
+  --namespace crewkube-system --create-namespace --wait \
+  --set operator.replicas=1 --set flowEngine.replicas=1
 ```
 
-## Core concepts
+The chart installs the CRDs, the operator, the flow engine, and an admission webhook. The operator manages the webhook's certificate itself, so you need no cert-manager. The two `--set` flags keep a test cluster small; leave them out in production, where each runs two replicas ([Production checklist](https://crewkube.com/guides/production/)).
 
-![CrewKube architecture inside the cluster: each Agent Pod has a CrewKube gate and a runner; the gate calls peer agents, services, MCP servers, optional state stores, and the model gateway, the only way out to model providers; the operator turns CrewKube resources into Kubernetes objects outside the request path](docs/assets/diagrams/architecture.svg)
+The `kubectl crewkube` plugin calls agents from your machine and shows their status. Each [release](https://github.com/crewkube/crewkube/releases) has an archive for Linux and macOS (amd64, arm64) and Windows (amd64), plus `checksums.txt`.
 
-| Concept | What it is |
+[Getting started](https://crewkube.com/getting-started/) builds a first agent step by step, from a kind cluster to an agent that calls a tool; [Install](https://crewkube.com/getting-started/install/) has the plugin commands for each system.
+
+## How it fits together
+
+<!-- from docs/index.md, "How it fits together" -->
+CrewKube packages an agent as a Kubernetes service with a typed contract, caller authorization, and telemetry.
+
+![Agents as microservices: clients reach services and agents through the same API gateway, and an event broker delivers events to agents; each agent is its own service with interfaces, tools, skills, memory, a CrewKube gate, and a runner; an agent calls existing services as tools and other agents as peers; only the model gateway reaches model providers such as OpenAI, Anthropic, Google, and Azure outside the cluster](docs/assets/diagrams/core-architecture.svg)
+
+## Learn more
+
+| | |
 |---|---|
-| **Agent** | One deployable agent: instructions, model, runner, interfaces, tools, limits, workload. |
-| **Application** | Optional grouping of agents with aggregate status. |
-| **Skill** | Know-how an agent loads when a task needs it: a description, instructions, and files, inline or as a digest-pinned OCI artifact, checked on apply and shared by the agents that name it. |
-| **ToolProvider** | One connection to an existing MCP server; agents use its tools by name. |
-| **ModelProvider** | One connection to a model service: type, URL, the Secret key that holds its API key, and which Agents may use it. Keys stay in a generated model gateway per namespace, the only workload that reaches providers outside the cluster. A Secret is usable only if its `crewkube.com/usable-by` annotation names the provider. |
-| **Interface** | A named, versioned operation an agent offers to callers. |
-| **Tool** | An operation an agent may use, bound to one target: a peer agent, an HTTP service, or a tool of a ToolProvider (an MCP server). |
-| **Runner** | The container that runs the agent loop. Built in by default (nano, written in Go); custom runner images are an advanced option. |
-| **Runtime contract** | The versioned HTTP contract every runner implements, so the `Agent` API does not depend on one agent library. |
-| **CrewKube gate** | A sidecar in every agent Pod that authenticates callers, validates schemas, enforces budgets, records runs, and holds the credentials, whichever runner is used. |
-| **Run** | One execution of an interface, with an ID and a revision. Synchronous, or asynchronous with status and cancellation. |
-| **Session** | A conversation with an agent: the gate keeps the history of each user's session, so runners stay stateless. |
+| [Getting started](https://crewkube.com/getting-started/) | A first agent, step by step |
+| [Guides](https://crewkube.com/guides/production/) | Hosted models, skills, the production checklist, troubleshooting, backup, upgrade |
+| [Concepts](https://crewkube.com/concepts/) | How CrewKube works, in reading order, from the Agent to evaluation |
+| [Blueprints](https://crewkube.com/blueprints/) | 26 complete agent applications, each with its YAML, a diagram, and an end-to-end test |
+| [Reference](https://crewkube.com/reference/) | Every field of every kind, the HTTP API, errors and conditions, the `kubectl crewkube` plugin |
+| [Community](https://crewkube.com/community/) | Contributing, the security policy, release notes, the roadmap |
 
-**Agents decide, flows order.** Tools describe what an agent *may* call. When steps *must* happen in a fixed order, in parallel, or with approval, define a `Flow`. CrewKube runs it with a simple built-in engine, or hands it to Argo Workflows; any other workflow engine can call agent interfaces directly.
+## Where it stands
 
-## Design principles
+<!-- from docs/index.md, "Where it stands" -->
+CrewKube serves the `crewkube.com/v1beta1` API: releases only add fields and kinds, and nothing changes without a new API version. `v1` follows once teams outside the project have run it in their clusters.
 
-1. **Kubernetes-native, not Kubernetes-flavored.** CRDs, controllers, ServiceAccounts, NetworkPolicies, GitOps — no parallel control plane.
-2. **Standards over inventions.** MCP for tools, OpenTelemetry GenAI conventions for telemetry, plain HTTP for invocation.
-3. **Small core.** A handful of resource kinds. A new kind is added only when it has its own owner, lifecycle, or permission boundary.
-4. **Secure by default.** Per-agent identity, caller allowlists, native tools denied unless allowed, restricted Pods.
-5. **Out of the request path.** The operator configures; it never proxies traffic. Existing agents can keep serving their last applied configuration while their runtime dependencies are available.
+See the [roadmap](https://crewkube.com/community/roadmap/).
 
-## Roadmap
-
-The API is `crewkube.com/v1beta1`: within it, releases only add fields and kinds. It becomes `crewkube.com/v1` once teams outside the project have installed and run it. Candidates after that: event sources for `AgentTrigger`, a shared skill catalog, and reusable agent packages. See the [roadmap](https://crewkube.com/community/roadmap/).
-
-## Layout
+## Repository layout
 
 | Path | Contents |
 |---|---|
-| `api/` | CRD types — the public API |
+| `api/` | CRD types, the public API |
 | `cmd/` | Operator, gate, built-in runner (nano), kubectl plugin |
-| `internal/` | Implementation |
+| `internal/` | Implementation, not importable |
+| `charts/crewkube/` | Helm chart |
 | `config/` | Kustomize manifests (CRDs, RBAC, samples) |
-| `docs/` | Concepts, reference, and the crewkube.com site |
-| `blueprints/` | Ready-to-run agent applications, one per use case |
-| `assistants/` | Instructions for AI coding assistants (install CrewKube, write agents); published at crewkube.com/assistants/crewkube.tar.gz |
+| `blueprints/` | Ready-to-run agent applications, one per use case, each with an end-to-end test |
+| `runners/` | Example custom runners (Pydantic AI, Codex), not part of a release |
+| `assistants/` | Instructions for AI coding assistants, published at `https://crewkube.com/assistants/crewkube.tar.gz` |
+| `docs/` | The crewkube.com site |
 | `sdk/python/` | The `crewkube` package on PyPI, a placeholder for now |
-| `test/e2e/` | End-to-end tests on kind |
+| `test/` | The scripted fake model, contract tests, end-to-end tests on kind |
+
+To try CrewKube from a clone, `make demo` creates a kind cluster with the chart, a model, and a sample agent, and `make demo-call` calls it ([CONTRIBUTING.md](https://github.com/crewkube/crewkube/blob/main/CONTRIBUTING.md) lists every make target).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for building, testing, and proposing changes, and [SECURITY.md](SECURITY.md) for reporting vulnerabilities. Feedback on the API and your use cases is especially welcome while the API is `v1beta1`.
+See [CONTRIBUTING.md](https://github.com/crewkube/crewkube/blob/main/CONTRIBUTING.md) for building, testing, and proposing changes, and [SECURITY.md](https://github.com/crewkube/crewkube/blob/main/SECURITY.md) for reporting vulnerabilities. Questions and feedback: the [Community](https://crewkube.com/community/) page.
 
-## License
+## License and trademark
 
-[Apache License 2.0](LICENSE)
+<!-- from docs/community/index.md, "License and trademark" -->
+CrewKube is licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0); the [NOTICE](https://github.com/crewkube/crewkube/blob/main/NOTICE) file names the copyright holder, Expava GmbH. CrewKube and the CrewKube logo are trademarks of Expava GmbH: you may name the project to describe your use of it, but not use the name or logo for your own product.
