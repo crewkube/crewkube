@@ -1,5 +1,7 @@
 # AgentTrigger
 
+Concept: [Runs and events](../concepts/runs.md#schedules)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: AgentTrigger

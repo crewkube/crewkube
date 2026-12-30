@@ -1,5 +1,7 @@
 # Custom runners
 
+Concept: [Runner](../concepts/runner.md)
+
 A custom runner runs an agent with another agent library: you build an image that implements the runtime contract, and the Agent names it in `spec.runner.image`. Callers, tools, budgets, and security stay the same, because the [CrewKube gate](../concepts/gate.md) in front of the runner handles all of them. Use a custom runner when the built-in runner's single model loop is not enough: planning, sub-agents, local tools, code execution, or a library your team already uses.
 
 ```yaml

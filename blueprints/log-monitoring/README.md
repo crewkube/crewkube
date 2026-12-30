@@ -95,7 +95,7 @@ make e2e E2E_FOCUS=log-monitoring
 
 ## Adapt it
 
-- **Knative Eventing or Argo Events** in place of the relay: they post CloudEvents with their own ServiceAccount, which you list in `allowedCallers` (see [Events](https://crewkube.com/concepts/interfaces/#runs)).
+- **Knative Eventing or Argo Events** in place of the relay: they post CloudEvents with their own ServiceAccount, which you list in `allowedCallers` (see [Events](https://crewkube.com/concepts/runs/#events)).
 - **More urgency levels.** Add an option to `decision.options`; that is a new interface version, as callers may act on the decision.
 - **A person decides.** Make the agent a step of a `Flow` with an approval, as in the incident-flow blueprint, when a page needs a second opinion.
 - **Limits.** `maxToolCalls: 6` stops a model that keeps narrowing its query; raise it for harder investigations.

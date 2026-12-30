@@ -1,5 +1,7 @@
 # HTTP API
 
+Concept: [Interfaces](../concepts/interfaces.md)
+
 Every agent's Service listens on port 80. Every route except `/health/*` and `/.well-known/oauth-protected-resource` needs `Authorization: Bearer <ServiceAccount token>` with the audience `crewkube.com/<namespace of the agent>`, or, for an [issuer caller](../concepts/security.md#callers-outside-the-cluster), a token of that issuer with the audience `crewkube.com/<namespace>/<agent>`. The whole API is also an OpenAPI 3.1 document, [`openapi.yaml`](openapi.yaml), for clients and API tools; each agent serves `GET /v1/openapi.json` with the schemas of its own interfaces.
 
 | Route | Meaning |

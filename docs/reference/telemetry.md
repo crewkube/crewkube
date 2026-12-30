@@ -1,5 +1,7 @@
 # Telemetry
 
+Concept: [Gate](../concepts/gate.md)
+
 ## Metrics
 
 On port 9090 at `/metrics`, admitted only from the namespaces in the chart value `agents.metricsNamespaces` (default `monitoring`). The chart value `agents.podMonitor.enabled` adds a PodMonitor that labels them with `agent`, and one for the generated model and egress gateways, whose requests name the calling agent themselves; `dashboards.enabled` adds a Grafana dashboard as a ConfigMap for the Grafana sidecar.

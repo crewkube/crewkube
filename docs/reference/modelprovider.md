@@ -1,5 +1,7 @@
 # ModelProvider
 
+Concept: [Models](../concepts/models.md)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: ModelProvider

@@ -1,5 +1,7 @@
 # Application
 
+Concept: [Agent](../concepts/agent.md#grouping-agents-in-an-application)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: Application

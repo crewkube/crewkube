@@ -1,5 +1,7 @@
 # AgentRun
 
+Concept: [Runs and events](../concepts/runs.md)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: AgentRun

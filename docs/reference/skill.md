@@ -1,5 +1,7 @@
 # Skill
 
+Concept: [Skills](../concepts/skills.md)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: Skill

@@ -1,5 +1,7 @@
 # ToolProvider
 
+Concept: [Tools](../concepts/tools.md#tool-providers)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: ToolProvider

@@ -1,5 +1,7 @@
 # StateStore
 
+Concept: [State and memory](../concepts/memory.md)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: StateStore

@@ -1,5 +1,7 @@
 # AgentEvaluation
 
+Concept: [Evaluation](../concepts/evaluation.md)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: AgentEvaluation

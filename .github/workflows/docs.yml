@@ -15,6 +15,8 @@ on:
       - CONTRIBUTING.md
       - SECURITY.md
       - CHANGELOG.md
+      - README.md
+      - hack/check-site.py
       - .github/workflows/docs.yml
   workflow_dispatch:
 
@@ -37,13 +39,17 @@ jobs:
       # The runner's own Python: setup-python has no builds for every distribution.
       - run: python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install zensical==0.1.4
 
-      - run: '"$RUNNER_TEMP/venv/bin/zensical" build --clean'
+      # Strict: a broken relative link or a missing page fails the build, before anything is published.
+      - run: '"$RUNNER_TEMP/venv/bin/zensical" build --clean --strict'
 
       - name: Add the files for coding assistants
         # Served at https://crewkube.com/assistants/crewkube.tar.gz; the docs show how to install it.
         run: |
           mkdir -p site/assistants
           tar -czf site/assistants/crewkube.tar.gz -C assistants crewkube
+
+      - name: Check links to crewkube.com and the diagrams' light and dark rules
+        run: python3 hack/check-site.py site
 
       - uses: actions/checkout@v4
         with:

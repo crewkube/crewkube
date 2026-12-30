@@ -1,5 +1,7 @@
 # AgentProfile
 
+Concept: [Policies and profiles](../concepts/policies.md#profiles)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: AgentProfile

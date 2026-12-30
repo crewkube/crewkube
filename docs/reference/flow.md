@@ -1,5 +1,7 @@
 # Flow and FlowRun
 
+Concept: [Flows](../concepts/flows.md)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: Flow       # and FlowRun

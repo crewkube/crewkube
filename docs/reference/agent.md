@@ -1,5 +1,7 @@
 # Agent
 
+Concept: [Agent](../concepts/agent.md)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: Agent

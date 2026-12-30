@@ -4,6 +4,8 @@ Generated from docs/reference/ by hack/assistant-reference.sh; do not edit.
 
 ## Agent
 
+Concept: [Agent](https://crewkube.com/concepts/agent/)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: Agent
@@ -136,6 +138,8 @@ The gate makes every tool call with the agent's own token (audience `crewkube.co
 
 ## ModelProvider
 
+Concept: [Models](https://crewkube.com/concepts/models/)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: ModelProvider
@@ -165,6 +169,8 @@ The gateway runs two replicas, each requesting 50m CPU and 64Mi memory. The Helm
 
 ## Skill
 
+Concept: [Skills](https://crewkube.com/concepts/skills/)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: Skill
@@ -190,6 +196,8 @@ The skill name has lowercase letters, digits, and single hyphens, at most 64 cha
 
 
 ## ToolProvider
+
+Concept: [Tools](https://crewkube.com/concepts/tools/#tool-providers)
 
 ```yaml
 apiVersion: crewkube.com/v1beta1
@@ -239,6 +247,8 @@ Metrics on port 9090: `crewkube_egress_gateway_requests_total{agent, toolprovide
 
 
 ## InterfaceContract
+
+Concept: [Interfaces](https://crewkube.com/concepts/interfaces/)
 
 ```yaml
 apiVersion: crewkube.com/v1beta1
@@ -302,6 +312,8 @@ A decision contract carries only the options and the reason; its implementations
 
 ## AgentPolicy
 
+Concept: [Policies and profiles](https://crewkube.com/concepts/policies/)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: AgentPolicy
@@ -314,7 +326,7 @@ apiVersion: crewkube.com/v1beta1
 kind: AgentPolicy
 metadata:
   name: production
-  namespace: shop
+  namespace: support
 spec:
   agentSelector:
     matchLabels:
@@ -401,6 +413,8 @@ Each covered Agent reports `status.policies`, `status.effectiveBudget` (its budg
 
 ## AgentProfile
 
+Concept: [Policies and profiles](https://crewkube.com/concepts/policies/#profiles)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: AgentProfile
@@ -446,6 +460,8 @@ At least one of the four is set. A profile cannot set instructions, interfaces, 
 
 ## AgentRun
 
+Concept: [Runs and events](https://crewkube.com/concepts/runs/)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: AgentRun
@@ -474,6 +490,8 @@ Limits: 100 accepted or running runs per agent and 1,000 per namespace (more get
 
 
 ## AgentTrigger
+
+Concept: [Runs and events](https://crewkube.com/concepts/runs/#schedules)
 
 ```yaml
 apiVersion: crewkube.com/v1beta1
@@ -535,6 +553,8 @@ While `Ready` is `False`, the CronJob is suspended, so no Job fails for a reason
 
 
 ## Flow and FlowRun
+
+Concept: [Flows](https://crewkube.com/concepts/flows/)
 
 ```yaml
 apiVersion: crewkube.com/v1beta1
@@ -712,6 +732,8 @@ Argo adds its UI, its history, and its Pod scheduling: each step runs in its own
 
 
 ## AgentEvaluation
+
+Concept: [Evaluation](https://crewkube.com/concepts/evaluation/)
 
 ```yaml
 apiVersion: crewkube.com/v1beta1
@@ -907,6 +929,8 @@ Creating an evaluation runs the Agent's model with its configuration, so the `cr
 
 ## Application
 
+Concept: [Agent](https://crewkube.com/concepts/agent/#grouping-agents-in-an-application)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: Application
@@ -924,6 +948,8 @@ An optional group of Agents with aggregate status. Agents join with `spec.applic
 
 
 ## StateStore
+
+Concept: [State and memory](https://crewkube.com/concepts/memory/)
 
 ```yaml
 apiVersion: crewkube.com/v1beta1
@@ -1021,6 +1047,8 @@ The operator deletes the namespace's artifacts 7 days after they were written, a
 
 ## AgentMemory
 
+Concept: [State and memory](https://crewkube.com/concepts/memory/)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: AgentMemory
@@ -1097,6 +1125,8 @@ The owner of the records reads and deletes them through any agent that uses the 
 
 
 ## AgentKnowledge
+
+Concept: [State and memory](https://crewkube.com/concepts/memory/)
 
 ```yaml
 apiVersion: crewkube.com/v1beta1
@@ -1273,6 +1303,8 @@ AgentEvaluation (condition `Passed`): `ThresholdsMet`, `ThresholdNotMet`, `Runni
 
 ## HTTP API
 
+Concept: [Interfaces](https://crewkube.com/concepts/interfaces/)
+
 Every agent's Service listens on port 80. Every route except `/health/*` and `/.well-known/oauth-protected-resource` needs `Authorization: Bearer <ServiceAccount token>` with the audience `crewkube.com/<namespace of the agent>`, or, for an [issuer caller](https://crewkube.com/concepts/security/#callers-outside-the-cluster), a token of that issuer with the audience `crewkube.com/<namespace>/<agent>`. The whole API is also an OpenAPI 3.1 document, [`openapi.yaml`](openapi.yaml), for clients and API tools; each agent serves `GET /v1/openapi.json` with the schemas of its own interfaces.
 
 | Route | Meaning |
@@ -1378,6 +1410,8 @@ Every agent is also an MCP server at `/mcp` (Streamable HTTP, MCP 2026-07-28 and
 Errors are [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details (`application/problem+json`) with a stable `code`. Every code, with its status and meaning, is in [Errors and conditions](#call-errors).
 
 ## Telemetry
+
+Concept: [Gate](https://crewkube.com/concepts/gate/)
 
 ### Metrics
 

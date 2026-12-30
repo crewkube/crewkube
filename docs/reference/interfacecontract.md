@@ -1,5 +1,7 @@
 # InterfaceContract
 
+Concept: [Interfaces](../concepts/interfaces.md)
+
 ```yaml
 apiVersion: crewkube.com/v1beta1
 kind: InterfaceContract
