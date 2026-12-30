@@ -4,6 +4,11 @@
 
 Every design decision in CrewKube is checked against these principles.
 
+<figure markdown="span" id="figure-15-1">
+  ![Design principles in four groups: an agent is a service (one agent, one service; contract first; deterministic where you can), trust and safety (nothing open by default; enforced outside the agent; people decide what matters), bounded and reliable (everything has a limit; safe to repeat; fail predictably), and operations (every call is a run; declarative; tested, not assumed)](../assets/diagrams/principles-overview.svg)
+  <figcaption>Figure 15.1 · Seventeen principles in four groups</figcaption>
+</figure>
+
 ## An agent is a service
 
 1. **One agent, one service.** Each agent has its own workload, identity, interfaces, scaling, and lifecycle, and is called like any other service.
@@ -32,9 +37,9 @@ Every design decision in CrewKube is checked against these principles.
 15. **Declarative.** Everything is a Kubernetes resource that GitOps can manage; the operator reconciles it and records revisions.
 16. **Out of the request path.** The operator configures; it never proxies traffic.
 
-<figure markdown="span" id="figure-15-1">
+<figure markdown="span" id="figure-15-2">
   ![The operator configures through the Kubernetes API; callers and agents talk directly](../assets/diagrams/operator-out-of-path.svg)
-  <figcaption>Figure 15.1 · The operator stays out of the request path</figcaption>
+  <figcaption>Figure 15.2 · The operator stays out of the request path</figcaption>
 </figure>
 
 17. **Tested, not assumed.** Runners pass contract tests, agents are evaluated against test cases, and portability across models is tested.

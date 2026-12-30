@@ -5,6 +5,11 @@ Built in · needs nothing more than the chart.
 
 A schema guarantees the *structure* of an answer; an evaluation measures whether the answer is *right*. An **AgentEvaluation** checks one interface of one agent against a dataset of cases, the way tests check code, and runs again whenever the agent's revision changes, so a model change or a prompt edit shows its regressions before callers see them.
 
+<figure markdown="span" id="figure-14-1">
+  ![Evaluation: an AgentEvaluation holds cases and thresholds; a Job calls a candidate, the agent's revision rendered a second time that only the evaluation may call, whose tools are mocked and whose answers an optional judge agent rates; the verdict can gate the rollout of the live agent's new revision](../assets/diagrams/evaluation-overview.svg)
+  <figcaption>Figure 14.1 · Cases run against a candidate; the verdict can gate the rollout</figcaption>
+</figure>
+
 ## What a case checks
 
 Each case is an input and what the answer must satisfy:

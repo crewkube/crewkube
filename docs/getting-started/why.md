@@ -2,6 +2,11 @@
 
 Most teams that put an agent into production write a small web service around an agent library: a FastAPI app with an endpoint, a prompt, a model key in an environment variable, and a loop that calls tools. It works for one agent. CrewKube is for when it has to work for many agents, run by several teams, next to the services they already operate on Kubernetes.
 
+<figure markdown="span">
+  ![A hand-built service keeps the model key in its environment and implements its own auth, schemas, retries, metrics, and audit next to the agent's logic; an Agent in CrewKube runs the gate, which checks callers, schemas, budgets, and writes the audit, next to a runner with only the agent's logic, no keys, and no internet access; only the namespace's model gateway holds the key](../assets/diagrams/why-crewkube.svg)
+  <figcaption>The same agent, hand-built and in CrewKube</figcaption>
+</figure>
+
 ## Compared with a hand-built service
 
 | | A FastAPI service around an agent library | An Agent in CrewKube |

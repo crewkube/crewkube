@@ -5,14 +5,14 @@ Core · applies to every agent; needs only the chart. Callers outside the cluste
 
 CrewKube is secure by default: every agent has its own identity, every call is checked at the destination, every request is isolated, and nothing is open unless declared.
 
-## Enforcement outside the agent
-
-The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorization and limits on calls it handles. Runner-local limits depend on the runner implementation and its trust tier.
-
 <figure markdown="span" id="figure-9-1">
   ![Enforcement outside the runner: callers reach only the gate, which holds the credentials; the runner has none](../assets/diagrams/enforcement.svg)
   <figcaption>Figure 9.1 · Enforcement outside the runner</figcaption>
 </figure>
+
+## Enforcement outside the agent
+
+The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorization and limits on calls it handles. Runner-local limits depend on the runner implementation and its trust tier.
 
 | Boundary | How |
 |---|---|
