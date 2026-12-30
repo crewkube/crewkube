@@ -18,8 +18,8 @@
 {% endmacro %}
 {% macro render_content(nav_item, ref) %}
   {% set ref = ref or nav_item %}
-  {#- CrewKube: icon from the page, else from [project.extra.nav_icons] in zensical.toml -#}
-  {% set icon = nav_item.meta.icon if nav_item.meta and nav_item.meta.icon else (config.extra.nav_icons or {})[nav_item.url] %}
+  {#- CrewKube: icon from the page, else from [project.extra.nav_icons] in zensical.toml, by URL, or by title for a section without an index page -#}
+  {% set icon = nav_item.meta.icon if nav_item.meta and nav_item.meta.icon else (config.extra.nav_icons or {})[nav_item.url or nav_item.title] %}
   {% if icon %}
     {% include ".icons/" ~ icon ~ ".svg" %}
   {% endif %}

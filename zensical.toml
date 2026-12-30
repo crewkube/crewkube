@@ -187,6 +187,11 @@ toggle.name = "Switch to system preference"
 
 # Sidebar icons, by page address (overrides/partials/nav-item.html). Names: https://lucide.dev/icons
 [project.extra.nav_icons]
+"Home" = "lucide/house"
+"Guides" = "lucide/book-open"
+"blueprints/" = "lucide/layout-grid"
+"reference/" = "lucide/book-marked"
+"community/" = "lucide/users"
 "getting-started/why/" = "lucide/circle-help"
 "getting-started/" = "lucide/list-checks"
 "getting-started/install/" = "lucide/download"
