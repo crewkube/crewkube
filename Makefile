@@ -159,6 +159,12 @@ smoke: setup-test-e2e ## Opt-in: the agent against a real small model (Ollama, Q
 	rc=0; KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v \
 		-ginkgo.label-filter=smoke -timeout 40m || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
 
+.PHONY: upgrade-test
+upgrade-test: manifests generate fmt vet setup-test-e2e ## The upgrade from a published release FROM=<vX.Y.Z> to this tree, with the Upgrade guide's commands, in its own kind cluster.
+	@test -n "$(FROM)" || { echo "FROM=<vX.Y.Z> names the published release to upgrade from"; exit 1; }
+	rc=0; E2E_UPGRADE_FROM=$(FROM) KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e -timeout 60m ./test/e2e/ -v -ginkgo.v \
+		-ginkgo.label-filter=upgrade || rc=$$?; $(MAKE) cleanup-test-e2e; exit $$rc
+
 .PHONY: cleanup-test-e2e
 cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests
 	@$(KIND) delete cluster --name $(KIND_CLUSTER)

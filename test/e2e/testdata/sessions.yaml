@@ -50,8 +50,8 @@ spec:
   type: openai-compatible
   url: http://echo-model/v1
 ---
-# Three session interfaces: chat (owned by the user), group (owned by the trusted front end), and
-# state (with session state). Two replicas: the turns of one session reach both.
+# Four session interfaces: chat (owned by the user), group (owned by the trusted front end), state
+# (with session state), and short (maxTurns 2). Two replicas: the turns of one session reach both.
 apiVersion: crewkube.com/v1beta1
 kind: Agent
 metadata:
@@ -92,3 +92,11 @@ spec:
         - serviceAccount: caller
       session:
         stateSchema: {type: object, properties: {ticket: {type: string}}, required: [ticket]}
+    - name: short
+      version: v1
+      inputSchema: {type: object, properties: {prompt: {type: string}}, required: [prompt]}
+      outputSchema: {type: object, properties: {text: {type: string}}, required: [text]}
+      allowedCallers:
+        - serviceAccount: caller
+      session:
+        maxTurns: 2

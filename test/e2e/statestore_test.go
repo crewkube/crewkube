@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -137,6 +138,13 @@ var _ = Describe("StateStore", Ordered, func() {
 		Expect(out).To(ContainSubstring("second-question"))
 		Expect(out).To(MatchRegexp(`(?i)etag: "2"`))
 
+		// A client that read turn 1 and missed turn 2 gets a conflict, not a turn on an old history.
+		status, out = curlAs("turn-stale", "", "-D", "-", "-H", "Content-Type: application/json",
+			"-H", "Authorization: Bearer "+callerToken(), "-H", "Crewkube-User: alice", "-H", "Crewkube-Session-Id: "+session,
+			"-H", `If-Match: "1"`, "-d", `{"prompt":"stale"}`, "http://chat/v1/interfaces/chat/v1")
+		Expect(status).To(Equal("412"), out)
+		Expect(out).To(ContainSubstring("SessionConflict"))
+
 		status, _, out = turn("turn-bob", "/v1/interfaces/chat/v1", "bob", session, "hijack")
 		Expect(status).To(Equal("404"), out)
 		Expect(out).To(ContainSubstring("SessionNotFound"))
@@ -190,6 +198,48 @@ var _ = Describe("StateStore", Ordered, func() {
 		status, _, out = turn("state-2", "/v1/interfaces/state/v1", "", id, "next")
 		Expect(status).To(Equal("200"), out)
 		Expect(out).To(MatchRegexp(`(?i)etag: "2"`))
+	})
+
+	It("Session limits: a session keeps only its last maxTurns turns for the model", func() {
+		// maxTurns 2: the model sees the two kept turns and the current one, so the first is gone at turn 4.
+		status, id, out := turn("short-1", "/v1/interfaces/short/v1", "", "", "oldest-turn")
+		Expect(status).To(Equal("200"), out)
+		for i, prompt := range []string{"second-turn", "middle-turn", "newest-turn"} {
+			status, _, out = turn("short-"+strconv.Itoa(i+2), "/v1/interfaces/short/v1", "", id, prompt)
+			Expect(status).To(Equal("200"), out)
+		}
+		Expect(out).To(ContainSubstring("middle-turn"))
+		Expect(out).To(ContainSubstring("newest-turn"))
+		Expect(out).NotTo(ContainSubstring("oldest-turn"))
+	})
+
+	It("Store outage: while Redis is down, session turns fail fast with SessionStoreUnavailable; then they recover by themselves", func() {
+		agentPods := func() string {
+			return kubectl("get", "pods", "-l", "crewkube.com/agent=chat", "--sort-by=.metadata.uid", "-o",
+				`jsonpath={range .items[*]}{.metadata.uid} {.status.containerStatuses[*].restartCount}{"\n"}{end}`)
+		}
+		before := agentPods()
+		kubectl("scale", "deployment/redis", "--replicas=0")
+		DeferCleanup(func() {
+			kubectl("scale", "deployment/redis", "--replicas=1")
+			kubectl("rollout", "status", "deployment/redis", "--timeout=3m")
+		})
+		Eventually(func() string { return kubectl("get", "pods", "-l", "app=redis", "-o", "name") }, "2m", "2s").Should(BeEmpty())
+
+		started := time.Now()
+		status, _, out := turn("outage-1", "/v1/interfaces/chat/v1", "alice", "", "during-outage")
+		Expect(status).To(Equal("503"), out)
+		Expect(out).To(ContainSubstring("SessionStoreUnavailable"))
+		Expect(time.Since(started)).To(BeNumerically("<", 30*time.Second), "a down store fails the call, it does not hang")
+
+		By("bringing Redis back: no restart of the agent is needed")
+		kubectl("scale", "deployment/redis", "--replicas=1")
+		kubectl("rollout", "status", "deployment/redis", "--timeout=3m")
+		Eventually(func() string {
+			status, _, out := turn("outage-2", "/v1/interfaces/chat/v1", "alice", "", "after-outage")
+			return status + " " + out
+		}, "2m", "5s").Should(HavePrefix("200 "))
+		Expect(agentPods()).To(Equal(before))
 	})
 
 	It("State store on PostgreSQL: an owner role is not isolated; sessions move to an isolated role's schema, which no other namespace's role reaches", func() {

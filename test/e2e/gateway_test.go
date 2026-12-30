@@ -255,4 +255,22 @@ var _ = Describe("Model gateway", Ordered, func() {
 		_, err := utils.Run(cmd)
 		Expect(err).To(MatchError(ContainSubstring("you cannot read Secret keyed-model-key")))
 	})
+
+	It("uses a rotated key without a restart of the gateway or the agent", func() {
+		gatewayPods := func() string {
+			return kubectl("get", "pods", "-l", "app.kubernetes.io/name=crewkube-model-gateway",
+				"--sort-by=.metadata.uid", "-o", "jsonpath={.items[*].metadata.uid}")
+		}
+		before := gatewayPods()
+		// The provider takes only the new key from now on: the fake model reads it at start.
+		kubectl("patch", "secret", "keyed-model-key", "--type=merge", "-p", `{"stringData":{"api-key":"sk-e2e-rotated"}}`)
+		kubectl("rollout", "restart", "deployment/keyed-model")
+		kubectl("rollout", "status", "deployment/keyed-model", "--timeout=3m")
+		// The kubelet updates the mounted Secret within its sync period; the gateway reads it per call.
+		Eventually(func() string {
+			status, body := post("call-rotated", "http://gated/v1/interfaces/ask/v1", token("caller", "crewkube.com/"+agentNS))
+			return status + " " + body
+		}, "3m", "5s").Should(And(HavePrefix("200 "), ContainSubstring("Hello from the fake model")))
+		Expect(gatewayPods()).To(Equal(before))
+	})
 })

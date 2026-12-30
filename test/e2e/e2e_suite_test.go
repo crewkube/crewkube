@@ -61,7 +61,11 @@ var _ = BeforeSuite(func() {
 		"pod-security.kubernetes.io/enforce=restricted"))
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 	started := time.Now()
-	_, err = utils.Run(exec.Command("make", "deploy"))
+	if upgradeFrom != "" {
+		err = installPublished() // make upgrade-test: the published release first, the working tree's chart later
+	} else {
+		_, err = utils.Run(exec.Command("make", "deploy"))
+	}
 	if err != nil {
 		// The cluster is deleted after a failed run: keep why the operator did not become ready.
 		for _, args := range [][]string{
@@ -76,15 +80,17 @@ var _ = BeforeSuite(func() {
 	}
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
 	chartInstall = time.Since(started)
+
+	By("preparing the Pod Security check of generated Pods")
+	setupPodSecurityCheck()
 })
 
 // chartInstall is how long the Helm install took, until the operator was ready (acceptance row First agent).
 var chartInstall time.Duration
 
 var _ = AfterSuite(func() {
-	_, _ = utils.Run(exec.Command("make", "undeploy"))
-	_, _ = utils.Run(exec.Command("make", "uninstall", "ignore-not-found=true"))
-	_, _ = utils.Run(exec.Command("kubectl", "delete", "ns", namespace))
+	_, _ = utils.Run(exec.Command("kubectl", "delete", "ns", podSecurityNS))
+	uninstallLikeTheGuide()
 })
 
 // Disable kubectl kuberc by default for test isolation.

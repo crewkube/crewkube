@@ -249,6 +249,49 @@ var _ = Describe("Lifecycle", Ordered, func() {
 		waitReady()
 	})
 
+	It("Operator restart and upgrade: the agents' Pods stay as they are", func() {
+		// A restarted operator renders every Agent again from scratch; any nondeterminism (map order,
+		// a changed default) would roll out every agent in the cluster on each upgrade.
+		pods := func() string {
+			out, err := utils.Run(exec.Command("kubectl", "get", "pods", "-A", "-l",
+				"app.kubernetes.io/name in (crewkube-agent,crewkube-model-gateway,crewkube-egress-gateway)",
+				"--sort-by=.metadata.uid", "-o",
+				`jsonpath={range .items[*]}{.metadata.uid} {.status.containerStatuses[*].restartCount}{"\n"}{end}`))
+			Expect(err).NotTo(HaveOccurred())
+			return out
+		}
+		// Start from a settled state: an earlier spec's cleanup may still be rolling an agent out.
+		Eventually(func() string {
+			out, _ := utils.Run(exec.Command("kubectl", "get", "deployments,pods", "-A", "-l",
+				"app.kubernetes.io/name in (crewkube-agent,crewkube-model-gateway,crewkube-egress-gateway)", "-o",
+				`jsonpath={range .items[?(@.kind=="Deployment")]}{.status.replicas}/{.status.updatedReplicas}/`+
+					`{.status.availableReplicas} {end}{range .items[?(@.metadata.deletionTimestamp)]}terminating {end}`))
+			for _, d := range strings.Fields(out) {
+				if n := strings.Split(d, "/"); len(n) != 3 || n[0] != n[1] || n[1] != n[2] {
+					return "unsettled: " + out
+				}
+			}
+			return "settled"
+		}, "3m", "3s").Should(Equal("settled"))
+		before := pods()
+		Expect(before).NotTo(BeEmpty())
+
+		By("restarting the operator: new Pods, empty caches, a new leader")
+		previous := leader(operatorLease)
+		_, err := utils.Run(exec.Command("kubectl", "-n", namespace, "rollout", "restart", "deployment/crewkube-controller-manager"))
+		Expect(err).NotTo(HaveOccurred())
+		_, err = utils.Run(exec.Command("kubectl", "-n", namespace, "rollout", "status",
+			"deployment/crewkube-controller-manager", "--timeout=3m"))
+		Expect(err).NotTo(HaveOccurred())
+		Eventually(func() bool { l := leader(operatorLease); return l != "" && l != previous }, "2m", "2s").Should(BeTrue())
+		Consistently(pods, "45s", "5s").Should(Equal(before))
+
+		By("upgrading the chart with the same values")
+		Expect(redeploy()).To(Succeed())
+		Consistently(pods, "45s", "5s").Should(Equal(before))
+		waitReady()
+	})
+
 	It("Operator stopped: deployed agents keep serving synchronous calls and run async work", func() {
 		run := func(args ...string) {
 			_, err := utils.Run(exec.Command("kubectl", append([]string{"-n", namespace}, args...)...))

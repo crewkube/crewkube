@@ -1,6 +1,6 @@
 # Uninstall
 
-Remove CrewKube in this order: first the resources, while the operator still runs, then the operator, then the CRDs. The operator removes a namespace's model gateway only when the last ModelProvider there is deleted, so deleting the resources first leaves nothing behind.
+Remove CrewKube in this order: first the resources, while the operator still runs, then the operator, then the CRDs. The operator removes what it generated for each resource, including a namespace's model and egress gateways once nothing there uses them, so deleting the resources first leaves nothing behind.
 
 !!! info "What you need"
 
@@ -9,24 +9,30 @@ Remove CrewKube in this order: first the resources, while the operator still run
 ## 1. Delete the agents and their resources
 
 !!! warning
-    This deletes every Agent, ModelProvider, ToolProvider, Skill, and Application in the cluster, and with the Agents their stored runs. Calls to the agents fail from then on.
+    This deletes every CrewKube resource in the cluster, of every kind: Agents, ModelProviders, ToolProviders, Skills, Flows, policies, stores, triggers, memories, and the rest, and with the Agents their stored runs. Calls to the agents fail from then on. Data in your own Redis, PostgreSQL, or S3 stores stays there.
+
+The kinds, all of the API group `crewkube.com`:
+
+```sh
+kinds=$(kubectl api-resources --api-group=crewkube.com -o name | paste -sd, -)
+```
 
 See what will go:
 
 ```sh
-kubectl get agents,modelproviders,toolproviders,skills,applications --all-namespaces
+kubectl get "$kinds" --all-namespaces
 ```
 
-Delete them:
+Delete it:
 
 ```sh
-kubectl delete agents,modelproviders,toolproviders,skills,applications --all --all-namespaces --wait
+kubectl delete "$kinds" --all --all-namespaces --wait
 ```
 
-Each Agent takes its Deployment, Service, ConfigMaps, ServiceAccount, and NetworkPolicies with it. The operator removes each namespace's model gateway after the last ModelProvider there is gone. Wait until no workload of CrewKube is left:
+Each Agent takes its Deployment, Service, ConfigMaps, ServiceAccount, and NetworkPolicies with it; Flows, triggers, and evaluations take their Jobs and CronJobs. Wait until no workload of CrewKube is left:
 
 ```sh
-kubectl get deployments --all-namespaces -l app.kubernetes.io/managed-by=crewkube
+kubectl get deployments,jobs,cronjobs --all-namespaces -l app.kubernetes.io/managed-by=crewkube
 # No resources found
 ```
 
@@ -41,11 +47,10 @@ This removes the operator, its admission webhook, the webhook's certificate, and
 
 ## 3. Delete the CRDs
 
-Helm never deletes the CRDs of a chart, so you delete them yourself:
+Helm never deletes the CRDs of a chart, so you delete them yourself, every CRD of the group `crewkube.com`:
 
 ```sh
-kubectl delete crd agents.crewkube.com modelproviders.crewkube.com skills.crewkube.com \
-  toolproviders.crewkube.com applications.crewkube.com agentruns.crewkube.com
+kubectl get crd -o name | grep '\.crewkube\.com$' | xargs kubectl delete
 ```
 
 Deleting a CRD deletes every resource of its kind in the cluster.
@@ -56,15 +61,15 @@ Deleting a CRD deletes every resource of its kind in the cluster.
 kubectl get deployments,services,configmaps,serviceaccounts,roles,rolebindings,networkpolicies \
   --all-namespaces -l app.kubernetes.io/managed-by=crewkube
 # No resources found
-kubectl get crd | grep crewkube.com
-kubectl get validatingwebhookconfigurations | grep crewkube
+kubectl get crd -o name | grep '\.crewkube\.com$'
+kubectl get validatingwebhookconfigurations -o name | grep crewkube
 ```
 
-If the operator was removed before step 1, the model gateways are still there. Remove them by their label, in each namespace that had a ModelProvider with a key:
+If the operator was removed before step 1, what it generated is still there. Remove it by its label:
 
 ```sh
-kubectl delete deployments,services,configmaps,serviceaccounts,roles,rolebindings,networkpolicies \
-  --all-namespaces -l app.kubernetes.io/name=crewkube-model-gateway
+kubectl delete deployments,jobs,cronjobs,services,configmaps,serviceaccounts,roles,rolebindings,networkpolicies \
+  --all-namespaces -l app.kubernetes.io/managed-by=crewkube
 ```
 
 ## What stays

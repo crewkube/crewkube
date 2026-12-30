@@ -191,6 +191,19 @@ var _ = Describe("Async", Ordered, Label("tools"), func() {
 			To(Equal("approved system:serviceaccount:" + agentNS + ":stranger"))
 		Expect(runTools(id)()).To(ContainSubstring("askQuick"))
 
+		By("a rejection reaches the runner as the tool's result, and the run goes on without the tool")
+		rejected := startRun("approval-start-2", url)
+		Eventually(runPhase(rejected), "1m", "1s").Should(Equal("AwaitingApproval"))
+		status, body = curlAs("approval-reject", "", "-X", "POST", "-H", "Authorization: Bearer "+token("stranger", "crewkube.com/"+agentNS),
+			"-H", "Content-Type: application/json", "-d", `{"reason":"not now"}`, "http://guarded/v1/runs/"+rejected+":reject")
+		Expect(status).To(Equal("204"), body)
+		Eventually(runPhase(rejected), "2m", "2s").Should(Equal("Succeeded"))
+		Expect(kubectl("get", "agentrun", rejected, "-o", "jsonpath={.status.approvals.*.decision}")).To(Equal("rejected"))
+		// The decision is the tool's only timeline entry: a call would add one of its own.
+		Expect(runTools(rejected)()).To(Equal("askQuick"))
+		Expect(kubectl("get", "agentrun", rejected, "-o", `jsonpath={.status.timeline[?(@.tool=="askQuick")].approval}`)).
+			To(Equal("rejected"))
+
 		status, body = curlAs("approval-sync", "", "-H", "Authorization: Bearer "+callerToken(),
 			"-H", "Content-Type: application/json", "-d", `{"prompt":"Say hello"}`, url)
 		Expect(status).To(Equal("200"), body)
