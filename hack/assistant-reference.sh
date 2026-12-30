@@ -4,7 +4,7 @@
 set -eu
 out=assistants/crewkube/references/api.md
 {
-  printf '# CrewKube v0.2 API\n\nGenerated from docs/reference/ by hack/assistant-reference.sh; do not edit.\n'
+  printf '# CrewKube API (crewkube.com/v1beta1)\n\nGenerated from docs/reference/ by hack/assistant-reference.sh; do not edit.\n'
   for page in agent modelprovider toolprovider statestore skill application agentrun conditions http-api telemetry \
     kubectl-plugin versioning; do
     printf '\n'

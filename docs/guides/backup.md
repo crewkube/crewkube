@@ -39,7 +39,7 @@ Artifacts are objects under `<namespace>/` in the S3 bucket. Use the bucket's ve
 ## Restore order
 
 1. The stores: restore PostgreSQL, Redis, and the bucket.
-2. CrewKube: [install](install.md) the same version.
+2. CrewKube: [install](../getting-started/install.md) the same version.
 3. The Secrets.
 4. Your resources from Git: StateStores and ModelProviders first, then the rest. An Agent whose store is not ready yet waits (`SessionStoreUnavailable`, `MemoryStoreUnavailable`, or `RunStoreUnavailable`) and rolls out once it is.
 

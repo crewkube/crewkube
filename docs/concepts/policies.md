@@ -1,13 +1,13 @@
-# Policies
+# Policies and profiles
 
-!!! info "In v0.3"
-    Models, limit ceilings, session bounds, and required guardrails; tool approval from v0.4. Memory retention, runtime classes, and evaluation gating from v0.4, egress rules in v0.5. Field reference: [AgentPolicy](../reference/agentpolicy.md).
+Built in · needs nothing more than the chart.
+{ .ck-tier }
 
 An **AgentPolicy** sets rules for the agents of a namespace: which models they may use, how far their limits may go, and which guardrails they must have. Agent authors write agents; a namespace admin writes the policy, and authors cannot weaken it.
 
-<figure markdown="span" id="figure-11-1">
+<figure markdown="span" id="figure-10-1">
   ![The agent author writes the Agent, the policy admin writes the AgentPolicy; the operator derives revision-specific workload configuration and a separate policy overlay; the gate enforces it on every request and calls optional guard agents](../assets/diagrams/governance.svg)
-  <figcaption>Figure 11.1 · Evaluated once by the operator, enforced on every request by the gate</figcaption>
+  <figcaption>Figure 10.1 · Evaluated once by the operator, enforced on every request by the gate</figcaption>
 </figure>
 
 ## Limits, guardrails, and policies
@@ -46,7 +46,7 @@ spec:
       maxDuration: 2m
       maxModelCalls: 20
       maxTokens: 200000
-      maxCost: "2"               # in the cluster's currency (v0.4)
+      maxCost: "2"               # in the cluster's currency
   sessions:
     enforcement: Hard
     maxTtl: 168h
@@ -62,18 +62,17 @@ spec:
 | Field | Effect |
 |---|---|
 | `agentSelector` | Which agents of the namespace the policy applies to. |
-| `models` | Agents may use only these [model providers](models.md#model-providers) and models, and from v0.5 only these provider-run tools (`serverTools`; none unless listed). |
+| `models` | Agents may use only these [model providers](models.md#model-providers) and models, and only these provider-run tools (`serverTools`; none unless listed). |
 | `enforcement` | On each rule: `Hard` or `Soft` (see below). |
 | `limits` | Ceilings. An agent may set lower values, never higher. |
 | `guardrails` | Required guardrails, in the same form as on an interface. Agents can add their own, not remove these. |
 | `sessions.maxTtl` | The longest time a conversation may be kept. |
-| `approvals` | Tools that must declare an [approval](tools.md#approval), by name or by the agent, Service, or ToolProvider they call (v0.4). |
-| `memory.maxRetention` | The longest time a [memory](memory.md) used by the agents may keep a record (v0.4). |
-| `runtime.runtimeClassNames` | The RuntimeClasses the agents must run under, such as a [sandbox](security.md#sandbox-runtimes) (v0.4). |
-| `egress.allowedHosts` | The hosts that [ToolProviders outside the cluster](../reference/toolprovider.md#servers-outside-the-cluster) used by the agents may name, such as `*.example.com` (v0.5). The egress gateway checks a `Hard` rule again at every call. |
-| `evaluations.required` | A new configuration rolls out only after its [evaluations](../reference/agentevaluation.md#gating-rollouts) passed on it (v0.4). |
+| `approvals` | Tools that must declare an [approval](tools.md#approval), by name or by the agent, Service, or ToolProvider they call. |
+| `memory.maxRetention` | The longest time a [memory](memory.md) used by the agents may keep a record. |
+| `runtime.runtimeClassNames` | The RuntimeClasses the agents must run under, such as a [sandbox](security.md#sandbox-runtimes). |
+| `egress.allowedHosts` | The hosts that [ToolProviders outside the cluster](../reference/toolprovider.md#servers-outside-the-cluster) used by the agents may name, such as `*.example.com`. The egress gateway checks a `Hard` rule again at every call. |
+| `evaluations.required` | A new configuration rolls out only after its [evaluations](../reference/agentevaluation.md#gating-rollouts) passed on it. |
 
-Memory retention, runtime classes, and evaluation gating from v0.4, egress rules in v0.5.
 
 A policy never grants access: who may call an agent is decided only by that agent's `allowedCallers`. Image registries, signatures, and Pod security stay with the Kubernetes admission tools you already run.
 
@@ -134,3 +133,36 @@ A guard agent checks callers like any agent. So that one guard can serve every a
 allowedCallers:
   - agentSelector: {}       # every agent in this namespace
 ```
+
+## Profiles
+
+When a team's agents share a model, limits, and resources, put them in an **AgentProfile** and name it in each agent:
+
+```yaml
+apiVersion: crewkube.com/v1beta1
+kind: AgentProfile
+metadata:
+  name: small-local
+spec:
+  model:
+    provider: local
+    name: qwen3:4b
+  limits:
+    concurrency: 8
+---
+apiVersion: crewkube.com/v1beta1
+kind: Agent
+metadata:
+  name: router
+spec:
+  profile: small-local
+  instructions: Route support tickets.
+  callers:
+    - serviceAccount: support-api
+```
+
+The agent's own values win, field by field, and an [AgentPolicy](policies.md) still sets the ceilings. A profile holds only defaults for `model`, `runner`, `limits`, and `workload`; what an agent does and who may call it stay in the agent. Changing a profile rolls out exactly the agents that name it. Fields: [AgentProfile](../reference/agentprofile.md).
+
+Reference: [AgentPolicy](../reference/agentpolicy.md), [AgentProfile](../reference/agentprofile.md).
+
+[Next: Runs and events](runs.md){ .md-button .md-button--primary }

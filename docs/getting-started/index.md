@@ -1,33 +1,36 @@
 # Getting started
 
-This guide installs CrewKube v0.6 and builds one agent step by step. You start with the smallest agent on a small model in your cluster, give it a typed contract and a decision, then connect a hosted model, give the agent a skill, and call it from another Pod.
+This guide installs CrewKube and builds one agent, step by step. You end with an agent that summarizes support tickets behind a typed interface, picks the team for each ticket, and looks up the customer's plan in a service of yours. Steps 1 to 5 run on a small open model in your cluster, with no account and no key; step 6 connects a hosted model, because calling tools needs a larger one.
 
-Everything in this guide works in v0.6. Features of later versions are described in [Concepts](../concepts/index.md) and the [roadmap](../community/roadmap.md).
-
-## What you need
-
-- A Kubernetes cluster whose network plugin enforces NetworkPolicies. On [kind](https://kind.sigs.k8s.io/), the default network plugin kindnet does.
-- `kubectl` and [Helm](https://helm.sh/).
-- About 2 GiB of free memory in the cluster for a small model (Qwen3 0.6B on Ollama).
-- From step 9: an API key for OpenAI or DeepSeek.
-
-On a prepared cluster, installing the chart, applying an agent, and the first call take well under five minutes. Pulling the model is extra.
-
-## The steps
-
-| Page | Steps | Model |
+| Step | You do | You get |
 |---|---|---|
-| [Install](install.md) | 1. Install CrewKube · 2. Install the kubectl plugin · 3. Create a namespace | |
-| [First agent](first-agent.md) | 4. Run a model in the cluster · 5. Deploy your first agent · 6. Call it | Qwen3 0.6B, in the cluster |
-| [Interfaces](interfaces.md) | 7. Give it a typed interface · 8. Let it decide | Qwen3 0.6B, in the cluster |
-| [Hosted model](hosted-model.md) | 9. Connect OpenAI or DeepSeek | OpenAI or DeepSeek |
-| [Skills](skills.md) | 10. Add a skill | OpenAI or DeepSeek |
-| [Call from the cluster](cluster-calls.md) | 11. Call it from another Pod | OpenAI or DeepSeek |
-| [Operate](operate.md) | 12. Limits and scaling · troubleshooting · clean up | OpenAI or DeepSeek |
-| [Back up and restore](backup.md) | What to keep where, and the restore order | |
-| [Upgrade](upgrade.md) | Move to a new version: CRDs, operator, plugin | |
-| [Uninstall](uninstall.md) | Remove CrewKube, in the right order | |
+| 1. Prerequisites | Prepare a cluster and the tools | A cluster that enforces NetworkPolicies |
+| [2. Install](install.md) | Install the chart and the plugin | The operator, the CRDs, `kubectl crewkube` |
+| [3. First agent](first-agent.md) | Run a model, deploy an agent | A running agent with its own Service |
+| [4. Call it](call.md) | Call it from your machine and from a Pod | An answer, and a refused caller |
+| [5. Typed interface](interfaces.md) | Give it input and output schemas, then a decision | Validated JSON in and out |
+| [6. Add a tool](tools.md) | Connect a hosted model, let the agent call a service of yours | An agent that looks things up |
+| [7. Next steps](next-steps.md) | Pick what to learn next | |
 
-Every step shows the complete `hello.yaml`. Comments mark what the step adds (`# new`) or changes (`# changed`); everything else is from the steps before.
+Each step shows the complete `hello.yaml`. Comments mark what the step adds (`# new`) or changes (`# changed`). Every block is ready to copy and paste; lines starting with `#` after a command show what you should see.
 
-For a complete use case in one go, see the [Blueprints](../blueprints/index.md).
+## 1. Prerequisites
+
+You need:
+
+- A Kubernetes cluster whose network plugin enforces NetworkPolicies, with about 3 GiB of free memory for the model. Calico, Cilium, and kind's default kindnet enforce them; on a managed cluster, turn on its network policy support.
+- [`kubectl`](https://kubernetes.io/docs/tasks/tools/) and [Helm](https://helm.sh/docs/intro/install/) 3.8 or later.
+- For step 6: an API key for OpenAI or DeepSeek.
+
+No cluster yet? [kind](https://kind.sigs.k8s.io/) runs one in Docker:
+
+```sh
+kind create cluster --name crewkube
+kubectl get nodes
+# NAME                     STATUS   ROLES           AGE
+# crewkube-control-plane   Ready    control-plane   30s
+```
+
+On a prepared cluster, the install, the first agent, and the first call take about five minutes. Pulling the model (about 500 MB) is extra.
+
+[Next: install CrewKube](install.md){ .md-button .md-button--primary }

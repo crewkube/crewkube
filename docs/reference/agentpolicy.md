@@ -47,21 +47,21 @@ spec:
 | `agentSelector` | label selector | The Agents of the namespace the policy covers. Empty: every Agent. |
 | `models.enforcement` | `Hard` or `Soft`, required | See [Enforcement](#enforcement). |
 | `models.allowed[]` | `{provider, name}` | A [ModelProvider](modelprovider.md) of the namespace, by name, and optionally one model of it. An Agent's `model` must match an entry. Absent allows every model. |
-| `models.serverTools[]` | strings, from v0.5 | The provider-run tools an Agent may list in `model.serverTools`. Absent or empty allows none, so any `models` rule caps them. |
+| `models.serverTools[]` | strings | The provider-run tools an Agent may list in `model.serverTools`. Absent or empty allows none, so any `models` rule caps them. |
 | `limits.enforcement` | `Hard` or `Soft`, required | |
 | `limits.budget` | the `spec.limits.budget` fields of an [Agent](agent.md) | Ceilings. An Agent value above one is a violation; an unset value becomes the ceiling. The gate also caps every budget a caller sends at them. |
-| `limits.maxArtifactBytes` | quantity, from v0.5 | Ceiling of the Agent's `limits.maxArtifactBytes` (default 100Mi counts). The gate never stores a larger [artifact](http-api.md#artifacts). |
+| `limits.maxArtifactBytes` | quantity | Ceiling of the Agent's `limits.maxArtifactBytes` (default 100Mi counts). The gate never stores a larger [artifact](http-api.md#artifacts). |
 | `sessions.enforcement` | `Hard` or `Soft`, required | |
 | `sessions.maxTtl` | duration, required | The longest session `ttl` an interface may set (default `ttl` 24h counts). |
 | `approvals.enforcement` | `Hard` or `Soft`, required | |
 | `approvals.tools[]`, `.agents[]`, `.services[]`, `.toolProviders[]` | names, at least one list | Tools that must declare [`approval`](agent.md#tool): by tool name, or by the peer Agent, Service, or ToolProvider they call. A matching tool without one is a violation. |
 | `memory.enforcement` | `Hard` or `Soft`, required | |
 | `memory.maxRetention` | duration | The longest `retention.ttl` of an [AgentMemory](agentmemory.md) a covered Agent may use (default ttl 90 days counts). The gate also keeps no record longer, whatever the memory says. |
-| `memory.maxRecords` | int, 1–10000000, from v0.5 | The most records of an AgentMemory a covered Agent may use, all partitions: a memory without `maxRecords` or with a higher one is a violation. The gate also refuses saves over it (`MemoryFull`). A `memory` rule names `maxRetention`, `maxRecords`, or both. |
+| `memory.maxRecords` | int, 1–10000000 | The most records of an AgentMemory a covered Agent may use, all partitions: a memory without `maxRecords` or with a higher one is a violation. The gate also refuses saves over it (`MemoryFull`). A `memory` rule names `maxRetention`, `maxRecords`, or both. |
 | `runtime.enforcement` | `Hard` or `Soft`, required | |
 | `runtime.runtimeClassNames` | list of strings, required | The RuntimeClasses covered Agents may run under (`workload.runtimeClassName`); an Agent without one violates the rule. |
-| `egress.enforcement` | `Hard` or `Soft`, required, from v0.5 | |
-| `egress.allowedHosts[]` | strings, required, from v0.5 | Hosts the [ToolProviders outside the cluster](toolprovider.md#servers-outside-the-cluster) of covered Agents may name: `api.example.com`, or `*.example.com` for any name under `example.com`, each optionally with `:port` (without one, any port). A tool on an outside ToolProvider whose host matches none is a violation; under `Hard` the egress gateway also refuses the call. ToolProviders in the cluster are not checked. Without an egress rule, any host is allowed. |
+| `egress.enforcement` | `Hard` or `Soft`, required | |
+| `egress.allowedHosts[]` | strings, required | Hosts the [ToolProviders outside the cluster](toolprovider.md#servers-outside-the-cluster) of covered Agents may name: `api.example.com`, or `*.example.com` for any name under `example.com`, each optionally with `:port` (without one, any port). A tool on an outside ToolProvider whose host matches none is a violation; under `Hard` the egress gateway also refuses the call. ToolProviders in the cluster are not checked. Without an egress rule, any host is allowed. |
 | `evaluations.required` | bool, required | `true`: a covered Agent rolls out a new configuration only after its `OnRevision` [evaluations](agentevaluation.md#gating-rollouts) passed on it; the previous one keeps serving. |
 | `guardrails` | [Guardrails](agent.md#guardrail) | Required on every interface of the covered Agents, always applied. Input and tool-result guardrails run before the Agent's own, output guardrails after them; the same check twice keeps the stronger action. A guard agent the operator cannot resolve is left out, and the gate then blocks, as for a guard that does not answer. |
 

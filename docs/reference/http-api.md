@@ -52,11 +52,11 @@ With `Prefer: respond-async`, the gate checks the call (token, caller, input sch
 
 ## Streaming
 
-With `Accept: text/event-stream`, a synchronous call answers `200` with `text/event-stream`: `delta` events `{"text"}` for display, then one `output` event with the validated output, or one `error` event with a problem ([Streaming](../concepts/interfaces.md#streaming)). A failure before the first event is a plain problem response. The `Crewkube-Run-Id` and `Crewkube-Session-Id` headers come with the stream; `Crewkube-Budget-Used` and `ETag` do not: the `output` event's `id` is the session's turn count. `Prefer: respond-async` with a stream is refused with `InvalidInput`.
+With `Accept: text/event-stream`, a synchronous call answers `200` with `text/event-stream`: `delta` events `{"text"}` for display, then one `output` event with the validated output, or one `error` event with a problem ([Streaming](../concepts/memory.md#streaming)). A failure before the first event is a plain problem response. The `Crewkube-Run-Id` and `Crewkube-Session-Id` headers come with the stream; `Crewkube-Budget-Used` and `ETag` do not: the `output` event's `id` is the session's turn count. `Prefer: respond-async` with a stream is refused with `InvalidInput`.
 
 ## Sessions
 
-An interface with a `session` keeps a conversation ([Sessions](../concepts/interfaces.md#sessions)). Every successful turn returns `Crewkube-Session-Id` and `ETag`; the next turn sends the ID, and `If-Match` with the ETag for safe retries. A session belongs to the user in the user context, or to the caller with `owner: caller` or without a user; for anyone else, and for another interface or version, it is `404 SessionNotFound`. Session turns are synchronous: `Prefer: respond-async` is refused with `InvalidInput`.
+An interface with a `session` keeps a conversation ([Sessions](../concepts/memory.md#sessions)). Every successful turn returns `Crewkube-Session-Id` and `ETag`; the next turn sends the ID, and `If-Match` with the ETag for safe retries. A session belongs to the user in the user context, or to the caller with `owner: caller` or without a user; for anyone else, and for another interface or version, it is `404 SessionNotFound`. Session turns are synchronous: `Prefer: respond-async` is refused with `InvalidInput`.
 
 ## Memory
 
@@ -79,7 +79,7 @@ The runner writes the file through its gate, which answers the reference; the ru
 
 ## A2A
 
-From v0.5, every agent also speaks [A2A](https://a2a-protocol.org) 1.0 over JSON-RPC at `/a2a`, on the same port, token, caller checks, schemas, guardrails, budgets, and audit as the HTTP routes: each method is answered by the route it maps to.
+Every agent also speaks [A2A](https://a2a-protocol.org) 1.0 over JSON-RPC at `/a2a`, on the same port, token, caller checks, schemas, guardrails, budgets, and audit as the HTTP routes: each method is answered by the route it maps to.
 
 | A2A | CrewKube |
 |---|---|
@@ -93,7 +93,7 @@ Not offered: streaming (`SendStreamingMessage`, `SubscribeToTask`), push notific
 
 ## MCP
 
-From v0.5, every agent is also an MCP server at `/mcp` (Streamable HTTP, MCP 2026-07-28 and 2025-11-25, stateless), on the same token, caller checks, schemas, guardrails, budgets, and audit as the HTTP routes:
+Every agent is also an MCP server at `/mcp` (Streamable HTTP, MCP 2026-07-28 and 2025-11-25, stateless), on the same token, caller checks, schemas, guardrails, budgets, and audit as the HTTP routes:
 
 - `tools/list` offers one tool `<name>_<version>` per interface version the caller may call, with its description and input schema, and its output schema when that is an object. Interfaces with a [session](#sessions), or whose input is not a JSON object, are not offered: MCP is stateless here, and its tools take objects.
 - `tools/call` is the synchronous HTTP call. The output comes as JSON text and, when it is an object, as `structuredContent`; any refusal or failure (`InvalidInput`, `GuardrailViolation`, a failed run) is a result with `isError: true` carrying the problem, so a model can act on it.

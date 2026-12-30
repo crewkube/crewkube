@@ -1,21 +1,24 @@
 # Security
 
+Core · applies to every agent; needs only the chart. Callers outside the cluster and verified end users need an OIDC issuer.
+{ .ck-tier }
+
 CrewKube is secure by default: every agent has its own identity, every call is checked at the destination, every request is isolated, and nothing is open unless declared.
 
 ## Enforcement outside the agent
 
 The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorization and limits on calls it handles. Runner-local limits depend on the runner implementation and its trust tier.
 
-<figure markdown="span" id="figure-10-1">
+<figure markdown="span" id="figure-9-1">
   ![Enforcement outside the runner: callers reach only the gate, which holds the credentials; the runner has none](../assets/diagrams/enforcement.svg)
-  <figcaption>Figure 10.1 · Enforcement outside the runner</figcaption>
+  <figcaption>Figure 9.1 · Enforcement outside the runner</figcaption>
 </figure>
 
 | Boundary | How |
 |---|---|
 | Inbound | The gate owns the Service port and the runner listens on loopback only, so every call passes authorization, schema validation, deadlines, and budgets. An ingress NetworkPolicy admits only the gate's ports. |
 | Credentials | Model keys live only in the namespace's [model gateway](models.md#model-providers); the agent's tokens are mounted into the gate only. A runner that tries to call a model, tool, or peer around the gate has no credentials, and the destination refuses. |
-| Network | A default-deny egress NetworkPolicy that admits only the Agent's declared destinations: the Pods behind its model or the namespace's model gateway, its tools, its OCI skill registries, and the trace collector, besides the cluster DNS and the API server. A destination Service without a selector, whose endpoints are set by hand, cannot be named by a NetworkPolicy and is not reachable. Agent Pods never reach the internet: hosted models are called through the namespace's model gateway, and tool servers outside the cluster (v0.5) through its [egress gateway](../reference/toolprovider.md#servers-outside-the-cluster), which sends each call only to the ToolProvider's own address and refuses addresses in the cluster or private networks. These two gateways are the only workloads with HTTPS to the internet. |
+| Network | A default-deny egress NetworkPolicy that admits only the Agent's declared destinations: the Pods behind its model or the namespace's model gateway, its tools, its OCI skill registries, and the trace collector, besides the cluster DNS and the API server. A destination Service without a selector, whose endpoints are set by hand, cannot be named by a NetworkPolicy and is not reachable. Agent Pods never reach the internet: hosted models are called through the namespace's model gateway, and tool servers outside the cluster through its [egress gateway](../reference/toolprovider.md#servers-outside-the-cluster), which sends each call only to the ToolProvider's own address and refuses addresses in the cluster or private networks. These two gateways are the only workloads with HTTPS to the internet. |
 
 ## Controls
 
@@ -28,7 +31,7 @@ The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorizati
 | Budgets | Limits on duration, delegation depth, agent calls, tool calls, model calls, and tokens apply to the whole call tree: each child call gets a share (by default an equal share of what is left) carved out of its caller's remaining budget, so cascading calls cannot multiply it. If child usage is unknown, the parent keeps the reservation charged. |
 | Request isolation | Requests are independent: no memory, files, or caches with user data carry over, and concurrent requests cannot see each other's data. |
 | Native tools | The built-in runner has no file or shell tools. For custom runners that have them, they are denied unless listed in `limits.nativeTools`. |
-| Provider-run tools | Tools a model provider runs itself (web search, web fetch, code execution, an MCP connector in the request) reach the internet for the agent, past its network boundary and the gate's tool checks. From v0.5 the gate refuses every model request that carries one, or a tool type it does not know, unless the Agent lists it in [`model.serverTools`](../reference/agent.md); an [AgentPolicy](policies.md) can cap that list. |
+| Provider-run tools | Tools a model provider runs itself (web search, web fetch, code execution, an MCP connector in the request) reach the internet for the agent, past its network boundary and the gate's tool checks. The gate refuses every model request that carries one, or a tool type it does not know, unless the Agent lists it in [`model.serverTools`](../reference/agent.md); an [AgentPolicy](policies.md) can cap that list. |
 | Pod hardening | Non-root, read-only root filesystem, no privilege escalation, dropped capabilities, read-only skill mounts. Untrusted code can run under a sandbox runtime class such as gVisor or Kata. |
 | Prompt injection | Tool and peer outputs are treated as untrusted input. Destination authorization and budgets limit what an injected instruction can reach. |
 | Guardrails | Input and output checks in the gate: built-in patterns, rules on typed data, and guard agents. See [Guardrails](interfaces.md#guardrails). |
@@ -73,18 +76,18 @@ spec:
     runtimeClassNames: [gvisor]
 ```
 
-<figure markdown="span" id="figure-10-2">
+<figure markdown="span" id="figure-9-2">
   ![What stops a runner that bypasses the gate: missing credentials, then egress policy or gateway](../assets/diagrams/runner-bypass.svg)
-  <figcaption>Figure 10.2 · What stops a runner that bypasses the gate</figcaption>
+  <figcaption>Figure 9.2 · What stops a runner that bypasses the gate</figcaption>
 </figure>
 
 ## Budgets across call chains
 
 Limits per agent are not enough: if each agent may call three peers, one request already becomes 13 agent executions two levels down. CrewKube's budget covers the whole chain. Each child call receives a share of its caller's remaining budget, so the total can never exceed what the first caller allowed. When the child answers, its gate reports what it used, and the caller gets the unused part back for its next calls. A call that would come back to an agent already in the chain is refused with `CallCycle`, so agents cannot call each other in a circle.
 
-<figure markdown="span" id="figure-10-3">
+<figure markdown="span" id="figure-9-3">
   ![One request fans out into 13 agent executions](../assets/diagrams/cascading-agent-calls.svg)
-  <figcaption>Figure 10.3 · Cascading agent calls</figcaption>
+  <figcaption>Figure 9.3 · Cascading agent calls</figcaption>
 </figure>
 
 ## Example
@@ -141,7 +144,7 @@ The operator reads each issuer's signing keys (again every 10 minutes) and gives
 
 ### Callers outside the cluster
 
-From v0.5 there are two ways in from outside, and both end in the same `allowedCallers`. CrewKube creates no Ingress: the platform exposes the agent's Service as it exposes any other.
+There are two ways in from outside, and both end in the same `allowedCallers`. CrewKube creates no Ingress: the platform exposes the agent's Service as it exposes any other.
 
 - **Through an API gateway** or a front end that logs users in: it is an ordinary caller with its own ServiceAccount token and `assertsUser`, and names the user in `Crewkube-User`.
 - **Directly, with the user's own token**, as an MCP client or any OAuth 2.1 client does. Give the issuer a `name` in the chart's values, and admit its users on an interface:
@@ -161,3 +164,7 @@ allowedCallers:
 ```
 
 The client sends `Authorization: Bearer <token>`, a token of that issuer for the audience `crewkube.com/<namespace>/<agent>`, so a token for one agent opens no other. The gate checks signature, expiry, audience, and group; the token's user is then both the caller (`issuer:<name>:<username>` in runs and audit) and a verified user context, and the token itself goes no further. The agent serves the OAuth protected resource metadata at `/.well-known/oauth-protected-resource` (the audience as `resource`, the issuers as `authorization_servers`), and its MCP adapter answers `401` with a `WWW-Authenticate` header that points there, so MCP clients find where to log in.
+
+Reference: [Agent: callers](../reference/agent.md#caller), [HTTP API: headers](../reference/http-api.md).
+
+[Next: Policies and profiles](policies.md){ .md-button .md-button--primary }

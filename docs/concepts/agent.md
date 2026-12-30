@@ -1,5 +1,8 @@
 # Agent
 
+Core · every agent is one; needs only the chart.
+{ .ck-tier }
+
 An `Agent` declares one executable agent. Applying it creates everything the agent needs to run and be called.
 
 <figure markdown="span" id="figure-2-1">
@@ -17,10 +20,10 @@ An `Agent` declares one executable agent. Applying it creates everything the age
 | `skills` | [Skills](skills.md) the agent may load, by name. |
 | `interfaces` | [Interfaces](interfaces.md): operations callers can invoke: name, version, input and output schemas, and allowed callers. |
 | `tools` | [Tools](tools.md): operations the agent may call. Each has a description and exactly one target. |
-| `memory` | Long-term [memories](memory.md) the agent uses, by name, read-only or read-write (v0.4). |
-| `limits` | The agent's own limits: a budget for the whole request (duration, delegation depth, agent, tool, and model calls, tokens, cost from v0.4), concurrency, allowed native tools for custom runners. An [AgentPolicy](policies.md) can set ceilings. |
+| `memory` | Long-term [memories](memory.md) the agent uses, by name, read-only or read-write. |
+| `limits` | The agent's own limits: a budget for the whole request (duration, delegation depth, agent, tool, and model calls, tokens, cost), concurrency, allowed native tools for custom runners. An [AgentPolicy](policies.md) can set ceilings. |
 | `workload` | Execution mode, replicas or autoscaling, and compute resources. |
-| `profile` | Optional. An [AgentProfile](#profiles) whose model, runner, limits, and workload are the agent's defaults (v0.4). |
+| `profile` | Optional. An [AgentProfile](policies.md#profiles) whose model, runner, limits, and workload are the agent's defaults. |
 
 ## Agent patterns
 
@@ -37,7 +40,7 @@ An Agent has no `type` field. The Agent says **what** it does; the [runner](runn
 | **Single-shot** (one call, no tools) | Inside | The built-in runner without tools. |
 | **ReAct** (reason, call a tool, observe, repeat) | Inside | The built-in runner: a tool-calling loop using the model's native function calling. |
 | **Classifier** | Inside | A [decision interface](interfaces.md#decisions), often with a small local model. |
-| **Event-driven** | Inside | An event system posts CloudEvents to an interface as [asynchronous runs](interfaces.md#runs); the gate drops duplicates. |
+| **Event-driven** | Inside | An event system posts CloudEvents to an interface as [asynchronous runs](runs.md); the gate drops duplicates. |
 | **Supervisor** | Model | An agent whose tools are other agents; the model decides whom to call. A call cannot come back to an agent already in the chain. |
 | **Handoff** (another agent takes over a conversation) | Model | Not built in: sessions stay with one agent. A supervisor answers with the help of its peers, or your front end starts a new session with the other agent. |
 | **Chaining, routing, parallel** | Flow | Steps with `dependsOn`, a `route` step, steps that run at once. See [flow patterns](flows.md#patterns). |
@@ -102,8 +105,8 @@ Deleting the Agent removes these objects. Services and Secrets the agent only re
 | `workload.mode` | Fits |
 |---|---|
 | `Deployment` (default) | Agents called often. At least one replica, scaled on active runs. |
-| `OnDemand` (v0.3) | Agents called rarely. Scales to zero through [KEDA](https://keda.sh/), which must be installed in the cluster; without it, such an Agent is not deployed and says why. The first call waits for a cold start. |
-| `Job` (v0.4) | Batch, long, or isolated work: each asynchronous run gets its own Kubernetes Job; synchronous calls are refused. |
+| `OnDemand` | Agents called rarely. Scales to zero through [KEDA](https://keda.sh/), which must be installed in the cluster; without it, such an Agent is not deployed and says why. The first call waits for a cold start. |
+| `Job` | Batch, long, or isolated work: each asynchronous run gets its own Kubernetes Job; synchronous calls are refused. |
 
 ### OnDemand
 
@@ -148,37 +151,6 @@ Agents report the conditions `ResolvedRefs`, `WorkloadReady`, `Ready`, and `Degr
 
 For a failed rollout, start with the Agent's `ResolvedRefs`, `WorkloadReady`, and `Ready` conditions and their observed generation. Then inspect Pod events, followed by gate and runner logs. If the Pod is ready but calls fail, inspect caller authorization, the downstream error code, and the gate audit record. Treat a provider outage separately from probe failures.
 
-## Profiles
-
-!!! info "From v0.4"
-
-When a team's agents share a model, limits, and resources, put them in an **AgentProfile** and name it in each agent:
-
-```yaml
-apiVersion: crewkube.com/v1beta1
-kind: AgentProfile
-metadata:
-  name: small-local
-spec:
-  model:
-    provider: local
-    name: qwen3:4b
-  limits:
-    concurrency: 8
----
-apiVersion: crewkube.com/v1beta1
-kind: Agent
-metadata:
-  name: router
-spec:
-  profile: small-local
-  instructions: Route support tickets.
-  callers:
-    - serviceAccount: support-api
-```
-
-The agent's own values win, field by field, and an [AgentPolicy](policies.md) still sets the ceilings. A profile holds only defaults for `model`, `runner`, `limits`, and `workload`; what an agent does and who may call it stay in the agent. Changing a profile rolls out exactly the agents that name it. Fields: [AgentProfile](../reference/agentprofile.md).
-
 ## Grouping agents in an Application
 
 An optional `Application` groups agents and reports aggregate readiness, organizational ownership labels, and dependencies. Metrics and cost summaries depend on the available source data. It never creates or templates workloads. An agent joins by naming the Application in `spec.applicationRef`, the same way a Service selects Pods. Deleting an Application does not affect its agents.
@@ -190,3 +162,7 @@ metadata:
   name: incident-response
 spec: {}
 ```
+
+Reference: [Agent](../reference/agent.md), [Application](../reference/application.md).
+
+[Next: Models](models.md){ .md-button .md-button--primary }

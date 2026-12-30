@@ -56,22 +56,28 @@ Start with a single agent and evolve into multi-agent applications without unnec
 
 ## A quick look
 
-!!! note "Illustrative only"
-    The API is a draft and can still change.
-
 === "Define"
 
     ```yaml title="triage.yaml"
+    apiVersion: crewkube.com/v1beta1
+    kind: ModelProvider
+    metadata:
+      name: openai
+    spec:
+      type: openai
+      credentialRef:              # only the generated model gateway reads the key
+        name: openai-key
+        key: api-key
+    ---
     apiVersion: crewkube.com/v1beta1
     kind: Agent
     metadata:
       name: triage
     spec:
-      instructions: |
-        Classify incidents and recommend next steps.
+      instructions: Classify incidents by severity.
       model:
-        provider: anthropic
-        name: claude-sonnet-5-5
+        provider: openai
+        name: gpt-4.1-mini
       interfaces:
         - name: classify
           version: v1
@@ -94,20 +100,32 @@ Start with a single agent and evolve into multi-agent applications without unnec
 === "Deploy"
 
     ```sh
+    read -rs OPENAI_API_KEY   # paste your key; it stays off the screen and out of the history
+    kubectl create secret generic openai-key --from-literal=api-key="$OPENAI_API_KEY"
+    kubectl annotate secret openai-key crewkube.com/usable-by=modelprovider/openai
+    kubectl create serviceaccount incident-api
     kubectl apply -f triage.yaml
+    kubectl wait agent/triage --for=condition=Ready --timeout=2m
     ```
 
 === "Call"
 
     ```sh
-    # TOKEN: a ServiceAccount token of an allowed caller, audience crewkube.com/<namespace>
+    # From your machine, as the allowed caller:
+    echo '{"title":"Checkout latency above 2s"}' | \
+      kubectl crewkube call triage classify/v1 --caller incident-api -f -
+    # {"severity":"high"}
+
+    # From a Pod that runs as incident-api, with its projected token (audience crewkube.com/<namespace>):
     curl -X POST http://triage/v1/interfaces/classify/v1 \
-      -H "Authorization: Bearer $TOKEN" \
+      -H "Authorization: Bearer $(cat /var/run/crewkube/token)" \
       -H "Content-Type: application/json" \
       -d '{"title": "Checkout latency above 2s"}'
     ```
 
-[Walk through the example](getting-started/index.md){ .md-button .md-button--primary }
+You need a Kubernetes cluster that enforces NetworkPolicies, `kubectl`, and Helm. No database, broker, or gateway.
+
+[Get started](getting-started/index.md){ .md-button .md-button--primary } [Why CrewKube?](getting-started/why.md){ .md-button }
 
 ## How it fits together
 
@@ -118,11 +136,8 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
   <figcaption markdown="span">[Figure 1.1 · An agentic microservice](concepts/index.md#figure-1-1)</figcaption>
 </figure>
 
-## Roadmap
+## Where it stands
 
-| Milestone | Goal |
-|---|---|
-| **v0.5** | Egress gateway, A2A and MCP adapters, A2A agents as tools, artifacts, a dashboard, memory on Redis. |
-| **v0.6** *(now)* | The stable `crewkube.com/v1beta1` API, high availability, security verification, benchmarks, backup and recovery. |
+CrewKube serves the `crewkube.com/v1beta1` API: releases only add fields and kinds, and nothing changes without a new API version. `v1` follows once teams outside the project have run it in their clusters.
 
-[Full roadmap](community/roadmap.md){ .md-button }
+[Roadmap](community/roadmap.md){ .md-button }

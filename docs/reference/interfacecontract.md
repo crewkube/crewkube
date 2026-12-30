@@ -57,4 +57,4 @@ An interface has `contract` or `inputSchema`, never both; with `contract` it set
 
 Each implementing Agent compares the contract's schemas with the ones it applied last, as for inline schemas. An incompatible edit of a version is therefore applied by none of them: each keeps serving and reports `IncompatibleInterfaceChange`, and the contract lists them under `incompatible`. Publish a new version instead, and move the interfaces to it. A compatible edit rolls out every implementing Agent and the Agents calling them.
 
-A decision contract carries only the options and the reason; v0.3 implementations of one have no `examples`, `minConfidence`, or `whenUnsure`.
+A decision contract carries only the options and the reason; its implementations have no `examples`, `minConfidence`, or `whenUnsure`.

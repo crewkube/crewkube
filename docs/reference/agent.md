@@ -12,7 +12,7 @@ kind: Agent
 | `spec.profile` | string | An [AgentProfile](agentprofile.md) of the agent's namespace whose `model`, `runner`, `limits`, and `workload` are this agent's defaults; the agent's own values win, field by field. |
 | `spec.model.provider` | string, required unless the profile sets a model | Name of a [ModelProvider](modelprovider.md) in the agent's namespace. |
 | `spec.model.name` | string, required with `model` | The model's name at the provider, for example `qwen3:0.6b` or `gpt-5`. |
-| `spec.model.serverTools[]` | strings, at most 16, from v0.5 | Tools the provider runs itself that the agent's model requests may carry: the tool type without its version date (`web_search`, `web_fetch`, `code_execution`, Gemini's `google_search`), `mcp` for an MCP connector in the request, `web_search` for OpenAI's `web_search_options`. The gate refuses every other one, and every tool type it does not know, with `ServerToolNotAllowed` (`502` to the caller). Off by default: these tools reach the internet for the agent, past the egress boundary and the gate's tool checks. |
+| `spec.model.serverTools[]` | strings, at most 16 | Tools the provider runs itself that the agent's model requests may carry: the tool type without its version date (`web_search`, `web_fetch`, `code_execution`, Gemini's `google_search`), `mcp` for an MCP connector in the request, `web_search` for OpenAI's `web_search_options`. The gate refuses every other one, and every tool type it does not know, with `ServerToolNotAllowed` (`502` to the caller). Off by default: these tools reach the internet for the agent, past the egress boundary and the gate's tool checks. |
 | `spec.runner.image` | string, required in `runner` | A runner image in place of the built-in runner nano: a [custom runner](custom-runners.md) that implements the runtime contract, or another build of nano. |
 | `spec.skills[].name` | string | A [Skill](skill.md) in the agent's namespace. |
 | `spec.skills[].ignoreScripts` | bool | Load only the instructions and files of a skill with scripts. Required for such skills on nano, which cannot run code. |
@@ -21,18 +21,18 @@ kind: Agent
 | `spec.tools[]` | list of [Tool](#tool) | Operations the agent's model may call, at most 64. The names `tools_search` and `tools_call` are reserved. |
 | `spec.toolSearch.threshold` | int, 1–64 | With more declared tools than this, the model sees only the pinned tools plus `tools_search` and `tools_call`, served by the gate ([Many tools](../concepts/tools.md#many-tools)). |
 | `spec.toolSearch.pinned[]` | strings | Declared tools the model always sees, at most 16. |
-| `spec.memory[]` | list | The [AgentMemories](agentmemory.md) of the namespace the agent uses, at most 8: `name` and `mode`, `read` (default) or `readWrite`. The gate serves each as tools; the effective mode is the lower of this one and the memory's `access`. A memory that is missing or grants no access holds the Agent back (`MemoryAccessDenied`). From v0.4. |
-| `spec.knowledge[]` | list | The [AgentKnowledges](agentknowledge.md) of the namespace the agent searches, at most 8: `name`. The gate serves each as the tool `<name>_search`; agents never write knowledge. A knowledge that is missing or grants no access holds the Agent back (`KnowledgeAccessDenied`). From v0.4. |
+| `spec.memory[]` | list | The [AgentMemories](agentmemory.md) of the namespace the agent uses, at most 8: `name` and `mode`, `read` (default) or `readWrite`. The gate serves each as tools; the effective mode is the lower of this one and the memory's `access`. A memory that is missing or grants no access holds the Agent back (`MemoryAccessDenied`). |
+| `spec.knowledge[]` | list | The [AgentKnowledges](agentknowledge.md) of the namespace the agent searches, at most 8: `name`. The gate serves each as the tool `<name>_search`; agents never write knowledge. A knowledge that is missing or grants no access holds the Agent back (`KnowledgeAccessDenied`). |
 | `spec.applicationRef.name` | string | Makes the agent a member of an [Application](application.md) in its namespace. |
 | `spec.limits.concurrency` | int | Calls one replica serves at once, synchronous and asynchronous together. Default 4. More synchronous calls get `503 Overloaded` with `Retry-After`. |
 | `spec.limits.budget.maxDuration` | duration | Deadline of one call, at least `1s`. Default `60s`. |
 | `spec.limits.budget.maxModelCalls` | int | Most model calls one call may make. |
 | `spec.limits.budget.maxTokens` | int | Most tokens one call may use. |
 | `spec.limits.budget.maxToolCalls` | int | Most tool calls one call may make. |
-| `spec.limits.budget.maxCost` | string | Most one call may cost across its call tree, a decimal amount in the cluster's currency such as `"0.50"` (at most six places). The gate estimates each answer's cost from the model's [pricing](modelprovider.md), or takes the cost a model gateway reports; a model without a price costs nothing. From v0.4. |
+| `spec.limits.budget.maxCost` | string | Most one call may cost across its call tree, a decimal amount in the cluster's currency such as `"0.50"` (at most six places). The gate estimates each answer's cost from the model's [pricing](modelprovider.md), or takes the cost a model gateway reports; a model without a price costs nothing. |
 | `spec.limits.budget.maxDelegationDepth` | int, 0–32 | How many levels of peer agent calls may follow below this agent; `0` allows none. |
 | `spec.limits.budget.maxAgentInvocations` | int | Most peer agent calls the whole call tree below this agent may make. |
-| `spec.limits.maxArtifactBytes` | quantity | Largest [artifact](http-api.md#artifacts) one run may write, such as `10Mi`. Default `100Mi`. From v0.5. |
+| `spec.limits.maxArtifactBytes` | quantity | Largest [artifact](http-api.md#artifacts) one run may write, such as `10Mi`. Default `100Mi`. |
 | `spec.workload.mode` | string | `Deployment` (default); `OnDemand`: scaled to zero with KEDA and its HTTP add-on, see [OnDemand](../concepts/agent.md#ondemand); or `Job`: each asynchronous run in a Job of its own, synchronous calls refused, see [Job](../concepts/agent.md#job). An interface with a `session` is refused with `Job`. |
 | `spec.workload.onDemand.maxReplicas` | int | For `OnDemand`: the most replicas KEDA starts. Default 10. |
 | `spec.workload.onDemand.idleTimeout` | duration | For `OnDemand`: how long without calls or runs before the agent scales to zero. Default `5m`. |
@@ -69,7 +69,7 @@ A budget arriving with a call from a peer (`Crewkube-Budget`, see [HTTP API](htt
 | `decision.minConfidence` | number, 0 < x ≤ 1 | The lowest confidence a decision may have. Needs a provider with token probabilities, else `ConfidenceUnsupported`. |
 | `decision.whenUnsure` | string | The option a decision below `minConfidence`, or without a confidence, becomes. Required with `minConfidence`. |
 | `guardrails.input[]`, `guardrails.output[]`, `guardrails.toolResults[]` | list of [Guardrail](#guardrail) | Checks on the input before the runner sees it, on the output before the caller does, and on every tool and peer result before the runner sees it; at most 16 each. |
-| `session.ttl` | duration | How long a session is kept after its last turn. Default `24h`. Needs a [StateStore](statestore.md) serving `sessions`, else `SessionStoreUnavailable` ([Sessions](../concepts/interfaces.md#sessions)). |
+| `session.ttl` | duration | How long a session is kept after its last turn. Default `24h`. Needs a [StateStore](statestore.md) serving `sessions`, else `SessionStoreUnavailable` ([Sessions](../concepts/memory.md#sessions)). |
 | `session.maxTurns` | int, 1–1000 | The newest turns kept and sent to the runner. Default 50. |
 | `session.maxHistoryTokens` | int | Sends the runner only the newest turns that fit, estimated at four bytes a token. |
 | `session.owner` | `user` \| `caller` | Whose session it is: the user in the user context (default; the caller without one), or the caller, for group conversations through a trusted front end. |
@@ -105,7 +105,7 @@ The decision of every guardrail that matched is in the audit line and the metric
 | `trigger` | An [AgentTrigger](agenttrigger.md) of the agent's namespace; it calls with its ServiceAccount `trigger-<name>` and sends no user context. |
 | `flow` | A [Flow](flow.md) of the agent's namespace; its steps call with its ServiceAccount `flow-<name>`. With `assertsUser`, the run's user context reaches the agent. |
 | `agentSelector` | Every other Agent of the namespace with these labels; `{}` allows them all. For a guard agent that serves every agent a policy covers. Not with `assertsUser`. |
-| `issuer` | `{name, groups}`, from v0.5: callers outside the cluster with an OAuth bearer token of the trusted issuer `name` (the chart's `userIssuers`), issued for the audience `crewkube.com/<namespace>/<agent>`; with `groups`, only users in one of them (the issuer's `groupsClaim`). The token's user is the caller and a verified user context. An issuer the chart does not name: `IssuerNotFound`. Not with `assertsUser`, and not on a Flow. See [Callers outside the cluster](../concepts/security.md#callers-outside-the-cluster). |
+| `issuer` | `{name, groups}`: callers outside the cluster with an OAuth bearer token of the trusted issuer `name` (the chart's `userIssuers`), issued for the audience `crewkube.com/<namespace>/<agent>`; with `groups`, only users in one of them (the issuer's `groupsClaim`). The token's user is the caller and a verified user context. An issuer the chart does not name: `IssuerNotFound`. Not with `assertsUser`, and not on a Flow. See [Callers outside the cluster](../concepts/security.md#callers-outside-the-cluster). |
 | `assertsUser` | Trusts the caller to send a user context (`Crewkube-User`). From any other caller, a call with one is refused with `403 Forbidden`. |
 
 Removing a caller revokes its access as soon as the agent's gate has the new configuration; the caller needs no change.

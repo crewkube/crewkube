@@ -1,6 +1,7 @@
-# Memory
+# State and memory
 
-!!! info "Long-term memory and knowledge from v0.4"
+Integration · needs a StateStore: Redis or PostgreSQL. Without one, agents answer every call on its own.
+{ .ck-tier }
 
 Agents remember on four layers: within one run, within one conversation, about one user across conversations, and what every user shares. The runner keeps none of them from one request to the next. The CrewKube gate loads the other three and decides whose memory a run may see, so the model can never reach another user's memory, even when a prompt injection asks it to.
 
@@ -11,12 +12,12 @@ Agents remember on four layers: within one run, within one conversation, about o
 
 ## Four layers
 
-| Layer | Scope | Who writes | Lasts | Where it lives | From |
-|---|---|---|---|---|---|
-| **Working memory** | One run | The runner | The run | The runner, only while the run lasts | v0.1 |
-| **Session** | One conversation | The gate, after each turn | Until its TTL or `maxTurns` | `session` on the interface; the session store | v0.3 |
-| **Memory** | One user, or one calling service | The agent, through tools | Until its retention ends | An `AgentMemory`; the memory store | v0.4 |
-| **Knowledge** | Everyone | People or a sync job; agents only read | Until its editors change it | An `AgentKnowledge`; the memory store | v0.4 |
+| Layer | Scope | Who writes | Lasts | Where it lives |
+|---|---|---|---|---|
+| **Working memory** | One run | The runner | The run | The runner, only while the run lasts |
+| **Session** | One conversation | The gate, after each turn | Until its TTL or `maxTurns` | `session` on the interface; the session store |
+| **Memory** | One user, or one calling service | The agent, through tools | Until its retention ends | An `AgentMemory`; the memory store |
+| **Knowledge** | Everyone | People or a sync job; agents only read | Until its editors change it | An `AgentKnowledge`; the memory store |
 
 In one line each: **knowledge** is what every agent should know, **memory** is what an agent learned about this user, and a **session** is what was said in this conversation.
 
@@ -28,9 +29,71 @@ What fits where:
 | Curated domain facts that change without a redeploy | An [AgentKnowledge](#knowledge) |
 | Large document collections, such as manuals or a wiki | A search or retrieval service behind a [tool](tools.md); CrewKube parses and indexes no documents |
 
-## Session memory
+## Sessions
 
-A session is a conversation with an agent; how to enable one is described under [Sessions](interfaces.md#sessions). Two settings make it fit more cases:
+Many agents are talked to, not just called. With a **session**, each turn sees the earlier turns. The CrewKube gate keeps the conversation in a session store, so the runner stays stateless and any replica can answer any turn.
+
+<figure markdown="span" id="figure-12-2">
+  ![Sessions: the gate loads and appends history in a session store; the runner stays stateless](../assets/diagrams/sessions.svg)
+  <figcaption>Figure 12.2 · The gate keeps the conversation</figcaption>
+</figure>
+
+Enable sessions per interface:
+
+```yaml
+interfaces:
+  - name: chat
+    version: v1
+    requireUserContext: true
+    session:
+      ttl: 24h
+      maxTurns: 50
+```
+
+Leave out the session ID on the first turn; the response returns one. Send it on later turns:
+
+```http
+POST /v1/interfaces/chat/v1
+Crewkube-Session-Id: 3f9c0a6e1b7d4c25a8e2f0b9d6c1e473
+If-Match: "4"
+```
+
+<figure markdown="span" id="figure-12-3">
+  ![One session turn: check the owner, lock, load the history, run, validate, append, unlock](../assets/diagrams/session-sequence.svg)
+  <figcaption>Figure 12.3 · One session turn</figcaption>
+</figure>
+
+- **Your sessions only.** A session belongs to the user in the user context (or to the calling service when there is no user). Another user with the same session ID gets `SessionNotFound`. For group conversations, a session can belong to the calling service instead ([Memory](memory.md#group-conversations-and-state)).
+- **One turn at a time.** A concurrent turn gets `SessionBusy`. `If-Match` with the expected turn count makes retries safe: a turn is never added twice.
+- **Only successful turns count.** A failed, cancelled, or interrupted turn leaves the history unchanged.
+- **Inputs and outputs only.** Raw tool results are omitted. An injection can still influence stored input, output, or session state and affect later turns.
+- **Streaming.** With `Accept: text/event-stream`, text arrives as it is written, followed by the validated output ([below](#streaming)).
+- **Retention.** Sessions expire after their TTL and can be read or deleted through `/v1/sessions`.
+- **Session state.** An optional `stateSchema` lets the agent carry a small, validated state from turn to turn ([Memory](memory.md#group-conversations-and-state)).
+
+Sessions need a [StateStore](../reference/statestore.md) serving `sessions` (Redis or PostgreSQL) in the agent's namespace. Without a ready one, an agent that enables sessions is not deployed (`SessionStoreUnavailable`), and a caller can still hold a conversation by sending earlier turns in its own input. Session turns are synchronous. Headers, routes, and errors: [HTTP API](../reference/http-api.md#sessions).
+
+### Streaming
+
+A caller that sends `Accept: text/event-stream` gets the answer as a stream, on any synchronous interface:
+
+```text
+event: delta
+data: {"text":"Your VPN client "}
+
+event: delta
+data: {"text":"needs a restart."}
+
+event: output
+id: 5
+data: {"text":"Your VPN client needs a restart."}
+```
+
+Deltas are for display only: the `output` event carries the output, checked against the schema and the guardrails, and only it counts. On a session, its `id` is the turn count, like the `ETag`. A failure after the first delta ends the stream with an `error` event (a problem), and a session turn is then not added. A failure before it is a plain error response. Deltas need a runner with the `streaming` capability (the built-in runner streams over Chat Completions); a decision interface, an interface with a `block` or `redact` output guardrail, and a runner without the capability send only the `output` event.
+
+### Group conversations and state
+
+Two settings make a session fit more cases:
 
 ```yaml
 session:
@@ -177,3 +240,7 @@ spec:
 - **Checked, not assumed.** For memory, CrewKube also checks that PostgreSQL has pgvector for vector memories, and that Redis has its Query Engine without the commands that see other namespaces' indexes. An agent that needs a store the namespace does not have, or one that is not ready, is not deployed.
 - **Agents need no field.** An agent with sessions uses the store serving `sessions`; one with memory or knowledge uses the store serving `memory`.
 - **Grant it carefully.** A state store decides where users' conversations are kept, so allow changing it as you would access to Secrets. Changing it does not move existing sessions or records.
+
+Reference: [StateStore](../reference/statestore.md), [AgentMemory](../reference/agentmemory.md), [AgentKnowledge](../reference/agentknowledge.md).
+
+[Next: Flows](flows.md){ .md-button .md-button--primary }

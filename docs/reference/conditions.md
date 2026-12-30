@@ -30,8 +30,8 @@ Agent:
 | `ToolTargetNotFound` | `ResolvedRefs` | A tool's peer Agent, its interface version, or its Service or port does not exist. |
 | `InvalidTool` | `ResolvedRefs` | A tool is invalid, for example a schema that does not compile or an agent calling itself. |
 | `ToolProviderNotFound`, `ToolProviderNotReady`, `ToolProviderAccessDenied` | `ResolvedRefs` | The ToolProvider is missing, not ready, or does not admit this Agent. |
-| `InputSchemaRequired` | `ResolvedRefs` | A tool on an A2A ToolProvider has no `inputSchema` (v0.5). |
-| `IssuerNotFound` | `ResolvedRefs` | An `allowedCallers[].issuer` names no issuer of the chart's `userIssuers` (v0.5). |
+| `InputSchemaRequired` | `ResolvedRefs` | A tool on an A2A ToolProvider has no `inputSchema`. |
+| `IssuerNotFound` | `ResolvedRefs` | An `allowedCallers[].issuer` names no issuer of the chart's `userIssuers`. |
 | `InvalidSchema`, `InvalidLimits`, `InvalidGuardrail` | `ResolvedRefs` | An interface, a limit, or a guardrail (CEL rule, pattern, a guard whose interface does not answer `allow`) is invalid. |
 | `GuardNotFound` | `ResolvedRefs` | A guardrail's guard agent, or its interface, does not exist. |
 | `IncompatibleInterfaceChange` | `ResolvedRefs` | A change, of the Agent or of an InterfaceContract it implements, would break callers of a deployed version; add a new version instead. |

@@ -1,13 +1,13 @@
 # Models
 
-!!! info "In v0.2"
-    ModelProviders of every type, the generated model gateway, the `usable-by` check, token probabilities, and the served-model record are implemented.
+Core · every agent names a ModelProvider; needs only the chart.
+{ .ck-tier }
 
 **Bring your own model.** Agents never hold a model endpoint or key. An agent names a **ModelProvider** in its namespace, and the CrewKube gate calls the model through it. For providers with a key or outside the cluster, CrewKube generates a small **model gateway** that holds the keys, so agent Pods never see a key and never reach the internet.
 
-<figure markdown="span" id="figure-9-1">
+<figure markdown="span" id="figure-3-1">
   ![Model gateway: each agent's gate calls the namespace's model gateway, which checks the agent, adds the provider key, and is the only workload that leaves the cluster](../assets/diagrams/model-gateway.svg)
-  <figcaption>Figure 9.1 · The gate permits the call; the model gateway adds the key</figcaption>
+  <figcaption>Figure 3.1 · The gate permits the call; the model gateway adds the key</figcaption>
 </figure>
 
 ## Model providers
@@ -61,7 +61,7 @@ spec:
 
 Settings belong to the provider, not the Agent, because they depend on the model: a decision interface wants a low temperature, but some models accept only their default, and output limits differ per model. The runner sends `maxOutputTokens` as `max_tokens`; OpenAI's reasoning models accept only `max_completion_tokens`, so leave it out for them. Without it, the built-in runner asks the Anthropic API for at most 4,096 output tokens, because that API requires a cap.
 
-**Prices and cost budgets (from v0.4).** Give a model its `pricing`, per million input and output tokens, and Agents can cap what a call may cost with `limits.budget.maxCost`:
+**Prices and cost budgets.** Give a model its `pricing`, per million input and output tokens, and Agents can cap what a call may cost with `limits.budget.maxCost`:
 
 ```yaml
   models:
@@ -85,7 +85,7 @@ For a provider with a key or outside the cluster, CrewKube generates a small **m
 
 | The CrewKube gate decides | The model gateway does |
 |---|---|
-| Whether this run may call the model: its budget, deadline, allowed models, and the provider-run tools it may carry (v0.5) | Checks the agent, adds the key, forwards the call |
+| Whether this run may call the model: its budget, deadline, allowed models, and the provider-run tools it may carry | Checks the agent, adds the key, forwards the call |
 | Counting and tracing for the run | Request metrics per agent and provider |
 
 ## Advanced model gateways
@@ -132,3 +132,7 @@ model:
 - **Decision confidence** needs token probabilities. vLLM returns them, Ollama does not. Declare them on the provider with `capabilities: [tokenProbabilities]`; without it, `minConfidence` is refused.
 
 Run the model with Ollama, vLLM, or your model gateway. CrewKube connects to it; it does not deploy models.
+
+Reference: [ModelProvider](../reference/modelprovider.md).
+
+[Next: Interfaces](interfaces.md){ .md-button .md-button--primary }

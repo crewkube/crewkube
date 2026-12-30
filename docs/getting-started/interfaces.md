@@ -1,6 +1,6 @@
-# Interfaces
+# 5. Typed interface
 
-## 7. Give it a typed interface
+## Input and output schemas
 
 Interfaces are the operations callers can invoke. Each has a name, a version, a JSON Schema (2020-12) for its input and output, and its own allowed callers. The gate checks the input before the runner sees it and the output before the caller sees it.
 
@@ -56,14 +56,14 @@ An input that does not match the schema gets `400 InvalidInput`, before any mode
 
 ```sh
 echo '{"subject":"Login fails"}' | kubectl crewkube call hello summarize/v1 --caller demo-caller -f -
-# error: the agent answered 400 Bad Request: {"title":"InvalidInput",...,"detail":"at '': missing properties 'body'",...}
+# error: the agent answered 400 Bad Request: {"title":"InvalidInput",...,"detail":"at '': missing property 'body'",...}
 ```
 
 If the model's output does not match, the runner asks the model once to repair it; if it still fails, the caller gets `502 InvalidOutput`.
 
 Versions are contracts. Once a version is deployed, the operator refuses a change that would break its callers, such as a new required input field, with the reason `IncompatibleInterfaceChange`, and the agent keeps serving the old configuration. Add a new version, such as `v2`, next to the old one instead.
 
-## 8. Let it decide
+## A decision
 
 A **decision interface** answers with exactly one option from a fixed list. You name the options and describe them; CrewKube generates the output schema and the prompt.
 
@@ -135,4 +135,13 @@ echo '{"subject":"Login fails","body":"Since this morning no one in our team can
 
 The answer is always one of the options; anything else fails the generated schema. Adding or renaming an option changes the contract, so it needs a new version. `unsure` stays `false` unless you set `minConfidence`, which needs a provider with token probabilities ([reference](../reference/agent.md#interface)).
 
-The agent serves its whole contract, the decision's generated schema included, as OpenAPI 3.1 at `GET /v1/openapi.json`; step 11 reads it from a Pod.
+The agent serves its whole contract, the decision's generated schema included, as OpenAPI 3.1. Client code can be generated from it:
+
+```sh
+kubectl exec client -- sh -c 'curl -sS http://hello/v1/openapi.json \
+  -H "Authorization: Bearer $(cat /var/run/crewkube/token)"'
+```
+
+`GET /v1/interfaces` lists the interfaces the caller may call.
+
+[Next: add a tool](tools.md){ .md-button .md-button--primary }

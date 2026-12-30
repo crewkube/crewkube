@@ -5,9 +5,9 @@
 
 A helpdesk receives tickets for billing, technical problems, accounts, and sales. Today someone reads each one and moves it to the right queue. An agent can do the first pass: it picks one team, or says it is unsure so that a person decides.
 
-<figure markdown="span" id="figure-13-1">
+<figure markdown="span" id="figure-16-1">
   ![Ticket triage: the helpdesk sends each new ticket to the ticket-triage agent, whose decision interface answers with one team or unsure; the agent uses a small model in the cluster; the helpdesk moves the ticket to the matching queue](../assets/diagrams/blueprint-ticket-triage.svg)
-  <figcaption>Figure 13.1 · The helpdesk asks, the agent decides, the helpdesk routes</figcaption>
+  <figcaption>Figure 16.1 · The helpdesk asks, the agent decides, the helpdesk routes</figcaption>
 </figure>
 
 ## What you build

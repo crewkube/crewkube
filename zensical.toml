@@ -8,31 +8,40 @@ copyright = "Copyright &copy; 2026 Expava GmbH · Apache License 2.0 · <a href=
 nav = [
   { "Home" = "index.md" },
   { "Getting started" = [
-    "getting-started/index.md",
-    { "Install" = "getting-started/install.md" },
-    { "First agent" = "getting-started/first-agent.md" },
-    { "Interfaces" = "getting-started/interfaces.md" },
-    { "Hosted model" = "getting-started/hosted-model.md" },
-    { "Skills" = "getting-started/skills.md" },
-    { "Call from the cluster" = "getting-started/cluster-calls.md" },
-    { "Operate" = "getting-started/operate.md" },
-    { "Back up and restore" = "getting-started/backup.md" },
-    { "Upgrade" = "getting-started/upgrade.md" },
-    { "Uninstall" = "getting-started/uninstall.md" },
+    { "Why CrewKube?" = "getting-started/why.md" },
+    { "1. Prerequisites" = "getting-started/index.md" },
+    { "2. Install" = "getting-started/install.md" },
+    { "3. First agent" = "getting-started/first-agent.md" },
+    { "4. Call it" = "getting-started/call.md" },
+    { "5. Typed interface" = "getting-started/interfaces.md" },
+    { "6. Add a tool" = "getting-started/tools.md" },
+    { "7. Next steps" = "getting-started/next-steps.md" },
+  ] },
+  { "Guides" = [
+    { "Use a hosted model" = "guides/hosted-model.md" },
+    { "Add a skill" = "guides/skills.md" },
+    { "Production checklist" = "guides/production.md" },
+    { "Troubleshooting" = "guides/troubleshooting.md" },
+    { "Back up and restore" = "guides/backup.md" },
+    { "Upgrade" = "guides/upgrade.md" },
+    { "Uninstall" = "guides/uninstall.md" },
   ] },
   { "Concepts" = [
-    "concepts/index.md",
+    { "Overview" = "concepts/index.md" },
     { "Agent" = "concepts/agent.md" },
+    { "Models" = "concepts/models.md" },
     { "Interfaces" = "concepts/interfaces.md" },
     { "Tools" = "concepts/tools.md" },
     { "Skills" = "concepts/skills.md" },
-    { "Flows" = "concepts/flows.md" },
     { "Gate" = "concepts/gate.md" },
     { "Runner" = "concepts/runner.md" },
-    { "Models" = "concepts/models.md" },
     { "Security" = "concepts/security.md" },
-    { "Policies" = "concepts/policies.md" },
-    { "Memory" = "concepts/memory.md" },
+    { "Policies and profiles" = "concepts/policies.md" },
+    { "Runs and events" = "concepts/runs.md" },
+    { "State and memory" = "concepts/memory.md" },
+    { "Flows" = "concepts/flows.md" },
+    { "Evaluation" = "concepts/evaluation.md" },
+    { "Design principles" = "concepts/principles.md" },
   ] },
   { "Blueprints" = [
     "blueprints/index.md",
@@ -43,28 +52,36 @@ nav = [
   ] },
   { "Reference" = [
     "reference/index.md",
-    { "Agent" = "reference/agent.md" },
-    { "ModelProvider" = "reference/modelprovider.md" },
-    { "Custom runners" = "reference/custom-runners.md" },
-    { "ToolProvider" = "reference/toolprovider.md" },
-    { "StateStore" = "reference/statestore.md" },
-    { "InterfaceContract" = "reference/interfacecontract.md" },
-    { "AgentTrigger" = "reference/agenttrigger.md" },
-    { "AgentPolicy" = "reference/agentpolicy.md" },
-    { "AgentProfile" = "reference/agentprofile.md" },
-    { "AgentMemory" = "reference/agentmemory.md" },
-    { "AgentKnowledge" = "reference/agentknowledge.md" },
-    { "AgentEvaluation" = "reference/agentevaluation.md" },
-    { "Flow and FlowRun" = "reference/flow.md" },
-    { "Skill" = "reference/skill.md" },
-    { "Application" = "reference/application.md" },
-    { "AgentRun" = "reference/agentrun.md" },
-    { "Condition reasons" = "reference/conditions.md" },
-    { "HTTP API" = "reference/http-api.md" },
-    { "Telemetry" = "reference/telemetry.md" },
-    { "kubectl crewkube" = "reference/kubectl-plugin.md" },
-    { "API versioning" = "reference/versioning.md" },
-    { "Coding assistants" = "reference/assistants.md" },
+    { "Core" = [
+      { "Agent" = "reference/agent.md" },
+      { "ModelProvider" = "reference/modelprovider.md" },
+    ] },
+    { "Built in" = [
+      { "Skill" = "reference/skill.md" },
+      { "ToolProvider" = "reference/toolprovider.md" },
+      { "InterfaceContract" = "reference/interfacecontract.md" },
+      { "AgentPolicy" = "reference/agentpolicy.md" },
+      { "AgentProfile" = "reference/agentprofile.md" },
+      { "AgentRun" = "reference/agentrun.md" },
+      { "AgentTrigger" = "reference/agenttrigger.md" },
+      { "Flow and FlowRun" = "reference/flow.md" },
+      { "AgentEvaluation" = "reference/agentevaluation.md" },
+      { "Application" = "reference/application.md" },
+    ] },
+    { "Integrations" = [
+      { "StateStore" = "reference/statestore.md" },
+      { "AgentMemory" = "reference/agentmemory.md" },
+      { "AgentKnowledge" = "reference/agentknowledge.md" },
+    ] },
+    { "APIs and tools" = [
+      { "HTTP API" = "reference/http-api.md" },
+      { "Custom runners" = "reference/custom-runners.md" },
+      { "Condition reasons" = "reference/conditions.md" },
+      { "Telemetry" = "reference/telemetry.md" },
+      { "kubectl crewkube" = "reference/kubectl-plugin.md" },
+      { "API versioning" = "reference/versioning.md" },
+      { "Coding assistants" = "reference/assistants.md" },
+    ] },
   ] },
   { "Community" = [
     "community/index.md",
@@ -129,16 +146,22 @@ toggle.name = "Switch to system preference"
 
 # Sidebar icons, by page address (overrides/partials/nav-item.html). Names: https://lucide.dev/icons
 [project.extra.nav_icons]
+"getting-started/why/" = "lucide/circle-help"
+"getting-started/" = "lucide/list-checks"
 "getting-started/install/" = "lucide/download"
 "getting-started/first-agent/" = "lucide/bot"
+"getting-started/call/" = "lucide/send"
 "getting-started/interfaces/" = "lucide/plug"
-"getting-started/hosted-model/" = "lucide/cloud"
-"getting-started/skills/" = "lucide/sparkles"
-"getting-started/cluster-calls/" = "lucide/network"
-"getting-started/operate/" = "lucide/gauge"
-"getting-started/backup/" = "lucide/archive-restore"
-"getting-started/upgrade/" = "lucide/circle-arrow-up"
-"getting-started/uninstall/" = "lucide/trash-2"
+"getting-started/tools/" = "lucide/wrench"
+"getting-started/next-steps/" = "lucide/compass"
+"guides/hosted-model/" = "lucide/cloud"
+"guides/skills/" = "lucide/sparkles"
+"guides/production/" = "lucide/gauge"
+"guides/troubleshooting/" = "lucide/life-buoy"
+"guides/backup/" = "lucide/archive-restore"
+"guides/upgrade/" = "lucide/circle-arrow-up"
+"guides/uninstall/" = "lucide/trash-2"
+"concepts/" = "lucide/map"
 "concepts/agent/" = "lucide/bot"
 "concepts/interfaces/" = "lucide/plug"
 "concepts/tools/" = "lucide/wrench"
@@ -150,6 +173,9 @@ toggle.name = "Switch to system preference"
 "concepts/security/" = "lucide/shield-check"
 "concepts/policies/" = "lucide/scale"
 "concepts/memory/" = "lucide/database"
+"concepts/runs/" = "lucide/activity"
+"concepts/evaluation/" = "lucide/clipboard-check"
+"concepts/principles/" = "lucide/compass"
 "blueprints/ticket-triage/" = "lucide/ticket"
 "blueprints/pr-review/" = "lucide/git-pull-request"
 "blueprints/log-monitoring/" = "lucide/scroll-text"
@@ -177,6 +203,15 @@ toggle.name = "Switch to system preference"
 "reference/versioning/" = "lucide/tag"
 "reference/assistants/" = "lucide/code-xml"
 "community/roadmap/" = "lucide/map"
+
+[project.plugins.redirects.redirect_maps]
+"getting-started/hosted-model.md" = "guides/hosted-model.md"
+"getting-started/skills.md" = "guides/skills.md"
+"getting-started/cluster-calls.md" = "getting-started/call.md"
+"getting-started/operate.md" = "guides/production.md"
+"getting-started/backup.md" = "guides/backup.md"
+"getting-started/upgrade.md" = "guides/upgrade.md"
+"getting-started/uninstall.md" = "guides/uninstall.md"
 
 [project.markdown_extensions]
 abbr = {}

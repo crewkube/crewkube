@@ -13,7 +13,7 @@ CrewKube is a Kubernetes operator that runs AI agents as services. Resources are
 - Never ask for, read, print, or store an API key. The user creates the Secret themselves, with the command in "Connect a model".
 - Write resources to files (`hello.yaml`, `skill.yaml`), then apply them, so the user keeps them.
 - After every apply, wait for `Ready` and read the conditions when it does not come: `kubectl describe agent <name>`.
-- Use only the fields in references/api.md. v0.2 has no sessions, streaming, memory, flows, or policies; say so instead of inventing fields.
+- Use only the fields in references/api.md. When something is not there, say so instead of inventing fields.
 
 ## Install
 

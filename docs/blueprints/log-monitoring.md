@@ -5,9 +5,9 @@
 
 An alert tells you *that* something is wrong, rarely *why*. The on-call engineer opens Grafana, searches the logs in Loki, and pieces together what happened. An agent can do that first pass for every alert: read the logs around it, explain the likely cause, decide how urgent it is, and post a summary to the team channel, before anyone has opened a dashboard.
 
-<figure markdown="span" id="figure-15-1">
+<figure markdown="span" id="figure-18-1">
   ![Log monitoring: an application writes logs to Loki; Alertmanager fires an alert, and the event system delivers it as a CloudEvent to the log-monitor agent; the agent queries the logs through a tool, rates the severity, and posts a summary through a notifier service; its model is reached through the model gateway; Grafana shows the logs and the agent metrics](../assets/diagrams/blueprint-log-monitoring.svg)
-  <figcaption>Figure 15.1 · Alerts start the agent; it reads the logs and reports</figcaption>
+  <figcaption>Figure 18.1 · Alerts start the agent; it reads the logs and reports</figcaption>
 </figure>
 
 ## What you build
@@ -117,10 +117,10 @@ A CloudEvent is an asynchronous run without a `Prefer` header. The relay sets th
 2. The relay forwards it as a CloudEvent. The gate checks the caller, validates the input, answers `202 Accepted`, and starts an asynchronous run.
 3. The agent queries the logs, for example `{app="checkout"} |= "error"`, and finds the first error: checkout cannot reach its database since it shut down.
 4. It posts a summary for the on-call channel and decides `page`, with the reason.
-5. The run's [timeline](../concepts/interfaces.md#timeline-and-run-events) shows every query and the post. The chart's Grafana dashboard shows the agent's runs, decisions, and latency next to your logs.
+5. The run's [timeline](../concepts/runs.md#timeline-and-run-events) shows every query and the post. The chart's Grafana dashboard shows the agent's runs, decisions, and latency next to your logs.
 
 The tool limit keeps a confused model from querying forever, and the gate counts every query against it.
 
 ## Concepts used
 
-[Events](../concepts/interfaces.md#runs) · [Decisions](../concepts/interfaces.md#decisions) · [Tools](../concepts/tools.md) · [Gate](../concepts/gate.md) · [Models](../concepts/models.md) · [Telemetry](../reference/telemetry.md)
+[Events](../concepts/runs.md) · [Decisions](../concepts/interfaces.md#decisions) · [Tools](../concepts/tools.md) · [Gate](../concepts/gate.md) · [Models](../concepts/models.md) · [Telemetry](../reference/telemetry.md)

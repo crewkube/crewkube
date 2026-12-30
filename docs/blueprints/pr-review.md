@@ -5,9 +5,9 @@
 
 A team wants a first review of every pull request before a person looks at it: obvious bugs, missing tests, risky changes. A step in the CI pipeline sends the diff to an agent and gets typed findings back, which it posts on the pull request, or uses to fail the build.
 
-<figure markdown="span" id="figure-14-1">
+<figure markdown="span" id="figure-17-1">
   ![Pull request review: a step in the CI pipeline sends the pull request's diff to the pr-review agent, whose review interface answers with a verdict and typed findings; the agent loads the team's review guidelines skill and uses a model in the cluster or a hosted one; the pipeline posts the findings on the pull request and fails the build when changes are requested](../assets/diagrams/blueprint-pr-review.svg)
-  <figcaption>Figure 14.1 · The pipeline sends the diff, the agent answers with typed findings</figcaption>
+  <figcaption>Figure 17.1 · The pipeline sends the diff, the agent answers with typed findings</figcaption>
 </figure>
 
 ## What you build

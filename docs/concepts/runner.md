@@ -1,5 +1,8 @@
 # Runner
 
+Core · the built-in runner needs only the chart. A custom runner needs your runner image.
+{ .ck-tier }
+
 ## What a runner does
 
 The **runner** is the container that runs an agent: it receives requests, runs the agent loop, calls the model and tools, and returns the result. It always runs next to the CrewKube gate, and the runtime contract is the boundary between them.
@@ -24,7 +27,7 @@ By default, every agent uses the built-in CrewKube runner, **nano**, and it is t
 - **Typed.** Output must match the interface's output schema, with one repair attempt; a plain `{text}` output is asked for as text. The gate validates the output against full JSON Schema 2020-12 before it is returned. The schema guarantees structure, not correctness.
 - **Tools through the gate.** It calls tools until the model answers or a limit is reached.
 - **Decisions.** It runs [decision interfaces](interfaces.md#decisions), with confidence from token probabilities.
-- **Skills and sessions.** It loads skills on demand; from v0.3 it gets the conversation of a session from the gate.
+- **Skills and sessions.** It loads skills on demand; in a session it gets the conversation from the gate.
 - **Stateless.** Each request runs independently, so replicas scale freely behind one Service.
 - **No code needed.** It builds the agent from your YAML, with one tool per declared tool and the output type from your schema.
 
@@ -38,7 +41,7 @@ It is one small binary that starts fast, which suits agents that scale to zero. 
 ### Custom runners
 
 !!! info "Advanced"
-    Custom runners are supported from v0.3. [Custom runners](../reference/custom-runners.md) describes how to write one; the repository has working examples on Pydantic AI and, for coding agents, on the Codex CLI.
+    [Custom runners](../reference/custom-runners.md) describes how to write one; the repository has working examples on Pydantic AI and, for coding agents, on the Codex CLI.
 
 <figure markdown="span" id="figure-8-4">
   ![Runner ecosystem: every runner implements the runtime contract under the gate](../assets/diagrams/runner-ecosystem.svg)
@@ -69,7 +72,7 @@ Each agent chooses its own runner, so one application can combine them:
 
 ## Runtime contract
 
-The runtime contract is the boundary between CrewKube and a runner. It keeps the `Agent` API independent of any one agent library. Version 0.3 is implemented and tested: synchronous execution, the tool route over HTTP and as an MCP server, session history and state, streaming, and per-model settings. A gate runs runners of its own contract version and of the version before, so a custom runner keeps working across one CrewKube release; everything a version adds is an optional capability. The built-in runner passes the contract tests on every build. Resume from checkpoints follows in a later version.
+The runtime contract is the boundary between CrewKube and a runner. It keeps the `Agent` API independent of any one agent library. It is at version 1.0: synchronous execution, the tool route over HTTP and as an MCP server, session history and state, streaming, per-model settings, artifacts, and checkpoints for resuming interrupted runs. A gate runs runners of its own contract version and of the minor version before, so a custom runner keeps working across one CrewKube release; everything a minor version adds is an optional capability. The built-in runner passes the contract tests on every build.
 
 ### The CrewKube gate
 
@@ -93,3 +96,7 @@ Contract tests check a runner image against the contract; the built-in runner an
 ## Skills
 
 Every runner receives the agent's [skills](skills.md) as read-only files and places them where its agent loop expects them. The built-in runner loads instructions and reference files; runners with code execution may also run skill scripts.
+
+Reference: [Custom runners](../reference/custom-runners.md).
+
+[Next: Security](security.md){ .md-button .md-button--primary }

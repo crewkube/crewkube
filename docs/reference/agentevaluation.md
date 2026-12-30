@@ -128,7 +128,7 @@ All optional; without `thresholds`, every case must pass (`passRate: 1`).
 | `accuracy` | The share of right decisions is lower. |
 | `p95Latency` | The 95th percentile of call latencies is higher. |
 | `maxTokens` | All cases together used more model tokens. |
-| `maxCost` | All cases together cost more, a decimal amount in the cluster's currency (from v0.4). Holds when no model has a price. |
+| `maxCost` | All cases together cost more, a decimal amount in the cluster's currency. Holds when no model has a price. |
 
 ## Status
 

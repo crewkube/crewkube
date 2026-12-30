@@ -1,21 +1,21 @@
 # Flows
 
+Built in · the built-in engine needs nothing more than the chart. `engine: argo` needs Argo Workflows.
+{ .ck-tier }
+
 Tools let an agent decide what to call. A **flow** decides for it: steps that must run in a fixed order, in parallel, along one of several routes, once per task, until a reviewer accepts, or only after a person approves.
 
-<figure markdown="span" id="figure-6-1">
+<figure markdown="span" id="figure-13-1">
   ![The run input feeds two agent steps in parallel; a classify step depends on both; an approval step runs only if the result is critical; a publish step calls a service](../assets/diagrams/flow-overview.svg)
-  <figcaption>Figure 6.1 · A flow sets the order: parallel steps, a dependency, an approval</figcaption>
+  <figcaption>Figure 13.1 · A flow sets the order: parallel steps, a dependency, an approval</figcaption>
 </figure>
-
-!!! info "Status"
-    v0.3 implements Flows on the built-in engine and on Argo Workflows. Fields and limits are on the [Flow reference page](../reference/flow.md).
 
 !!! tip "You may not need a flow"
     Any workflow engine can call agents like any other service, and it then owns retries, history, and durability. The blueprint `external-engines` shows Argo Workflows and Temporal calling an agent. Use a `Flow` for small, simple cases.
 
-<figure markdown="span" id="figure-6-2">
+<figure markdown="span" id="figure-13-2">
   ![An external workflow engine owns execution and calls CrewKube agents](../assets/diagrams/external-workflows.svg)
-  <figcaption>Figure 6.2 · An external workflow engine calling CrewKube agents</figcaption>
+  <figcaption>Figure 13.2 · An external workflow engine calling CrewKube agents</figcaption>
 </figure>
 
 ## Define a flow
@@ -83,9 +83,9 @@ spec:
 
 Flows support the five common ways of combining agents in a fixed order; [Agent patterns](agent.md#agent-patterns) shows where the other patterns go. Each repetition has a limit you set, so the largest possible run is known before it starts.
 
-<figure markdown="span" id="figure-6-3">
+<figure markdown="span" id="figure-13-3">
   ![Flow patterns: chaining runs steps one after another; routing sends the input to one of several agents; parallel runs independent steps at once and merges them; orchestrator: a planning agent returns tasks and one worker call runs per task; evaluator: a review step sends feedback to the writing step until it accepts](../assets/diagrams/flow-patterns.svg)
-  <figcaption>Figure 6.3 · Five flow patterns</figcaption>
+  <figcaption>Figure 13.3 · Five flow patterns</figcaption>
 </figure>
 
 | Pattern | Use it for | How |
@@ -207,7 +207,7 @@ Or start it with `kubectl crewkube flow run incident-report --input '{"incidentI
 | `crewkube` (default) | The built-in engine for small flows: no database. State lives in the `FlowRun`; step outputs are kept in a Secret for 7 days. |
 | `argo` | [Argo Workflows](https://argoproj.github.io/workflows/). Each run becomes a Workflow, each step a Pod that evaluates the same expressions; CrewKube mirrors the status back and decides approvals. Use it for long history, Argo's UI, and steps that should run in their own Pods. |
 
-The built-in engine is deliberately small, and its limits are explicit: 20 steps per flow, 100 active runs per namespace, 256 KiB of step output per run (pass larger data as [artifacts](../reference/http-api.md#artifacts) from v0.5: a step passes the reference on, and the Flow is its caller), 50 items per `forEach`, 5 attempts per `evaluate`, 200 calls per run, runs kept for 7 days, and no open loops, sub-flows, or compensation steps. The engine runs one active replica at a time (leader election); a restarted engine continues its runs from their status. If you need more, switch the engine or call agents from any workflow engine directly. Adapters for Temporal and Dapr Workflow are candidates for later.
+The built-in engine is deliberately small, and its limits are explicit: 20 steps per flow, 100 active runs per namespace, 256 KiB of step output per run (pass larger data as [artifacts](../reference/http-api.md#artifacts): a step passes the reference on, and the Flow is its caller), 50 items per `forEach`, 5 attempts per `evaluate`, 200 calls per run, runs kept for 7 days, and no open loops, sub-flows, or compensation steps. The engine runs one active replica at a time (leader election); a restarted engine continues its runs from their status. If you need more, switch the engine or call agents from any workflow engine directly. Adapters for Temporal and Dapr Workflow are candidates for later.
 
 ## Skip expensive steps
 
@@ -238,3 +238,7 @@ steps:
 - Each flow has its own identity. An agent allows a flow by name, with an `allowedCallers` entry `flow: incident-report`.
 - Callers of a flow are checked against its `allowedCallers`, and the user context is passed to every step.
 - Approvers are Kubernetes users and groups. An approval is written into the run, and the admission webhook accepts it only from one of the step's approvers, in their own name.
+
+Reference: [Flow and FlowRun](../reference/flow.md).
+
+[Next: Evaluation](evaluation.md){ .md-button .md-button--primary }

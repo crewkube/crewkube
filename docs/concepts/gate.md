@@ -1,7 +1,7 @@
 # Gate
 
-!!! info "In v0.2"
-    The gate checks caller tokens, allowed callers, and the user context, validates input and output, enforces guardrails, budgets across the call tree, and concurrency, mediates model and tool calls, stores asynchronous runs, serves discovery and OpenAPI, and writes metrics, traces, and an audit line. Sessions and memory follow with the versions named below.
+Core · in every agent Pod; needs only the chart.
+{ .ck-tier }
 
 Every agent Pod runs two containers: the [runner](runner.md) and the **CrewKube gate**, a sidecar that is the same for every runner. The gate is the agent's only way in and out. It serves the agent's external API and mediates every remote call the runner makes. It enforces identity, schemas, guardrails, budgets, and policies, holds all credentials, and keeps runs, sessions, and memory scoped to their owners.
 
@@ -44,14 +44,14 @@ A runner therefore has no database, session manager, credential store, authoriza
 2. accepts a user context only from callers that may assert one ([User context](security.md#user-context));
 3. validates the input against the interface's schema and runs the input [guardrails](interfaces.md#guardrails);
 4. applies limits and the remaining [budget](security.md#budgets-across-call-chains), and answers at once with `503` or `429` when the agent is busy;
-5. creates the [run](interfaces.md#runs), deduplicates idempotency keys, and loads the [session](interfaces.md#sessions) if there is one;
+5. creates the [run](runs.md), deduplicates idempotency keys, and loads the [session](memory.md#sessions) if there is one;
 6. calls the runner with the validated input, the run's execution token, and the remaining limits.
 
 **Going out**, every call the runner makes passes the gate again. The runner sends the run's execution token with each call, so the gate knows which run it belongs to:
 
 | Call | What the gate does |
 |---|---|
-| [Tool](tools.md#how-a-tool-call-works) | One route for every target type. The gate validates the arguments, checks that the tool is declared, and forwards the call over HTTP, MCP, or A2A with the agent's own token, the user context, and the trace. The runner needs no MCP client; for harnesses that take tools only from MCP servers, the gate offers the same route as an MCP server (v0.3). A tool that needs [approval](tools.md#approval) waits for an approver first. With [tool search](tools.md#many-tools), the gate also serves `tools_search` and `tools_call`. |
+| [Tool](tools.md#how-a-tool-call-works) | One route for every target type. The gate validates the arguments, checks that the tool is declared, and forwards the call over HTTP, MCP, or A2A with the agent's own token, the user context, and the trace. The runner needs no MCP client; for harnesses that take tools only from MCP servers, the gate offers the same route as an MCP server. A tool that needs [approval](tools.md#approval) waits for an approver first. With [tool search](tools.md#many-tools), the gate also serves `tools_search` and `tools_call`. |
 | Peer agent | Forwarded to the peer's interface with the call chain and a share of the remaining budget. |
 | [Model](models.md) | The runner uses its provider SDK with the gate as base URL. The gate checks the allowed model, budget, and rate limits, counts tokens, and forwards the call to the model gateway, which adds the key. |
 | [Memory and knowledge](memory.md) | Served by the gate as tools, scoped to the user or caller of the run. The model never names a user. |
@@ -61,9 +61,9 @@ A runner therefore has no database, session manager, credential store, authoriza
   <figcaption>Figure 7.4 · Model calls go through the gate</figcaption>
 </figure>
 
-Tool calls take the same path; see [Figure 4.2](tools.md#figure-4-2).
+Tool calls take the same path; see [Figure 5.2](tools.md#figure-5-2).
 
-**On the way back**, the gate validates the output against the schema, runs the output guardrails, checks a decision's confidence, appends a successful turn to the session, and writes the audit record. Along the way it records the run's [timeline](interfaces.md#timeline-and-run-events), which callers can follow as it grows.
+**On the way back**, the gate validates the output against the schema, runs the output guardrails, checks a decision's confidence, appends a successful turn to the session, and writes the audit record. Along the way it records the run's [timeline](runs.md#timeline-and-run-events), which callers can follow as it grows.
 
 ## Ports
 
@@ -112,3 +112,7 @@ On shutdown the gate stops accepting calls and lets running calls finish within 
 ## Telemetry
 
 The gate exports metrics and traces for every run with OpenTelemetry, and forwards the runner's traces under the same trace. Prompts, payloads, and usernames stay out of default telemetry. Because telemetry is often sampled, the gate also writes one audit log line per run, without payloads, that is never sampled.
+
+Reference: [HTTP API](../reference/http-api.md), [Telemetry](../reference/telemetry.md).
+
+[Next: Runner](runner.md){ .md-button .md-button--primary }

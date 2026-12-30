@@ -25,7 +25,7 @@ spec:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `spec.type` | string, required | `redis`: Redis, or a server with the same commands. `postgresql`: PostgreSQL 16 or later. `s3`: an S3-compatible object store, from v0.5. |
+| `spec.type` | string, required | `redis`: Redis, or a server with the same commands. `postgresql`: PostgreSQL 16 or later. `s3`: an S3-compatible object store. |
 | `spec.url` | string, required | `redis://host:port`, or `rediss://` for TLS; `postgresql://host:port/database`, with parameters such as `?sslmode=require`; `https://host/bucket` (or `http://`), with `?region=` when the store needs one (default `us-east-1`). No user or password in the URL. Use the Service's full name, such as `redis.data.svc`: the operator and the gates resolve it from their own namespaces. |
 | `spec.username` | string | The Redis ACL user, default `default`; the PostgreSQL role, required; the S3 access key ID, required. |
 | `spec.credentialRef` | `{name, key}`, required | The user's password; for S3 the secret access key. The Secret must list `statestore/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |

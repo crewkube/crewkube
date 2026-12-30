@@ -1,10 +1,13 @@
 # Skills
 
+Built in · needs nothing more than the chart. OCI skills need a registry inside the cluster.
+{ .ck-tier }
+
 A **skill** is know-how an agent loads when a task needs it: a description, instructions, and optional reference files. An agent sees only each skill's name and description, and loads the full instructions on demand. That keeps the context small. Skills describe the task, not the harness, and runners declare which skill formats and capabilities they support.
 
-<figure markdown="span" id="figure-5-1">
+<figure markdown="span" id="figure-6-1">
   ![A Skill holds its content inline or pins an OCI artifact; CrewKube validates it and checks it against every Agent that uses it; the runner gets it read-only and loads it on demand](../assets/diagrams/skill-overview.svg)
-  <figcaption>Figure 5.1 · A Skill is validated once and checked against every Agent that uses it</figcaption>
+  <figcaption>Figure 6.1 · A Skill is validated once and checked against every Agent that uses it</figcaption>
 </figure>
 
 ## Define a skill
@@ -50,8 +53,8 @@ incident-triage   Triage an incident. Use when an alert or …   inline   2     
 
 ### Larger or shared skills
 
-!!! info "In v0.2"
-    Registries inside the cluster, such as a pull-through mirror. Registries outside the cluster are not supported yet, because agent Pods have no internet access; the egress gateway (v0.5) serves tool calls only.
+!!! note "Registries"
+    OCI skills come from registries inside the cluster, such as a pull-through mirror. Agent Pods have no internet access, and the egress gateway serves tool calls only.
 
 An inline skill is limited to 256 KiB, because Kubernetes objects must stay small. Package a larger skill, or one with binary files or scripts, as an OCI artifact and pin it by digest:
 
@@ -94,6 +97,6 @@ Several agents can use the same skill. Changing it rolls out exactly the agents 
 
 A skill never grants access by itself: an agent can only use the tools it declares. Skills are mounted read-only into the agent's Pod.
 
-## Coming later
+Reference: [Skill](../reference/skill.md).
 
-- A shared skill catalog that agents in other namespaces can use.
+[Next: Gate](gate.md){ .md-button .md-button--primary }
