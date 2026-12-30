@@ -136,6 +136,40 @@ CrewKube packages an agent as a Kubernetes service with a typed contract, caller
   <figcaption markdown="span">[Figure 1.1 · An agentic microservice](concepts/index.md#figure-1-1)</figcaption>
 </figure>
 
+## Blueprints
+
+Complete agent applications, ready to run and to adapt, each with its YAML, a diagram, and an end-to-end test.
+
+<div class="grid cards" markdown>
+
+-   :lucide-ticket: **[Ticket triage](blueprints/ticket-triage.md)**
+
+    ---
+
+    Route support tickets to the right team with a decision interface and a small model in the cluster.
+
+-   :lucide-git-pull-request: **[Pull request review](blueprints/pr-review.md)**
+
+    ---
+
+    A CI step sends the diff and gets typed findings back; a skill holds the team's review rules.
+
+-   :lucide-headset: **[Customer support](blueprints/customer-support.md)**
+
+    ---
+
+    Answer questions about orders with existing services as tools, memory per customer, and shared policies.
+
+-   :lucide-workflow: **[Incident flow](blueprints/incident-flow.md)**
+
+    ---
+
+    Fixed steps in a Flow: parallel checks, a route to the right specialist, and an approval before publishing.
+
+</div>
+
+[All 26 blueprints](blueprints/index.md){ .md-button }
+
 ## Where it stands
 
 CrewKube serves the `crewkube.com/v1beta1` API: releases only add fields and kinds, and nothing changes without a new API version. `v1` follows once teams outside the project have run it in their clusters.
