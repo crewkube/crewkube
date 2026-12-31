@@ -6,11 +6,14 @@ Layout of crewkube.com:
   /<X.Y>/      every release, one folder each (0.6, 0.7, ...)
   /dev/        main, once main has moved past the newest release
   /versions.json  the list the version selector reads
+  /<app>/      an app on CrewKube (such as crewkubeops), the same layout inside, published by the
+               app's own pipeline; a folder with its own versions.json belongs to an app
 
-    publish_docs.py WEBSITE VERSION VERSIONED_BUILD ROOT_BUILD
+    publish_docs.py WEBSITE VERSION VERSIONED_BUILD ROOT_BUILD [APP]
 
-VERSION is X.Y or dev. VERSIONED_BUILD goes to /VERSION/; ROOT_BUILD replaces the root only when
-VERSION is the newest release (it is ignored for dev and for older releases).
+VERSION is X.Y or dev. VERSIONED_BUILD goes to /[APP/]VERSION/; ROOT_BUILD replaces /[APP/] only
+when VERSION is the newest release (it is ignored for dev and for older releases). Each pipeline
+changes only its own folder: CrewKube's never touches an app's folder, an app's never anything else.
 """
 import json
 import re
@@ -44,26 +47,38 @@ def copy_tree(src, dst):
     (dst / "CNAME").unlink(missing_ok=True)  # only the root names the domain
 
 
-def publish(website, version, versioned, root):
+APP = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
+
+
+def is_app(item):
+    return item.is_dir() and (item / "versions.json").exists()
+
+
+def publish(website, version, versioned, root, app=""):
     if not (RELEASE.match(version) or version == "dev"):
         raise SystemExit(f"not a docs version: {version!r} (want X.Y or dev)")
-    website = Path(website)
+    if app and (not APP.match(app) or RELEASE.match(app) or app == "dev"):
+        raise SystemExit(f"not an app folder: {app!r}")
+    website = Path(website) / app
+    website.mkdir(exist_ok=True)
     path = website / "versions.json"
     entries = json.loads(path.read_text()) if path.exists() else []
     entries = versions_list(entries, version)
     copy_tree(Path(versioned), website / version)
     if entries[0]["version"] == version:  # the newest release also serves the root
         for item in website.iterdir():
-            if item.name in KEEP or RELEASE.match(item.name) or item.name == "dev":
+            if item.name in KEEP or RELEASE.match(item.name) or item.name == "dev" or is_app(item):
                 continue
             shutil.rmtree(item) if item.is_dir() else item.unlink()
         shutil.copytree(Path(root), website, dirs_exist_ok=True)
+        if app:
+            (website / "CNAME").unlink(missing_ok=True)
     path.write_text(json.dumps(entries, indent=2) + "\n")
     return entries
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
+    if len(sys.argv) not in (5, 6):
         raise SystemExit(__doc__)
     for e in publish(*sys.argv[1:]):
         print(e["version"], *e["aliases"])

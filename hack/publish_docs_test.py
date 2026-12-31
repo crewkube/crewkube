@@ -62,6 +62,27 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(self.read("index.html"), "ten root", "0.10 is newer than 0.9")
         self.assertEqual(json.loads(self.read("versions.json"))[0]["version"], "0.10")
 
+    def test_apps_and_crewkube_keep_each_other(self):
+        publish(self.web, "0.6", build(self.dir, "v6", "core /0.6/"), build(self.dir, "r6", "core root"))
+        publish(self.web, "dev", build(self.dir, "ad", "ops /dev/"), build(self.dir, "ard", "ops root"), "crewkubeops")
+        publish(self.web, "0.1", build(self.dir, "a1", "ops /0.1/"), build(self.dir, "ar1", "ops root"), "crewkubeops")
+        self.assertEqual(self.read("crewkubeops", "index.html"), "ops root")
+        self.assertEqual(self.read("crewkubeops", "dev", "index.html"), "ops /dev/")
+        self.assertFalse((self.web / "crewkubeops" / "CNAME").exists(), "only the site root names the domain")
+        self.assertEqual([e["version"] for e in json.loads(self.read("crewkubeops", "versions.json"))], ["0.1", "dev"])
+        self.assertEqual([e["version"] for e in json.loads(self.read("versions.json"))], ["0.6"], "CrewKube's list is its own")
+        self.assertEqual(self.read("index.html"), "core root", "an app never touches CrewKube's root")
+
+        publish(self.web, "0.7", build(self.dir, "v7", "core /0.7/"), build(self.dir, "r7", "core root 7"))
+        self.assertEqual(self.read("index.html"), "core root 7")
+        self.assertEqual(self.read("crewkubeops", "0.1", "index.html"), "ops /0.1/", "CrewKube's root keeps the app")
+        self.assertEqual(self.read("crewkubeops", "index.html"), "ops root")
+
+    def test_refuses_bad_app_folders(self):
+        for app in ("0.6", "dev", "../x", "Ops"):
+            with self.assertRaises(SystemExit, msg=app):
+                publish(self.web, "0.1", build(self.dir, "v" + app.replace("/", "_"), "x"), build(self.dir, "r" + app.replace("/", "_"), "x"), app)
+
     def test_refuses_other_versions(self):
         with self.assertRaises(SystemExit):
             publish(self.web, "0.7.1", build(self.dir, "v", "x"), build(self.dir, "r", "x"))

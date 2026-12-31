@@ -112,4 +112,11 @@ jobs:
           git add -A
           git diff --cached --quiet && exit 0
           git commit -m "Publish docs $DOCS_VERSION from crewkube@${GITHUB_SHA::8}"
-          git push
+          # An app's own pipeline may have published meanwhile; it only changes its folder, so a
+          # rebase onto it never conflicts.
+          for attempt in 1 2 3 4 5; do
+            git push && exit 0
+            sleep $((attempt * 5))
+            git pull --rebase
+          done
+          exit 1
