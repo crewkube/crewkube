@@ -47,10 +47,10 @@ func TestE2E(t *testing.T) {
 var _ = BeforeSuite(func() {
 	configureKubectlKubeRC()
 
-	By("building the operator, gate, runner, and fake model images and loading them into kind")
+	By("building the operator, gate, runner-nano, and test fake images and loading them into kind")
 	_, err := utils.Run(exec.Command("make", "docker-build"))
 	ExpectWithOffset(1, err).NotTo(HaveOccurred())
-	for _, name := range []string{"operator", "gate", "runner", "fakemodel", "fakemcp", "checkpointrunner"} {
+	for _, name := range []string{"operator", "gate", "runner-nano", "fakemodel", "fakemcp", "checkpointrunner"} {
 		ExpectWithOffset(1, utils.LoadImageToKindClusterWithName("ghcr.io/crewkube/"+name+":dev")).To(Succeed())
 	}
 

@@ -138,8 +138,8 @@ var _ = Describe("Flow", Ordered, func() {
 			"outputs stay in the engine's Secret")
 
 		By("stopping the flow engine's leader: the other replica serves the endpoint and takes over the runs")
-		old := leader(flowEngineLease)
-		Expect(old).NotTo(BeEmpty())
+		var old string // the lease is empty for a moment after the engine restart above
+		Eventually(func() string { old = leader(flowEngineLease); return old }, "1m", "2s").ShouldNot(BeEmpty())
 		stopReplica(namespace, old)
 		for i := range 3 {
 			status, body = curlAs(fmt.Sprint("flow-read-ha-", i), "", "-H", "Authorization: Bearer "+callerToken(),

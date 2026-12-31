@@ -275,19 +275,30 @@ run: manifests generate fmt vet ## Run a controller from your host.
 REGISTRY ?= ghcr.io/crewkube
 TAG ?= dev
 # name=package of every image CrewKube builds; one Dockerfile, the package as build argument.
-IMAGES := operator=./cmd/controller gate=./cmd/gate runner=./cmd/runner fakemodel=./test/fakemodel/cmd/fakemodel fakemcp=./test/fakemcp/cmd/fakemcp checkpointrunner=./test/checkpointrunner/cmd
+IMAGES := operator=./cmd/controller gate=./cmd/gate runner-nano=./runners/nano fakemodel=./test/fakemodel/cmd/fakemodel fakemcp=./test/fakemcp/cmd/fakemcp checkpointrunner=./test/checkpointrunner/cmd
 
 # Override BASE_IMAGE to build from another registry, e.g. make docker-build BASE_IMAGE=docker.io/library/golang:1.27
 .PHONY: docker-build
-docker-build: ## Build the operator, gate, runner (nano), and fake model images as $(REGISTRY)/<name>:$(TAG).
+docker-build: ## Build the operator, gate, runner-nano, and test fake images as $(REGISTRY)/<name>:$(TAG).
 	@set -e; for i in $(IMAGES); do \
 		$(CONTAINER_TOOL) build $(if $(BASE_IMAGE),--build-arg BASE_IMAGE=$(BASE_IMAGE)) \
 			--build-arg PKG=$${i#*=} -t $(REGISTRY)/$${i%%=*}:$(TAG) . ; \
 	done
 
+# The example runners (runners/README.md): published with each release, built from their own Dockerfiles.
+EXAMPLE_RUNNERS := runner-pydantic-ai=runners/pydantic-ai/Dockerfile:runners/pydantic-ai runner-codex=runners/codex/Dockerfile:.
+# Every image a release publishes.
+RELEASE_IMAGES := operator gate runner-nano runner-pydantic-ai runner-codex
+
+.PHONY: docker-build-examples
+docker-build-examples: ## Build the example runner images as $(REGISTRY)/runner-pydantic-ai:$(TAG) and $(REGISTRY)/runner-codex:$(TAG).
+	@set -e; for i in $(EXAMPLE_RUNNERS); do \
+		spec=$${i#*=}; $(CONTAINER_TOOL) build -f $${spec%%:*} -t $(REGISTRY)/$${i%%=*}:$(TAG) $${spec#*:} ; \
+	done
+
 .PHONY: image-scan
 image-scan: ## Fail on a known high or critical vulnerability with a fix in the released images $(REGISTRY)/<name>:$(TAG) (needs trivy).
-	@set -e; for name in operator gate runner; do \
+	@set -e; for name in $(RELEASE_IMAGES); do \
 		trivy image --quiet --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed $(REGISTRY)/$$name:$(TAG); \
 	done
 

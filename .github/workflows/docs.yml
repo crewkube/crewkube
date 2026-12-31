@@ -35,10 +35,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The docs version main is published as. The docs work after the v0.6.0 tag belongs to v0.6, so
-  # main is 0.6 for now; set it to dev with the first docs change that describes v0.7 (else that
-  # change would land in the 0.6 docs), and leave it at dev from then on (proposals/0010 §4).
-  MAIN_DOCS_VERSION: "0.6"
+  # The docs version main is published as: dev since the first docs change that describes v0.7
+  # (proposals/0010 §4).
+  MAIN_DOCS_VERSION: "dev"
 
 jobs:
   publish:

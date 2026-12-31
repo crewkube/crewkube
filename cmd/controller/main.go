@@ -105,7 +105,8 @@ func main() {
 			"e.g. http://collector.monitoring:4318; empty sends none.")
 	flag.StringVar(&gateImage, "gate-image", "ghcr.io/crewkube/gate:dev",
 		"The image of the CrewKube gate in every agent Pod.")
-	flag.StringVar(&runnerImage, "runner-image", "ghcr.io/crewkube/runner:dev", "The image of the built-in runner nano.")
+	flag.StringVar(&runnerImage, "runner-image", "ghcr.io/crewkube/runner-nano:dev",
+		"The image of the built-in runner nano.")
 	flag.StringVar(&metricsNamespaces, "metrics-namespaces", "monitoring",
 		"Comma-separated namespaces that may scrape the agents' metrics port 9090.")
 	flag.StringVar(&kedaNamespace, "keda-namespace", "keda",

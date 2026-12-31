@@ -37,7 +37,11 @@ var upgradeFrom = strings.TrimPrefix(os.Getenv("E2E_UPGRADE_FROM"), "v")
 
 // installPublished installs the published chart of upgradeFrom, with its own images from ghcr.io.
 func installPublished() error {
-	for _, name := range []string{"operator", "gate", "runner"} {
+	runner := "runner-nano"
+	if v := strings.Split(upgradeFrom, "."); len(v) > 1 && v[0] == "0" && len(v[1]) == 1 && v[1] <= "6" {
+		runner = "runner" // releases up to 0.6 named nano's image runner
+	}
+	for _, name := range []string{"operator", "gate", runner} {
 		loadFromHost("ghcr.io/crewkube/" + name + ":" + upgradeFrom)
 	}
 	_, err := utils.Run(exec.Command("helm", "install", "crewkube", "oci://ghcr.io/crewkube/charts/crewkube",

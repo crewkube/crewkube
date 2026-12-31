@@ -146,12 +146,12 @@ See the [roadmap](https://crewkube.com/community/roadmap/).
 | Path | Contents |
 |---|---|
 | `api/` | CRD types, the public API |
-| `cmd/` | Operator, gate, built-in runner (nano), kubectl plugin |
+| `cmd/` | Operator, gate, kubectl plugin |
 | `internal/` | Implementation, not importable |
 | `charts/crewkube/` | Helm chart |
 | `config/` | Kustomize manifests (CRDs, RBAC, samples) |
 | `blueprints/` | Ready-to-run agent applications, one per use case, each with an end-to-end test |
-| `runners/` | Example custom runners (Pydantic AI, Codex), not part of a release |
+| `runners/` | The built-in runner nano and two example custom runners (Pydantic AI, Codex), each published as an image ([runners/README.md](runners/README.md)) |
 | `assistants/` | Instructions for AI coding assistants, published at `https://crewkube.com/assistants/crewkube.tar.gz` |
 | `docs/` | The crewkube.com site |
 | `sdk/python/` | The `crewkube` package on PyPI, a placeholder for now |

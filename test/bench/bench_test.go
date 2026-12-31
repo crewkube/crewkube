@@ -124,7 +124,7 @@ func eventually(t *testing.T, timeout time.Duration, what string, f func() bool)
 
 // setup loads the images, installs the chart, metrics-server (for CPU and memory), and KWOK.
 func setup(t *testing.T) {
-	for _, name := range []string{"operator", "gate", "runner", "fakemodel"} {
+	for _, name := range []string{"operator", "gate", "runner-nano", "fakemodel"} {
 		if err := utils.LoadImageToKindClusterWithName("ghcr.io/crewkube/" + name + ":dev"); err != nil {
 			t.Fatal(err)
 		}

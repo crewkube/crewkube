@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command runner runs nano, CrewKube's built-in runner.
+// Command nano runs nano, CrewKube's built-in runner (image runner-nano). Its code is internal/runner.
 package main
 
 import (

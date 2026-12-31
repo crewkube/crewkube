@@ -42,7 +42,8 @@ You need Go (the version in `go.mod`), Docker, [kind](https://kind.sigs.k8s.io/)
 | Path | Contents |
 |---|---|
 | `api/v1beta1/` | CRD types, the public API |
-| `cmd/` | Operator, gate, built-in runner (nano), kubectl plugin |
+| `cmd/` | Operator, gate, kubectl plugin |
+| `runners/` | The built-in runner nano and the example runners |
 | `internal/` | Implementation, not importable |
 | `charts/crewkube/` | Helm chart |
 | `test/fakemodel/` | Scripted model server used by all tests |

@@ -238,7 +238,7 @@ spec:
 `
 
 // pydanticRunner is the example runner's image, built from runners/pydantic-ai and never pushed.
-const pydanticRunner = "localhost/pydantic-ai-runner:dev"
+const pydanticRunner = "ghcr.io/crewkube/runner-pydantic-ai:dev"
 
 // pydanticYAML is an Agent of the support team on the Pydantic AI runner, with one MCP tool.
 const pydanticYAML = `apiVersion: crewkube.com/v1beta1

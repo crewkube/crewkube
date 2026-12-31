@@ -28,7 +28,7 @@ import (
 )
 
 // codexImage is the Codex runner example (runners/codex), built and loaded by this spec only.
-const codexImage = "localhost/codex-runner:dev"
+const codexImage = "ghcr.io/crewkube/runner-codex:dev"
 
 // A coding agent runner (v0.5 step 8b): the Codex CLI in Job mode, its tool over the gate's tool route over MCP.
 var _ = Describe("Coding runner", Ordered, func() {

@@ -1,7 +1,8 @@
 name: Release
 
 # Runs when a version tag (v0.1.0, v0.2.0-rc.1, ...) is pushed, or by hand for a tag already pushed:
-# publishes the operator, gate, and runner images for amd64 and arm64 with an SBOM and provenance,
+# publishes the operator, gate, and runner-nano images and the example runner images
+# (runner-pydantic-ai, runner-codex) for amd64 and arm64 with an SBOM and provenance,
 # signs them with cosign (keyless, through GitHub's OIDC token), pushes the Helm chart as an OCI
 # artifact and signs it, and creates a draft GitHub release with the kubectl plugin for each
 # platform. A maintainer publishes the draft.
@@ -103,8 +104,16 @@ jobs:
       # the release before anything is pushed.
       - name: Scan the images
         run: |
-          make docker-build IMAGES="operator=./cmd/controller gate=./cmd/gate runner=./cmd/runner" TAG="${VERSION}"
+          make docker-build IMAGES="operator=./cmd/controller gate=./cmd/gate runner-nano=./runners/nano" TAG="${VERSION}"
+          make docker-build-examples TAG="${VERSION}"
           TRIVY_CACHE_DIR="$RUNNER_TEMP/trivy" make image-scan TAG="${VERSION}"
+
+      # The three runner images pass the runtime contract tests before anything is pushed.
+      - name: Runtime contract against the runner images
+        run: |
+          for name in runner-nano runner-pydantic-ai runner-codex; do
+            make contract IMAGE="${REGISTRY}/${name}:${VERSION}"
+          done
 
       # The release evaluation set (0001 §14.5 B5) on the hosted model, in its own kind cluster: a
       # pass rate below the bound stops the release before anything is pushed.
@@ -140,14 +149,20 @@ jobs:
         run: |
           docker buildx rm crewkube-release 2>/dev/null || true # left over from a failed run
           docker buildx create --name crewkube-release --use
-          for image in operator=./cmd/controller gate=./cmd/gate runner=./cmd/runner; do
-            name="${image%%=*}"
-            docker buildx build --platform linux/amd64,linux/arm64 --build-arg "PKG=${image#*=}" \
+          # publish <name> <docker buildx build arguments>: builds both platforms, pushes, and signs.
+          publish() {
+            name="$1"; shift
+            docker buildx build --platform linux/amd64,linux/arm64 "$@" \
               --sbom=true --provenance=mode=max --push --metadata-file "$WORK/${name}.json" \
-              -t "${REGISTRY}/${name}:${VERSION}" .
+              -t "${REGISTRY}/${name}:${VERSION}"
             digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$WORK/${name}.json")"
             cosign sign --yes "${REGISTRY}/${name}@${digest}"
+          }
+          for image in operator=./cmd/controller gate=./cmd/gate runner-nano=./runners/nano; do
+            publish "${image%%=*}" --build-arg "PKG=${image#*=}" .
           done
+          publish runner-pydantic-ai -f runners/pydantic-ai/Dockerfile runners/pydantic-ai
+          publish runner-codex -f runners/codex/Dockerfile .
 
       - name: Push and sign the chart
         run: |
@@ -186,5 +201,5 @@ jobs:
         run: |
           docker buildx rm crewkube-release 2>/dev/null || true
           docker logout ghcr.io 2>/dev/null || true
-          for name in operator gate runner; do docker image rm "${REGISTRY}/${name}:${VERSION}" 2>/dev/null || true; done
+          for name in operator gate runner-nano runner-pydantic-ai runner-codex; do docker image rm "${REGISTRY}/${name}:${VERSION}" 2>/dev/null || true; done
           rm -rf "$DOCKER_CONFIG" "$(dirname "$HELM_REGISTRY_CONFIG")" "$WORK" "$RUNNER_TEMP/trivy"

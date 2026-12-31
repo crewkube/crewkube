@@ -319,8 +319,13 @@ var _ = Describe("Lifecycle", Ordered, func() {
 		old := leader(operatorLease)
 		Expect(old).NotTo(BeEmpty())
 		stopReplica(namespace, old)
-		// A ModelProvider change passes the admission webhook, which the other replica serves.
-		kubectl("annotate", "modelprovider", "local", "crewkube.test/stopped="+old, "--overwrite")
+		// A ModelProvider change passes the admission webhook, which the other replica serves; until the
+		// stopped Pod leaves the webhook Service's endpoints, a request may still reach it.
+		Eventually(func() error {
+			_, err := utils.Run(exec.Command("kubectl", "-n", agentNS, "annotate", "modelprovider", "local",
+				"crewkube.test/stopped="+old, "--overwrite"))
+			return err
+		}, "1m", "3s").Should(Succeed())
 		before := configDigest("hello")()
 		kubectl("patch", "agent", "hello", "--type=merge", "-p",
 			`{"spec":{"callers":[{"serviceAccount":"caller"},{"serviceAccount":"stranger"}]}}`)

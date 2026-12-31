@@ -119,7 +119,7 @@ spec:
     provider: coding-model
     name: fake
   runner:
-    image: localhost/codex-runner:dev
+    image: ghcr.io/crewkube/runner-codex:dev
   callers:
     - serviceAccount: caller
   tools:

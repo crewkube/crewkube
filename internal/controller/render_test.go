@@ -65,7 +65,7 @@ var testCluster = cluster{
 
 // TestRenderDefaultAgent pins everything generated for a minimal Agent; run with -update after intended changes.
 func TestRenderDefaultAgent(t *testing.T) {
-	e, err := effectiveConfig(testAgent(), testProvider(), nil, "ghcr.io/crewkube/runner:test")
+	e, err := effectiveConfig(testAgent(), testProvider(), nil, "ghcr.io/crewkube/runner-nano:test")
 	if err != nil {
 		t.Fatal(err)
 	}

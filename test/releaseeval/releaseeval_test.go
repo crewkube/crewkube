@@ -55,7 +55,7 @@ func TestReleaseEvaluation(t *testing.T) {
 	if _, ok := minimum[model]; !ok {
 		t.Fatalf("RELEASE_EVAL_MODEL is %q: local or hosted", model)
 	}
-	for _, name := range []string{"operator", "gate", "runner"} {
+	for _, name := range []string{"operator", "gate", "runner-nano"} {
 		if err := utils.LoadImageToKindClusterWithName("ghcr.io/crewkube/" + name + ":dev"); err != nil {
 			t.Fatal(err)
 		}

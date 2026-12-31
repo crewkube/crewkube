@@ -45,7 +45,7 @@ spec:
             - --metrics-bind-address=:8443
             {{- end }}
             - --gate-image={{ include "crewkube.image" (dict "root" . "name" "gate") }}
-            - --runner-image={{ include "crewkube.image" (dict "root" . "name" "runner") }}
+            - --runner-image={{ include "crewkube.image" (dict "root" . "name" "runner-nano") }}
             - --metrics-namespaces={{ join "," .Values.agents.metricsNamespaces }}
             - --keda-namespace={{ .Values.agents.onDemand.kedaNamespace }}
             - --run-counts-url=http://crewkube-controller-manager-runs.{{ .Release.Namespace }}.svc:8090

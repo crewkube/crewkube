@@ -511,7 +511,7 @@ var providerNames = map[string]string{
 	"anthropic": "anthropic", "openai": "openai", "gemini": "gcp.gemini", "azure-openai": "azure.ai.openai",
 }
 
-// tracer follows the global tracer provider, which cmd/runner sets up (internal/telemetry).
+// tracer follows the global tracer provider, which runners/nano sets up (internal/telemetry).
 var tracer = otel.Tracer("crewkube.com/nano")
 
 // call sends one request in the agent's protocol and returns the reply, or the model's HTTP status with a

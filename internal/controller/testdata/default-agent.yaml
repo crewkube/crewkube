@@ -62,7 +62,7 @@ data:
       "timeoutSeconds": 60,
       "maxBodyBytes": 1048576,
       "concurrency": 4,
-      "revision": "42265f71db"
+      "revision": "afb3d3e14c"
     }
 immutable: true
 kind: ConfigMap
@@ -73,7 +73,7 @@ metadata:
     app.kubernetes.io/name: crewkube-agent
     crewkube.com/agent: helper
     crewkube.com/config: "true"
-  name: helper-42265f71db
+  name: helper-afb3d3e14c
   namespace: shop
 ---
 apiVersion: v1
@@ -119,7 +119,7 @@ spec:
   template:
     metadata:
       annotations:
-        crewkube.com/config-digest: 42265f71db
+        crewkube.com/config-digest: afb3d3e14c
       labels:
         app.kubernetes.io/instance: helper
         app.kubernetes.io/managed-by: crewkube
@@ -177,7 +177,7 @@ spec:
         - mountPath: /etc/crewkube/policy
           name: gate-policy
           readOnly: true
-      - image: ghcr.io/crewkube/runner:test
+      - image: ghcr.io/crewkube/runner-nano:test
         livenessProbe:
           failureThreshold: 6
           httpGet:
@@ -229,13 +229,13 @@ spec:
           items:
           - key: agent.json
             path: config.json
-          name: helper-42265f71db
+          name: helper-afb3d3e14c
         name: agent-config
       - configMap:
           items:
           - key: gate.json
             path: config.json
-          name: helper-42265f71db
+          name: helper-afb3d3e14c
         name: gate-config
       - emptyDir:
           sizeLimit: 1Gi

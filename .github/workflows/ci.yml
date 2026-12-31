@@ -65,21 +65,14 @@ jobs:
       - name: Store tests with coverage (PostgreSQL and Redis)
         run: make test-stores
 
-      - name: Runtime contract against the runner image
+      - name: Runtime contract against the runner images
         # Host networking reaches a runner bound to loopback only on a Linux Docker host.
         run: |
-          docker build --build-arg PKG=./cmd/runner -t ghcr.io/crewkube/runner:contract .
-          make contract IMAGE=ghcr.io/crewkube/runner:contract
-
-      - name: Runtime contract against the Pydantic AI runner
-        run: |
-          docker build -t localhost/pydantic-ai-runner:contract runners/pydantic-ai
-          make contract IMAGE=localhost/pydantic-ai-runner:contract
-
-      - name: Runtime contract against the Codex runner
-        run: |
-          docker build -f runners/codex/Dockerfile -t localhost/codex-runner:contract .
-          make contract IMAGE=localhost/codex-runner:contract
+          make docker-build IMAGES="runner-nano=./runners/nano" TAG=contract
+          make docker-build-examples TAG=contract
+          for name in runner-nano runner-pydantic-ai runner-codex; do
+            make contract IMAGE="ghcr.io/crewkube/${name}:contract"
+          done
 
   e2e:
     name: End-to-end tests on kind (${{ matrix.group.name }})

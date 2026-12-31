@@ -1,5 +1,5 @@
 # The Codex runner example: the wrapper (Go, this module) and OpenAI's Codex CLI release binary.
-# Build from the repository root: docker build -f runners/codex/Dockerfile -t codex-runner .
+# Build from the repository root: docker build -f runners/codex/Dockerfile -t runner-codex . (or make docker-build-examples)
 ARG BASE_IMAGE=golang:1.27
 FROM --platform=$BUILDPLATFORM ${BASE_IMAGE} AS builder
 ARG TARGETOS
@@ -27,11 +27,21 @@ RUN set -eu; \
     curl -fsSL -o /codex.tgz "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-${triple}.tar.gz"; \
     echo "$sum  /codex.tgz" | sha256sum -c -; \
     tar -xzf /codex.tgz -C /; mv "/codex-${triple}" /codex
+# The CLI's LICENSE and NOTICE (Apache-2.0 asks for both with the binary), from the same release tag.
+ARG CODEX_LICENSE_SHA256=d17f227e4df5da1600391338865ce0f3055211760a36688f816941d58232d8dc
+ARG CODEX_NOTICE_SHA256=9d71575ecfd9a843fc1677b0efb08053c6ba9fd686a0de1a6f5382fd3c220915
+RUN set -eu; mkdir /licenses; \
+    for f in LICENSE NOTICE; do \
+      curl -fsSL -o "/licenses/$f" "https://raw.githubusercontent.com/openai/codex/rust-v${CODEX_VERSION}/$f"; \
+    done; \
+    echo "$CODEX_LICENSE_SHA256  /licenses/LICENSE" | sha256sum -c -; \
+    echo "$CODEX_NOTICE_SHA256  /licenses/NOTICE" | sha256sum -c -
 
 # A shell and git for the coding agent's commands; the Pod (and its RuntimeClass) is the sandbox.
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/*
 COPY --from=codex /codex /usr/local/bin/codex
+COPY --from=codex /licenses /usr/share/doc/codex
 COPY --from=builder /workspace/runner /runner
 USER 65532:65532
 ENTRYPOINT ["/runner"]
