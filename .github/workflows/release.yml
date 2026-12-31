@@ -2,7 +2,7 @@ name: Release
 
 # Runs when a version tag (v0.1.0, v0.2.0-rc.1, ...) is pushed, or by hand for a tag already pushed:
 # publishes the operator, gate, and runner-nano images and the example runner images
-# (runner-pydantic-ai, runner-codex) for amd64 and arm64 with an SBOM and provenance,
+# (runner-pydantic-ai, runner-codex) and the test fakes (fakemodel, fakemcp) for amd64 and arm64 with an SBOM and provenance,
 # signs them with cosign (keyless, through GitHub's OIDC token), pushes the Helm chart as an OCI
 # artifact and signs it, and creates a draft GitHub release with the kubectl plugin for each
 # platform. A maintainer publishes the draft.
@@ -104,7 +104,7 @@ jobs:
       # the release before anything is pushed.
       - name: Scan the images
         run: |
-          make docker-build IMAGES="operator=./cmd/controller gate=./cmd/gate runner-nano=./runners/nano" TAG="${VERSION}"
+          make docker-build IMAGES="operator=./cmd/controller gate=./cmd/gate runner-nano=./runners/nano fakemodel=./test/fakemodel/cmd/fakemodel fakemcp=./test/fakemcp/cmd/fakemcp" TAG="${VERSION}"
           make docker-build-examples TAG="${VERSION}"
           TRIVY_CACHE_DIR="$RUNNER_TEMP/trivy" make image-scan TAG="${VERSION}"
 
@@ -158,7 +158,8 @@ jobs:
             digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["containerimage.digest"])' "$WORK/${name}.json")"
             cosign sign --yes "${REGISTRY}/${name}@${digest}"
           }
-          for image in operator=./cmd/controller gate=./cmd/gate runner-nano=./runners/nano; do
+          for image in operator=./cmd/controller gate=./cmd/gate runner-nano=./runners/nano \
+              fakemodel=./test/fakemodel/cmd/fakemodel fakemcp=./test/fakemcp/cmd/fakemcp; do
             publish "${image%%=*}" --build-arg "PKG=${image#*=}" .
           done
           publish runner-pydantic-ai -f runners/pydantic-ai/Dockerfile runners/pydantic-ai
@@ -201,5 +202,5 @@ jobs:
         run: |
           docker buildx rm crewkube-release 2>/dev/null || true
           docker logout ghcr.io 2>/dev/null || true
-          for name in operator gate runner-nano runner-pydantic-ai runner-codex; do docker image rm "${REGISTRY}/${name}:${VERSION}" 2>/dev/null || true; done
+          for name in operator gate runner-nano runner-pydantic-ai runner-codex fakemodel fakemcp; do docker image rm "${REGISTRY}/${name}:${VERSION}" 2>/dev/null || true; done
           rm -rf "$DOCKER_CONFIG" "$(dirname "$HELM_REGISTRY_CONFIG")" "$WORK" "$RUNNER_TEMP/trivy"

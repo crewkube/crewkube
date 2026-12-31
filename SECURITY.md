@@ -21,4 +21,4 @@ In scope: the operator, the flow engine, the CrewKube gate (including the model 
 
 Release images are signed with Sigstore cosign (keyless) and come with an SBOM; verify them before you run them in production. A release is built only when govulncheck finds no reachable vulnerability and an image scan finds no known high or critical vulnerability that has a fix.
 
-Out of scope: vulnerabilities in model providers, in custom runner images, and in workloads that CrewKube does not ship. The example runner images `runner-pydantic-ai` and `runner-codex` are published, signed, and scanned with each release so you can try them, but they are examples to copy: this policy does not promise fixes for them.
+Out of scope: vulnerabilities in model providers, in custom runner images, and in workloads that CrewKube does not ship. The example runner images `runner-pydantic-ai` and `runner-codex` are published, signed, and scanned with each release so you can try them, but they are examples to copy: this policy does not promise fixes for them. The same holds for the test images `fakemodel` and `fakemcp`, which are for tests only.

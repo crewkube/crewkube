@@ -288,7 +288,7 @@ docker-build: ## Build the operator, gate, runner-nano, and test fake images as 
 # The example runners (runners/README.md): published with each release, built from their own Dockerfiles.
 EXAMPLE_RUNNERS := runner-pydantic-ai=runners/pydantic-ai/Dockerfile:runners/pydantic-ai runner-codex=runners/codex/Dockerfile:.
 # Every image a release publishes.
-RELEASE_IMAGES := operator gate runner-nano runner-pydantic-ai runner-codex
+RELEASE_IMAGES := operator gate runner-nano runner-pydantic-ai runner-codex fakemodel fakemcp
 
 .PHONY: docker-build-examples
 docker-build-examples: ## Build the example runner images as $(REGISTRY)/runner-pydantic-ai:$(TAG) and $(REGISTRY)/runner-codex:$(TAG).
