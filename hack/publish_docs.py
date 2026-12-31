@@ -12,7 +12,8 @@ Layout of crewkube.com:
     publish_docs.py WEBSITE VERSION VERSIONED_BUILD ROOT_BUILD [APP]
 
 VERSION is X.Y or dev. VERSIONED_BUILD goes to /[APP/]VERSION/; ROOT_BUILD replaces /[APP/] only
-when VERSION is the newest release (it is ignored for dev and for older releases). Each pipeline
+when VERSION is the newest release, or dev while there is no release yet (an app before its first
+release); it is ignored for dev after a release and for older releases. Each pipeline
 changes only its own folder: CrewKube's never touches an app's folder, an app's never anything else.
 """
 import json
@@ -65,7 +66,7 @@ def publish(website, version, versioned, root, app=""):
     entries = json.loads(path.read_text()) if path.exists() else []
     entries = versions_list(entries, version)
     copy_tree(Path(versioned), website / version)
-    if entries[0]["version"] == version:  # the newest release also serves the root
+    if entries[0]["version"] == version:  # the newest release (or dev before any) also serves the root
         for item in website.iterdir():
             if item.name in KEEP or RELEASE.match(item.name) or item.name == "dev" or is_app(item):
                 continue

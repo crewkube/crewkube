@@ -78,6 +78,13 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(self.read("crewkubeops", "0.1", "index.html"), "ops /0.1/", "CrewKube's root keeps the app")
         self.assertEqual(self.read("crewkubeops", "index.html"), "ops root")
 
+    def test_dev_before_the_first_release_serves_the_root(self):
+        entries = publish(self.web, "dev", build(self.dir, "v", "app dev"), build(self.dir, "r", "app dev root"),
+                          "crewkubeops")
+        self.assertEqual([e["version"] for e in entries], ["dev"])
+        self.assertEqual((self.web / "crewkubeops" / "index.html").read_text(), "app dev root")
+        self.assertFalse((self.web / "crewkubeops" / "CNAME").exists())
+
     def test_refuses_bad_app_folders(self):
         for app in ("0.6", "dev", "../x", "Ops"):
             with self.assertRaises(SystemExit, msg=app):

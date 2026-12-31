@@ -20,6 +20,9 @@ on:
       - CHANGELOG.md
       - README.md
       - hack/check-site.py
+      - hack/check_site_test.py
+      - hack/publish_docs.py
+      - hack/publish_docs_test.py
       - .github/workflows/docs.yml
   workflow_dispatch:
     inputs:
@@ -70,7 +73,7 @@ jobs:
 
       - name: Test the publishing script
         if: env.SKIP != '1'
-        run: python3 hack/publish_docs_test.py
+        run: python3 hack/publish_docs_test.py && python3 hack/check_site_test.py
 
       # Strict: a broken relative link or a missing page fails the build, before anything is published.
       # Twice: for the root (URLs as they are) and for /<version>/ (MIKE_DOCS_VERSION sets the URLs).
