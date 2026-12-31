@@ -1,0 +1,7 @@
+# make e2e-calico: no kindnet; hack/install-calico.sh installs Calico, a second NetworkPolicy engine,
+# on Calico's default pod network.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+  podSubnet: 192.168.0.0/16

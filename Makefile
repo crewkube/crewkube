@@ -164,6 +164,12 @@ e2e-cluster: manifests generate fmt vet ## Before a release: the HA, network, an
 	$(MAKE) test-e2e-group KIND_CLUSTER=crewkube-e2e-nodes KIND_CONFIG=test/e2e/testdata/kind-nodes.yaml E2E_NODES=3 \
 		E2E_FOCUS='Nodes|Model gateway|Egress|Lifecycle|Test cluster|Internal demo'
 
+.PHONY: e2e-calico
+e2e-calico: manifests generate fmt vet ## Before a release: the network and enforcement specs on Calico, a second NetworkPolicy engine.
+	$(MAKE) setup-test-e2e KIND_CLUSTER=crewkube-e2e-calico KIND_CONFIG=test/e2e/testdata/kind-calico.yaml
+	KIND=$(KIND) hack/install-calico.sh crewkube-e2e-calico || { $(MAKE) cleanup-test-e2e KIND_CLUSTER=crewkube-e2e-calico; exit 1; }
+	$(MAKE) test-e2e-group KIND_CLUSTER=crewkube-e2e-calico E2E_FOCUS='Internal demo|Test cluster|Model gateway|Egress'
+
 .PHONY: upgrade-test
 upgrade-test: manifests generate fmt vet setup-test-e2e ## The upgrade from a published release FROM=<vX.Y.Z> to this tree, with the Upgrade guide's commands, in its own kind cluster.
 	@test -n "$(FROM)" || { echo "FROM=<vX.Y.Z> names the published release to upgrade from"; exit 1; }
