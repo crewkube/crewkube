@@ -136,3 +136,34 @@ func TestRunStep(t *testing.T) {
 		t.Errorf("refused call: %+v", o)
 	}
 }
+
+func TestCallServiceGET(t *testing.T) {
+	type seen struct {
+		r    *http.Request
+		body []byte
+	}
+	requests := make(chan seen, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		requests <- seen{r, b}
+		_, _ = io.WriteString(w, `{"status":"success"}`)
+	}))
+	defer srv.Close()
+	target := crewkubev1beta1.StepTarget{Service: "prometheus", Method: http.MethodGet, Path: "/api/v1/query"}
+	res := CallService(t.Context(), srv.Client(), Endpoint{URL: srv.URL, Token: "flow-token"},
+		Call{Target: target, Input: json.RawMessage(`{"query":"up","time":1798740000}`), Timeout: time.Minute}, "run/key")
+	if res.Error != "" || string(res.Output) != `{"status":"success"}` {
+		t.Fatalf("got %+v", res)
+	}
+	first := <-requests
+	got, body := first.r, first.body
+	if got.Method != http.MethodGet || got.URL.RawQuery != "query=up&time=1798740000" || len(body) != 0 ||
+		got.Header.Get("Idempotency-Key") != "" || got.Header.Get("Authorization") != "Bearer flow-token" {
+		t.Errorf("got %s %s, body %q, headers %v", got.Method, got.URL, body, got.Header)
+	}
+	res = CallService(t.Context(), srv.Client(), Endpoint{URL: srv.URL},
+		Call{Target: target, Input: json.RawMessage(`{"filter":{"job":"api"}}`), Timeout: time.Minute}, "run/key")
+	if !strings.HasPrefix(res.Error, "InvalidInput: ") {
+		t.Errorf("an object argument: %+v", res)
+	}
+}

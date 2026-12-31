@@ -37,6 +37,7 @@ const (
 // ToolProviderSpec is one connection to a server that offers tools.
 // +kubebuilder:validation:XValidation:rule="has(self.serviceRef) != has(self.url)",message="a ToolProvider names exactly one of serviceRef or url"
 // +kubebuilder:validation:XValidation:rule="!has(self.path) || has(self.serviceRef)",message="path goes with serviceRef; a url carries its own path"
+// +kubebuilder:validation:XValidation:rule="!has(self.agentToken) || !has(self.credentialRef)",message="agentToken changes how the agent's token is sent; with credentialRef no token is sent"
 type ToolProviderSpec struct {
 	// Protocol of the server: mcp or a2a.
 	Protocol ToolProtocol `json:"protocol"`
@@ -62,6 +63,13 @@ type ToolProviderSpec struct {
 	// Kubernetes tokens: by the gate, or by the egress gateway for a server outside the cluster. The Secret must list toolprovider/<name> in its crewkube.com/usable-by annotation.
 	// +optional
 	CredentialRef *ToolCredentialRef `json:"credentialRef,omitempty"`
+
+	// AgentToken changes how the gate sends the agent's token without credentialRef: in another header, or
+	// not at all, for servers that pass the Authorization header on, such as an MCP server that uses it for
+	// the Kubernetes API. Default: in Authorization, as "Bearer <token>". Not for a server outside the
+	// cluster, which the egress gateway calls with its own credential.
+	// +optional
+	AgentToken *ToolAgentToken `json:"agentToken,omitempty"`
 
 	// Access limits which Agents of the namespace may use the server; an Agent matching any entry may.
 	// Default: every Agent in the namespace.
@@ -94,6 +102,20 @@ type ToolCredentialRef struct {
 	// +optional
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9-]{1,64}$`
 	Header string `json:"header,omitempty"`
+}
+
+// ToolAgentToken says how the gate sends the agent's token: exactly one of header or omit.
+// +kubebuilder:validation:XValidation:rule="has(self.header) != (has(self.omit) && self.omit)",message="set exactly one of header or omit: true"
+type ToolAgentToken struct {
+	// Header carries the token unchanged instead of Authorization; the server can still verify it there.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9-]{1,64}$`
+	Header string `json:"header,omitempty"`
+
+	// Omit sends no token: the server cannot tell which agent calls it, so only the ToolProvider's
+	// access and the namespace's NetworkPolicies limit who reaches it.
+	// +optional
+	Omit bool `json:"omit,omitempty"`
 }
 
 // ToolProviderStatus is the observed state of a ToolProvider.

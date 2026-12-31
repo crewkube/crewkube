@@ -36,8 +36,9 @@ import (
 )
 
 const (
-	reasonIncompatible = "IncompatibleInterfaceChange"
-	reasonInvalidTool  = "InvalidTool"
+	reasonIncompatible  = "IncompatibleInterfaceChange"
+	reasonInvalidTool   = "InvalidTool"
+	reasonInvalidSchema = "InvalidSchema"
 )
 
 // withContracts returns the Agent with the description and schemas of every contract interface and every
@@ -125,7 +126,7 @@ func (r *InterfaceContractReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	ready := metav1.Condition{Type: condReady, Status: metav1.ConditionTrue, Reason: condReady,
 		Message: "every version's schemas compile", ObservedGeneration: c.Generation}
 	if err := compileContract(&c); err != nil {
-		ready.Status, ready.Reason, ready.Message = metav1.ConditionFalse, "InvalidSchema", err.Error()
+		ready.Status, ready.Reason, ready.Message = metav1.ConditionFalse, reasonInvalidSchema, err.Error()
 	}
 	meta.SetStatusCondition(&status.Conditions, ready)
 	c.Status = *status

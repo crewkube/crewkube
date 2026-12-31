@@ -81,7 +81,7 @@ The stand-ins log what reached them: `kubectl -n observability logs deploy/stand
 
     If Alertmanager runs in another namespace than `monitoring`, change the relay's NetworkPolicy: whoever can post to the relay can start runs.
 
-- **Loki.** Replace the `log-query` stand-in with a small service in front of Loki that takes `{query, since}`, calls Loki's `/loki/api/v1/query_range`, and answers `{lines}`. An MCP server for Loki works as well, as a `ToolProvider` and an `mcp` tool.
+- **Loki.** `queryLogs` is a `GET` with `query` and `since` as query parameters, the names Loki's `/loki/api/v1/query_range` takes: point it at a Service for Loki with that path, and replace the `outputSchema` with the shape of Loki's answer (`data.result`), or keep a small service in front of Loki that answers `{lines}`. An MCP server for Loki works as well, as a `ToolProvider` and an `mcp` tool.
 - **Notifier.** Point `postSummary` at your chat webhook service, or a service that opens an incident.
 - **Grafana.** Install the chart with `dashboards.enabled=true` and `agents.podMonitor.enabled=true`: the "CrewKube agents" dashboard shows the agent's calls, decisions, and latency next to your logs.
 

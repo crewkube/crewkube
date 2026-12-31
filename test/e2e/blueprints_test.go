@@ -36,14 +36,6 @@ import (
 	"github.com/crewkube/crewkube/test/utils"
 )
 
-// fakeKubernetesMCP stands in for the Kubernetes MCP server with the tools the troubleshooter uses.
-const fakeKubernetesMCP = `[{"op":"replace","path":"/spec/template/spec/containers/0/image",` +
-	`"value":"ghcr.io/crewkube/fakemcp:dev"},` +
-	`{"op":"replace","path":"/spec/template/spec/containers/0/args","value":["-tools",` +
-	`"[{\"name\":\"pods_list_in_namespace\",\"description\":\"List pods.\"},` +
-	`{\"name\":\"events_list\",\"description\":\"List events.\"},` +
-	`{\"name\":\"pods_log\",\"description\":\"Pod logs.\"}]"]}]`
-
 // The blueprints, applied as their README says, with the fake model as their ModelProvider model.
 var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 	blueprints := []struct {
@@ -70,7 +62,7 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 			`"decision":"suspicious"`, "", "", `,"capabilities":["tokenProbabilities"]`, [2]string{}},
 		{"k8s-troubleshooting", "troubleshooting", "troubleshooter", "oncall", "diagnose/v1",
 			`{"question":"Why does checkout not start?"}`, `"cause":`, "", "", "",
-			[2]string{"kubernetes-mcp", fakeKubernetesMCP}},
+			[2]string{}},
 		{"content-moderation", "community", "moderator", "forum", "moderate/v1",
 			`{"post":"Cheap watches! Write to deals@example.com"}`, `"decision":"flag"`, "", "",
 			`,"capabilities":["tokenProbabilities"]`, [2]string{}},
@@ -112,16 +104,17 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 		"lead-qualification": {"crm-mcp", "mcp tools/call"},
 		"hr-assistant":       {"leave", "balance asked by jane@example.com"},
 		"meeting-notes":      {"tasks", "task created"},
-		"log-monitoring":     {"stand-ins", "logs queried"},
+		"log-monitoring":     {"stand-ins", "logs queried: query="}, // a GET: the arguments are the query string
 	}
 	// What a blueprint shows beyond one call, given the call's curl arguments and URL.
 	more := map[string]func(args []string, url string){
-		"chat-assistant":   chatSession,
-		"log-monitoring":   func([]string, string) { relayedAlert() },
-		"ticket-triage":    func([]string, string) { evaluationInCI() },
-		"customer-support": func([]string, string) { shopPolicy() },
-		"refund-approval":  approvedRefund,
-		"translation":      translationOverMCP,
+		"chat-assistant":      chatSession,
+		"log-monitoring":      func([]string, string) { relayedAlert() },
+		"k8s-troubleshooting": realKubernetesMCP,
+		"ticket-triage":       func([]string, string) { evaluationInCI() },
+		"customer-support":    func([]string, string) { shopPolicy() },
+		"refund-approval":     approvedRefund,
+		"translation":         translationOverMCP,
 	}
 
 	BeforeAll(deployAgent) // the fake model in the demo namespace
@@ -138,6 +131,9 @@ var _ = Describe("Blueprints", Ordered, Label("blueprints"), func() {
 			DeferCleanup(func() {
 				_, _ = utils.Run(exec.Command("kubectl", "delete", "-k", "blueprints/"+b.dir, "--wait", "--timeout=3m"))
 			})
+			if b.dir == "k8s-troubleshooting" {
+				viewEverywhere()
+			}
 			Eventually(func() error { // the admission webhook may need a moment after the operator is ready
 				_, err := utils.Run(exec.Command("kubectl", "apply", "-k", "blueprints/"+b.dir))
 				return err
@@ -384,3 +380,32 @@ var _ = Describe("Flow blueprints", Ordered, Label("blueprints"), func() {
 		})
 	}
 })
+
+// viewEverywhere lets the blueprint's Kubernetes MCP server read every namespace while the spec runs: the
+// fake model calls its tools with an empty namespace, which the blueprint's one-namespace view refuses.
+func viewEverywhere() {
+	_, err := utils.Run(exec.Command("kubectl", "create", "clusterrolebinding", "e2e-kubernetes-mcp-view",
+		"--clusterrole=view", "--serviceaccount=troubleshooting:kubernetes-mcp"))
+	Expect(err).NotTo(HaveOccurred())
+	DeferCleanup(func() {
+		_, _ = utils.Run(exec.Command("kubectl", "delete", "clusterrolebinding", "e2e-kubernetes-mcp-view"))
+	})
+}
+
+// realKubernetesMCP checks the call reached the real Kubernetes MCP server and that the Kubernetes API
+// accepted the server's own credential: the gate sent it no token (agentToken.omit) to pass on.
+func realKubernetesMCP([]string, string) {
+	logs, err := utils.Run(exec.Command("kubectl", "-n", "troubleshooting", "logs", "deployment/kubernetes-mcp", "--tail=500"))
+	Expect(err).NotTo(HaveOccurred())
+	Expect(logs).To(ContainSubstring("session initialized"))
+	Expect(logs).NotTo(Or(ContainSubstring("Authentication failed"), ContainSubstring("Permission denied")), logs)
+	gate, err := utils.Run(exec.Command("kubectl", "-n", "troubleshooting", "logs", "deployment/troubleshooter", "-c", "crewkube-gate"))
+	Expect(err).NotTo(HaveOccurred())
+	var audit struct{ ToolCalls int }
+	for _, line := range strings.Split(gate, "\n") {
+		if strings.Contains(line, `"msg":"audit"`) {
+			Expect(json.Unmarshal([]byte(line), &audit)).To(Succeed())
+		}
+	}
+	Expect(audit.ToolCalls).To(BeNumerically(">", 0), "the agent called the server's tools")
+}

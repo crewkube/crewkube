@@ -157,7 +157,7 @@
 | `spec.tools[].target.service.contract.name` | string | Required. At most 253. |
 | `spec.tools[].target.service.contract.version` | string | Required. |
 | `spec.tools[].target.service.inputSchema` | object | InputSchema is the JSON Schema 2020-12 of the tool's arguments, the request body. Required without contract. |
-| `spec.tools[].target.service.method` | string | Method of the operation. Default POST. One of `POST`, `PUT`, `PATCH`. |
+| `spec.tools[].target.service.method` | string | Method of the operation. Default POST. With GET the arguments are the query string, one parameter per property (strings, numbers, booleans, or arrays of those), and there is no body. One of `GET`, `POST`, `PUT`, `PATCH`. |
 | `spec.tools[].target.service.outputSchema` | object | OutputSchema is the JSON Schema 2020-12 the response must match; a response that does not is a failed call. |
 | `spec.tools[].target.service.path` | string | Path of the operation, such as /orders/lookup. Required. At most 1024. |
 | `spec.tools[].target.service.serviceRef` | object | ServiceRef names the Service and its port. Required. |

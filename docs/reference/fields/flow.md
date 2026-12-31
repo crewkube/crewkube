@@ -31,7 +31,7 @@
 | `spec.steps[].call` | object | Call is one target. |
 | `spec.steps[].call.agent` | string | Agent called; the Flow calls it with its own ServiceAccount (allowedCallers entry flow: &lt;name&gt;). At most 63. |
 | `spec.steps[].call.interface` | string | Interface name. Default ask. |
-| `spec.steps[].call.method` | string | Method of the operation. Default POST. One of `POST`, `PUT`, `PATCH`. |
+| `spec.steps[].call.method` | string | Method of the operation. Default POST. With GET the arguments are the query string, one parameter per property (strings, numbers, booleans, or arrays of those), and there is no body. One of `GET`, `POST`, `PUT`, `PATCH`. |
 | `spec.steps[].call.path` | string | Path of the operation, such as /v1/incidents. At most 1024. |
 | `spec.steps[].call.port` | integer or string | Port of the Service, by number or name. |
 | `spec.steps[].call.service` | string | Service called: the step input is the JSON body, the JSON response its output. At most 63. |
@@ -43,7 +43,7 @@
 | `spec.steps[].evaluate.call` | object | Call is the evaluator; without it, accept is checked over the step's own output. |
 | `spec.steps[].evaluate.call.agent` | string | Agent called; the Flow calls it with its own ServiceAccount (allowedCallers entry flow: &lt;name&gt;). At most 63. |
 | `spec.steps[].evaluate.call.interface` | string | Interface name. Default ask. |
-| `spec.steps[].evaluate.call.method` | string | Method of the operation. Default POST. One of `POST`, `PUT`, `PATCH`. |
+| `spec.steps[].evaluate.call.method` | string | Method of the operation. Default POST. With GET the arguments are the query string, one parameter per property (strings, numbers, booleans, or arrays of those), and there is no body. One of `GET`, `POST`, `PUT`, `PATCH`. |
 | `spec.steps[].evaluate.call.path` | string | Path of the operation, such as /v1/incidents. At most 1024. |
 | `spec.steps[].evaluate.call.port` | integer or string | Port of the Service, by number or name. |
 | `spec.steps[].evaluate.call.service` | string | Service called: the step input is the JSON body, the JSON response its output. At most 63. |
@@ -63,7 +63,7 @@
 | `spec.steps[].route.default` | object | Default is called when no case matches; without it, an unmatched value fails the step (NoRoute). |
 | `spec.steps[].route.default.agent` | string | Agent called; the Flow calls it with its own ServiceAccount (allowedCallers entry flow: &lt;name&gt;). At most 63. |
 | `spec.steps[].route.default.interface` | string | Interface name. Default ask. |
-| `spec.steps[].route.default.method` | string | Method of the operation. Default POST. One of `POST`, `PUT`, `PATCH`. |
+| `spec.steps[].route.default.method` | string | Method of the operation. Default POST. With GET the arguments are the query string, one parameter per property (strings, numbers, booleans, or arrays of those), and there is no body. One of `GET`, `POST`, `PUT`, `PATCH`. |
 | `spec.steps[].route.default.path` | string | Path of the operation, such as /v1/incidents. At most 1024. |
 | `spec.steps[].route.default.port` | integer or string | Port of the Service, by number or name. |
 | `spec.steps[].route.default.service` | string | Service called: the step input is the JSON body, the JSON response its output. At most 63. |

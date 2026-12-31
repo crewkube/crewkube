@@ -43,7 +43,8 @@ type Response struct {
 	Body   []byte
 }
 
-// Send makes one request. A body goes with the idempotency key and asks agents for an async run.
+// Send makes one request. A body goes with the idempotency key and asks agents for an async run; a
+// request without one (a GET) sends neither.
 func Send(ctx context.Context, hc *http.Client, ep Endpoint, method, path, key string, body []byte) (*Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, ep.URL+path, bytes.NewReader(body))
 	if err != nil {
@@ -134,7 +135,15 @@ func CancelAgentRun(ctx context.Context, hc *http.Client, ep Endpoint, id string
 func CallService(ctx context.Context, hc *http.Client, ep Endpoint, c Call, key string) *Result {
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
 	defer cancel()
-	resp, err := Send(ctx, hc, ep, cmp.Or(c.Target.Method, http.MethodPost), c.Target.Path, key, c.Input)
+	method, path, body := cmp.Or(c.Target.Method, http.MethodPost), c.Target.Path, []byte(c.Input)
+	if method == http.MethodGet { // the input is the query, and there is no body
+		q, err := protocol.Query(c.Input)
+		if err != nil {
+			return &Result{Error: protocol.InvalidInput + ": " + err.Error()}
+		}
+		path, body = path+"?"+q, nil
+	}
+	resp, err := Send(ctx, hc, ep, method, path, key, body)
 	if err != nil {
 		return &Result{Error: protocol.ToolFailed + ": " + err.Error()}
 	}

@@ -33,6 +33,7 @@ import (
 
 	crewkubev1beta1 "github.com/crewkube/crewkube/api/v1beta1"
 	"github.com/crewkube/crewkube/internal/gate"
+	"github.com/crewkube/crewkube/internal/protocol"
 	"github.com/crewkube/crewkube/internal/schema"
 )
 
@@ -156,6 +157,11 @@ func (e *effective) addTools(a *crewkubev1beta1.Agent, refs *references) error {
 			if gt.Method == "" {
 				gt.Method = http.MethodPost
 			}
+			if gt.Method == http.MethodGet {
+				if p := protocol.QuerySchemaProblem(gt.InputSchema); p != "" {
+					return &invalidSpec{reasonInvalidSchema, "tool " + t.Name + ": " + p}
+				}
+			}
 			gt.URL = fmt.Sprintf("http://%s.%s.svc:%d%s", svc.Name, a.Namespace, port, target.Path)
 			file := "service-token-" + svc.Name
 			gt.TokenFile = serviceAccountDir + file
@@ -262,9 +268,19 @@ func (e *effective) addToolProviderTool(a *crewkubev1beta1.Agent, t crewkubev1be
 		}
 		return nil
 	}
+	if t := p.Spec.AgentToken; t != nil && t.Omit {
+		return nil // no TokenFile: the gate sends no token
+	}
 	file := "toolprovider-token-" + p.Name
 	e.toolAudiences[file] = "crewkube.com/" + a.Namespace + "/" + p.Name
 	gt.TokenFile = serviceAccountDir + file
+	if t := p.Spec.AgentToken; t != nil {
+		if gt.A2A != nil {
+			gt.A2A.CredentialHeader = t.Header
+		} else {
+			gt.MCP.CredentialHeader = t.Header
+		}
+	}
 	return nil
 }
 

@@ -367,14 +367,24 @@ func (g *Gate) callTarget(ctx context.Context, t *tool, current *run, n int64, a
 	if err != nil {
 		return 0, nil, http.Header{}, fmt.Errorf("no token for the target: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, t.Method, t.URL, bytes.NewReader(args))
+	target, reqBody := t.URL, io.Reader(bytes.NewReader(args))
+	if t.Method == http.MethodGet { // the arguments are the query, and there is no body
+		q, err := protocol.Query(args)
+		if err != nil {
+			return 0, nil, http.Header{}, err
+		}
+		target, reqBody = t.URL+"?"+q, http.NoBody
+	}
+	req, err := http.NewRequestWithContext(ctx, t.Method, target, reqBody)
 	if err != nil {
 		return 0, nil, http.Header{}, err
 	}
 	if t.Peer {
 		req.Header.Set(budgetHeader, current.budget.childHeader(allot, time.Until(current.deadline)))
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if t.Method != http.MethodGet {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set(authorization, "Bearer "+strings.TrimSpace(string(token)))
 	req.Header.Set(callChainHeader, current.chain)
 	current.setUser(req.Header)

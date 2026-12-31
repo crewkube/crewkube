@@ -84,3 +84,8 @@ spec:
     name: kubernetes-mcp
     port: 8080
   path: /mcp
+  # The server sends any Authorization header it gets to the Kubernetes API as the caller's credential,
+  # so the agent's token (for this server, not for the API) must not go there: the server acts with its
+  # own read-only ServiceAccount.
+  agentToken:
+    omit: true

@@ -25,7 +25,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -241,18 +240,9 @@ func (g *Gate) callMCP(ctx context.Context, t *tool, current *run, n int64, args
 // session connects to the server as the agent, runs f, and closes the connection. Each call connects
 // anew, so every request carries the run's headers and the current token or credential.
 func (s *mcpServer) session(ctx context.Context, headers http.Header, f func(*mcp.ClientSession) error) error {
-	secret, err := os.ReadFile(s.tokenFile)
+	h, err := tokenHeaders(headers, s.tokenFile, s.header)
 	if err != nil {
 		return fmt.Errorf("no token for the server: %w", err)
-	}
-	h := headers.Clone()
-	if h == nil {
-		h = http.Header{}
-	}
-	if s.header != "" {
-		h.Set(s.header, strings.TrimSpace(string(secret)))
-	} else {
-		h.Set(authorization, "Bearer "+strings.TrimSpace(string(secret)))
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "crewkube-gate", Version: "v0.2"}, nil)
 	cs, err := client.Connect(ctx, &mcp.StreamableClientTransport{

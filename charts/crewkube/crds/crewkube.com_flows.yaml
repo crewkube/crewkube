@@ -246,8 +246,11 @@ spec:
                           pattern: ^[a-z][a-z0-9-]{0,62}$
                           type: string
                         method:
-                          description: Method of the operation. Default POST.
+                          description: |-
+                            Method of the operation. Default POST. With GET the arguments are the query string, one parameter per
+                            property (strings, numbers, booleans, or arrays of those), and there is no body.
                           enum:
+                          - GET
                           - POST
                           - PUT
                           - PATCH
@@ -315,8 +318,11 @@ spec:
                               pattern: ^[a-z][a-z0-9-]{0,62}$
                               type: string
                             method:
-                              description: Method of the operation. Default POST.
+                              description: |-
+                                Method of the operation. Default POST. With GET the arguments are the query string, one parameter per
+                                property (strings, numbers, booleans, or arrays of those), and there is no body.
                               enum:
+                              - GET
                               - POST
                               - PUT
                               - PATCH
@@ -432,8 +438,11 @@ spec:
                                 pattern: ^[a-z][a-z0-9-]{0,62}$
                                 type: string
                               method:
-                                description: Method of the operation. Default POST.
+                                description: |-
+                                  Method of the operation. Default POST. With GET the arguments are the query string, one parameter per
+                                  property (strings, numbers, booleans, or arrays of those), and there is no body.
                                 enum:
+                                - GET
                                 - POST
                                 - PUT
                                 - PATCH
@@ -482,8 +491,11 @@ spec:
                               pattern: ^[a-z][a-z0-9-]{0,62}$
                               type: string
                             method:
-                              description: Method of the operation. Default POST.
+                              description: |-
+                                Method of the operation. Default POST. With GET the arguments are the query string, one parameter per
+                                property (strings, numbers, booleans, or arrays of those), and there is no body.
                               enum:
+                              - GET
                               - POST
                               - PUT
                               - PATCH

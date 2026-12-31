@@ -54,6 +54,21 @@ func toolRefs() *references {
 	}
 }
 
+func TestGETServiceTools(t *testing.T) {
+	a := toolAgent()
+	a.Spec.Tools = a.Spec.Tools[1:]
+	a.Spec.Tools[0].Target.Service.Method = "GET"
+	e, err := effectiveConfig(a, testProvider(), toolRefs(), "r")
+	if err != nil || e.gate.Tools[0].Method != "GET" {
+		t.Fatalf("a GET with scalar arguments: %v", err)
+	}
+	a.Spec.Tools[0].Target.Service.InputSchema.Raw = []byte(`{"type":"object","properties":{"order":{"type":"object"}}}`)
+	var invalid *invalidSpec
+	if _, err := effectiveConfig(a, testProvider(), toolRefs(), "r"); !errors.As(err, &invalid) || invalid.reason != "InvalidSchema" {
+		t.Errorf("a GET whose argument has no query form: %v", err)
+	}
+}
+
 func TestToolsResolveToTheirTargets(t *testing.T) {
 	a := toolAgent()
 	a.Spec.Limits = &crewkubev1beta1.Limits{Budget: &crewkubev1beta1.Budget{MaxToolCalls: new(int32(5)),
@@ -205,6 +220,19 @@ func TestToolProviderTool(t *testing.T) {
 	if err != nil || string(pinned.gate.Tools[0].InputSchema) != lookupInput {
 		t.Errorf("pinned: %v %s", err, pinned.gate.Tools[0].InputSchema)
 	}
+
+	// agentToken: the token in another header, or none.
+	refs.toolProviders["github"].Spec.AgentToken = &crewkubev1beta1.ToolAgentToken{Header: "Crewkube-Agent-Token"}
+	e, err = effectiveConfig(mcpAgent(false), testProvider(), refs, "r")
+	if tl := e.gate.Tools[0]; err != nil || tl.TokenFile != serviceAccountDir+"toolprovider-token-github" || tl.MCP.CredentialHeader != "Crewkube-Agent-Token" {
+		t.Errorf("token in a header: %v %+v", err, tl)
+	}
+	refs.toolProviders["github"].Spec.AgentToken = &crewkubev1beta1.ToolAgentToken{Omit: true}
+	e, err = effectiveConfig(mcpAgent(false), testProvider(), refs, "r")
+	if tl := e.gate.Tools[0]; err != nil || tl.TokenFile != "" || e.toolAudiences["toolprovider-token-github"] != "" {
+		t.Errorf("no token: %v %+v %v", err, tl, e.toolAudiences)
+	}
+	refs.toolProviders["github"].Spec.AgentToken = nil
 
 	// A credential replaces the token and reaches the gate as a Secret projection.
 	refs.toolProviders["github"].Spec.CredentialRef = &crewkubev1beta1.ToolCredentialRef{Name: "gh", Key: "token", Header: "X-Api-Key"}

@@ -130,7 +130,7 @@ Removing a caller revokes its access as soon as the agent's gate has the new con
 | Target | Fields | Meaning |
 |---|---|---|
 | `agent` | `name`, `interface` (default `ask`), `version` (default `v1`) | An interface of another Agent of the namespace; its input schema is the tool's. The peer must list this agent in the interface's `allowedCallers`. |
-| `service` | `serviceRef {name, port}` (port by number or name), `method` (`POST` default, `PUT`, `PATCH`), `path`, `inputSchema`, `outputSchema`, or `contract {name, version}` instead of the schemas | One HTTP operation of a Service of the namespace; the arguments are its JSON body. A response that does not match `outputSchema` is a failed call. With `contract`, an [InterfaceContract](#interfacecontract) version gives both schemas. |
+| `service` | `serviceRef {name, port}` (port by number or name), `method` (`POST` default, `PUT`, `PATCH`, or `GET`: the arguments become the query string, one parameter per property, which must be a string, number, integer, boolean, or an array of those, else `InvalidSchema`), `path`, `inputSchema`, `outputSchema`, or `contract {name, version}` instead of the schemas | One HTTP operation of a Service of the namespace; the arguments are its JSON body. A response that does not match `outputSchema` is a failed call. With `contract`, an [InterfaceContract](#interfacecontract) version gives both schemas. |
 | `toolProvider` | `name`, `tool`, `inputSchema`, `outputSchema` | One tool of a [ToolProvider](#toolprovider). A pinned `inputSchema` refuses calls while the server's differs. |
 
 The gate makes every tool call with the agent's own token (audience `crewkube.com/<namespace>` for peers, `crewkube.com/<namespace>/<service>` for Services), the call chain, an idempotency key, and the user context. A call chain that comes back to an agent ends the call with `422 CallCycle`.
@@ -213,6 +213,7 @@ One connection to an existing MCP server. Agents use its tools by name with the 
 | `spec.path` | string | Path of the MCP or A2A endpoint with `serviceRef`. Default `/mcp`. |
 | `spec.url` | string | The server's endpoint in another namespace, such as `http://x.tools.svc/mcp`, or outside the cluster, such as `https://mcp.example.com/mcp`. Outside the cluster only `https` is allowed (else `InvalidURL`), and agents reach it through the namespace's [egress gateway](#servers-outside-the-cluster). |
 | `spec.credentialRef` | `{name, key, header}` | A credential sent instead of the agent's token, for servers that cannot verify Kubernetes tokens: by the gate, or for a server outside the cluster by the egress gateway, so it never enters an agent Pod. Sent in `header` unchanged, default `Authorization: Bearer <credential>`. The Secret must list `toolprovider/<name>` in its `crewkube.com/usable-by` annotation; the admission webhook refuses a reference by a user who cannot read the Secret. |
+| `spec.agentToken` | `{header}` or `{omit: true}` | Without `credentialRef`: the agent's token in another header, unchanged, or no token at all. For servers that pass the `Authorization` header on, such as a Kubernetes MCP server that sends it to the API server as its own credential. With `omit` the server cannot tell which agent calls; `access` and NetworkPolicies still limit who reaches it. Not with `credentialRef`, and not for a server outside the cluster (`InvalidURL`). |
 | `spec.access[].agentSelector` | LabelSelector | Which Agents of the namespace may use the server. Default: every Agent. |
 | `status.address` | string | The endpoint as the gates call it. |
 | `status.usedBy` | int | Agents with a tool on this server that `access` admits. |
@@ -635,7 +636,7 @@ Every target admits the Flow by name: the agent's interface lists `flow: inciden
 | `name` | Letters and digits, starting with a lowercase letter: CEL reads `steps.<name>.output`. |
 | `dependsOn` | Steps that end before this one starts. A skipped step counts as ended; a failed step stops the run. |
 | `when` | CEL; false skips the step. |
-| `call` | One target: `agent` (with `interface`, default `ask`, and `version`, default `v1`), or `service` with `port` (number or name), `path`, and `method` (default `POST`). |
+| `call` | One target: `agent` (with `interface`, default `ask`, and `version`, default `v1`), or `service` with `port` (number or name), `path`, and `method` (default `POST`; `PUT`, `PATCH`, or `GET`, which sends the input's properties as query parameters and no body, a step input with an object property fails `InvalidInput`). |
 | `route` | `on` (CEL yielding a string), `cases` (value to target), optional `default`. Exactly one target is called; with no matching case and no default, the step fails (`NoRoute`). |
 | `approval` | `approvers` (Kubernetes `user` or `group` entries) and an optional `timeout` (default: the retention). |
 | `forEach` | CEL yielding a list; the step runs once per item with `item` and `index`. `maxItems` (default 20, at most 50; a longer list fails the step, `TooManyItems`), `maxParallel` (default 5), `continueOnError`. |

@@ -455,7 +455,7 @@ func interfaceConfig(compiler *schema.Compiler, in crewkubev1beta1.Interface) (p
 		InputSchema: compact(in.InputSchema.Raw),
 	}
 	invalid := func(format string, args ...any) error {
-		return &invalidSpec{"InvalidSchema", "interface " + id + ": " + fmt.Sprintf(format, args...)}
+		return &invalidSpec{reasonInvalidSchema, "interface " + id + ": " + fmt.Sprintf(format, args...)}
 	}
 	input, err := compiler.Compile(id+"/input", ic.InputSchema)
 	if err != nil {

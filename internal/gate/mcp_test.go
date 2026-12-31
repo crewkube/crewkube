@@ -162,6 +162,41 @@ func TestMCPToolFailures(t *testing.T) {
 	}
 }
 
+func TestMCPWithoutToken(t *testing.T) {
+	server := fakemcp.New([]fakemcp.Tool{{Name: "lookup"}}, true)
+	srv := httptest.NewServer(server)
+	defer srv.Close()
+	tl := mcpTool(t, srv.URL, "lookup", "")
+	tl.TokenFile = "" // agentToken.omit
+	g := toolGate(t, nil, nil, tl)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	g.Discover(ctx)
+	if got := callCode(t, g, `{"arguments":{}}`); got != "" {
+		t.Fatalf("call: %s", got)
+	}
+	if c := server.Calls(); len(c) != 1 || len(c[0].Audience) != 0 || c[0].Credential != "" {
+		t.Errorf("no token and no credential reach the server: %+v", c)
+	}
+}
+
+func TestTokenHeaders(t *testing.T) {
+	file := tokenFile(t)
+	for _, c := range []struct{ file, header, auth, other string }{
+		{file, "", "Bearer peer-token-value", ""},
+		{file, "Crewkube-Agent-Token", "", "peer-token-value"},
+		{"", "", "", ""},
+	} {
+		h, err := tokenHeaders(http.Header{"Crewkube-Call-Chain": {"shop/a"}}, c.file, c.header)
+		if err != nil || h.Get("Authorization") != c.auth || h.Get("Crewkube-Agent-Token") != c.other || h.Get("Crewkube-Call-Chain") != "shop/a" {
+			t.Errorf("%+v: %v %v", c, h, err)
+		}
+	}
+	if _, err := tokenHeaders(nil, "/no/such/token", ""); err == nil {
+		t.Error("a missing token file is an error")
+	}
+}
+
 func TestMCPCredential(t *testing.T) {
 	server := fakemcp.New([]fakemcp.Tool{{Name: "lookup"}}, true)
 	server.CredentialHeader = "X-Api-Key"

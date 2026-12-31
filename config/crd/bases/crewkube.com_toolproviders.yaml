@@ -121,6 +121,27 @@ spec:
                   type: object
                 maxItems: 16
                 type: array
+              agentToken:
+                description: |-
+                  AgentToken changes how the gate sends the agent's token without credentialRef: in another header, or
+                  not at all, for servers that pass the Authorization header on, such as an MCP server that uses it for
+                  the Kubernetes API. Default: in Authorization, as "Bearer <token>". Not for a server outside the
+                  cluster, which the egress gateway calls with its own credential.
+                properties:
+                  header:
+                    description: Header carries the token unchanged instead of Authorization;
+                      the server can still verify it there.
+                    pattern: ^[A-Za-z0-9-]{1,64}$
+                    type: string
+                  omit:
+                    description: |-
+                      Omit sends no token: the server cannot tell which agent calls it, so only the ToolProvider's
+                      access and the namespace's NetworkPolicies limit who reaches it.
+                    type: boolean
+                type: object
+                x-kubernetes-validations:
+                - message: 'set exactly one of header or omit: true'
+                  rule: has(self.header) != (has(self.omit) && self.omit)
               credentialRef:
                 description: |-
                   CredentialRef is a credential sent instead of the agent's token, for servers that cannot verify
@@ -188,6 +209,9 @@ spec:
               rule: has(self.serviceRef) != has(self.url)
             - message: path goes with serviceRef; a url carries its own path
               rule: '!has(self.path) || has(self.serviceRef)'
+            - message: agentToken changes how the agent's token is sent; with credentialRef
+                no token is sent
+              rule: '!has(self.agentToken) || !has(self.credentialRef)'
           status:
             description: ToolProviderStatus is the observed state of a ToolProvider.
             properties:

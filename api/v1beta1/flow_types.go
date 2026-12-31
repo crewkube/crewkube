@@ -180,9 +180,10 @@ type StepTarget struct {
 	// +optional
 	Port *intstr.IntOrString `json:"port,omitempty"`
 
-	// Method of the operation. Default POST.
+	// Method of the operation. Default POST. With GET the arguments are the query string, one parameter per
+	// property (strings, numbers, booleans, or arrays of those), and there is no body.
 	// +optional
-	// +kubebuilder:validation:Enum=POST;PUT;PATCH
+	// +kubebuilder:validation:Enum=GET;POST;PUT;PATCH
 	Method string `json:"method,omitempty"`
 
 	// Path of the operation, such as /v1/incidents.

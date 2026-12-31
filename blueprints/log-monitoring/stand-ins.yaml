@@ -1,5 +1,5 @@
 # Stand-ins for two services you already have: log-query answers a LogQL query over a time range
-# (in front of Loki), and notifier posts a message to the on-call channel. Replace them with
+# (GET with query and since, as Loki's own API takes them), and notifier posts a message to the on-call channel. Replace them with
 # your own; the agent only needs the two HTTP operations in agent.yaml.
 apiVersion: v1
 kind: ConfigMap
@@ -8,7 +8,7 @@ metadata:
 data:
   query: |
     #!/bin/sh
-    echo "logs queried: $(head -c "${CONTENT_LENGTH:-0}")" >&2
+    echo "logs queried: $QUERY_STRING" >&2
     printf 'Content-Type: application/json\r\n\r\n'
     printf '{"lines":["2026-12-25T09:14:02Z checkout ERROR could not connect to orders-db:5432: connection refused",'
     printf '"2026-12-25T09:14:07Z checkout ERROR could not connect to orders-db:5432: connection refused",'

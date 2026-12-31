@@ -81,7 +81,7 @@ Every target admits the Flow by name: the agent's interface lists `flow: inciden
 | `name` | Letters and digits, starting with a lowercase letter: CEL reads `steps.<name>.output`. |
 | `dependsOn` | Steps that end before this one starts. A skipped step counts as ended; a failed step stops the run. |
 | `when` | CEL; false skips the step. |
-| `call` | One target: `agent` (with `interface`, default `ask`, and `version`, default `v1`), or `service` with `port` (number or name), `path`, and `method` (default `POST`). |
+| `call` | One target: `agent` (with `interface`, default `ask`, and `version`, default `v1`), or `service` with `port` (number or name), `path`, and `method` (default `POST`; `PUT`, `PATCH`, or `GET`, which sends the input's properties as query parameters and no body, a step input with an object property fails `InvalidInput`). |
 | `route` | `on` (CEL yielding a string), `cases` (value to target), optional `default`. Exactly one target is called; with no matching case and no default, the step fails (`NoRoute`). |
 | `approval` | `approvers` (Kubernetes `user` or `group` entries) and an optional `timeout` (default: the retention). |
 | `forEach` | CEL yielding a list; the step runs once per item with `item` and `index`. `maxItems` (default 20, at most 50; a longer list fails the step, `TooManyItems`), `maxParallel` (default 5), `continueOnError`. |

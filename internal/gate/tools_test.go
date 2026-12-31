@@ -143,6 +143,28 @@ func TestToolCallForwardsAsTheAgent(t *testing.T) {
 	}
 }
 
+func TestToolCallGETSendsTheQuery(t *testing.T) {
+	p := &peer{status: http.StatusOK, body: `{"data":[]}`}
+	srv := httptest.NewServer(p)
+	defer srv.Close()
+	query := Tool{Name: "queryLogs", Description: "Query the logs.", URL: srv.URL + "/loki/api/v1/query_range",
+		Method: http.MethodGet, TokenFile: tokenFile(t), InputSchema: json.RawMessage(
+			`{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"}},"required":["query"]}`)}
+	g := toolGate(t, nil, nil, query)
+
+	status, body := invokeTool(t, g, "queryLogs", `{"arguments":{"query":"{app=\"checkout\"}","limit":50}}`)
+	if status != http.StatusOK || body != `{"result":{"data":[]}}`+"\n" {
+		t.Fatalf("got %d %s", status, body)
+	}
+	r := p.seen()[0]
+	if r.Method != http.MethodGet || r.URL.Query().Get("query") != `{app="checkout"}` || r.URL.Query().Get("limit") != "50" {
+		t.Errorf("got %s %s", r.Method, r.URL)
+	}
+	if p.bodies[0] != "" || r.Header.Get("Content-Type") != "" || r.Header.Get("Authorization") != "Bearer peer-token-value" {
+		t.Errorf("a GET has no body and no Content-Type, and still the agent's token: %q %v", p.bodies[0], r.Header)
+	}
+}
+
 func TestToolCallAnswers(t *testing.T) {
 	withOutput := func(tl Tool) Tool {
 		tl.OutputSchema = json.RawMessage(`{"type":"object","required":["status"]}`)

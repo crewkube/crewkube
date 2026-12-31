@@ -646,6 +646,22 @@ var _ = Describe("ToolProviders", func() {
 
 	})
 
+	It("refuses agentToken with credentialRef, with both header and omit, and for a server outside the cluster", func() {
+		ns := newNamespace()
+		p := toolProvider(ns)
+		p.Spec.AgentToken = &crewkubev1beta1.ToolAgentToken{Header: "Crewkube-Agent-Token", Omit: true}
+		Expect(k8sClient.Create(ctx, p.DeepCopy())).NotTo(Succeed())
+		p.Spec.AgentToken = &crewkubev1beta1.ToolAgentToken{}
+		Expect(k8sClient.Create(ctx, p.DeepCopy())).NotTo(Succeed())
+		p.Spec.AgentToken = &crewkubev1beta1.ToolAgentToken{Omit: true}
+		p.Spec.CredentialRef = &crewkubev1beta1.ToolCredentialRef{Name: "gh", Key: "token"}
+		Expect(k8sClient.Create(ctx, p.DeepCopy())).NotTo(Succeed())
+		p.Spec.CredentialRef = nil
+		p.Spec.ServiceRef, p.Spec.URL = nil, "https://mcp.example.com/mcp"
+		Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		Eventually(func() string { return readyReason(status(ns)()) }).Should(Equal("False/InvalidURL"))
+	})
+
 	It("reaches a server outside the cluster through the generated egress gateway, which alone holds its credential", func() {
 		ns := newNamespace()
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())

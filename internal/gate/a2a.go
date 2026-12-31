@@ -72,16 +72,30 @@ func (g *Gate) a2aAgents() map[string]*a2aAgent {
 
 // credentialHeaders are the headers that carry the agent's token or the ToolProvider's credential.
 func (s *a2aAgent) credentialHeaders(headers http.Header) (http.Header, error) {
-	secret, err := os.ReadFile(s.tokenFile)
+	h, err := tokenHeaders(headers, s.tokenFile, s.header)
 	if err != nil {
 		return nil, fmt.Errorf("no token for the agent: %w", err)
 	}
+	return h, nil
+}
+
+// tokenHeaders adds the token or credential in tokenFile to a copy of headers: unchanged in header when
+// one is named, else in Authorization as a bearer token. Without a tokenFile (a ToolProvider with
+// agentToken.omit) it adds nothing.
+func tokenHeaders(headers http.Header, tokenFile, header string) (http.Header, error) {
 	h := headers.Clone()
 	if h == nil {
 		h = http.Header{}
 	}
-	if s.header != "" {
-		h.Set(s.header, strings.TrimSpace(string(secret)))
+	if tokenFile == "" {
+		return h, nil
+	}
+	secret, err := os.ReadFile(tokenFile)
+	if err != nil {
+		return nil, err
+	}
+	if header != "" {
+		h.Set(header, strings.TrimSpace(string(secret)))
 	} else {
 		h.Set(authorization, "Bearer "+strings.TrimSpace(string(secret)))
 	}

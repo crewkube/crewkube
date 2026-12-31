@@ -153,6 +153,9 @@ func (r *ToolProviderReconciler) check(ctx context.Context, p *crewkubev1beta1.T
 				return "", reasonInvalidURL, "a url outside the cluster must use https", nil
 			}
 			address = egressURL(p.Namespace, p.Name)
+			if p.Spec.AgentToken != nil {
+				return "", reasonInvalidURL, "agentToken is for servers in the cluster; the egress gateway calls one outside with credentialRef", nil
+			}
 		}
 	}
 	if ref := p.Spec.CredentialRef; ref != nil {

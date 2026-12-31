@@ -54,6 +54,7 @@ spec:
           serviceRef:
             name: log-query
             port: 80
+          method: GET
           path: /cgi-bin/query
           inputSchema:
             type: object
