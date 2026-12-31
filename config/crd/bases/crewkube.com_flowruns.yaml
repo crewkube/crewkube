@@ -202,6 +202,31 @@ spec:
                         type: string
                       type: array
                       x-kubernetes-list-type: set
+                    runs:
+                      description: |-
+                        Runs are the agent runs the step's calls started, oldest first; on the argo engine they appear
+                        once the step has ended. Their timelines and artifacts are read through the Flow's endpoint.
+                      items:
+                        description: FlowStepRun is an agent run one of a step's calls
+                          started.
+                        properties:
+                          agent:
+                            type: string
+                          id:
+                            description: ID is the run's ID at the agent.
+                            type: string
+                          interface:
+                            type: string
+                          version:
+                            type: string
+                        required:
+                        - agent
+                        - id
+                        - interface
+                        - version
+                        type: object
+                      type: array
+                      x-kubernetes-list-type: atomic
                     startTime:
                       format: date-time
                       type: string

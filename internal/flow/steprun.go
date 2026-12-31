@@ -93,6 +93,9 @@ func RunStep(ctx context.Context, hc *http.Client, cfg *StepConfig, vars map[str
 	for {
 		o, err := Step(ctx, c, &cfg.Step, vars)
 		if err != nil || o.Phase != crewkubev1beta1.StepRunning {
+			c.mu.Lock()
+			o.Runs = slices.Clone(c.runs)
+			c.mu.Unlock()
 			return o, err
 		}
 		if c.tooMany() {
@@ -118,6 +121,7 @@ type stepCaller struct {
 	mu    sync.Mutex
 	calls map[string]*stepCall
 	over  bool
+	runs  []crewkubev1beta1.FlowStepRun // the agent runs started, in order
 }
 
 func (c *stepCaller) tooMany() bool {
@@ -188,6 +192,11 @@ func (c *stepCaller) run(ctx context.Context, te TargetEndpoint, call Call) *Res
 			var err error
 			if id, res, err = StartAgent(ctx, c.hc, ep(), call, key); err == nil && res != nil {
 				return res
+			}
+			if id != "" {
+				c.mu.Lock()
+				c.runs = append(c.runs, RunOf(call.Target, id))
+				c.mu.Unlock()
 			}
 		} else if res, err := ReadAgentRun(ctx, c.hc, ep(), id); err == nil && res != nil {
 			return res

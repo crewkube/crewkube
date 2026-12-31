@@ -67,17 +67,18 @@ type Caller interface {
 
 // Outcome is where a step stands after one pass. Output, Outputs, and Errors are plain JSON values.
 type Outcome struct {
-	Phase     crewkubev1beta1.StepPhase `json:"phase"`
-	Output    any                       `json:"output,omitempty"`
-	Outputs   []any                     `json:"outputs,omitempty"`
-	Errors    []any                     `json:"errors,omitempty"`
-	Case      string                    `json:"case,omitempty"`
-	Items     int32                     `json:"items,omitempty"`
-	Attempts  int32                     `json:"attempts,omitempty"`
-	Accepted  *bool                     `json:"accepted,omitempty"`
-	Revisions []string                  `json:"revisions,omitempty"`
-	Reason    string                    `json:"reason,omitempty"`
-	Message   string                    `json:"message,omitempty"`
+	Phase     crewkubev1beta1.StepPhase     `json:"phase"`
+	Output    any                           `json:"output,omitempty"`
+	Outputs   []any                         `json:"outputs,omitempty"`
+	Errors    []any                         `json:"errors,omitempty"`
+	Case      string                        `json:"case,omitempty"`
+	Items     int32                         `json:"items,omitempty"`
+	Attempts  int32                         `json:"attempts,omitempty"`
+	Accepted  *bool                         `json:"accepted,omitempty"`
+	Revisions []string                      `json:"revisions,omitempty"`
+	Runs      []crewkubev1beta1.FlowStepRun `json:"runs,omitempty"`
+	Reason    string                        `json:"reason,omitempty"`
+	Message   string                        `json:"message,omitempty"`
 }
 
 // Vars returns the step's variables as CEL reads them: steps.<name>.output, .outputs, .errors.

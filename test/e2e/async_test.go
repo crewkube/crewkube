@@ -310,10 +310,15 @@ spec:
 			Expect(kubectl("get", "agentrun", id, "-o", "jsonpath={.metadata.annotations.crewkube\\.com/pod}")).
 				To(HavePrefix("run-"+id), "the run's own Job ran it")
 		}
-		// Concurrency 1: the second Job started after the first ended.
-		ended := kubectl("get", "job", "run-"+first, "-o", "jsonpath={.status.completionTime}")
-		started := kubectl("get", "job", "run-"+second, "-o", "jsonpath={.status.startTime}")
-		Expect(started >= ended).To(BeTrue(), "first ended "+ended+", second started "+started)
+		// Concurrency 1: one Job started after the other ended. Either may go first: runs accepted in the
+		// same second are dispatched by name.
+		times := func(id string) (string, string) {
+			return kubectl("get", "job", "run-"+id, "-o", "jsonpath={.status.startTime}"),
+				kubectl("get", "job", "run-"+id, "-o", "jsonpath={.status.completionTime}")
+		}
+		s1, e1 := times(first)
+		s2, e2 := times(second)
+		Expect(s2 >= e1 || s1 >= e2).To(BeTrue(), fmt.Sprintf("first ran %s to %s, second %s to %s", s1, e1, s2, e2))
 		kubectl("delete", "agent", "batch")
 	})
 

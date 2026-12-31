@@ -100,6 +100,16 @@ func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1beta1.Flow, run *cre
 	}
 	status.Steps = steps
 	status.Outputs = memoName(run)
+	m, err := e.argoStepOutputs(ctx, run, outcomes)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	load := func() error {
+		if m == nil {
+			m, err = e.loadMemo(ctx, run)
+		}
+		return err
+	}
 
 	phase, _, _ := unstructured.NestedString(wf.Object, "status", "phase")
 	msg, _, _ := unstructured.NestedString(wf.Object, "status", "message")
@@ -110,14 +120,10 @@ func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1beta1.Flow, run *cre
 			e.finish(status, crewkubev1beta1.FlowRunFailed, "output: "+err.Error(), now)
 			break
 		}
-		m, err := e.loadMemo(ctx, run)
-		if err != nil {
+		if err := load(); err != nil {
 			return ctrl.Result{}, err
 		}
 		m.data[outputKey], m.dirty = output, true
-		if err := e.saveMemo(ctx, run, m); err != nil {
-			return ctrl.Result{}, err
-		}
 		e.finish(status, crewkubev1beta1.FlowRunSucceeded, "", now)
 	case argoFailed, "Error":
 		failure := "Argo Workflow " + strings.ToLower(phase) + ": " + msg
@@ -134,6 +140,11 @@ func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1beta1.Flow, run *cre
 			status.Phase = crewkubev1beta1.FlowRunAwaitingApproval
 		}
 	}
+	if m != nil {
+		if err := e.saveMemo(ctx, run, m); err != nil { // before the status, as on the built-in engine
+			return ctrl.Result{}, err
+		}
+	}
 	if err := e.writeStatus(ctx, run, status); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -145,6 +156,30 @@ func (e *FlowEngine) argo(ctx context.Context, f *crewkubev1beta1.Flow, run *cre
 	default:
 		return ctrl.Result{RequeueAfter: e.Poll}, nil // the engine does not watch Workflows: Argo is optional
 	}
+}
+
+// argoStepOutputs keeps the output of each step that succeeded since the last pass in the memo, which
+// it reads only then; nil when there is none.
+func (e *FlowEngine) argoStepOutputs(ctx context.Context, run *crewkubev1beta1.FlowRun,
+	outcomes map[string]flow.Outcome) (*memo, error) {
+	before := map[string]crewkubev1beta1.StepPhase{}
+	for _, ss := range run.Status.Steps {
+		before[ss.Name] = ss.Phase
+	}
+	var m *memo
+	for name, o := range outcomes {
+		if o.Phase != crewkubev1beta1.StepSucceeded || before[name] == crewkubev1beta1.StepSucceeded {
+			continue
+		}
+		if m == nil {
+			var err error
+			if m, err = e.loadMemo(ctx, run); err != nil {
+				return nil, err
+			}
+		}
+		m.keepStepOutput(name, o)
+	}
+	return m, nil
 }
 
 // mirror reads the Workflow's nodes into the run's steps, and decides approval steps waiting at a

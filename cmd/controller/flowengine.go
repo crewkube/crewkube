@@ -62,7 +62,7 @@ func runFlowEngine(probeAddr, flowAddr, gateImage string, leaderElect bool) {
 		os.Exit(1)
 	}
 	if err := mgr.Add(&controller.FlowServer{Addr: flowAddr, Client: mgr.GetClient(), Reader: mgr.GetAPIReader(),
-		Verifier: verifier}); err != nil {
+		Verifier: verifier, Engine: engine}); err != nil {
 		log.Error(err, "Failed to add the Flow HTTP endpoint")
 		os.Exit(1)
 	}

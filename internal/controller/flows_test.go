@@ -96,6 +96,20 @@ func newFlowTargets() *flowTargets {
 		t.mu.Unlock()
 		_, _ = w.Write([]byte(`{"published":true}`))
 	})
+	// The relays: a run's timeline answers who asked; an artifact is content, or a signed URL elsewhere.
+	mux.HandleFunc("GET /{host}/v1/runs/{id}/events", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "event: timeline\nid: 1\ndata: {\"run\":%q,\"token\":%q,\"user\":%q,\"after\":%q}\n\n",
+			r.PathValue("id"), r.Header.Get("Authorization"), r.Header.Get("Crewkube-User"), r.Header.Get("Last-Event-ID"))
+	})
+	mux.HandleFunc("GET /{host}/v1/runs/{id}/artifacts/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("name") == "big.tar" {
+			http.Redirect(w, r, "https://store.example/big.tar?signed", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = fmt.Fprintf(w, "%s of %s", r.PathValue("name"), r.PathValue("id"))
+	})
 	t.srv = httptest.NewServer(mux)
 	return t
 }
@@ -221,6 +235,11 @@ var _ = Describe("Flows", func() {
 		Expect(got.Status.Calls).To(Equal(int32(3)))
 		Expect(got.Status.Steps[2].Phase).To(Equal(crewkubev1beta1.StepSucceeded))
 		Expect(got.Status.Steps[2].Revisions).To(Equal([]string{"classify-7"}), "each step records the revision that served it")
+		Expect(got.Status.Steps[2].Runs).To(HaveLen(1), "and the agent runs it started")
+		sr := got.Status.Steps[2].Runs[0]
+		Expect([]string{sr.Agent, sr.Interface, sr.Version}).To(Equal([]string{"classify", "ask", "v1"}))
+		Expect(sr.ID).NotTo(BeEmpty())
+		Expect(got.Status.Steps[3].Runs).To(BeEmpty())
 		Expect(got.Status.Steps[3].Phase).To(Equal(crewkubev1beta1.StepAwaitingApproval))
 		Expect(got.Status.Steps[4].Phase).To(Equal(crewkubev1beta1.StepPending))
 		user, body := flowTargetsServer.seen("classify")
@@ -259,7 +278,9 @@ var _ = Describe("Flows", func() {
 		Expect(outputs.OwnerReferences[0].Name).To(Equal("incident-1"))
 
 		By("serving the Flow over HTTP to its allowed callers")
-		srv := httptest.NewServer((&FlowServer{Client: k8sClient, Reader: k8sClient, Verifier: fakeVerifier{}}).Handler())
+		engine := &FlowEngine{Client: k8sClient, APIReader: k8sClient, Tokens: fakeTokens, URL: flowTargetsServer.url}
+		srv := httptest.NewServer((&FlowServer{Client: k8sClient, Reader: k8sClient, Verifier: fakeVerifier{},
+			Engine: engine}).Handler())
 		defer srv.Close()
 		call := func(method, path, token, user, key string) (int, map[string]any) {
 			req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(`{"id":"INC-8"}`))
@@ -302,6 +323,48 @@ var _ = Describe("Flows", func() {
 		status, view := call("GET", start+"/runs/"+id, api, "", "")
 		Expect(status).To(Equal(http.StatusOK))
 		Expect(view["status"]).To(Equal("AwaitingApproval"))
+		steps := view["steps"].([]any)
+		Expect(steps[2]).To(HaveKeyWithValue("output", map[string]any{"text": "classify: logs: INC-8 / metrics: INC-8"}),
+			"a step's output is there while the run waits")
+		Expect(steps[3]).NotTo(HaveKey("output"))
+
+		By("relaying a step's agent run as the Flow")
+		relay := func(path, lastEvent string) (*http.Response, string) {
+			req, _ := http.NewRequest("GET", srv.URL+start+"/runs/"+id+path, nil)
+			req.Header.Set("Authorization", "Bearer "+api)
+			if lastEvent != "" {
+				req.Header.Set("Last-Event-ID", lastEvent)
+			}
+			client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			resp, err := client.Do(req)
+			Expect(err).NotTo(HaveOccurred())
+			defer func() { _ = resp.Body.Close() }()
+			b, _ := io.ReadAll(resp.Body)
+			return resp, string(b)
+		}
+		classify := runOf(ns, id)().Status.Steps[2].Runs[0].ID
+		resp, events := relay("/steps/classify/events", "3")
+		Expect(resp.StatusCode).To(Equal(http.StatusOK))
+		Expect(resp.Header.Get("Content-Type")).To(Equal("text/event-stream"))
+		Expect(events).To(ContainSubstring(fmt.Sprintf(`"run":%q`, classify)))
+		Expect(events).To(ContainSubstring(`"token":"Bearer `+ns+`/flow-incident/crewkube.com/`+ns+`"`),
+			"the engine reads as the Flow, which started the run")
+		Expect(events).To(ContainSubstring(`"user":"carol"`), "with the run's user, where the agent trusts the Flow with it")
+		Expect(events).To(ContainSubstring(`"after":"3"`))
+		_, events = relay("/steps/logs/events", "")
+		Expect(events).To(ContainSubstring(`"user":""`))
+		resp, body = relay("/steps/classify/artifacts/report.md?run="+classify, "")
+		Expect(resp.StatusCode).To(Equal(http.StatusOK))
+		Expect(body).To(Equal("report.md of " + classify))
+		resp, _ = relay("/steps/classify/artifacts/big.tar", "")
+		Expect(resp.StatusCode).To(Equal(http.StatusFound))
+		Expect(resp.Header.Get("Location")).To(Equal("https://store.example/big.tar?signed"), "the caller follows a signed URL itself")
+		resp, _ = relay("/steps/classify/events?run=other", "")
+		Expect(resp.StatusCode).To(Equal(http.StatusNotFound), "only runs the step started")
+		resp, _ = relay("/steps/approve/events", "")
+		Expect(resp.StatusCode).To(Equal(http.StatusNotFound))
+		Expect(code("GET", start+"/runs/"+id+"/steps/classify/events", "system:serviceaccount:"+ns+":reader|crewkube.com/"+ns, "")).
+			To(Equal(http.StatusNotFound), "and only to the caller that started the run")
 		Expect(code("GET", start+"/runs/"+id, "system:serviceaccount:"+ns+":reader|crewkube.com/"+ns, "")).
 			To(Equal(http.StatusNotFound), "only the caller that started a run reads it")
 
@@ -422,7 +485,8 @@ var _ = Describe("Flows", func() {
 			}).Should(Succeed())
 		}
 		done := func(text string) string {
-			return `{"phase":"Succeeded","output":{"text":"` + text + `"},"revisions":["r1"]}`
+			return `{"phase":"Succeeded","output":{"text":"` + text + `"},"revisions":["r1"],` +
+				`"runs":[{"agent":"` + text + `","interface":"ask","version":"v1","id":"run-` + text + `"}]}`
 		}
 		setNodes("Running", map[string]any{
 			"n0": map[string]any{"displayName": "on-argo", "type": "DAG", "phase": "Running"},
@@ -430,6 +494,12 @@ var _ = Describe("Flows", func() {
 			"n3": node("classify", "Pod", "Succeeded", done("classify")), "n4": node("approve", "Suspend", "Running", "")})
 		Eventually(phaseOf(ns, "on-argo")).Should(Equal(crewkubev1beta1.FlowRunAwaitingApproval))
 		Expect(runOf(ns, "on-argo")().Status.Steps[2].Revisions).To(Equal([]string{"r1"}))
+		Expect(runOf(ns, "on-argo")().Status.Steps[2].Runs).To(Equal([]crewkubev1beta1.FlowStepRun{
+			{Agent: "classify", Interface: "ask", Version: "v1", ID: "run-classify"}}), "the step container's runs")
+		var kept corev1.Secret
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "on-argo-outputs"}, &kept)).To(Succeed())
+		Expect(string(kept.Data[stepKey+"classify"])).To(Equal(`{"output":{"text":"classify"}}`),
+			"each succeeded step's output, while the run waits")
 
 		Eventually(func() error {
 			r := runOf(ns, "on-argo")()

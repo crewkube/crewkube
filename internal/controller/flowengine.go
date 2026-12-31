@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -24,6 +25,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,11 +45,13 @@ import (
 
 // Limits of the built-in engine (0001 §3, Limits of the default engine).
 const (
-	maxFlowCalls      = 200
-	maxFlowOutputs    = 256 << 10
-	defaultRetention  = 7 * 24 * time.Hour
-	outputKey         = "output"
-	flowKey           = "flow" // the Flow spec the run started with
+	maxFlowCalls     = 200
+	maxFlowOutputs   = 256 << 10
+	defaultRetention = 7 * 24 * time.Hour
+	outputKey        = "output"
+	flowKey          = "flow" // the Flow spec the run started with
+	// stepKey prefixes the output of each ended step, read while the run goes on (step names have no '-').
+	stepKey           = "step-"
 	annotationCaller  = "crewkube.com/caller"
 	reasonFlowMissing = "FlowNotFound"
 	fieldDecision     = "decision"
@@ -203,7 +207,9 @@ func (e *FlowEngine) pass(ctx context.Context, c *engineCaller, f *crewkubev1bet
 				return 0
 			}
 		}
+		o.Runs = c.memo.runs(s.Name)
 		applyOutcome(&steps[i], o, now)
+		c.memo.keepStepOutput(s.Name, o)
 		stepVars[s.Name] = o.Vars()
 		if o.Phase == crewkubev1beta1.StepFailed && failure == "" {
 			failure = fmt.Sprintf("step %s: %s: %s", s.Name, o.Reason, o.Message)
@@ -293,7 +299,7 @@ func runOutput(f *crewkubev1beta1.Flow, vars, stepVars map[string]any) ([]byte, 
 
 func applyOutcome(ss *crewkubev1beta1.FlowStepStatus, o flow.Outcome, now time.Time) {
 	ss.Phase, ss.Case, ss.Items, ss.Attempts, ss.Accepted = o.Phase, o.Case, o.Items, o.Attempts, o.Accepted
-	ss.Revisions, ss.Reason, ss.Message = o.Revisions, o.Reason, o.Message
+	ss.Revisions, ss.Runs, ss.Reason, ss.Message = o.Revisions, o.Runs, o.Reason, o.Message
 	if ss.StartTime == nil && o.Phase != crewkubev1beta1.StepSkipped && o.Phase != crewkubev1beta1.StepPending {
 		ss.StartTime = &metav1.Time{Time: now}
 	}
@@ -353,9 +359,10 @@ type memo struct {
 
 // memoEntry is one call: its run ID once an agent accepted it, when it started, and how it ended.
 type memoEntry struct {
-	RunID   string       `json:"runId,omitempty"`
-	Started time.Time    `json:"started"`
-	Result  *flow.Result `json:"result,omitempty"`
+	RunID   string                       `json:"runId,omitempty"`
+	Run     *crewkubev1beta1.FlowStepRun `json:"run,omitempty"`
+	Started time.Time                    `json:"started"`
+	Result  *flow.Result                 `json:"result,omitempty"`
 }
 
 func (m *memo) get(key string) (memoEntry, bool) {
@@ -374,24 +381,69 @@ func (m *memo) set(key string, e memoEntry) {
 }
 
 func (m *memo) calls() int {
-	n := len(m.data)
-	for _, k := range []string{outputKey, flowKey} {
-		if _, ok := m.data[k]; ok {
-			n--
+	n := 0
+	for k := range m.data {
+		if k != outputKey && k != flowKey && !strings.HasPrefix(k, stepKey) {
+			n++
 		}
 	}
 	return n
 }
 
-// size counts step outputs and the run's output, not the Flow kept with them.
+// size counts the calls' results and the run's output, not the Flow kept with them nor the steps'
+// outputs, which repeat the results of their calls.
 func (m *memo) size() int {
 	n := 0
 	for k, v := range m.data {
-		if k != flowKey {
+		if k != flowKey && !strings.HasPrefix(k, stepKey) {
 			n += len(v)
 		}
 	}
 	return n
+}
+
+// runs lists the agent runs a step's calls started, oldest first. Call keys start with the step's name
+// and a dot.
+func (m *memo) runs(step string) []crewkubev1beta1.FlowStepRun {
+	type started struct {
+		at  time.Time
+		key string
+		run crewkubev1beta1.FlowStepRun
+	}
+	var all []started
+	for k := range m.data {
+		if e, ok := m.get(k); ok && e.Run != nil && strings.HasPrefix(k, step+".") {
+			all = append(all, started{e.Started, k, *e.Run})
+		}
+	}
+	slices.SortFunc(all, func(a, b started) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.key, b.key)) })
+	if len(all) == 0 {
+		return nil // as the status reads back, so an unchanged pass writes nothing
+	}
+	runs := make([]crewkubev1beta1.FlowStepRun, 0, len(all))
+	for _, s := range all {
+		runs = append(runs, s.run)
+	}
+	return runs
+}
+
+// stepOutput is what GET answers for a step that succeeded, as CEL reads it.
+type stepOutput struct {
+	Output  any   `json:"output,omitempty"`
+	Outputs []any `json:"outputs,omitempty"`
+	Errors  []any `json:"errors,omitempty"`
+}
+
+// keepStepOutput stores a succeeded step's output, so callers read it while the run goes on.
+func (m *memo) keepStepOutput(step string, o flow.Outcome) {
+	if o.Phase != crewkubev1beta1.StepSucceeded {
+		return
+	}
+	b, err := json.Marshal(stepOutput{o.Output, o.Outputs, o.Errors})
+	if err != nil || bytes.Equal(m.data[stepKey+step], b) {
+		return
+	}
+	m.data[stepKey+step], m.dirty = b, true
 }
 
 // pinFlow keeps a run on the Flow it started with: the first pass stores the spec with the run's
@@ -509,7 +561,15 @@ func (c *engineCaller) agent(ctx context.Context, ep flow.Endpoint, call flow.Ca
 			return nil // unreachable or restarting agents are tried again
 		}
 		m.RunID = id
+		if id != "" {
+			r := flow.RunOf(call.Target, id)
+			m.Run = &r
+		}
 		return res
+	}
+	if m.Run == nil { // runs started before 0.7 have none
+		r := flow.RunOf(call.Target, m.RunID)
+		m.Run = &r
 	}
 	res, _ := flow.ReadAgentRun(ctx, c.engine.HTTP, ep, m.RunID) // read again on the next pass, until the timeout
 	return res

@@ -37,6 +37,23 @@ type Endpoint struct {
 	User  *crewkubev1beta1.FlowRunUser `json:"user,omitempty"`
 }
 
+// SetHeaders sets who calls: the Flow's token, and the run's user where the target trusts the Flow with it.
+func (ep Endpoint) SetHeaders(h http.Header) {
+	h.Set("Authorization", "Bearer "+ep.Token)
+	if u := ep.User; u != nil {
+		h.Set("Crewkube-User", u.Username)
+		if u.Issuer != "" {
+			h.Set("Crewkube-User-Issuer", u.Issuer)
+		}
+	}
+}
+
+// RunOf is the record of an agent run a call to t started.
+func RunOf(t crewkubev1beta1.StepTarget, id string) crewkubev1beta1.FlowStepRun {
+	return crewkubev1beta1.FlowStepRun{Agent: t.Agent, Interface: cmp.Or(t.Interface, "ask"),
+		Version: cmp.Or(t.Version, "v1"), ID: id}
+}
+
 // Response is a target's answer.
 type Response struct {
 	Status int
@@ -50,17 +67,11 @@ func Send(ctx context.Context, hc *http.Client, ep Endpoint, method, path, key s
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+ep.Token)
+	ep.SetHeaders(req.Header)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Idempotency-Key", key)
 		req.Header.Set("Prefer", "respond-async")
-	}
-	if u := ep.User; u != nil {
-		req.Header.Set("Crewkube-User", u.Username)
-		if u.Issuer != "" {
-			req.Header.Set("Crewkube-User-Issuer", u.Issuer)
-		}
 	}
 	resp, err := hc.Do(req)
 	if err != nil {

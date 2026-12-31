@@ -33,4 +33,9 @@
 | `status.steps[].phase` | string | StepPhase is where a step stands. Required. One of `Pending`, `Running`, `AwaitingApproval`, `Succeeded`, `Failed`, `Skipped`. |
 | `status.steps[].reason` | string | Reason a step failed: NoRoute, TooManyItems, NotAccepted, Rejected, ApprovalTimeout, Timeout, CallFailed, InvalidExpression. |
 | `status.steps[].revisions` | list of string | Revisions are the configuration digests of the agent revisions that served the step's calls. |
+| `status.steps[].runs` | list of object | Runs are the agent runs the step's calls started, oldest first; on the argo engine they appear once the step has ended. Their timelines and artifacts are read through the Flow's endpoint. |
+| `status.steps[].runs[].agent` | string | Required. |
+| `status.steps[].runs[].id` | string | ID is the run's ID at the agent. Required. |
+| `status.steps[].runs[].interface` | string | Required. |
+| `status.steps[].runs[].version` | string | Required. |
 | `status.steps[].startTime` | string |  |

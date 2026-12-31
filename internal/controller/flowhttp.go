@@ -24,6 +24,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -50,7 +51,12 @@ type FlowServer struct {
 	Client   client.Client
 	Reader   client.Reader // uncached, for the output Secrets
 	Verifier gate.Verifier // checks signatures; the audience is checked per namespace
+	// Engine calls agents as the Flow, for the step relays.
+	Engine *FlowEngine
 }
+
+// relayClient passes redirects on: an artifact store's signed URL is for the caller, not the engine.
+var relayClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // NeedLeaderElection is false: any replica can create and read runs.
 func (s *FlowServer) NeedLeaderElection() bool { return false }
@@ -73,6 +79,8 @@ func (s *FlowServer) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/namespaces/{namespace}/flows/{flow}", s.start)
 	mux.HandleFunc("GET /v1/namespaces/{namespace}/flows/{flow}/runs/{run}", s.get)
+	mux.HandleFunc("GET /v1/namespaces/{namespace}/flows/{flow}/runs/{run}/steps/{step}/events", s.stepEvents)
+	mux.HandleFunc("GET /v1/namespaces/{namespace}/flows/{flow}/runs/{run}/steps/{step}/artifacts/{name}", s.stepArtifact)
 	mux.HandleFunc("GET /health/ready", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	return mux
 }
@@ -211,21 +219,27 @@ func (s *FlowServer) accepted(w http.ResponseWriter, run *crewkubev1beta1.FlowRu
 	protocol.WriteJSON(w, http.StatusAccepted, map[string]any{"runId": run.Name, "status": phase})
 }
 
-// flowRunView is what GET answers: status, steps without outputs, and the run's output once it succeeded.
+// flowRunView is what GET answers: status, steps with the outputs of those that succeeded, and the
+// run's output once it succeeded.
 type flowRunView struct {
-	RunID  string                           `json:"runId"`
-	Status crewkubev1beta1.FlowRunPhase     `json:"status"`
-	Steps  []crewkubev1beta1.FlowStepStatus `json:"steps,omitempty"`
-	Output json.RawMessage                  `json:"output,omitempty"`
-	Error  string                           `json:"error,omitempty"`
+	RunID  string                       `json:"runId"`
+	Status crewkubev1beta1.FlowRunPhase `json:"status"`
+	Steps  []stepView                   `json:"steps,omitempty"`
+	Output json.RawMessage              `json:"output,omitempty"`
+	Error  string                       `json:"error,omitempty"`
 }
 
-// get answers a run only to the caller that started it; any other run is NotFound.
-func (s *FlowServer) get(w http.ResponseWriter, r *http.Request) {
+type stepView struct {
+	crewkubev1beta1.FlowStepStatus
+	stepOutput
+}
+
+// ownRun reads the run of the request's path for the caller that started it; any other run is NotFound.
+func (s *FlowServer) ownRun(w http.ResponseWriter, r *http.Request) (*crewkubev1beta1.FlowRun, bool) {
 	ctx, ns := r.Context(), r.PathValue("namespace")
 	subject, ok := s.authenticate(w, r, ns)
 	if !ok {
-		return
+		return nil, false
 	}
 	var run crewkubev1beta1.FlowRun
 	err := s.Client.Get(ctx, client.ObjectKey{Namespace: ns, Name: r.PathValue("run")}, &run)
@@ -234,19 +248,118 @@ func (s *FlowServer) get(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		notFoundOr(w, err, "unknown run")
+		return nil, false
+	}
+	return &run, true
+}
+
+// get answers a run with the outputs of its steps that succeeded, also while it goes on.
+func (s *FlowServer) get(w http.ResponseWriter, r *http.Request) {
+	run, ok := s.ownRun(w, r)
+	if !ok {
 		return
 	}
-	view := flowRunView{RunID: run.Name, Status: run.Status.Phase, Steps: run.Status.Steps, Error: run.Status.Error}
+	view := flowRunView{RunID: run.Name, Status: run.Status.Phase, Error: run.Status.Error}
 	if view.Status == "" {
 		view.Status = crewkubev1beta1.FlowRunPending
 	}
-	if view.Status == crewkubev1beta1.FlowRunSucceeded {
+	var data map[string][]byte
+	if view.Status == crewkubev1beta1.FlowRunSucceeded || anyPhase(run.Status.Steps, crewkubev1beta1.StepSucceeded) {
 		var sec corev1.Secret
-		if err := s.Reader.Get(ctx, client.ObjectKey{Namespace: ns, Name: memoName(&run)}, &sec); err == nil {
-			view.Output = sec.Data[outputKey]
+		if err := s.Reader.Get(r.Context(), client.ObjectKey{Namespace: run.Namespace, Name: memoName(run)}, &sec); err == nil {
+			data = sec.Data
 		}
 	}
+	for _, ss := range run.Status.Steps {
+		v := stepView{FlowStepStatus: ss}
+		if raw, ok := data[stepKey+ss.Name]; ok {
+			_ = json.Unmarshal(raw, &v.stepOutput)
+		}
+		view.Steps = append(view.Steps, v)
+	}
+	if view.Status == crewkubev1beta1.FlowRunSucceeded {
+		view.Output = data[outputKey]
+	}
 	protocol.WriteJSON(w, http.StatusOK, view)
+}
+
+// stepEvents relays the timeline of a step's agent run (GET /v1/runs/{id}/events at the agent).
+func (s *FlowServer) stepEvents(w http.ResponseWriter, r *http.Request) {
+	s.relay(w, r, func(id string) string { return "/v1/runs/" + id + "/events" })
+}
+
+// stepArtifact relays an artifact a step's agent run wrote (GET /v1/runs/{id}/artifacts/{name}).
+func (s *FlowServer) stepArtifact(w http.ResponseWriter, r *http.Request) {
+	s.relay(w, r, func(id string) string { return "/v1/runs/" + id + "/artifacts/" + url.PathEscape(r.PathValue("name")) })
+}
+
+// relay reads from the agent that runs one of a step's runs, as the Flow, which started it: the step's
+// last run, or the one the run query parameter names. The agent's answer is passed on as it streams.
+func (s *FlowServer) relay(w http.ResponseWriter, r *http.Request, path func(id string) string) {
+	run, ok := s.ownRun(w, r)
+	if !ok {
+		return
+	}
+	var runs []crewkubev1beta1.FlowStepRun
+	for _, ss := range run.Status.Steps {
+		if ss.Name == r.PathValue("step") {
+			runs = ss.Runs
+		}
+	}
+	if id := r.URL.Query().Get("run"); id != "" {
+		runs = slices.DeleteFunc(slices.Clone(runs), func(sr crewkubev1beta1.FlowStepRun) bool { return sr.ID != id })
+	}
+	if len(runs) == 0 {
+		protocol.WriteProblem(w, http.StatusNotFound, protocol.NotFound, "the step started no such agent run")
+		return
+	}
+	sr := runs[len(runs)-1]
+	target := crewkubev1beta1.StepTarget{Agent: sr.Agent, Interface: sr.Interface, Version: sr.Version}
+	f := &crewkubev1beta1.Flow{}
+	f.Name, f.Namespace = run.Spec.Flow, run.Namespace
+	ep, audience, err := s.Engine.target(r.Context(), f, run, target)
+	if err == nil {
+		ep.Token, err = s.Engine.Tokens(r.Context(), run.Namespace, flowServiceAccount(run.Spec.Flow), audience)
+	}
+	if err != nil {
+		protocol.WriteProblem(w, http.StatusServiceUnavailable, protocol.Internal, "cannot call the agent as the Flow")
+		return
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, ep.URL+path(sr.ID), nil)
+	if err != nil {
+		protocol.WriteProblem(w, http.StatusBadRequest, protocol.InvalidInput, "not a valid artifact name")
+		return
+	}
+	ep.SetHeaders(req.Header)
+	if v := r.Header.Get("Last-Event-ID"); v != "" {
+		req.Header.Set("Last-Event-ID", v)
+	}
+	resp, err := relayClient.Do(req)
+	if err != nil {
+		protocol.WriteProblem(w, http.StatusBadGateway, protocol.Internal, "the agent "+sr.Agent+" did not answer")
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	for _, h := range []string{"Content-Type", "Content-Length", "Content-Disposition", "Cache-Control", "Location", "ETag"} {
+		if v := resp.Header.Get(h); v != "" {
+			w.Header().Set(h, v)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	rc := http.NewResponseController(w)
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			_ = rc.Flush() // events reach the caller as the agent sends them
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 func notFoundOr(w http.ResponseWriter, err error, detail string) {

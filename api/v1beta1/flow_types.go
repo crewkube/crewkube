@@ -499,6 +499,12 @@ type FlowStepStatus struct {
 	// +optional
 	ApprovedBy string `json:"approvedBy,omitempty"`
 
+	// Runs are the agent runs the step's calls started, oldest first; on the argo engine they appear
+	// once the step has ended. Their timelines and artifacts are read through the Flow's endpoint.
+	// +optional
+	// +listType=atomic
+	Runs []FlowStepRun `json:"runs,omitempty"`
+
 	// Reason a step failed: NoRoute, TooManyItems, NotAccepted, Rejected, ApprovalTimeout, Timeout,
 	// CallFailed, InvalidExpression.
 	// +optional
@@ -506,6 +512,18 @@ type FlowStepStatus struct {
 
 	// +optional
 	Message string `json:"message,omitempty"`
+}
+
+// FlowStepRun is an agent run one of a step's calls started.
+type FlowStepRun struct {
+	Agent string `json:"agent"`
+
+	Interface string `json:"interface"`
+
+	Version string `json:"version"`
+
+	// ID is the run's ID at the agent.
+	ID string `json:"id"`
 }
 
 // +kubebuilder:object:root=true

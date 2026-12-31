@@ -109,6 +109,9 @@ func TestRunStep(t *testing.T) {
 	if len(o.Revisions) != 1 || o.Revisions[0] != "r1" {
 		t.Errorf("revisions %v", o.Revisions)
 	}
+	if len(o.Runs) != 3 || o.Runs[0].Agent != "worker" || o.Runs[0].Interface != "ask" || o.Runs[0].ID == "" {
+		t.Errorf("the step's agent runs: %+v", o.Runs)
+	}
 
 	// A service, called once, synchronously; a target without an endpoint is an error, not a call.
 	svc := crewkubev1beta1.StepTarget{Service: "answers", Path: "/v1/services/answer"}

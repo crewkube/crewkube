@@ -618,6 +618,8 @@ spec:
 
 Every target admits the Flow by name: the agent's interface lists `flow: incident` in its `allowedCallers` (`callers` for the default interface). The Flow calls with its own ServiceAccount, `flow-incident`, which the operator creates.
 
+A service step gets a token of that ServiceAccount in `Authorization: Bearer`, with the audience `crewkube.com/<namespace>/<service>`, so a token meant for one service is refused by every other. The service verifies it as a gate does: with a [TokenReview](https://kubernetes.io/docs/reference/kubernetes-api/authentication-resources/token-review-v1/) that names that audience, or against the cluster's token issuer keys, and then checks that the subject is `system:serviceaccount:<namespace>:flow-<flow>`. The run's user comes in `Crewkube-User` and `Crewkube-User-Issuer`, and, except with `GET`, the call's idempotency key in `Idempotency-Key`.
+
 ### Flow fields
 
 | Field | Description |
@@ -680,9 +682,14 @@ curl -X POST "$URL" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: INC-4
 # 202 {"runId":"incident-3f9a0c1e2b","status":"Pending"}
 curl "$URL/runs/incident-3f9a0c1e2b" -H "Authorization: Bearer $TOKEN"
 # 200 {"runId":"…","status":"Succeeded","steps":[…],"output":{…}}
+curl "$URL/runs/incident-3f9a0c1e2b/steps/classify/events" -H "Authorization: Bearer $TOKEN"
+# the timeline of the step's agent run, as server-sent events
+curl -OJ "$URL/runs/incident-3f9a0c1e2b/steps/report/artifacts/report.pdf" -H "Authorization: Bearer $TOKEN"
 ```
 
-`$URL` is the Flow's `status.url`, `http://crewkube-flows.<release namespace>.svc/v1/namespaces/<namespace>/flows/<name>`. A repeated `Idempotency-Key` from the same caller returns the same run. Only the caller that started a run reads it. A caller with `assertsUser` passes a user in `Crewkube-User` and `Crewkube-User-Issuer`; from any other caller a user is refused (403). A namespace has at most 100 unfinished runs started over HTTP (429 beyond). The answer's `output` appears once the run has succeeded.
+`$URL` is the Flow's `status.url`, `http://crewkube-flows.<release namespace>.svc/v1/namespaces/<namespace>/flows/<name>`. A repeated `Idempotency-Key` from the same caller returns the same run. Only the caller that started a run reads it. A caller with `assertsUser` passes a user in `Crewkube-User` and `Crewkube-User-Issuer`; from any other caller a user is refused (403). A namespace has at most 100 unfinished runs started over HTTP (429 beyond). Each step in the answer has the `output` (`outputs` and `errors` for `forEach`) once it has succeeded, also while the run still goes on, so a proposal is visible while its approval waits; the run's `output` appears once the run has succeeded.
+
+The agent runs a step started are read through the Flow, which started them: `…/runs/<run>/steps/<step>/events` relays the [run's timeline](#http-api) and `…/steps/<step>/artifacts/<name>` an artifact the run wrote (a redirect to a signed URL is passed on). Both read the step's last run, or the one `?run=<id>` names from the step's `runs`; `Last-Event-ID` is passed on. The engine calls the agent with the Flow's token and the run's user, so the agent's own checks apply.
 
 ### Approve a step
 
@@ -704,10 +711,10 @@ The Flow reports `Ready` (reasons in [Errors and conditions](#condition-reasons)
 | Field | Description |
 |---|---|
 | `phase` | `Pending` (the Flow is not ready yet), `Running`, `AwaitingApproval`, `Succeeded`, `Failed`. |
-| `steps[]` | Per step: `phase` (`Pending`, `Running`, `AwaitingApproval`, `Succeeded`, `Failed`, `Skipped`), start and completion time, `case` of a route, `items`, `attempts`, `accepted`, `revisions` of the agents that served it, `approvedBy`, and `reason` with `message` when it failed (`NoRoute`, `TooManyItems`, `NotAccepted`, `Rejected`, `ApprovalTimeout`, `CallFailed`, `InvalidExpression`). |
+| `steps[]` | Per step: `phase` (`Pending`, `Running`, `AwaitingApproval`, `Succeeded`, `Failed`, `Skipped`), start and completion time, `case` of a route, `items`, `attempts`, `accepted`, `revisions` of the agents that served it, `runs` (each agent run its calls started: `agent`, `interface`, `version`, `id`, oldest first; on Argo once the step has ended), `approvedBy`, and `reason` with `message` when it failed (`NoRoute`, `TooManyItems`, `NotAccepted`, `Rejected`, `ApprovalTimeout`, `CallFailed`, `InvalidExpression`). |
 | `calls` | Calls made, attempts and retries included. |
 | `flowGeneration` | The generation of the Flow the run started with and keeps running. |
-| `outputs` | The Secret with every call's result and the run's output, owned by the run and readable only by the flow engine. |
+| `outputs` | The Secret with every call's result, each succeeded step's output, and the run's output, owned by the run and readable only by the flow engine. |
 | `error` | The failed step and its reason. `FlowNotFound`, `TooManyCalls`, and `OutputTooLarge` fail the whole run. |
 
 ### The built-in engine

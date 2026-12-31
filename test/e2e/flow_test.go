@@ -100,6 +100,20 @@ var _ = Describe("Flow", Ordered, func() {
 		logsStart := field(run, ".status.steps[0].startTime")()
 		Expect(field(run, ".status.steps[1].startTime")()).To(Equal(logsStart), "logs and metrics start together")
 
+		By("reading the steps' agent runs and outputs while the run waits")
+		Expect(field(run, ".status.steps[2].runs[0].agent")()).To(Equal("incident-classify"))
+		classifyRun := field(run, ".status.steps[2].runs[0].id")()
+		Expect(classifyRun).NotTo(BeEmpty())
+		status, body = curlAs("flow-waiting", "", "-H", "Authorization: Bearer "+callerToken(), "-H", "Crewkube-User: carol",
+			flowURL+"/runs/"+run)
+		Expect(status).To(Equal("200"), body)
+		Expect(body).To(MatchRegexp(`"name":"classify",.*"output":\{"text".*"name":"approve"`), "a finished step's output, before the approval")
+		status, body = curlAs("flow-events", "", "-H", "Authorization: Bearer "+callerToken(), "-H", "Crewkube-User: carol",
+			flowURL+"/runs/"+run+"/steps/classify/events?run="+classifyRun)
+		Expect(status).To(Equal("200"), body)
+		Expect(body).To(And(ContainSubstring("event: timeline"), ContainSubstring("event: result")),
+			"the agent's own timeline, read by the engine as the Flow")
+
 		By("refusing an approver outside the step's approvers, and one naming another user")
 		err := approve("mallory", run, "mallory")
 		Expect(err).To(HaveOccurred())
