@@ -53,6 +53,7 @@ func (f admitFunc) Admits(_ context.Context, namespace, sa, provider string) (bo
 type gatewayEnv struct {
 	url, keyFile string
 	key          *ecdsa.PrivateKey
+	srv          *httptest.Server
 }
 
 // newGatewayEnv serves a gateway for namespace shop with the providers openai (key in a file,
@@ -86,9 +87,9 @@ func newGatewayEnv(t *testing.T, upstream http.Handler) *gatewayEnv {
 		}
 		return ns == "shop" && sa == "triage" && provider == "openai", nil
 	}))
-	srv := httptest.NewServer(g.Handler())
-	t.Cleanup(srv.Close)
-	e.url = srv.URL
+	e.srv = httptest.NewServer(g.Handler())
+	t.Cleanup(e.srv.Close)
+	e.url = e.srv.URL
 	return e
 }
 
@@ -194,6 +195,45 @@ func TestGatewayStreamsUnchanged(t *testing.T) {
 	rest, _ := io.ReadAll(r)
 	if string(rest) != "\ndata: [DONE]\n\n" || resp.Header.Get("Content-Type") != "text/event-stream" {
 		t.Errorf("rest: %q", rest)
+	}
+}
+
+// A rollout of the gateway (its configuration is read only at start) lets a streamed answer finish:
+// the server shuts down only after the call in flight has ended, and the answer arrives whole.
+func TestGatewayShutdownFinishesStreamedAnswers(t *testing.T) {
+	release := make(chan struct{})
+	e := newGatewayEnv(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"delta\":\"Hel\"}\n\n")
+		w.(http.Flusher).Flush()
+		<-release
+		_, _ = io.WriteString(w, "data: {\"delta\":\"lo\"}\n\ndata: [DONE]\n\n")
+	}))
+	req, _ := http.NewRequest(http.MethodPost, e.url+"/providers/openai/chat/completions", strings.NewReader(`{"stream":true}`))
+	req.Header.Set("Authorization", "Bearer "+e.token(t, "system:serviceaccount:shop:triage"))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	r := bufio.NewReader(resp.Body)
+	if first, err := r.ReadString('\n'); err != nil || !strings.Contains(first, "Hel") {
+		t.Fatalf("first event: %q %v", first, err)
+	}
+	stopped := make(chan error, 1)
+	go func() { stopped <- e.srv.Config.Shutdown(context.Background()) }()
+	select {
+	case err := <-stopped:
+		t.Fatalf("the server stopped with a call in flight: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	rest, err := io.ReadAll(r)
+	if err != nil || string(rest) != "\ndata: {\"delta\":\"lo\"}\n\ndata: [DONE]\n\n" {
+		t.Errorf("the answer was cut: %q %v", rest, err)
+	}
+	if err := <-stopped; err != nil {
+		t.Error(err)
 	}
 }
 

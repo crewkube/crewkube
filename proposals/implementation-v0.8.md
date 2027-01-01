@@ -16,13 +16,12 @@ The [development cycle, test levels, and definition of done of v0.1](implementat
 | # | Decision |
 |---|---|
 | D1 | Two parts in one plan (user 2027-01-01): 0.7.1 with items 1–3 and 6 of CrewKubeOps' feedback, v0.8 with items 4 and 5 beside WebGateway |
+| D2 | O1 as recommended (user 2027-01-01): a candidate's gate-served tools take mocks; without one it gets an empty knowledge and memory (searches find nothing, saves are dropped), and the calls are in `run.toolCalls` |
+| D3 | O2 as recommended (user 2027-01-01): the route check counts an option as covered by the two plain `when` forms; an explicit skip case waits for v0.8 if needed |
 
 ## Open decisions
 
-| # | Question | Recommendation |
-|---|---|---|
-| O1 | Step 1: what does an evaluation's candidate do with a gate-served tool (knowledge `<name>_search`, memory `<name>_search/_save/_forget`) that has no mock? | Mocks accept gate-served tools like any other tool. Without a mock, the candidate gets an empty knowledge and memory: a search answers no records, a save is accepted and dropped. So a case never reads or writes live records (as the docs promise), and every such call is in `run.toolCalls` |
-| O2 | Step 2: how does the route check know that a step's `when` skips an option? | Whether any CEL expression excludes an option cannot be decided in general. So the check counts an option as covered when the step's `when` has one of two plain forms over the same decision: `steps.<d>.output.decision != '<option>'` or `!(steps.<d>.output.decision in [...])`; the Flows page shows these forms. An explicit skip case (a case without a target) would be a new field: v0.8 if the two forms are too narrow |
+None (O1 and O2 became D2 and D3).
 
 ## Steps
 
@@ -48,3 +47,7 @@ The [development cycle, test levels, and definition of done of v0.1](implementat
 
 | Step | Result |
 |---|---|
+| 1 | Done 2027-01-01. The candidate's knowledge and memory become mocked tools with the gate's own names, descriptions, and schemas (`gate.KnowledgeToolDefinition`, `gate.MemoryToolDefinitions`, shared with the gate); without a mock they answer as an empty store (`gate.EmptyMemoryAnswer`); `spec.knowledge` and `spec.memory` are dropped from the candidate, so it never reaches a store. Envtest (mocks accepted, empty answers, read-only memory has no save tool, the API server accepts the candidate) and e2e (`Memory isolation and Memory hygiene on PostgreSQL`: an evaluation of `reader` answers from the mock, never from the live `faq` record or alice's memory, and both searches are in `run.toolCalls`) |
+| 2 | Done 2027-01-01. `excludedOptions` in `internal/controller/flows.go` reads the two `when` forms of D3; unit test over both forms and near misses, envtest of CrewKubeOps' shape (Ready without a default; an option neither covered nor excluded is still `InvalidStep`, checked to fail on the old code). The controller's route check had no test before |
+| 3 | Cause not in the gateway's configuration: the gateway reads its file only at start (a change rolls it out), and a rollout lets streamed answers finish (`TestGatewayShutdownFinishesStreamedAnswers`). The two log lines fit a broken connection between the agent's gate and the gateway instead: the gateway's request ended, so its proxy closed the upstream connection ("use of closed network connection"), and the gate read a cut answer ("unexpected EOF"). Likely at the network layer while candidates and their NetworkPolicies come and go (kindnet), not confirmed. Answer to CrewKubeOps: set `retries` on the step; a Flow retries any failed call, `ModelUnavailable` included (Flows concept, corrected: each retry has its own idempotency key) |
+| 4 | Done 2027-01-01: `casesFrom` (read at each run, a change starts no run), the candidate's knowledge and memory on the AgentEvaluation page and in the Evaluation concept, the two `when` forms and `retries` on the Flows page |

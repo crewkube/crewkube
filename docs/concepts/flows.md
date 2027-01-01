@@ -76,7 +76,7 @@ spec:
 - **`dependsOn`** orders steps. Steps without a dependency between them run in parallel.
 - **Expressions** are [CEL](https://kubernetes.io/docs/reference/using-api/cel/) over the flow's input (`flow.input`) and earlier steps' outputs (`steps.<name>.output`). `when`, `on`, `forEach`, `accept`, and `feedback` are plain CEL. In `input`, a value written exactly `"${...}"` is evaluated and keeps its type, so `"${steps.logs.output}"` passes an object; any other value is taken literally.
 - **`approval`** pauses the run until an allowed approver decides.
-- Every step has a timeout and bounded retries. A retried call carries the same idempotency key. Agents deduplicate on it; a service step is safe to retry only if the service does too, otherwise set `retries: 0`.
+- Every step has a timeout and bounded retries: `retries` (default 0) calls again after any failed call, an agent's `ModelUnavailable` included, each time with its own idempotency key. A call the engine sends again after its own restart keeps its key, and agents deduplicate on it. A failed call may still have done its work, so retry a service step only if the service tolerates a repeat.
 - Each step records the agent revision that served it.
 
 ## Patterns
@@ -177,7 +177,7 @@ steps:
       onExhausted: fail                 # or useLast
 ```
 
-- **`route`** calls exactly one target, chosen by `on`. Route on a [decision interface](interfaces.md#decisions), and the cases are checked against its options before any run. Later steps read `steps.answer.output`, whichever agent answered.
+- **`route`** calls exactly one target, chosen by `on`. Route on a [decision interface](interfaces.md#decisions), and the cases are checked against its options before any run: each option needs a case, unless there is a `default` or the step's `when` skips the step for it. The check recognizes two forms of `when`: `steps.classify.output.decision != 'other'` and `!(steps.classify.output.decision in ['other', 'spam'])`. Later steps read `steps.answer.output`, whichever agent answered.
 - **`forEach`** runs the step once per item of a list, with `item` and `index` in the input. A list longer than `maxItems` fails the step instead of being cut short. `steps.work.outputs` holds the results in order. With `continueOnError: true`, a failed item does not stop the others.
 - **`evaluate`** asks a reviewer after each attempt. If `accept` is false, the step runs again with the feedback, at most `maxAttempts` times. Then `onExhausted` decides: `fail` the step, or `useLast` to go on with the last attempt. Without `call`, `accept` checks the step's own output with a rule.
 

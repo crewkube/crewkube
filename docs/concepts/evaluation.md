@@ -26,7 +26,7 @@ Thresholds turn the cases into a verdict: a pass rate, a latency bound, and for 
 
 ## How it runs
 
-The live agent is never called. The operator renders the agent's current revision a second time, as a **candidate** that only the evaluation may call and whose tools all point at mocked answers, so a case never reaches a real system and test calls never mix with production traffic, budgets, or audit lines. A Job calls the candidate once per case, the operator writes the result into the evaluation's status, and the candidate goes away.
+The live agent is never called. The operator renders the agent's current revision a second time, as a **candidate** that only the evaluation may call and whose tools all point at mocked answers, its knowledge and memory included, so a case never reaches a real system and test calls never mix with production traffic, budgets, or audit lines. A Job calls the candidate once per case, the operator writes the result into the evaluation's status, and the candidate goes away.
 
 ```text
 $ kubectl get agentevaluations

@@ -19,7 +19,7 @@ spec:
   target:
     agent: triage
     interface: classify
-  tools:                       # mocked answers; any other tool call fails the case
+  tools:                       # mocked answers; any other tool call fails the case (knowledge and memory answer empty)
     - name: lookup_customer
       output: {"plan": "enterprise", "openTickets": 2}
   cases:
@@ -49,7 +49,7 @@ triage-quality   triage   5          Failed   0.667       ThresholdNotMet   2m
 
 ## How a run works
 
-1. The operator renders the Agent's current revision a second time as a **candidate**: an Agent `<name>-candidate` with one replica, the same model, instructions, skills, guardrails, limits, and labels. Its only caller is the evaluation's ServiceAccount `<name>-eval`. Every tool, peer agents included, points at the run's Job, so a case never reaches a real system. Sessions are off; the candidate serves synchronous calls.
+1. The operator renders the Agent's current revision a second time as a **candidate**: an Agent `<name>-candidate` with one replica, the same model, instructions, skills, guardrails, limits, and labels. Its only caller is the evaluation's ServiceAccount `<name>-eval`. Every tool, peer agents included, points at the run's Job, so a case never reaches a real system. The candidate's knowledge and memory become mocked tools too, with the names and descriptions the model sees (`<name>_search`, and `_save` and `_forget` for a memory it may write): a tool without a mock answers as an empty store, where searches find nothing and saves and deletes are dropped. So a case never reads or writes live records. Sessions are off; the candidate serves synchronous calls.
 2. A Job runs the gate image in evaluate mode. It serves the mocked tools, waits for the candidate (at most 5 minutes), and calls it once per case and repetition, `parallelism` calls at a time.
 3. When the Job ends, the operator writes the counts and metrics into the status, checks the thresholds, and deletes the candidate. The Job's log keeps one JSON line per case with its input, output, and verdict; the status never holds payloads, because outputs may hold user data.
 
@@ -64,7 +64,7 @@ Because the candidate has the Agent's labels, [AgentPolicies](agentpolicy.md), `
 | `spec.target` | `{agent, interface, version}` | The interface evaluated; `interface` defaults to `ask`, `version` to `v1`. |
 | `spec.tools[]` | `{name, output}` | The answer every call of the Agent's tool `name` gets. A call of a tool without a mock answers `404 ToolNotMocked`, and the case fails. |
 | `spec.cases[]` | list, at most 500 | The dataset, inline. |
-| `spec.casesFrom.configMapRef.name` | string | More cases from the key `cases.yaml` of a ConfigMap of the namespace, a YAML list of cases. |
+| `spec.casesFrom.configMapRef.name` | string | More cases from the key `cases.yaml` of a ConfigMap of the namespace, a YAML list of cases. The operator reads it at each run; a change to it starts no run, so new cases count from the next one (the Agent's next revision, or `kubectl crewkube eval run`). |
 | `spec.casesFrom.oci.reference` | string | Instead of a ConfigMap, a dataset from an OCI registry inside the cluster, pinned by digest: `<registry>/<repository>@sha256:<digest>`. The artifact has one tar+gzip layer with `cases.yaml` at its root; the operator fetches it for each run. |
 | `spec.casesFrom.oci.pullSecretRef.name` | string | A `kubernetes.io/dockerconfigjson` Secret whose `crewkube.com/usable-by` annotation lists `agentevaluation/<name>`. |
 | `spec.casesFrom.oci.plainHTTP` | bool | Talk to the registry without TLS. |
