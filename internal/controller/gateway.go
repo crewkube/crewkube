@@ -208,7 +208,8 @@ func gatewayDeployment(namespace, digest string, keys []corev1.VolumeProjection,
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: gatewayLabels(), Annotations: map[string]string{annotationDigest: digest}},
 				Spec: corev1.PodSpec{
-					ServiceAccountName: gatewayName,
+					ServiceAccountName:        gatewayName,
+					TopologySpreadConstraints: spreadOverNodes(gatewayLabels()),
 					// Like an agent Pod: drain delay plus the longest call plus a margin. A longer period also
 					// delays namespace deletion, which waits for Pods first.
 					TerminationGracePeriodSeconds: new(int64(longestRun.Seconds()) + 15),

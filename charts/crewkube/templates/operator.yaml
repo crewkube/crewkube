@@ -27,6 +27,16 @@ spec:
         {{- include "crewkube.selector" . | nindent 8 }}
     spec:
       serviceAccountName: crewkube-controller-manager
+      # Replicas on different nodes when there are several; soft, so one node still takes them all.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "crewkube.selector" . | nindent 14 }}
+          matchLabelKeys:
+            - pod-template-hash
       terminationGracePeriodSeconds: 10
       securityContext:
         runAsNonRoot: true

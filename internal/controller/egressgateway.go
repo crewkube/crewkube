@@ -148,7 +148,8 @@ func egressDeployment(namespace, digest string, keys []corev1.VolumeProjection, 
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: egressLabels(), Annotations: map[string]string{annotationDigest: digest}},
 				Spec: corev1.PodSpec{
-					ServiceAccountName: egressName,
+					ServiceAccountName:        egressName,
+					TopologySpreadConstraints: spreadOverNodes(egressLabels()),
 					// A tool call can wait for an approval up to its run's deadline; the gate retries a
 					// connection the gateway closes, so a short drain is enough.
 					TerminationGracePeriodSeconds: new(int64(60)),

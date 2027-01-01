@@ -209,6 +209,15 @@ spec:
           type: RuntimeDefault
       serviceAccountName: helper
       terminationGracePeriodSeconds: 75
+      topologySpreadConstraints:
+      - labelSelector:
+          matchLabels:
+            crewkube.com/agent: helper
+        matchLabelKeys:
+        - pod-template-hash
+        maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
       volumes:
       - name: gate-token
         projected:

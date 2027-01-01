@@ -11,7 +11,7 @@ What to set before agents serve real traffic. Each section is independent.
 - **NetworkPolicy enforcement.** Agent Pods reach only what their NetworkPolicies allow; without a network plugin that enforces them (Calico, Cilium, kindnet), that boundary does not exist.
 - **High availability.** Install the chart without `--set operator.replicas=1 --set flowEngine.replicas=1`.
 
-The operator and the flow engine run two replicas each, so one can stop, for example in a node drain, without a gap: one replica leads (leader election) and takes over at once, and both serve the admission webhook and the Flow endpoint. A PodDisruptionBudget lets a drain take one at a time.
+The operator and the flow engine run two replicas each, so one can stop, for example in a node drain, without a gap: one replica leads (leader election) and takes over at once, and both serve the admission webhook and the Flow endpoint. A PodDisruptionBudget lets a drain take one at a time. Their replicas, and those of every agent and generated gateway, are spread over the nodes (a soft `topologySpreadConstraints` on `kubernetes.io/hostname`), so one node going away leaves the others serving; on a single node they still all run.
 
 ## Sizing
 

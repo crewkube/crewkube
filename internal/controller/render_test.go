@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -347,5 +348,23 @@ func TestGuardrailsReachTheGate(t *testing.T) {
 	var invalid *invalidSpec
 	if _, err := effectiveConfig(a, testProvider(), nil, "r"); !errors.As(err, &invalid) || invalid.reason != "InvalidGuardrail" {
 		t.Errorf("an invalid rule is refused: %v", err)
+	}
+}
+
+// Replicas spread softly over nodes; in Job mode only the serving replicas count, not the runs' Jobs.
+func TestDeploymentSpreadsOverNodes(t *testing.T) {
+	e, err := effectiveConfig(testAgent(), testProvider(), nil, "ghcr.io/crewkube/runner-nano:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range []bool{false, true} {
+		e.jobMode = job
+		spread := deployment(e, testCluster).Spec.Template.Spec.TopologySpreadConstraints
+		if len(spread) != 1 || spread[0].WhenUnsatisfiable != corev1.ScheduleAnyway || spread[0].TopologyKey != corev1.LabelHostname {
+			t.Fatalf("job mode %v: spread %+v", job, spread)
+		}
+		if got, want := spread[0].LabelSelector.MatchLabels, serviceSelector(e); !maps.Equal(got, want) {
+			t.Errorf("job mode %v: spread counts %v, want the Service's Pods %v", job, got, want)
+		}
 	}
 }

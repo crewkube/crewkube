@@ -184,6 +184,17 @@ spec:
         app.kubernetes.io/name: crewkube
     spec:
       serviceAccountName: crewkube-flow-engine
+      # Replicas on different nodes when there are several; soft, so one node still takes them all.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              control-plane: flow-engine
+              app.kubernetes.io/name: crewkube
+          matchLabelKeys:
+            - pod-template-hash
       terminationGracePeriodSeconds: 10
       securityContext:
         runAsNonRoot: true

@@ -216,6 +216,17 @@ func restrictedPod() *corev1.PodSecurityContext {
 	}
 }
 
+// spreadOverNodes asks the scheduler to put a Deployment's replicas on different nodes, so a node drain
+// or failure leaves some running; soft, so a single-node cluster still schedules them all. Counted per
+// revision (pod-template-hash), so a rollout's new Pods spread among themselves.
+func spreadOverNodes(selector map[string]string) []corev1.TopologySpreadConstraint {
+	return []corev1.TopologySpreadConstraint{{
+		MaxSkew: 1, TopologyKey: corev1.LabelHostname, WhenUnsatisfiable: corev1.ScheduleAnyway,
+		LabelSelector:  &metav1.LabelSelector{MatchLabels: selector},
+		MatchLabelKeys: []string{appsv1.DefaultDeploymentUniqueLabelKey},
+	}}
+}
+
 func deployment(e *effective, c cluster) *appsv1.Deployment {
 	var replicas *int32 // left out, so server-side apply leaves it to whoever scales the Deployment
 	if e.replicasSet {
@@ -229,6 +240,7 @@ func deployment(e *effective, c cluster) *appsv1.Deployment {
 		pod.Containers[0].Args = []string{"-accept-only"}
 		template.Labels[labelServing] = labelTrue
 	}
+	template.Spec.TopologySpreadConstraints = spreadOverNodes(serviceSelector(e))
 	return &appsv1.Deployment{
 		APIVersion: appsAPI, Kind: kindDeployment,
 		ObjectMeta: objectMeta(e, e.name),
