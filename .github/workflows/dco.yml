@@ -13,7 +13,7 @@ concurrency:
 jobs:
   signoff:
     name: Sign-off on every commit
-    runs-on: self-hosted # shortcut: the organization's own runner while GitHub-hosted minutes are unpaid
+    runs-on: ubuntu-latest # a pull request's code may come from a fork: never the organization's own runner
     permissions:
       contents: read
     steps:

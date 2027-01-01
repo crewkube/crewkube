@@ -10,13 +10,8 @@ on:
       - "**/*.md"
       - "zensical.toml"
       - ".github/workflows/docs.yml"
+  # Every pull request, with no path filter: the main ruleset requires the verify job.
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "proposals/**"
-      - "**/*.md"
-      - "zensical.toml"
-      - ".github/workflows/docs.yml"
   # The end-to-end tests run every night on main and when started by hand (Actions > CI > Run
   # workflow): each run takes about 110 runner minutes, and every change is tested locally with
   # make e2e before it is pushed.
@@ -33,7 +28,8 @@ concurrency:
 jobs:
   verify:
     name: Lint, test, vulnerabilities, generated files
-    runs-on: self-hosted # shortcut: the organization's own runner while GitHub-hosted minutes are unpaid
+    # A pull request's code may come from a fork: it never runs on the organization's own runner.
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'self-hosted' }}
     permissions:
       contents: read
     steps:

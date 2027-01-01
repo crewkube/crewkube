@@ -1,0 +1,8 @@
+# Every change needs the maintainer's review (the main ruleset requires code owner review).
+# Keep the sensitive paths listed on their own when more owners join: they run on CI and in releases.
+*              @kobdani
+/.github/      @kobdani
+/Makefile      @kobdani
+/hack/         @kobdani
+/charts/       @kobdani
+/runners/      @kobdani

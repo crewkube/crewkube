@@ -61,6 +61,8 @@ git commit -s -m "Gate: refuse trailing JSON"
 
 A check on every pull request lists the commits without their author's sign-off; `git rebase --signoff main` adds it to all of them. No separate contributor license agreement is needed.
 
+A pull request merges once the checks pass and a maintainer has approved it; it is squashed into one commit. A first-time contributor's checks start after a maintainer has looked at the change.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the [Apache License 2.0](https://github.com/crewkube/crewkube/blob/main/LICENSE). The [NOTICE](https://github.com/crewkube/crewkube/blob/main/NOTICE) file names the copyright holder; keep it with every copy you distribute. CrewKube and the CrewKube logo are trademarks of Expava GmbH: you may name the project to describe your use of it, but not use the name or logo for your own product.
