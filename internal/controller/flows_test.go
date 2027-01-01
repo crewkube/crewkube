@@ -28,6 +28,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	. "github.com/onsi/ginkgo/v2"
@@ -460,8 +461,10 @@ var _ = Describe("Flows", func() {
 		Expect(fmt.Sprint(wf.Object["spec"])).To(ContainSubstring("crewkube.com/" + ns + "/status-page"))
 
 		By("playing Argo's controller")
+		// A minute ago, not a fixed date: approval timeouts and run retention count from it.
+		started := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
 		node := func(name, kind, phase, result string) map[string]any {
-			n := map[string]any{"displayName": name, "type": kind, "phase": phase, "startedAt": "2026-12-25T10:00:00Z"}
+			n := map[string]any{"displayName": name, "type": kind, "phase": phase, "startedAt": started}
 			if result != "" {
 				n["outputs"] = map[string]any{"parameters": []any{map[string]any{"name": "result", "value": result}}}
 			}
