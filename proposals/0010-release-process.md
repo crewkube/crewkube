@@ -59,7 +59,7 @@ The docs workflow (`.github/workflows/docs.yml`, `hack/publish_docs.py`) publish
 - A release tag `vX.Y.Z` publishes its docs as `X.Y`, under `crewkube.com/X.Y/`. The newest release is also served at the root, built without a version, so every existing URL keeps working; older releases stay under their folder. A patch tag replaces its minor's docs.
 - `main` is published as `MAIN_DOCS_VERSION`: `0.6` for now (the docs work after the v0.6.0 tag belongs to v0.6), `dev` (`crewkube.com/dev/`, never the root) from the first docs change that describes the next release on. Switching it to `dev` is part of that change.
 - `versions.json` at the root lists the versions for the selector in the header: releases newest first, the newest aliased `latest`, `dev` last.
-- Republishing an old release: `gh workflow run docs.yml -f ref=vX.Y.Z`. Not for `v0.6.0`: its tag predates the docs work, so `0.6` comes from `main`.
+- Republishing an old release: `gh workflow run docs.yml -f ref=vX.Y.Z`. Taking an older release off the site: `gh workflow run docs.yml -f remove=X.Y` (the newest release cannot be removed). The public start is v0.7.0: the 0.6 docs and images were removed on 2027-01-01.
 
 ## 5. Proposed additions
 

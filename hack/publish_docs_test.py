@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from publish_docs import publish
+from publish_docs import publish, remove
 
 
 def build(root, name, marker):
@@ -53,6 +53,24 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(json.loads(self.read("versions.json")), [
             {"version": "0.7", "title": "0.7", "aliases": ["latest"]},
             {"version": "0.6", "title": "0.6", "aliases": []},
+            {"version": "dev", "title": "dev (main)", "aliases": []},
+        ])
+
+    def test_remove_an_older_release(self):
+        publish(self.web, "0.6", build(self.dir, "v6", "six /0.6/"), build(self.dir, "r6", "six root"))
+        publish(self.web, "0.7", build(self.dir, "v7", "seven /0.7/"), build(self.dir, "r7", "seven root"))
+        publish(self.web, "dev", build(self.dir, "vd", "main /dev/"), build(self.dir, "rd", "main root"))
+        with self.assertRaises(SystemExit, msg="the newest release serves the root"):
+            remove(self.web, "0.7")
+        for bad in ("dev", "0.5", "../x"):
+            with self.assertRaises(SystemExit):
+                remove(self.web, bad)
+        remove(self.web, "0.6")
+        self.assertFalse((self.web / "0.6").exists())
+        self.assertEqual(self.read("index.html"), "seven root")
+        self.assertEqual(self.read("dev", "index.html"), "main /dev/")
+        self.assertEqual(json.loads(self.read("versions.json")), [
+            {"version": "0.7", "title": "0.7", "aliases": ["latest"]},
             {"version": "dev", "title": "dev (main)", "aliases": []},
         ])
 

@@ -3,17 +3,21 @@
 
 Layout of crewkube.com:
   /            the newest release (built without a version, so its URLs stay as they are)
-  /<X.Y>/      every release, one folder each (0.6, 0.7, ...)
+  /<X.Y>/      every release, one folder each (0.7, 0.8, ...)
   /dev/        main, once main has moved past the newest release
   /versions.json  the list the version selector reads
   /<app>/      an app on CrewKube (such as crewkubeops), the same layout inside, published by the
                app's own pipeline; a folder with its own versions.json belongs to an app
 
     publish_docs.py WEBSITE VERSION VERSIONED_BUILD ROOT_BUILD [APP]
+    publish_docs.py --remove WEBSITE VERSION
+
 
 VERSION is X.Y or dev. VERSIONED_BUILD goes to /[APP/]VERSION/; ROOT_BUILD replaces /[APP/] only
 when VERSION is the newest release, or dev while there is no release yet (an app before its first
-release); it is ignored for dev after a release and for older releases. Each pipeline
+release); it is ignored for dev after a release and for older releases. --remove takes an older release (X.Y)
+off the site: its folder and its entry in versions.json; the newest release serves the root and
+stays. Each pipeline
 changes only its own folder: CrewKube's never touches an app's folder, an app's never anything else.
 """
 import json
@@ -78,7 +82,28 @@ def publish(website, version, versioned, root, app=""):
     return entries
 
 
+def remove(website, version):
+    if not RELEASE.match(version):
+        raise SystemExit(f"not a release: {version!r} (want X.Y)")
+    website = Path(website)
+    path = website / "versions.json"
+    entries = json.loads(path.read_text()) if path.exists() else []
+    releases = [e["version"] for e in entries if RELEASE.match(e["version"])]
+    if version not in releases:
+        raise SystemExit(f"{version} is not on the site")
+    if version == releases[0]:
+        raise SystemExit(f"{version} is the newest release, which serves the root; publish a newer one first")
+    shutil.rmtree(website / version, ignore_errors=True)
+    entries = [e for e in entries if e["version"] != version]
+    path.write_text(json.dumps(entries, indent=2) + "\n")
+    return entries
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--remove":
+        for e in remove(*sys.argv[2:]):
+            print(e["version"], *e["aliases"])
+        raise SystemExit(0)
     if len(sys.argv) not in (5, 6):
         raise SystemExit(__doc__)
     for e in publish(*sys.argv[1:]):

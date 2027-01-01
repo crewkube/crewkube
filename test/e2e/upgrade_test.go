@@ -32,16 +32,12 @@ import (
 )
 
 // upgradeFrom is the published release make upgrade-test starts from (E2E_UPGRADE_FROM, such as
-// 0.6.0); the suite then installs that chart from ghcr.io instead of the one in the working tree.
+// 0.7.0); the suite then installs that chart from ghcr.io instead of the one in the working tree.
 var upgradeFrom = strings.TrimPrefix(os.Getenv("E2E_UPGRADE_FROM"), "v")
 
 // installPublished installs the published chart of upgradeFrom, with its own images from ghcr.io.
 func installPublished() error {
-	runner := "runner-nano"
-	if v := strings.Split(upgradeFrom, "."); len(v) > 1 && v[0] == "0" && len(v[1]) == 1 && v[1] <= "6" {
-		runner = "runner" // releases up to 0.6 named nano's image runner
-	}
-	for _, name := range []string{"operator", "gate", runner} {
+	for _, name := range []string{"operator", "gate", "runner-nano"} {
 		loadFromHost("ghcr.io/crewkube/" + name + ":" + upgradeFrom)
 	}
 	_, err := utils.Run(exec.Command("helm", "install", "crewkube", "oci://ghcr.io/crewkube/charts/crewkube",

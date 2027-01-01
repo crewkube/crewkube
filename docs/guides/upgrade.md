@@ -18,7 +18,7 @@ Enter the version to upgrade to; every command on this page follows it, so you c
 ```sh
 helm list --namespace crewkube-system
 # NAME      NAMESPACE        REVISION  STATUS    CHART           APP VERSION
-# crewkube  crewkube-system  1         deployed  crewkube-0.6.0  0.6.0
+# crewkube  crewkube-system  1         deployed  crewkube-0.7.0  0.7.0
 kubectl get agents --all-namespaces
 ```
 
@@ -45,7 +45,7 @@ helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.7.0 \
 kubectl -n crewkube-system rollout status deployment/crewkube-controller-manager
 ```
 
-The new operator then rolls out every agent, one Pod at a time, onto the gate and runner images of its version: gate and runner must speak the same runtime contract. From 0.7 the built-in runner's image is `ghcr.io/crewkube/runner-nano` (up to 0.6 `ghcr.io/crewkube/runner`): if you mirror the images, mirror the new name before you upgrade. Calls in flight finish during each Pod's drain. Watch it:
+The new operator then rolls out every agent, one Pod at a time, onto the gate and runner images of its version: gate and runner must speak the same runtime contract. Calls in flight finish during each Pod's drain. Watch it:
 
 ```sh
 kubectl get agents --all-namespaces --watch

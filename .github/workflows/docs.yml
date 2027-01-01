@@ -29,6 +29,9 @@ on:
       ref:
         description: A release tag to publish again (vX.Y.Z); empty publishes main
         required: false
+      remove:
+        description: An older release to take off the site (X.Y); nothing is built or published
+        required: false
 
 permissions:
   contents: read
@@ -43,7 +46,36 @@ env:
   MAIN_DOCS_VERSION: "dev"
 
 jobs:
+  remove:
+    if: inputs.remove != ''
+    runs-on: self-hosted # shortcut: the organization's own runner while GitHub-hosted minutes are unpaid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: crewkube/website
+          ssh-key: ${{ secrets.WEBSITE_DEPLOY_KEY }}
+          path: website
+      - name: Remove the version from crewkube.com
+        env:
+          VERSION: ${{ inputs.remove }}
+        run: |
+          python3 hack/publish_docs.py --remove website "$VERSION"
+          cd website
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -m "Remove docs $VERSION"
+          for attempt in 1 2 3 4 5; do
+            git push && exit 0
+            sleep $((attempt * 5))
+            git pull --rebase
+          done
+          exit 1
+
   publish:
+    if: inputs.remove == ''
     runs-on: self-hosted # shortcut: the organization's own runner while GitHub-hosted minutes are unpaid
     steps:
       # setup-envtest leaves its binaries read-only; jobs share this workspace on the self-hosted runner.
