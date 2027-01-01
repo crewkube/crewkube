@@ -44,6 +44,29 @@ The **CrewKube gate**, a sidecar in every agent Pod, enforces caller authorizati
 | Tenants | One namespace per tenant, no references across namespaces, quotas per namespace. Session, memory, and run stores are partitioned per namespace. Each gate using the Kubernetes run store has namespace-wide RBAC for AgentRun records and payloads. HTTP owner checks apply to callers using the gate API. |
 | Secrets and telemetry | Secret values stay out of resources, status, and logs. Prompts, tool payloads, and usernames stay out of default telemetry. |
 
+## How it is tested
+
+Each guarantee has an end-to-end test that runs on a real cluster ([kind](https://kind.sigs.k8s.io/)) before every release, with an attacker's request where there is one: a caller not on the list, a runner calling the model around the gate, a forged user token. The network specs run on two NetworkPolicy engines, kindnet and [Calico](https://docs.tigera.io/calico/latest/about/) (`make e2e-calico`), so the result does not depend on one implementation.
+
+| Guarantee | Enforced by | Proved by |
+|---|---|---|
+| Callers reach only the gate | The gate owns the Service port; the runner and the gate's internal port listen on loopback; an ingress NetworkPolicy | [Internal demo: keeps the runner and the gate's internal port inside the Pod](https://github.com/crewkube/crewkube/blob/main/test/e2e/agent_test.go) |
+| Only listed callers get in | The gate checks the token's audience and the interface's `allowedCallers` | [Internal demo: refuses callers that are not allowed](https://github.com/crewkube/crewkube/blob/main/test/e2e/agent_test.go) |
+| Removing a caller revokes its access | The operator rolls out the new configuration; the old replicas stop | [Lifecycle: Authorization: removing a caller revokes its access, with no change to the caller](https://github.com/crewkube/crewkube/blob/main/test/e2e/acceptance_test.go) |
+| A runner holds no model key | The key is only in the model gateway, which admits only gate tokens of Agents its provider allows | [Model gateway: refuses a call without a gate token of an Agent its provider admits](https://github.com/crewkube/crewkube/blob/main/test/e2e/gateway_test.go) |
+| A Secret is used only where its owner allows | The `crewkube.com/usable-by` annotation; the admission webhook checks that the author can read the Secret | [Model gateway: uses a Secret only if its usable-by annotation allows the provider; refuses a direct apply by a user who cannot read the referenced Secret](https://github.com/crewkube/crewkube/blob/main/test/e2e/gateway_test.go) |
+| Agent Pods reach only their declared destinations | Default-deny egress NetworkPolicies, generated per Agent | [Test cluster: enforces NetworkPolicies](https://github.com/crewkube/crewkube/blob/main/test/e2e/networkpolicy_test.go) |
+| Outside the cluster only through the egress gateway | The egress gateway, the only workload with HTTPS to the internet besides the model gateway; it holds the tool's credential | [Egress: reaches a tool server outside the cluster only through the egress gateway, with a credential the agent Pod never holds](https://github.com/crewkube/crewkube/blob/main/test/e2e/egress_test.go) |
+| Provider-run tools only when the Agent lists them | The gate refuses model requests that carry a tool the Agent did not list in `model.serverTools` | [Provider-run tools](https://github.com/crewkube/crewkube/blob/main/test/e2e/servertools_test.go) |
+| Only trusted callers assert a user | The gate takes `Crewkube-User` only from callers with `assertsUser`, and passes it on unchanged | [ToolProvider: User context: only trusted callers assert a user, a required one is enforced, and it reaches peers and MCP tools](https://github.com/crewkube/crewkube/blob/main/test/e2e/toolprovider_test.go) |
+| A verified user cannot be forged | The gate verifies the user's OIDC token against the issuer's keys | [Verified user: the gate takes the user from a token it verified; forged, expired, or missing tokens are refused](https://github.com/crewkube/crewkube/blob/main/test/e2e/verified_test.go) |
+| Callers outside the cluster need the right audience and group | The gate verifies the issuer's token, its audience, and the caller's group | [MCP adapter: Outside callers: a token of another audience is refused, another group sees no tools](https://github.com/crewkube/crewkube/blob/main/test/e2e/mcpadapter_test.go) |
+| A namespace's store reaches no other namespace | Store credentials limited to the namespace's key prefix; the operator checks it | [StateStore: Store partitioning: the namespace's store credential reaches no other namespace's sessions](https://github.com/crewkube/crewkube/blob/main/test/e2e/statestore_test.go) |
+| Guardrails apply whatever the runner does | The gate checks input before and output after the runner | [Guardrails: the gate redacts and blocks input, and blocks output, for any runner](https://github.com/crewkube/crewkube/blob/main/test/e2e/guardrails_test.go) |
+| Every workload runs under the `restricted` Pod Security level | Pod hardening in every generated Pod template | [After every spec, each Pod template CrewKube generated is dry-run created in a namespace that enforces `restricted`](https://github.com/crewkube/crewkube/blob/main/test/e2e/podsecurity_test.go) |
+
+Run them yourself with `make e2e` ([Contributing](../community/contributing.md)); `make e2e E2E_FOCUS='Internal demo|Test cluster'` runs one group.
+
 ## Runner trust
 
 | Runner | Isolation |

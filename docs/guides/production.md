@@ -15,17 +15,17 @@ The operator and the flow engine run two replicas each, so one can stop, for exa
 
 ## Sizing
 
-Measured on one kind node with the benchmark in `test/bench/` (`make bench`), with a fake model so only CrewKube's own cost shows:
+Measured with the benchmark in `test/bench/` (`make bench`) on one kind node, with a fake model so only CrewKube's own cost shows; the [Benchmarks](../reference/benchmarks.md) page has the method, the machine, and all results:
 
 | Measure | Result |
 |---|---|
-| Latency a call adds over calling the model directly | 3–4 ms at p50 with 10 agents (one call at a time), 4 ms with 100 agents |
-| Gate per agent Pod | 8 MiB memory, about 1m CPU idle |
-| Built-in runner per agent Pod | 4 MiB memory, about 1m CPU idle |
-| Time to Ready | 10 agents in 13 s, 100 agents in 52 s, 1,000 agents in about 6 minutes |
-| Operator with 1,000 agents in one namespace | 180 MiB memory at its peak (the chart's limit is 512Mi), 9,000 generated objects |
+| Latency a call adds over calling the model directly | about 2.5 ms at p50 with 10 agents (one call at a time), about 4 ms with 100 agents |
+| Gate per agent Pod | 8–10 MiB memory, about 1m CPU idle |
+| Built-in runner per agent Pod | 4–6 MiB memory, about 1m CPU idle |
+| Time to Ready | 10 agents in 7 s, 100 agents in 52 s, 1,000 agents in about 6 minutes |
+| Operator with 1,000 agents in one namespace | 171 MiB memory at its peak (the chart's limit is 512Mi), 9,000 generated objects |
 
-Raise `operator.resources.limits.memory` for a cluster with a few thousand agents. The operator reconciles one Agent at a time: with 1,000 Agents, a change to one of them took about a minute to apply while the operator was still catching up.
+Raise `operator.resources.limits.memory` for a cluster with a few thousand agents. The operator reconciles one Agent at a time: with 1,000 Agents, a change to one of them took 37 s to apply while the operator was still catching up.
 
 ## Limits and scaling
 

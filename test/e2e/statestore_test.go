@@ -340,6 +340,49 @@ spec:
 		Expect(string(out)).To(MatchRegexp(id + ` +Succeeded +ask/v1`))
 	})
 
+	It("PostgreSQL outage: while PostgreSQL is down, run calls fail fast with 503; then they recover, with the stored runs", func() {
+		const url = "http://pgasync/v1/interfaces/ask/v1"
+		before := startRun("pg-outage-before", url)
+		Eventually(func() string {
+			_, run := readRun("pg-outage-read", "pgasync", "caller", before)
+			return run.Status
+		}, "2m", "3s").Should(Equal("Succeeded"))
+		agentPods := func() string {
+			return kubectl("get", "pods", "-l", "crewkube.com/agent=pgasync", "--sort-by=.metadata.uid", "-o",
+				`jsonpath={range .items[*]}{.metadata.uid} {.status.containerStatuses[*].restartCount}{"\n"}{end}`)
+		}
+		pods := agentPods()
+		kubectl("scale", "deployment/postgres", "--replicas=0")
+		DeferCleanup(func() {
+			kubectl("scale", "deployment/postgres", "--replicas=1")
+			kubectl("rollout", "status", "deployment/postgres", "--timeout=3m")
+		})
+		Eventually(func() string { return kubectl("get", "pods", "-l", "app=postgres", "-o", "name") }, "2m", "2s").Should(BeEmpty())
+
+		started := time.Now()
+		status, body := curlAs("pg-outage-start", "", "-H", "Authorization: Bearer "+callerToken(), "-H", "Prefer: respond-async",
+			"-H", "Content-Type: application/json", "-d", `{"prompt":"Say hello"}`, url)
+		Expect(status).To(Equal("503"), body)
+		Expect(body).To(ContainSubstring("the run store is unavailable"))
+		status, _ = readRun("pg-outage-get", "pgasync", "caller", before)
+		Expect(status).To(Equal("503"), "reading a run needs the store too")
+		Expect(time.Since(started)).To(BeNumerically("<", time.Minute), "a down store fails the calls, they do not hang")
+
+		By("bringing PostgreSQL back on its volume: the stored run is there, and no agent restarts")
+		kubectl("scale", "deployment/postgres", "--replicas=1")
+		kubectl("rollout", "status", "deployment/postgres", "--timeout=3m")
+		Eventually(func() string {
+			status, run := readRun("pg-outage-after", "pgasync", "caller", before)
+			return status + " " + run.Status
+		}, "2m", "5s").Should(Equal("200 Succeeded"))
+		after := startRun("pg-outage-new", url)
+		Eventually(func() string {
+			_, run := readRun("pg-outage-read-new", "pgasync", "caller", after)
+			return run.Status
+		}, "2m", "3s").Should(Equal("Succeeded"))
+		Expect(agentPods()).To(Equal(pods))
+	})
+
 	It("Resume: a run whose Pod is deleted mid-way resumes from the runner's checkpoint", func() {
 		_, err := utils.Run(exec.Command("kubectl", "apply", "-f", "test/e2e/testdata/resume.yaml"))
 		Expect(err).NotTo(HaveOccurred())

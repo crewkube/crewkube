@@ -13,5 +13,6 @@ The first public release: the `crewkube.com/v1beta1` API, runtime contract 1.0.
 - The built-in runner nano (image `runner-nano`), and the runtime contract for custom runners, with two example runner images, `runner-pydantic-ai` and `runner-codex` (examples, not covered by the security policy's fix promise).
 - The test fakes as images, `fakemodel` (a scripted model server) and `fakemcp` (an MCP server), to test agents against a released CrewKube without a real model ([Test your agents](https://crewkube.com/guides/testing/)).
 - FlowRun steps name the agent runs they started (`status.steps[].runs`), the Flow endpoint relays their timelines and artifacts (`…/runs/<run>/steps/<step>/events` and `…/artifacts/<name>`), and a run's answer carries each succeeded step's output while the run goes on.
+- Each release's notes carry its evaluation results on a hosted and a local model; [Benchmarks](https://crewkube.com/reference/benchmarks/) shows what the gate and runner add, measured with `make bench`.
 - The `kubectl crewkube` plugin with a local dashboard; the Helm chart; signed images with SBOMs.
 - 26 blueprints, each with an end-to-end test.

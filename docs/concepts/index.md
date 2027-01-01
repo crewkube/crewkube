@@ -73,23 +73,25 @@ GitOps tools such as Argo CD or Flux work with CrewKube like with any Kubernetes
   <figcaption>Figure 1.4 · Resource model</figcaption>
 </figure>
 
-| Kind | Tier | What it is |
-|---|---|---|
-| [Agent](agent.md) | Core | One deployable agent: instructions, model, interfaces, tools, limits, workload. |
-| [ModelProvider](models.md#model-providers) | Core | One connection to a model service: its type, URL, and key. Agents name it; a generated model gateway holds the key. |
-| [Skill](skills.md) | Built in | Reusable know-how: a description, instructions, and files that agents load on demand. |
-| [ToolProvider](tools.md#tool-providers) | Built in | One connection to an MCP server or A2A agent, and which agents may use it. |
-| [InterfaceContract](interfaces.md#define-an-interface) | Built in | An interface's schemas, shared by every agent or service that implements it. |
-| [AgentPolicy](policies.md) | Built in | Rules a namespace admin sets for its agents: allowed models, limit ceilings, required guardrails. |
-| [AgentProfile](policies.md#profiles) | Built in | Shared defaults for agents: model, runner, limits, resources. |
-| [AgentTrigger](runs.md#schedules) | Built in | Calls an agent interface on a schedule. |
-| [AgentEvaluation](evaluation.md) | Built in | Checks an interface against a dataset of cases with mocked tools, and again on every new revision. |
-| [Flow and FlowRun](flows.md) | Built in | Steps that call agents and services in order, in parallel, or after approval. |
-| Application | Built in | An optional grouping of agents with aggregate status. |
-| AgentRun | Built in | A stored asynchronous run. |
-| [StateStore](memory.md#state-stores) | Integration | The Redis, PostgreSQL, or S3 storage a namespace uses for sessions, memory, knowledge, runs, and artifacts. |
-| [AgentMemory](memory.md#long-term-memory) | Integration | Long-term memory, kept per user or per calling service, scoped by the gate. |
-| [AgentKnowledge](memory.md#knowledge) | Integration | Curated facts that are the same for every user, read-only for agents. |
+The only kind every application needs is the Agent, and almost every Agent names a ModelProvider. Each other kind comes with one feature: create it when you use that feature, and not before.
+
+| Kind | Tier | What it is | You need it when |
+|---|---|---|---|
+| [Agent](agent.md) | Core | One deployable agent: instructions, model, interfaces, tools, limits, workload. | Always: it is the agent. |
+| [ModelProvider](models.md#model-providers) | Core | One connection to a model service: its type, URL, and key. Agents name it; a generated model gateway holds the key. | Almost always: an Agent names one for its model. |
+| [Skill](skills.md) | Built in | Reusable know-how: a description, instructions, and files that agents load on demand. | Several agents share know-how, or it is too long for the instructions. |
+| [ToolProvider](tools.md#tool-providers) | Built in | One connection to an MCP server or A2A agent, and which agents may use it. | An agent uses an MCP server or a remote A2A agent. |
+| [InterfaceContract](interfaces.md#define-an-interface) | Built in | An interface's schemas, shared by every agent or service that implements it. | Several agents or services implement the same interface. |
+| [AgentPolicy](policies.md) | Built in | Rules a namespace admin sets for its agents: allowed models, limit ceilings, required guardrails. | A namespace admin sets rules for the agents of others. |
+| [AgentProfile](policies.md#profiles) | Built in | Shared defaults for agents: model, runner, limits, resources. | Many agents share the same model, runner, or limits. |
+| [AgentTrigger](runs.md#schedules) | Built in | Calls an agent interface on a schedule. | An agent runs on a schedule. |
+| [AgentEvaluation](evaluation.md) | Built in | Checks an interface against a dataset of cases with mocked tools, and again on every new revision. | An interface is checked before each new revision rolls out. |
+| [Flow and FlowRun](flows.md) | Built in | Steps that call agents and services in order, in parallel, or after approval. | Fixed steps call agents and services, or a person approves. |
+| Application | Built in | An optional grouping of agents with aggregate status. | You want one status for a group of agents. |
+| AgentRun | Built in | A stored asynchronous run. | Never written by you: the gate keeps asynchronous runs in it. |
+| [StateStore](memory.md#state-stores) | Integration | The Redis, PostgreSQL, or S3 storage a namespace uses for sessions, memory, knowledge, runs, and artifacts. | Sessions, long-term memory, knowledge, a durable run store, or artifacts. |
+| [AgentMemory](memory.md#long-term-memory) | Integration | Long-term memory, kept per user or per calling service, scoped by the gate. | An agent remembers a user or caller across conversations. |
+| [AgentKnowledge](memory.md#knowledge) | Integration | Curated facts that are the same for every user, read-only for agents. | Agents search facts that editors keep. |
 
 ## Reading order
 

@@ -44,6 +44,9 @@ func CountRecords(ctx context.Context, url, username, password, namespace, kind,
 		return 0, err
 	}
 	cfg.User, cfg.Password = username, password
+	if cfg.ConnectTimeout == 0 {
+		cfg.ConnectTimeout = storeConnectTimeout
+	}
 	cfg.RuntimeParams["search_path"] = PostgresSchema(namespace)
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {

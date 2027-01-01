@@ -105,6 +105,9 @@ var migrations = []string{
 	`ALTER TABLE knowledge_records ADD COLUMN tags text[] NOT NULL DEFAULT '{}'`,
 }
 
+// storeConnectTimeout bounds connecting to a PostgreSQL store, as go-redis does for Redis by default.
+const storeConnectTimeout = 5 * time.Second
+
 // openPostgres connects with the store's role to the namespace's schema and applies the migrations.
 // The password file is read for every new connection, so a rotated Secret is used without a restart.
 func openPostgres(ctx context.Context, cfg *StoreConfig, namespace string) (*pgxpool.Pool, error) {
@@ -114,6 +117,9 @@ func openPostgres(ctx context.Context, cfg *StoreConfig, namespace string) (*pgx
 	}
 	schema := PostgresSchema(namespace)
 	pc.ConnConfig.User = cfg.Username
+	if pc.ConnConfig.ConnectTimeout == 0 { // else a store that is down holds every call for the OS's TCP timeout
+		pc.ConnConfig.ConnectTimeout = storeConnectTimeout
+	}
 	pc.ConnConfig.RuntimeParams["search_path"] = schema
 	pc.BeforeConnect = func(_ context.Context, c *pgx.ConnConfig) error {
 		c.Password = readPassword(cfg.PasswordFile)

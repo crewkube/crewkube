@@ -28,6 +28,25 @@ Every call is a **run** with an ID, returned in the `Crewkube-Run-Id` header and
 
 If a Pod dies during a synchronous run, the caller can receive a connection error with an unknown outcome. An asynchronous run that had started is marked `Interrupted` and retains its recorded tool calls; with a PostgreSQL run store and a runner that saves checkpoints, its caller can resume it from the last one.
 
+The [table below](#when-something-fails) lists every failure and what it does.
+
+## When something fails
+
+Each row is a failure CrewKube is tested against, and what callers see.
+
+| Failure | Synchronous call | Asynchronous run | Sessions and memory | Test |
+|---|---|---|---|---|
+| The agent's Pod crashes mid-run | The connection breaks: the outcome is unknown, so send calls that must not be lost asynchronously, with an `Idempotency-Key` | Ends `Interrupted` with its recorded tool calls; the same key returns that run; queued runs go on in other replicas | Kept: a turn that did not finish is not added | [Async: Pod lost; killing the Pod mid-run](https://github.com/crewkube/crewkube/blob/main/test/e2e/async_test.go) |
+| A rolling update or node drain | Running calls finish within the grace period; new calls go to other replicas | Runs that do not finish in time end `Interrupted` | Kept | [Graceful shutdown: Upgrade during a run; Nodes: draining a node](https://github.com/crewkube/crewkube/blob/main/test/e2e/shutdown_test.go) |
+| Too many calls | `503 Overloaded` with `Retry-After`, at once, instead of a timeout | Queued; a full queue answers `429 RateLimited` with `Retry-After` | Unchanged | [Graceful shutdown: Overload](https://github.com/crewkube/crewkube/blob/main/test/e2e/shutdown_test.go) |
+| The model is down | `503 ModelUnavailable` with `Retry-After` | Ends `Failed` with `ModelUnavailable` | The turn is not added | [TestGatewayAuthenticatesAndSwapsTheKey, TestModelFailures](https://github.com/crewkube/crewkube/blob/main/internal/gate/gateway_test.go) |
+| A peer agent or tool is down | The tool call fails with `ToolFailed` within the caller's deadline; the model sees the error | The same | Unchanged | [Tools: Peer unavailable](https://github.com/crewkube/crewkube/blob/main/test/e2e/tools_test.go) |
+| The deadline or budget runs out | `DeadlineExceeded` or `BudgetExceeded`, for the whole call tree | Ends `Failed` with the same code | The turn is not added | [Tools: Budgets](https://github.com/crewkube/crewkube/blob/main/test/e2e/tools_test.go) |
+| The Redis session store is down | Session turns fail at once with `SessionStoreUnavailable`; calls without a session go on | Runs kept as AgentRuns go on | Back by themselves when the store is; nothing is lost that was stored | [StateStore: Store outage](https://github.com/crewkube/crewkube/blob/main/test/e2e/statestore_test.go) |
+| The PostgreSQL store is down | Calls that need it fail at once with `503`; calls that do not go on | Starting and reading runs fail at once with `503` | Back by themselves when the store is, with everything it stored, and no agent restarts | [StateStore: PostgreSQL outage](https://github.com/crewkube/crewkube/blob/main/test/e2e/statestore_test.go) |
+| The operator restarts or is upgraded | Agents answer: the operator is not in the request path | The same | Unchanged | [Lifecycle: Operator restart and upgrade](https://github.com/crewkube/crewkube/blob/main/test/e2e/acceptance_test.go) |
+| The flow engine restarts | Not applicable | A Flow run goes on where it stopped and never repeats a finished call | Not applicable | [Flow: resumes after an engine restart](https://github.com/crewkube/crewkube/blob/main/test/e2e/flow_test.go) |
+
 ## Timeline and run events
 
 Every run has a **timeline**: what happened, in order and with times. It lists status changes, each tool call with its target, status, and duration, [approvals](tools.md#approval), and the run IDs of calls to peer agents. Payloads never appear in it. An asynchronous run keeps its timeline in the run store; a synchronous run's timeline is its trace.

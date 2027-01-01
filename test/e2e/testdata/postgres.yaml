@@ -1,6 +1,7 @@
 # PostgreSQL with pgvector for the State store spec: the database owner creates schema
 # crewkube_crewkube_demo and the role crewkube_demo, which may use only that schema, and installs the
 # vector extension for vector memory; crewkube is the owner, a superuser. The passwords are test values.
+# Its data is on a PersistentVolumeClaim, so the PostgreSQL outage spec's restart keeps it.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -19,6 +20,8 @@ metadata:
   name: postgres
   namespace: crewkube-demo
 spec:
+  strategy:
+    type: Recreate # one Pod at a time on the volume
   selector:
     matchLabels:
       app: postgres
@@ -68,12 +71,24 @@ spec:
               mountPath: /docker-entrypoint-initdb.d
       volumes:
         - name: data
-          emptyDir: {}
+          persistentVolumeClaim:
+            claimName: postgres-data
         - name: run
           emptyDir: {}
         - name: init
           configMap:
             name: postgres-init
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: crewkube-demo
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
 ---
 apiVersion: v1
 kind: Service

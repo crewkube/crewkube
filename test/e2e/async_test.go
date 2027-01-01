@@ -260,6 +260,43 @@ var _ = Describe("Async", Ordered, Label("tools"), func() {
 		Eventually(runPhase(second), "3m", "2s").Should(Or(Equal("Succeeded"), Equal("Interrupted")))
 	})
 
+	It("Pod lost: a sync call's connection breaks; the same idempotency key returns the Interrupted async run", func() {
+		waitAgentReady("slow")
+		// One sync call while both replicas are idle, so it is served, not queued or refused.
+		started := make(chan struct{})
+		result := make(chan string, 1)
+		go func() {
+			defer GinkgoRecover()
+			close(started)
+			status, body := post("lost-sync", slowURL, callerToken())
+			result <- status + " " + body
+		}()
+		<-started
+		time.Sleep(5 * time.Second) // within the slow model's 10 s answer
+		Consistently(result, "1s").ShouldNot(Receive(), "the call is still being served")
+		// A crash, not a deletion: a deleted Pod's gate drains and finishes the call. SIGKILL the gates on
+		// the kind node.
+		gates := kubectl("get", "pods", "-l", "crewkube.com/agent=slow", "-o",
+			`jsonpath={range .items[*]}{.spec.nodeName} {.status.containerStatuses[?(@.name=="crewkube-gate")].containerID}{"\n"}{end}`)
+		for _, line := range strings.Split(strings.TrimSpace(gates), "\n") {
+			node, id, _ := strings.Cut(line, " ")
+			_, err := utils.Run(exec.Command("docker", "exec", node, "crictl", "stop", "-t", "0", strings.TrimPrefix(id, "containerd://")))
+			Expect(err).NotTo(HaveOccurred())
+		}
+		var got string
+		Eventually(result, "1m").Should(Receive(&got))
+		Expect(got).To(HavePrefix("000"), "the caller sees a broken connection, not an answer: "+got)
+
+		By("losing the Pod of an async run sent with an idempotency key")
+		waitAgentReady("slow")
+		keyed := startRun("lost-async", slowURL, "Idempotency-Key: lost-1")
+		Eventually(runPhase(keyed), "1m", "1s").Should(Equal("Running"))
+		kubectl("delete", "pod", kubectl("get", "agentrun", keyed, "-o", "jsonpath={.status.pod}"), "--grace-period=0", "--force")
+		Eventually(runPhase(keyed), "2m", "2s").Should(Equal("Interrupted"))
+		Expect(startRun("lost-again", slowURL, "Idempotency-Key: lost-1")).To(Equal(keyed),
+			"the same key returns the run, so the caller learns how it ended")
+	})
+
 	It("Upgrade during a run: an unfinished async run is not lost when its Pod is replaced", func() {
 		waitAgentReady("slow")
 		id := startRun("async-upgrade", slowURL)

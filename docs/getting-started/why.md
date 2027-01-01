@@ -28,6 +28,18 @@ Agent frameworks such as LangGraph, Pydantic AI, or the OpenAI Agents SDK decide
 - **Without a framework.** The built-in runner covers the common case: instructions, structured output, tools, decisions, skills, sessions. Most agents need nothing more.
 - **With a framework.** Package your agent as a runner image that implements the [runtime contract](../concepts/runner.md#runtime-contract), and callers see the same interfaces, limits, and security as with the built-in runner. The repository has runners on Pydantic AI and on a coding agent CLI.
 
+## Compared with other tools
+
+CrewKube works beside the tools below, and with some of them. Each description is from the project's own documentation at the version named, checked on 2027-01-01.
+
+| Tool | What it is, in its own words | How CrewKube relates |
+|---|---|---|
+| [kagent](https://github.com/kagent-dev/kagent) 1.1.1 | "a Kubernetes native framework for building AI agents"; a CNCF project. Agents are `api.kagent.dev/v1alpha3` resources, run by a harness (`kagent`, `codex`, `claude`, or `byo`, an image with kagent's A2A contract), and called over A2A through its A2A gateway, or its gRPC and MCP APIs ([core concepts](https://kagent.dev/docs/kagent/latest/overview/core-concepts/)). | Another way to run agents on Kubernetes. A CrewKube agent is a Deployment behind versioned interfaces: plain HTTP with JSON Schemas for input and output, with MCP and A2A as adapters, and a runner image that implements the [runtime contract](../concepts/runner.md#runtime-contract). |
+| [Argo Workflows](https://argo-workflows.readthedocs.io/) 4.1.8 | "an open source container-native workflow engine for orchestrating parallel jobs on Kubernetes", implemented as a Kubernetes CRD. | A [Flow](../concepts/flows.md) can run on Argo Workflows (`engine: argo`), and any Argo step can call an agent's interface over HTTP. |
+| [Temporal](https://docs.temporal.io/) 1.33.0 | "an open-source platform for building reliable applications"; workflows are code that your own Worker processes execute. | An activity calls an agent like any HTTP service, with an `Idempotency-Key` for asynchronous runs ([external engines](../blueprints/external-engines.md)). |
+| [LiteLLM](https://docs.litellm.ai/) 1.116.0 | "an open-source (MIT) AI Gateway" that gives many LLM providers one OpenAI-compatible API; "each app or person gets a virtual key with a budget and a rate limit". | A ModelProvider of type `openai-compatible` can point at it; CrewKube's own [model gateway](../concepts/models.md#the-model-gateway) holds the provider key so agent Pods never see it. |
+| [CrewAI](https://docs.crewai.com/) 1.15.56 | "the leading open-source framework for orchestrating autonomous AI agents". | Not related: the names are alike. A framework such as CrewAI could run inside a CrewKube agent as a [custom runner](../reference/custom-runners.md). |
+
 ## When not to use it
 
 - You have no Kubernetes cluster, or one agent that a single service serves well.
