@@ -107,14 +107,19 @@ func (g *Gate) knowledgeTool(name string) *knowledge {
 func (g *Gate) knowledgeToolDefinitions() []protocol.ToolDefinition {
 	defs := make([]protocol.ToolDefinition, 0, len(g.cfg.Knowledge))
 	for _, ck := range g.cfg.Knowledge {
-		defs = append(defs, protocol.ToolDefinition{Name: ck.Name + "_" + memorySearch,
-			Description: "Search shared knowledge for records that help with the task. The knowledge: " + ck.Description,
-			InputSchema: json.RawMessage(`{"type":"object","required":["query"],"additionalProperties":false,"properties":{` +
-				`"query":{"type":"string","description":"Words to look for; empty returns the newest records."},` +
-				`"tags":{"type":"array","maxItems":16,"items":{"type":"string"},"description":"Only records with every one of these tags."},` +
-				`"limit":{"type":"integer","minimum":1,"maximum":20}}}`)})
+		defs = append(defs, KnowledgeToolDefinition(ck.Name, ck.Description))
 	}
 	return defs
+}
+
+// KnowledgeToolDefinition is the search tool the gate serves for a knowledge, as the model sees it.
+func KnowledgeToolDefinition(name, description string) protocol.ToolDefinition {
+	return protocol.ToolDefinition{Name: name + "_" + memorySearch,
+		Description: "Search shared knowledge for records that help with the task. The knowledge: " + description,
+		InputSchema: json.RawMessage(`{"type":"object","required":["query"],"additionalProperties":false,"properties":{` +
+			`"query":{"type":"string","description":"Words to look for; empty returns the newest records."},` +
+			`"tags":{"type":"array","maxItems":16,"items":{"type":"string"},"description":"Only records with every one of these tags."},` +
+			`"limit":{"type":"integer","minimum":1,"maximum":20}}}`)}
 }
 
 // knowledgeCall serves one call of a knowledge's search tool, counted like any tool call.

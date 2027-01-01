@@ -505,6 +505,33 @@ spec:
 			To(Equal("system:serviceaccount:crewkube-demo:knowledge-sync https://example.com/hours"))
 		Expect(ask("kn-ask", "reader", "", "german")).To(ContainSubstring("Support in German runs 9 to 17."))
 		Expect(ask("kn-ask-bob", "reader", "bob", "german")).To(ContainSubstring("Support in German runs 9 to 17."))
+
+		// An evaluation never reaches the live records: its candidate searches the mocked knowledge, and an
+		// empty memory where nothing is mocked; every such call is in run.toolCalls.
+		applyStdin(`apiVersion: crewkube.com/v1beta1
+kind: AgentEvaluation
+metadata:
+  name: reader-knowledge
+  namespace: ` + agentNS + `
+spec:
+  target:
+    agent: reader
+  tools:
+    - name: faq_search
+      output: {records: [{key: hours, text: "Support in Klingon runs 0 to 24."}]}
+  cases:
+    - name: hours
+      input: {prompt: german}
+      user: alice
+      expect:
+        cel: >-
+          run.toolCalls.exists(c, c.name == 'faq_search') && run.toolCalls.exists(c, c.name == 'customer_search') &&
+          output.text.contains('Klingon') && !output.text.contains('9 to 17') && !output.text.contains('Prefers German')
+`)
+		Eventually(func() string {
+			return kubectl("get", "agentevaluation", "reader-knowledge", "-o", "jsonpath={.status.phase}")
+		}, "5m", "3s").Should(Equal("Passed"), kubectl("get", "agentevaluation", "reader-knowledge", "-o", "jsonpath={.status}"))
+		kubectl("delete", "agentevaluation", "reader-knowledge")
 	})
 
 	// Back up and restore (docs getting-started/backup.md): the namespace's schema dumped with pg_dump,

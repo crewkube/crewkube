@@ -163,29 +163,47 @@ func (g *Gate) memoryTool(name string) (*memory, string) {
 
 // memoryToolDefinitions are the tools of the agent's memories, in configuration order.
 func (g *Gate) memoryToolDefinitions() []protocol.ToolDefinition {
-	kinds, _ := json.Marshal(memoryKinds)
-	var defs []protocol.ToolDefinition
+	defs := make([]protocol.ToolDefinition, 0, 3*len(g.cfg.Memories))
 	for _, cm := range g.cfg.Memories {
 		m := g.memories[cm.Name]
-		defs = append(defs, protocol.ToolDefinition{Name: m.Name + "_" + memorySearch,
-			Description: "Search your memory for records that help with the task. The memory: " + m.Description,
-			InputSchema: json.RawMessage(`{"type":"object","required":["query"],"additionalProperties":false,"properties":{` +
-				`"query":{"type":"string","description":"Words to look for; empty returns the newest records."},` +
-				`"kind":{"enum":` + string(kinds) + `},"limit":{"type":"integer","minimum":1,"maximum":20}}}`)})
-		if !m.Write {
-			continue
-		}
-		defs = append(defs,
-			protocol.ToolDefinition{Name: m.Name + "_" + memorySave,
-				Description: "Save one short, self-contained record worth remembering in later conversations. The memory: " + m.Description,
-				InputSchema: json.RawMessage(`{"type":"object","required":["text","kind"],"additionalProperties":false,"properties":{` +
-					`"text":{"type":"string","maxLength":2048},"kind":{"enum":` + string(kinds) + `}}}`)},
-			protocol.ToolDefinition{Name: m.Name + "_" + memoryForget,
-				Description: "Delete one record of the memory by the id a search returned. The memory: " + m.Description,
-				InputSchema: json.RawMessage(`{"type":"object","required":["id"],"additionalProperties":false,` +
-					`"properties":{"id":{"type":"string"}}}`)})
+		defs = append(defs, MemoryToolDefinitions(m.Name, m.Description, m.Write)...)
 	}
 	return defs
+}
+
+// MemoryToolDefinitions are the tools the gate serves for a memory, as the model sees them: search,
+// and with write also save and forget.
+func MemoryToolDefinitions(name, description string, write bool) []protocol.ToolDefinition {
+	kinds, _ := json.Marshal(memoryKinds)
+	search := protocol.ToolDefinition{Name: name + "_" + memorySearch,
+		Description: "Search your memory for records that help with the task. The memory: " + description,
+		InputSchema: json.RawMessage(`{"type":"object","required":["query"],"additionalProperties":false,"properties":{` +
+			`"query":{"type":"string","description":"Words to look for; empty returns the newest records."},` +
+			`"kind":{"enum":` + string(kinds) + `},"limit":{"type":"integer","minimum":1,"maximum":20}}}`)}
+	if !write {
+		return []protocol.ToolDefinition{search}
+	}
+	return []protocol.ToolDefinition{search,
+		{Name: name + "_" + memorySave,
+			Description: "Save one short, self-contained record worth remembering in later conversations. The memory: " + description,
+			InputSchema: json.RawMessage(`{"type":"object","required":["text","kind"],"additionalProperties":false,"properties":{` +
+				`"text":{"type":"string","maxLength":2048},"kind":{"enum":` + string(kinds) + `}}}`)},
+		{Name: name + "_" + memoryForget,
+			Description: "Delete one record of the memory by the id a search returned. The memory: " + description,
+			InputSchema: json.RawMessage(`{"type":"object","required":["id"],"additionalProperties":false,` +
+				`"properties":{"id":{"type":"string"}}}`)}}
+}
+
+// EmptyMemoryAnswer is what an evaluation's candidate gets from a memory or knowledge tool without a
+// mock: an empty store, where searches find nothing and saves and deletes are dropped.
+func EmptyMemoryAnswer(tool string) json.RawMessage {
+	switch {
+	case strings.HasSuffix(tool, "_"+memorySave):
+		return json.RawMessage(`{"id":"evaluation"}`)
+	case strings.HasSuffix(tool, "_"+memoryForget):
+		return json.RawMessage(`{"forgotten":"evaluation"}`)
+	}
+	return json.RawMessage(`{"records":[]}`)
 }
 
 // partitionOf is the run's partition of a memory, or the tool error why the run may not use it. No

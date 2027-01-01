@@ -26,8 +26,10 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -146,6 +148,24 @@ func (fakeVerifier) Verify(_ context.Context, raw string) (*oidc.IDToken, error)
 		return nil, errors.New("bad token")
 	}
 	return &oidc.IDToken{Subject: sub, Audience: []string{aud}}, nil
+}
+
+func TestExcludedOptions(t *testing.T) {
+	for when, want := range map[string]string{
+		"steps.classify.output.decision != 'operator'":                   "operator",
+		`steps.classify.output.decision != "operator"`:                   "operator",
+		"!(steps.classify.output.decision in ['operator', \"billing\"])": "billing operator",
+		"! ( steps.classify.output.decision in [] )":                     "",
+		"steps.other.output.decision != 'operator'":                      "", // another decision
+		"steps.classify.output.decision == 'sre'":                        "", // not one of the two forms
+		"steps.classify.output.decision != 'operator' && true":           "",
+		"!(steps.classify.output.decision in ['a', flow.input.x])":       "", // not a list of strings
+	} {
+		got := slices.Sorted(maps.Keys(excludedOptions(when, "classify")))
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s: got %v, want %q", when, got, want)
+		}
+	}
 }
 
 var _ = Describe("Flows", func() {
@@ -374,6 +394,37 @@ var _ = Describe("Flows", func() {
 		Eventually(func() bool {
 			return apierrors.IsNotFound(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: flowEngineName}, &rbacv1.Role{}))
 		}).Should(BeTrue(), "a Role without resourceNames would allow every ServiceAccount")
+	})
+
+	It("needs no route case for an option the step's when excludes", func() {
+		ns := newNamespace()
+		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
+		classify := agent(ns)
+		classify.Name, classify.Spec.Callers = "classify", nil
+		classify.Spec.Interfaces = []crewkubev1beta1.Interface{{Name: "ask", Version: "v1", AllowedCallers: []crewkubev1beta1.Caller{fromFlow},
+			InputSchema: apiextensionsv1.JSON{Raw: []byte(`{"type":"object","properties":{"prompt":{"type":"string"}}}`)},
+			Decision:    &crewkubev1beta1.Decision{Options: map[string]string{"operator": "A person decides.", "sre": "A node.", "database": "A database."}}}}
+		Expect(k8sClient.Create(ctx, classify)).To(Succeed())
+		for _, name := range []string{"sre", "database"} {
+			Expect(k8sClient.Create(ctx, flowAgent(ns, name, fromFlow))).To(Succeed())
+		}
+		f := &crewkubev1beta1.Flow{Namespace: ns, Name: "incident", Spec: crewkubev1beta1.FlowSpec{
+			AllowedCallers: []crewkubev1beta1.Caller{{ServiceAccount: "incident-api"}},
+			Steps: []crewkubev1beta1.FlowStep{
+				{Name: "classify", Call: &crewkubev1beta1.StepTarget{Agent: "classify"}, Input: in(`{"prompt":"${flow.input.title}"}`)},
+				{Name: "propose", DependsOn: []string{"classify"}, When: "steps.classify.output.decision != 'operator'",
+					Route: &crewkubev1beta1.StepRoute{On: "steps.classify.output.decision", Cases: map[string]crewkubev1beta1.StepTarget{
+						"sre": {Agent: "sre"}, "database": {Agent: "database"}}},
+					Input: in(`{"prompt":"${flow.input.title}"}`)},
+			}}}
+		Expect(k8sClient.Create(ctx, f)).To(Succeed())
+		Eventually(readyOf(ns)).Should(Equal("True/Ready"))
+
+		// An option neither covered nor excluded is still refused.
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "incident"}, f)).To(Succeed())
+		f.Spec.Steps[1].When = "steps.classify.output.decision != 'sre'"
+		Expect(k8sClient.Update(ctx, f)).To(Succeed())
+		Eventually(readyOf(ns)).Should(Equal("False/InvalidStep"))
 	})
 
 	It("fails a run at a rejection and at a step that cannot run", func() {

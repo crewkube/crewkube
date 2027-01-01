@@ -139,6 +139,31 @@ func engineOf(f *crewkubev1beta1.Flow) crewkubev1beta1.FlowEngine {
 // decisionRoute is a route over a decision step's choice, checked against its options (0001 §3).
 var decisionRoute = regexp.MustCompile(`^\s*steps\.([a-zA-Z0-9]+)\.output\.decision\s*$`)
 
+// The two forms of a step's when that skip it for some options of a decision (0.7.1 D3): the route
+// needs no case for them. Whether any other CEL excludes an option cannot be decided in general.
+var (
+	whenNotOption = regexp.MustCompile(`^\s*steps\.([a-zA-Z0-9]+)\.output\.decision\s*!=\s*(?:'([^'\\]*)'|"([^"\\]*)")\s*$`)
+	whenNotIn     = regexp.MustCompile(`^\s*!\s*\(\s*steps\.([a-zA-Z0-9]+)\.output\.decision\s+in\s+\[([^\]]*)\]\s*\)\s*$`)
+	quoted        = regexp.MustCompile(`^\s*(?:'([^'\\]*)'|"([^"\\]*)")\s*$`)
+)
+
+// excludedOptions are the options of step decision's decision for which when skips the step.
+func excludedOptions(when, decision string) map[string]bool {
+	out := map[string]bool{}
+	if m := whenNotOption.FindStringSubmatch(when); m != nil && m[1] == decision {
+		out[m[2]+m[3]] = true
+	} else if m := whenNotIn.FindStringSubmatch(when); m != nil && m[1] == decision {
+		for item := range strings.SplitSeq(m[2], ",") {
+			q := quoted.FindStringSubmatch(item)
+			if q == nil {
+				return map[string]bool{} // not a plain list of strings
+			}
+			out[q[1]+q[2]] = true
+		}
+	}
+	return out
+}
+
 // check answers why the Flow cannot run, or "".
 func (r *FlowReconciler) check(ctx context.Context, f *crewkubev1beta1.Flow) (reason, msg string, err error) {
 	if err := flow.Check(&f.Spec); err != nil {
@@ -184,8 +209,9 @@ func (r *FlowReconciler) check(ctx context.Context, f *crewkubev1beta1.Flow) (re
 			}
 		}
 		if s.Route.Default == nil {
+			excluded := excludedOptions(s.When, m[1])
 			for _, o := range sortedKeys(options) {
-				if _, ok := s.Route.Cases[o]; !ok {
+				if _, ok := s.Route.Cases[o]; !ok && !excluded[o] {
 					return reasonInvalidStep, fmt.Sprintf("step %s: option %s of step %s has no case and there is no default",
 						s.Name, o, m[1]), nil
 				}

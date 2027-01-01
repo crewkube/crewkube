@@ -288,8 +288,15 @@ func (r *AgentEvaluationReconciler) prepare(ctx context.Context, ev *crewkubev1b
 	if invalid != nil || err != nil {
 		return nil, nil, invalid, err
 	}
+	served, err := r.servedTools(ctx, target)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	toolNames := map[string]bool{}
 	for _, t := range target.Spec.Tools {
+		toolNames[t.Name] = true
+	}
+	for _, t := range served {
 		toolNames[t.Name] = true
 	}
 	file := &gate.EvaluationFile{
@@ -307,6 +314,11 @@ func (r *AgentEvaluationReconciler) prepare(ctx context.Context, ev *crewkubev1b
 		}
 		file.Mocks[m.Name] = compact(m.Output.Raw)
 	}
+	for _, t := range served {
+		if _, ok := file.Mocks[t.Name]; !ok {
+			file.Mocks[t.Name] = gate.EmptyMemoryAnswer(t.Name)
+		}
+	}
 	if j := ev.Spec.Judge; j != nil {
 		jn, jv := interfaceRef(j.Interface, j.Version)
 		if j.Interface == "" {
@@ -314,8 +326,34 @@ func (r *AgentEvaluationReconciler) prepare(ctx context.Context, ev *crewkubev1b
 		}
 		file.Judge = fmt.Sprintf("http://%s.%s.svc/v1/interfaces/%s/%s", j.Agent, ev.Namespace, jn, jv)
 	}
-	candidate, err := r.candidate(ctx, ev, target)
+	candidate, err := r.candidate(ctx, ev, target, served)
 	return file, candidate, nil, err
+}
+
+// servedTools are the tools the gate serves the target for its knowledge and memory, as the model sees
+// them. A candidate gets them as mocked tools instead, so a case never reads or writes live records.
+func (r *AgentEvaluationReconciler) servedTools(ctx context.Context, target *crewkubev1beta1.Agent) ([]protocol.ToolDefinition, error) {
+	var defs []protocol.ToolDefinition
+	for _, ref := range target.Spec.Knowledge {
+		var k crewkubev1beta1.AgentKnowledge
+		if err := r.Get(ctx, client.ObjectKey{Namespace: target.Namespace, Name: ref.Name}, &k); apierrors.IsNotFound(err) {
+			continue // the target is not Ready without it
+		} else if err != nil {
+			return nil, err
+		}
+		defs = append(defs, gate.KnowledgeToolDefinition(k.Name, k.Spec.Description))
+	}
+	for _, ref := range target.Spec.Memory {
+		var m crewkubev1beta1.AgentMemory
+		if err := r.Get(ctx, client.ObjectKey{Namespace: target.Namespace, Name: ref.Name}, &m); apierrors.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		write := ref.Mode == crewkubev1beta1.MemoryReadWrite && grantedMode(&m, target) == crewkubev1beta1.MemoryReadWrite
+		defs = append(defs, gate.MemoryToolDefinitions(m.Name, m.Spec.Description, write)...)
+	}
+	return defs, nil
 }
 
 func interfaceRef(name, version string) (string, string) {
@@ -410,10 +448,10 @@ func (r *AgentEvaluationReconciler) casesFile(ctx context.Context, ev *crewkubev
 const casesKey = "cases.yaml"
 
 // candidate is the target Agent again, callable only by the evaluation, with every tool answered by the
-// Job's mocks, one replica, and no sessions. It keeps the target's labels, so policies, model provider
+// Job's mocks (its knowledge and memory too, as the served tools), one replica, and no sessions. It keeps the target's labels, so policies, model provider
 // access, and guards that admit callers by label treat it as the target.
 func (r *AgentEvaluationReconciler) candidate(ctx context.Context, ev *crewkubev1beta1.AgentEvaluation,
-	target *crewkubev1beta1.Agent) (*crewkubev1beta1.Agent, error) {
+	target *crewkubev1beta1.Agent, served []protocol.ToolDefinition) (*crewkubev1beta1.Agent, error) {
 	spec := target.Spec.DeepCopy()
 	caller := []crewkubev1beta1.Caller{{ServiceAccount: evaluationName(ev.Name), AssertsUser: true}}
 	for i := range spec.Interfaces {
@@ -437,6 +475,16 @@ func (r *AgentEvaluationReconciler) candidate(ctx context.Context, ev *crewkubev
 			return nil, err
 		}
 		spec.Tools[i].Target = crewkubev1beta1.ToolTarget{Service: mock}
+	}
+	spec.Knowledge, spec.Memory = nil, nil
+	for _, d := range served {
+		description := []rune(d.Description)
+		// shortcut: cut at the Tool's 1024 characters; only a description over about 940 characters reads shorter.
+		description = description[:min(len(description), 1024)]
+		spec.Tools = append(spec.Tools, crewkubev1beta1.Tool{Name: d.Name, Description: string(description),
+			Target: crewkubev1beta1.ToolTarget{Service: &crewkubev1beta1.ServiceTarget{
+				ServiceRef: crewkubev1beta1.ServiceRef{Name: evaluationName(ev.Name), Port: intstr.FromInt32(80)},
+				Method:     "POST", Path: "/tools/" + d.Name, InputSchema: apiextensionsv1.JSON{Raw: d.InputSchema}}}})
 	}
 	labels := maps.Clone(target.Labels)
 	if labels == nil {

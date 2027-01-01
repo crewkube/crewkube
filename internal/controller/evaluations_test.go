@@ -220,6 +220,57 @@ var _ = Describe("AgentEvaluations", func() {
 		Eventually(uid, "20s").ShouldNot(Or(BeEmpty(), Equal(before)), "a new candidate")
 	})
 
+	It("gives the candidate its knowledge and memory as mocked tools, empty unless a case mocks them", func() {
+		ns := newNamespace()
+		support := metav1.LabelSelector{MatchLabels: map[string]string{"app": "support"}}
+		Expect(k8sClient.Create(ctx, &crewkubev1beta1.AgentKnowledge{Namespace: ns, Name: "runbooks", Spec: crewkubev1beta1.AgentKnowledgeSpec{
+			Description: "Runbooks for the shop.", Editors: []crewkubev1beta1.KnowledgeEditor{{ServiceAccount: "sync"}},
+			Access: []crewkubev1beta1.KnowledgeAccess{{AgentSelector: support}}}})).To(Succeed())
+		memory := testMemory(crewkubev1beta1.MemoryReadWrite)
+		memory.Namespace = ns
+		Expect(k8sClient.Create(ctx, memory)).To(Succeed())
+		target := agent(ns)
+		target.Labels = map[string]string{"app": "support"}
+		target.Spec.Knowledge = []crewkubev1beta1.KnowledgeRef{{Name: "runbooks"}}
+		target.Spec.Memory = []crewkubev1beta1.MemoryRef{{Name: "customer", Mode: crewkubev1beta1.MemoryReadWrite}}
+		ev := &crewkubev1beta1.AgentEvaluation{Namespace: ns, Name: "quality", Spec: crewkubev1beta1.AgentEvaluationSpec{
+			Target: crewkubev1beta1.TriggerTarget{Agent: target.Name},
+			Tools:  []crewkubev1beta1.ToolMock{{Name: "runbooks_search", Output: apiextensionsv1.JSON{Raw: []byte(`{"records": [{"key": "disk"}]}`)}}},
+			Cases: []crewkubev1beta1.EvaluationCase{{Name: "one", Input: apiextensionsv1.JSON{Raw: []byte(`{"prompt":"hi"}`)},
+				Expect: crewkubev1beta1.EvaluationExpect{CEL: "run.toolCalls.exists(c, c.name == 'runbooks_search')"}}}}}
+
+		r := &AgentEvaluationReconciler{Client: k8sClient}
+		file, candidate, invalid, err := r.prepare(ctx, ev, target)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(invalid).NotTo(HaveOccurred(), "a knowledge tool takes a mock like any tool")
+		Expect(file.Mocks).To(HaveKeyWithValue("runbooks_search", json.RawMessage(`{"records":[{"key":"disk"}]}`)))
+		Expect(file.Mocks).To(HaveKeyWithValue("customer_search", gate.EmptyMemoryAnswer("customer_search")), "an empty memory")
+		Expect(string(file.Mocks["customer_save"])).To(Equal(`{"id":"evaluation"}`), "saves are dropped")
+		Expect(file.Mocks).To(HaveKey("customer_forget"))
+
+		Expect(candidate.Spec.Knowledge).To(BeEmpty(), "never the live records")
+		Expect(candidate.Spec.Memory).To(BeEmpty())
+		names := map[string]*crewkubev1beta1.Tool{}
+		for i, t := range candidate.Spec.Tools {
+			names[t.Name] = &candidate.Spec.Tools[i]
+		}
+		Expect(names).To(HaveLen(4))
+		search := names["runbooks_search"]
+		Expect(search.Description).To(Equal(gate.KnowledgeToolDefinition("runbooks", "Runbooks for the shop.").Description), "what the model sees")
+		Expect(search.Target.Service.Path).To(Equal("/tools/runbooks_search"))
+		Expect(search.Target.Service.ServiceRef.Name).To(Equal("quality-eval"))
+		Expect(string(search.Target.Service.InputSchema.Raw)).To(ContainSubstring(`"query"`))
+		Expect(k8sClient.Create(ctx, candidate)).To(Succeed(), "the API server accepts the candidate")
+
+		// A read-only memory has only its search tool; a mock for a tool the agent does not have is refused.
+		target.Spec.Memory[0].Mode = crewkubev1beta1.MemoryRead
+		ev.Spec.Tools = append(ev.Spec.Tools, crewkubev1beta1.ToolMock{Name: "customer_save", Output: apiextensionsv1.JSON{Raw: []byte(`{}`)}})
+		_, _, invalid, err = r.prepare(ctx, ev, target)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(invalid).To(HaveOccurred())
+		Expect(invalid.message).To(ContainSubstring("has no tool customer_save"))
+	})
+
 	It("refuses invalid cases", func() {
 		ns := newNamespace()
 		Expect(k8sClient.Create(ctx, provider(ns))).To(Succeed())
