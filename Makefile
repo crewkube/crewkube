@@ -214,6 +214,7 @@ verify: check vulncheck ## CI: check, known vulnerabilities, and generated files
 .PHONY: vulncheck
 vulncheck: ## Report known vulnerabilities in dependencies and the standard library.
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+	cd blueprints/external-engines/temporal && go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
 .PHONY: release-eval
 RELEASE_EVAL_CLUSTER ?= crewkube-release-eval
