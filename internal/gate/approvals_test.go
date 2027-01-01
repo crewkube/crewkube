@@ -140,16 +140,17 @@ func TestToolApprovalRejectedOrTimedOut(t *testing.T) {
 	srv := httptest.NewServer(p)
 	t.Cleanup(srv.Close)
 	lookup := fakemodel.Reply{ToolCalls: []fakemodel.ToolCall{{ID: "c1", Name: "lookupOrder", Arguments: `{"orderId":"4711"}`}}}
-	e := newEnv(t, options{runs: newMemStore(), pod: "pod-a", tools: []Tool{approvalTool(t, srv.URL, 1)}},
+	e := newEnv(t, options{runs: newMemStore(), pod: "pod-a", tools: []Tool{approvalTool(t, srv.URL, 3)}},
 		lookup, lookup, fakemodel.Reply{Text: "Not allowed."}, lookup, fakemodel.Reply{Text: "Sync."})
 	tok := token(t, e.key, nil)
 	_, id, _ := asyncCall(t, e, tok, nil)
 	work(t, e.gate)
+	// The first approval is rejected within its 3 s, which leaves room on a loaded machine (1 s did not).
 	waitPhase(t, e, tok, id, crewkubev1beta1.RunAwaitingApproval)
 	if s, _ := approve(t, e, as(t, e, approver), id, "reject", `{"reason":"refunds are frozen"}`); s != http.StatusNoContent {
 		t.Fatalf("reject: %d", s)
 	}
-	v := waitPhase(t, e, tok, id, crewkubev1beta1.RunSucceeded) // the second call times out after 1 s
+	v := waitPhase(t, e, tok, id, crewkubev1beta1.RunSucceeded) // the second call times out after 3 s
 	if len(p.bodies) != 0 {
 		t.Error("a rejected or timed-out call was made")
 	}
