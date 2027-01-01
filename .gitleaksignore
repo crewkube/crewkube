@@ -1,4 +1,4 @@
 # Findings of gitleaks (v0.7 step 1) that are not secrets, one fingerprint each, with why.
 # The jwt.io sample token, shortened: test data for the secret redaction guardrail.
-a537df2df90c36f967956b83b4c76367bb7b432e:internal/gate/guardrails_test.go:jwt:46
+6221d5a6ce9b7ff69954ed0013902b9e7c8b2f2a:internal/gate/guardrails_test.go:jwt:46
 internal/gate/guardrails_test.go:jwt:46
