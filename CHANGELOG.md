@@ -2,7 +2,7 @@
 
 All notable changes to CrewKube, starting with its first public release. Each release lists what was added, changed, fixed, and removed; see [API versioning](https://crewkube.com/reference/versioning/) for what each version number promises. The release workflow takes a release's notes from its section here.
 
-## Unreleased
+## 0.7.0
 
 The first public release: the `crewkube.com/v1beta1` API, runtime contract 1.0.
 

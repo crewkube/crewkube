@@ -10,7 +10,7 @@ Enter the version to upgrade to; every command on this page follows it, so you c
 
 <div class="ck-version">
 <label for="ck-version">Upgrade to version</label>
-<input id="ck-version" type="text" value="0.6.0" data-default="0.6.0" spellcheck="false" autocomplete="off">
+<input id="ck-version" type="text" value="0.7.0" data-default="0.7.0" spellcheck="false" autocomplete="off">
 </div>
 
 ## 1. Check where you are
@@ -29,8 +29,8 @@ Every Agent should be `Ready` before you start, so that a problem after the upgr
 Helm installs a chart's CRDs only on the first install and never updates them on `helm upgrade`. Apply them yourself, before the operator that needs them:
 
 ```sh
-helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.6.0 --untar --untardir /tmp/crewkube-0.6.0
-kubectl apply --server-side --force-conflicts -f /tmp/crewkube-0.6.0/crewkube/crds/
+helm pull oci://ghcr.io/crewkube/charts/crewkube --version 0.7.0 --untar --untardir /tmp/crewkube-0.7.0
+kubectl apply --server-side --force-conflicts -f /tmp/crewkube-0.7.0/crewkube/crds/
 ```
 
 Within the API version `crewkube.com/v1beta1`, new releases only add fields and kinds, so your existing resources stay valid.
@@ -40,7 +40,7 @@ Within the API version `crewkube.com/v1beta1`, new releases only add fields and 
 `--reset-then-reuse-values` keeps the values you set at install and takes the defaults of the new chart for everything else. Plain `--reuse-values` fails, because it leaves out the new chart's defaults.
 
 ```sh
-helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.6.0 \
+helm upgrade crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.7.0 \
   --namespace crewkube-system --reset-then-reuse-values --wait
 kubectl -n crewkube-system rollout status deployment/crewkube-controller-manager
 ```
@@ -58,8 +58,8 @@ A gate also runs runners of the previous minor contract version, so an agent wit
 Download the new archive, as in [Install](../getting-started/install.md#install-the-kubectl-plugin):
 
 ```sh
-curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.6.0/kubectl-crewkube_0.6.0_linux_amd64.tar.gz
-tar -xzf kubectl-crewkube_0.6.0_linux_amd64.tar.gz kubectl-crewkube
+curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.7.0/kubectl-crewkube_0.7.0_linux_amd64.tar.gz
+tar -xzf kubectl-crewkube_0.7.0_linux_amd64.tar.gz kubectl-crewkube
 sudo mv kubectl-crewkube /usr/local/bin/
 ```
 

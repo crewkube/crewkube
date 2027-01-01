@@ -1506,7 +1506,7 @@ CrewKube has three version numbers, each with its own promise.
 
 | Version | Example | What it promises |
 |---|---|---|
-| **Release** | `v0.6.0`, chart `0.6.0` | The images, the chart, and the plugin, built and tested together. |
+| **Release** | `v0.7.0`, chart `0.7.0` | The images, the chart, and the plugin, built and tested together. |
 | **API version** | `crewkube.com/v1beta1` | The fields of every CrewKube kind. Independent of the release number: several releases serve the same API version. |
 | **Runtime contract** | `1.0` | The HTTP contract between the gate and a runner ([Custom runners](#custom-runners)). |
 

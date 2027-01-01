@@ -2,7 +2,7 @@
 template: home.html
 title: Agentic microservices on Kubernetes
 description: "Open-source, Kubernetes-native framework for building, deploying and operating agentic microservices: task-focused AI agents with typed, versioned service interfaces."
-hero_badge: Beta · v0.6 · Apache 2.0
+hero_badge: Beta · v0.7 · Apache 2.0
 hero_title: Agentic microservices on Kubernetes
 hero_lead: Build, deploy and operate task-focused AI agents as independent services with typed, versioned interfaces.
 hide:

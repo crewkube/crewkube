@@ -75,9 +75,11 @@ var _ = Describe("Nodes", Label("nodes"), Ordered, func() {
 
 	It("Nodes: draining a node keeps the agent answering; its replica comes back on another node", func() {
 		node := nodesOf(agentNS, "crewkube.com/agent=hello")[0]
-		drain := exec.Command("kubectl", "drain", node, "--ignore-daemonsets", "--delete-emptydir-data", "--timeout=5m")
+		drain := exec.Command("kubectl", "drain", node, "--ignore-daemonsets", "--delete-emptydir-data", "--timeout=5m",
+			// Everything but the tests' bare caller Pods (kubectl run), which a drain refuses to evict without --force.
+			"--pod-selector=run!=curl-caller")
 		dir, _ := utils.GetProjectDir()
-		drain.Dir = dir
+		drain.Dir, drain.Stdout, drain.Stderr = dir, GinkgoWriter, GinkgoWriter
 		Expect(drain.Start()).To(Succeed())
 		DeferCleanup(func() { _, _ = utils.Run(exec.Command("kubectl", "uncordon", node)) })
 		done := make(chan error, 1)

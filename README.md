@@ -10,7 +10,7 @@
 
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/crewkube/crewkube/blob/main/LICENSE)
 ![Status](https://img.shields.io/badge/status-beta-yellow.svg)
-![Release](https://img.shields.io/badge/release-v0.6-blue.svg)
+![Release](https://img.shields.io/badge/release-v0.7-blue.svg)
 
 **Docs: [crewkube.com](https://crewkube.com/)**
 
@@ -105,7 +105,7 @@ You need a Kubernetes cluster that enforces NetworkPolicies, `kubectl`, and Helm
 
 <!-- from docs/getting-started/install.md -->
 ```sh
-helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.6.0 \
+helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.7.0 \
   --namespace crewkube-system --create-namespace --wait \
   --set operator.replicas=1 --set flowEngine.replicas=1
 ```
