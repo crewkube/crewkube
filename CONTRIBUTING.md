@@ -59,7 +59,7 @@ Every commit carries a `Signed-off-by` line, which certifies the [Developer Cert
 git commit -s -m "Gate: refuse trailing JSON"
 ```
 
-No separate contributor license agreement is needed.
+A check on every pull request lists the commits without their author's sign-off; `git rebase --signoff main` adds it to all of them. No separate contributor license agreement is needed.
 
 ## License
 

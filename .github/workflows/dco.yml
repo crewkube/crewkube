@@ -1,0 +1,34 @@
+name: DCO
+
+# Every commit of a pull request is signed off by its author (CONTRIBUTING.md, "Sign your commits").
+on:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: dco-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  signoff:
+    name: Sign-off on every commit
+    runs-on: self-hosted # shortcut: the organization's own runner while GitHub-hosted minutes are unpaid
+    permissions:
+      contents: read
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Test the check
+        run: python3 hack/check_dco_test.py
+
+      - name: Check the sign-offs
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 hack/check-dco.py "$BASE" "$HEAD"
