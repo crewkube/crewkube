@@ -41,6 +41,7 @@ One plan per release, named after the release, never after an API version: `impl
 | v0.5 | Reaching outside the cluster | [implementation-v0.5.md](implementation-v0.5.md) |
 | v0.6 | Stable platform, API `crewkube.com/v1beta1`; after the tag, the docs, diagrams, and site | [implementation-v0.6.md](implementation-v0.6.md) |
 | v0.7 | Going public: repository cleanup and launch | [implementation-v0.7.md](implementation-v0.7.md) |
+| v0.8 | The 0.7.1 fixes from CrewKubeOps, then web applications (WebGateway) | [implementation-v0.8.md](implementation-v0.8.md) |
 
 How a plan is made and kept:
 
