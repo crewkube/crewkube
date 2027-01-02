@@ -304,7 +304,7 @@ The gate reads the descriptor before it reports ready. It stays not ready while 
 
 ## 8. Shutdown
 
-On `SIGTERM`, both containers:
+The gate gets `SIGTERM` first; the runner gets it 6 seconds later (a `preStop` sleep), after the gate's drain delay, so the calls the gate takes while its endpoint is removed still reach a running runner. Once it has it, each container:
 
 1. Start answering `/health/ready` with `503`; accept no new work (the gate stops taking calls, the runner no new executions).
 2. Let running executions finish until their deadline.

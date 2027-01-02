@@ -29,7 +29,7 @@ spec:
       securityContext: {runAsNonRoot: true}
       containers:
         - name: fakemodel
-          image: ghcr.io/crewkube/fakemodel:0.7.0
+          image: ghcr.io/crewkube/fakemodel:0.7.1
           args: ["-text", "Restart the checkout Pod."]
           ports: [{containerPort: 8080}]
           securityContext:
@@ -73,7 +73,7 @@ Deploy `fakemcp` the same way, with the tools it lists in `-tools` as a JSON arr
 ```yaml
 containers:
   - name: fakemcp
-    image: ghcr.io/crewkube/fakemcp:0.7.0
+    image: ghcr.io/crewkube/fakemcp:0.7.1
     args:
       - -tools
       - '[{"name":"get_pods","description":"List Pods.","inputSchema":{"type":"object","properties":{"namespace":{"type":"string"}}}}]'

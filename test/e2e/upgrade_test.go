@@ -84,8 +84,8 @@ var _ = Describe("Upgrade", Label("upgrade"), Ordered, func() {
 			default:
 			}
 			Expect(time.Now().Before(deadline)).To(BeTrue(), "the upgrade did not finish")
-			ready := kubectl("get", "agent", "hello", "-o", `jsonpath={.status.conditions[?(@.type=="Ready")].status}`)
-			Expect(ready).To(Equal("True"), "the agent stays Ready during the upgrade")
+			ready := kubectl("get", "agent", "hello", "-o", `jsonpath={.status.conditions[?(@.type=="Ready")]}`)
+			Expect(ready).To(ContainSubstring(`"status":"True"`), "the agent stays Ready during the upgrade")
 			status, body := post("during-upgrade", askURL, callerToken())
 			Expect(status).To(Equal("200"), "a call during the upgrade: %s", body)
 		}

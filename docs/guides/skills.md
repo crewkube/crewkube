@@ -45,7 +45,7 @@ kubectl apply -f skill.yaml -f hello.yaml
 kubectl get skills
 # NAME            DESCRIPTION                                          SOURCE   USED BY   READY   AGE
 # urgency-rules   Rules for rating the urgency of a support ticket...  inline   1         True    10s
-kubectl wait agent/hello --for=condition=Ready --timeout=2m
+kubectl wait agent/hello --for=condition=WorkloadReady --timeout=2m
 echo '{"subject":"Invoice layout","body":"For the Aurora project we need the invoice in a different format."}' | \
   kubectl crewkube call hello summarize/v1 --caller demo-caller -f -
 ```

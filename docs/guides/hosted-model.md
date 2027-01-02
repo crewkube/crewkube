@@ -80,7 +80,7 @@ Only `model` changes; callers, interfaces, tools, and the contract stay the same
 
 ```sh
 kubectl apply -f hello.yaml
-kubectl wait agent/hello --for=condition=Ready --timeout=2m
+kubectl wait agent/hello --for=condition=WorkloadReady --timeout=2m
 echo '{"subject":"Login fails","body":"Since this morning no one in our team can log in."}' | \
   kubectl crewkube call hello summarize/v1 --caller demo-caller -f -
 ```

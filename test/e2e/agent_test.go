@@ -87,8 +87,8 @@ func waitAgentReady(name string) { waitAgentReadyIn(agentNS, name) }
 func waitAgentReadyIn(namespace, name string) {
 	Eventually(func() (string, error) {
 		return utils.Run(exec.Command("kubectl", "-n", namespace, "get", "agent", name,
-			"-o", `jsonpath={.status.conditions[?(@.type=="Ready")].status}/{.status.observedGeneration}`))
-	}, "4m", "2s").Should(MatchRegexp(`^True/[1-9]`))
+			"-o", `jsonpath={.status.conditions[?(@.type=="Ready")].status}/{.status.conditions[?(@.type=="WorkloadReady")].status}/{.status.observedGeneration}`))
+	}, "4m", "2s").Should(MatchRegexp(`^True/True/[1-9]`), "Ready, and the current revision rolled out")
 }
 
 // podIP is the agent Pod's address, found by the label the operator sets.

@@ -261,6 +261,10 @@ var _ = Describe("StateStore", Ordered, func() {
 			return kubectl("get", "deployment", "chat", "-o", "jsonpath={.metadata.generation}")
 		}, "1m", "2s").ShouldNot(Equal(generation))
 		kubectl("rollout", "status", "deployment/chat", "--timeout=3m")
+		// An old Pod answers from the old store until it has stopped: wait until none is terminating.
+		Eventually(func() string {
+			return kubectl("get", "pods", "-l", "crewkube.com/agent=chat", "-o", "jsonpath={.items[*].metadata.deletionTimestamp}")
+		}, "1m", "2s").Should(BeEmpty())
 
 		var status, id, out string
 		Eventually(func() string {

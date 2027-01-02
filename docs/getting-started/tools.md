@@ -196,7 +196,7 @@ spec:
 
 ```sh
 kubectl apply -f hello.yaml
-kubectl wait agent/hello --for=condition=Ready --timeout=2m
+kubectl wait agent/hello --for=condition=WorkloadReady --timeout=2m
 echo '{"subject":"Invoice layout","body":"Can we get the invoice in another format?","customer":"Acme"}' | \
   kubectl crewkube call hello summarize/v1 --caller demo-caller -f -
 ```

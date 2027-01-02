@@ -125,9 +125,9 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	if invalid, ok := errors.AsType[*invalidSpec](err); ok {
 		// Not applied: a new agent waits, a running one keeps its last configuration (0001 §8, step 5).
 		set(condResolvedRefs, false, invalid.reason, invalid.message)
-		ready, reason, msg := r.workloadReady(ctx, &a)
+		ready, serving, reason, msg := r.workloadReady(ctx, &a)
 		set(condWorkloadReady, ready, reason, msg)
-		if ready {
+		if serving {
 			set(condReady, true, "LastConfiguration", "serving the last valid configuration; the current spec is not applied: "+invalid.message)
 		} else {
 			set(condReady, false, invalid.reason, invalid.message)
@@ -189,14 +189,14 @@ func (r *AgentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 		return ctrl.Result{}, err
 	}
 
-	ready, reason, msg := r.workloadReady(ctx, &a)
+	ready, serving, reason, msg := r.workloadReady(ctx, &a)
 	set(condWorkloadReady, ready, reason, msg)
 	switch {
 	case e.policy.file.Suspended != "":
 		set(condReady, false, reasonPolicyViolation, "suspended, every call is refused: "+e.policy.file.Suspended)
 	case e.callerCount == 0:
 		set(condReady, false, "NoAllowedCallers", "deployed, but no interface has an allowed caller")
-	case !ready:
+	case !serving:
 		set(condReady, false, reason, msg)
 	default:
 		set(condReady, true, "Ready", "the agent accepts calls")
@@ -466,11 +466,12 @@ func (r *AgentReconciler) removeDisruptionBudget(ctx context.Context, a *crewkub
 	return client.IgnoreNotFound(r.Delete(ctx, &pdb))
 }
 
-// workloadReady reports whether the Deployment has rolled out and all replicas are available.
-func (r *AgentReconciler) workloadReady(ctx context.Context, a *crewkubev1beta1.Agent) (bool, string, string) {
+// workloadReady reports whether the Deployment has rolled out and all replicas are available,
+// and whether it serves calls: during a rollout the available replicas, old or new, keep serving.
+func (r *AgentReconciler) workloadReady(ctx context.Context, a *crewkubev1beta1.Agent) (ready, serving bool, reason, msg string) {
 	var d appsv1.Deployment
 	if err := r.Get(ctx, types.NamespacedName{Namespace: a.Namespace, Name: a.Name}, &d); err != nil {
-		return false, "NoWorkload", "the Deployment does not exist yet"
+		return false, false, "NoWorkload", "the Deployment does not exist yet"
 	}
 	want := int32(1)
 	if d.Spec.Replicas != nil {
@@ -478,12 +479,12 @@ func (r *AgentReconciler) workloadReady(ctx context.Context, a *crewkubev1beta1.
 	}
 	s := d.Status
 	if want == 0 && isOnDemand(a) && s.Replicas == 0 {
-		return true, "ScaledToZero", "no replica runs; the next call or queued run starts one"
+		return true, true, "ScaledToZero", "no replica runs; the next call or queued run starts one"
 	}
 	if s.ObservedGeneration < d.Generation || s.UpdatedReplicas < want || s.AvailableReplicas < want || s.Replicas > want {
-		return false, "RollingOut", fmt.Sprintf("%d of %d replicas updated and available", min(s.UpdatedReplicas, s.AvailableReplicas), want)
+		return false, s.AvailableReplicas > 0, "RollingOut", fmt.Sprintf("%d of %d replicas updated and available", min(s.UpdatedReplicas, s.AvailableReplicas), want)
 	}
-	return true, "Available", fmt.Sprintf("%d replicas available", want)
+	return true, true, "Available", fmt.Sprintf("%d replicas available", want)
 }
 
 // SetupWithManager watches Agents, the objects they own, and the ModelProviders they name.

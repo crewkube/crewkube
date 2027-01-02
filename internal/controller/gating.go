@@ -74,9 +74,9 @@ func (r *AgentReconciler) gateRollout(ctx context.Context, a *crewkubev1beta1.Ag
 	}
 	status.PendingDigest = e.digest
 	why = "the current spec waits for its evaluations (AgentPolicy " + strings.Join(e.policy.gatedBy, ", ") + "): " + why
-	ready, readyReason, msg := r.workloadReady(ctx, a)
+	ready, serving, readyReason, msg := r.workloadReady(ctx, a)
 	set(condWorkloadReady, ready, readyReason, msg)
-	if ready && a.Status.ConfigDigest != "" {
+	if serving && a.Status.ConfigDigest != "" {
 		set(condReady, true, reason, "serving the last configuration; "+why)
 	} else {
 		set(condReady, false, reason, why)

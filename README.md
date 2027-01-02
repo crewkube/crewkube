@@ -105,7 +105,7 @@ You need a Kubernetes cluster that enforces NetworkPolicies, `kubectl`, and Helm
 
 <!-- from docs/getting-started/install.md -->
 ```sh
-helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.7.0 \
+helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.7.1 \
   --namespace crewkube-system --create-namespace --wait \
   --set operator.replicas=1 --set flowEngine.replicas=1
 ```

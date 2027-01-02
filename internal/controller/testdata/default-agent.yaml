@@ -178,6 +178,10 @@ spec:
           name: gate-policy
           readOnly: true
       - image: ghcr.io/crewkube/runner-nano:test
+        lifecycle:
+          preStop:
+            sleep:
+              seconds: 6
         livenessProbe:
           failureThreshold: 6
           httpGet:

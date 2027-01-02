@@ -268,6 +268,7 @@ func runTemplate(e *effective, c cluster) *corev1.PodTemplate {
 	pod := &template.Spec
 	runner := pod.Containers[1]
 	runner.RestartPolicy = new(corev1.ContainerRestartPolicyAlways)
+	runner.Lifecycle = nil // a sidecar stops only after the gate has exited
 	pod.InitContainers = append(pod.InitContainers, runner)
 	pod.Containers = pod.Containers[:1]
 	pod.RestartPolicy = corev1.RestartPolicyNever
@@ -330,6 +331,9 @@ func podTemplate(e *effective, c cluster) corev1.PodTemplateSpec {
 					Name:          "runner",
 					Image:         e.runnerImage,
 					LivenessProbe: runnerLive,
+					// Both containers get SIGTERM together, but the gate takes calls for its 5 s drain delay
+					// while the endpoint removal spreads: the runner keeps serving them until then.
+					Lifecycle: &corev1.Lifecycle{PreStop: &corev1.LifecycleHandler{Sleep: &corev1.SleepAction{Seconds: 6}}},
 					Env: telemetryEnv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
 						gateInternalURL+"/internal/otlp/v1/traces", c),
 					Resources:       e.runnerResources,

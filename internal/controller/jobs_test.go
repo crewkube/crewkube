@@ -71,8 +71,9 @@ func TestJobModeObjects(t *testing.T) {
 		t.Fatalf("run Pod: %+v", pod)
 	}
 	runner := pod.InitContainers[len(pod.InitContainers)-1]
-	if runner.Name != "runner" || runner.RestartPolicy == nil || *runner.RestartPolicy != corev1.ContainerRestartPolicyAlways {
-		t.Errorf("the runner is a sidecar: %+v", runner)
+	if runner.Name != "runner" || runner.RestartPolicy == nil || *runner.RestartPolicy != corev1.ContainerRestartPolicyAlways ||
+		runner.Lifecycle != nil {
+		t.Errorf("the runner is a sidecar, stopped after the gate without a preStop sleep: %+v", runner)
 	}
 	if runner.LivenessProbe.HTTPGet.Port.IntVal != 8080 {
 		t.Errorf("the runner's probe names port %v; the runner declares none", runner.LivenessProbe.HTTPGet.Port)

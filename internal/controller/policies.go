@@ -483,10 +483,10 @@ func (r *AgentReconciler) applyPolicies(ctx context.Context, a *crewkubev1beta1.
 	if e.digest == a.Status.ConfigDigest {
 		return strings.Join(p.hard, "; "), false
 	}
-	ready, reason, msg := r.workloadReady(ctx, a)
+	ready, serving, reason, msg := r.workloadReady(ctx, a)
 	set(condWorkloadReady, ready, reason, msg)
 	why := "the current spec is not applied, it violates " + strings.Join(p.hard, "; ")
-	if ready {
+	if serving {
 		set(condReady, true, "LastConfiguration", "serving the last valid configuration; "+why)
 	} else {
 		set(condReady, false, reasonPolicyViolation, why)

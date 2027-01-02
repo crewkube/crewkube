@@ -143,6 +143,15 @@ var _ = Describe("Agent reconciler", func() {
 		markAvailable(ns)
 		Eventually(condition(ns, condReady)).Should(hasReason(metav1.ConditionTrue, "Ready"))
 
+		// A rolling update: the new replica is available, the old one still terminates.
+		d = deploymentOf(ns)()
+		d.Status.Replicas = 2
+		Expect(k8sClient.Status().Update(ctx, d)).To(Succeed())
+		Eventually(condition(ns, condWorkloadReady)).Should(hasReason(metav1.ConditionFalse, "RollingOut"))
+		Consistently(condition(ns, condReady), "2s").Should(hasReason(metav1.ConditionTrue, "Ready"))
+		markAvailable(ns)
+		Eventually(condition(ns, condWorkloadReady)).Should(hasReason(metav1.ConditionTrue, "Available"))
+
 		var a crewkubev1beta1.Agent
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "helper"}, &a)).To(Succeed())
 		Expect(a.Status.Endpoint).To(Equal("http://helper." + ns + ".svc"))

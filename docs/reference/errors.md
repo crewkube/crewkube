@@ -44,12 +44,12 @@ Agent:
 
 | Reason | Condition | Meaning |
 |---|---|---|
-| `Ready` | `Ready` | The agent accepts calls. |
+| `Ready` | `Ready` | The agent accepts calls. During a rollout it stays True while a replica serves; `WorkloadReady` turns True when the new revision has rolled out. |
 | `LastConfiguration` | `Ready` (True) | The agent serves its last valid configuration; `ResolvedRefs` says what is wrong with the current spec. |
 | `NoAllowedCallers` | `Ready` | Deployed, but no interface has an allowed caller. |
 | `PolicyViolation` | `Ready` (False), `PolicyCompliant` (False) | The agent violates an [AgentPolicy](agentpolicy.md) rule; the message names the policy, rule, and field. On `Ready`: a new agent is not deployed, or a running one is suspended under a `Hard` rule. |
 | `Compliant` | `PolicyCompliant` (True) | The agent meets every policy that covers it. Without a covering policy the condition is absent. |
-| `RollingOut`, `Available` | `WorkloadReady` | The Deployment is rolling out, or all replicas are available. |
+| `RollingOut`, `Available` | `WorkloadReady` | The Deployment is rolling out, or all replicas are available. After a change, wait for `WorkloadReady` before calling what the change added. On `Ready`, `RollingOut` means no replica is available yet. |
 | `ScaledToZero` | `WorkloadReady` | An `OnDemand` agent has no replica; the next call or queued run starts one. |
 | `OnDemandUnavailable` | `ResolvedRefs` | `workload.mode: OnDemand`, but KEDA, its HTTP add-on, or the add-on's interceptor is missing. The Agent is not rolled out. |
 | `DependencyFailing`, `Healthy` | `Degraded` | A gate reported its model, a tool, or a tool server failing within the last five minutes; the message names them (`model`, `tool/<name>`, `toolprovider/<name>`, or `runner` with `UnsupportedCapability` when the runner lacks a capability the Agent needs; such a gate stays not ready). `Degraded` never changes readiness or traffic. |

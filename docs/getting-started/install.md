@@ -3,7 +3,7 @@
 ## Install the chart
 
 ```sh
-helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.7.0 \
+helm install crewkube oci://ghcr.io/crewkube/charts/crewkube --version 0.7.1 \
   --namespace crewkube-system --create-namespace --wait \
   --set operator.replicas=1 --set flowEngine.replicas=1
 ```
@@ -25,8 +25,8 @@ The `kubectl crewkube` plugin calls agents from your machine and shows their sta
 
     ```sh
     ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
-    curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.7.0/kubectl-crewkube_0.7.0_linux_$ARCH.tar.gz
-    tar -xzf kubectl-crewkube_0.7.0_linux_$ARCH.tar.gz kubectl-crewkube
+    curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.7.1/kubectl-crewkube_0.7.1_linux_$ARCH.tar.gz
+    tar -xzf kubectl-crewkube_0.7.1_linux_$ARCH.tar.gz kubectl-crewkube
     sudo mv kubectl-crewkube /usr/local/bin/
     ```
 
@@ -34,17 +34,17 @@ The `kubectl crewkube` plugin calls agents from your machine and shows their sta
 
     ```sh
     ARCH=$(uname -m | sed 's/x86_64/amd64/')
-    curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.7.0/kubectl-crewkube_0.7.0_darwin_$ARCH.tar.gz
-    tar -xzf kubectl-crewkube_0.7.0_darwin_$ARCH.tar.gz kubectl-crewkube
+    curl -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.7.1/kubectl-crewkube_0.7.1_darwin_$ARCH.tar.gz
+    tar -xzf kubectl-crewkube_0.7.1_darwin_$ARCH.tar.gz kubectl-crewkube
     sudo mv kubectl-crewkube /usr/local/bin/
     ```
 
 === "Windows (PowerShell)"
 
     ```powershell
-    curl.exe -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.7.0/kubectl-crewkube_0.7.0_windows_amd64.tar.gz
+    curl.exe -sSfLO https://github.com/crewkube/crewkube/releases/download/v0.7.1/kubectl-crewkube_0.7.1_windows_amd64.tar.gz
     New-Item -ItemType Directory -Force "$HOME\bin" | Out-Null
-    tar.exe -xzf kubectl-crewkube_0.7.0_windows_amd64.tar.gz -C "$HOME\bin" kubectl-crewkube.exe
+    tar.exe -xzf kubectl-crewkube_0.7.1_windows_amd64.tar.gz -C "$HOME\bin" kubectl-crewkube.exe
     $env:PATH += ";$HOME\bin"   # add it to your PATH for good in the system settings
     ```
 
